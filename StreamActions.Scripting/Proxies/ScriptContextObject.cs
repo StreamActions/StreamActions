@@ -18,9 +18,8 @@
 
 using Microsoft.ClearScript;
 using Microsoft.Extensions.Logging;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Messaging;
+using StreamActions.Core.Http;
+using StreamActions.Core.Messaging;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -360,4 +359,3 @@ public sealed partial class ScriptContextObject
         public void Dispose() => this._onDispose();
     }
 }
-

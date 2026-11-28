@@ -15,9 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
-
-using StreamActions.Core.Abstractions;
-
 namespace StreamActions.Core.Commands;
 
 /// <summary>

@@ -16,9 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Features;
 using System.Text.Json;
 
 namespace StreamActions.Core.Actions;
@@ -295,4 +294,3 @@ public sealed class ActionBlockBindingService
         return new ActionBlockBindingResult(savedProfile, savedTask);
     }
 }
-

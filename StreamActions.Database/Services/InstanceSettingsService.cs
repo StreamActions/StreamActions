@@ -17,9 +17,9 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Workspaces;
 
 namespace StreamActions.Database.Services;
 

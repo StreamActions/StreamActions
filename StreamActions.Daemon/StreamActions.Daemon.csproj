@@ -31,11 +31,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\StreamActions.Abstractions\StreamActions.Abstractions.csproj" />
     <ProjectReference Include="..\StreamActions.Core\StreamActions.Core.csproj" />
     <ProjectReference Include="..\StreamActions.Database\StreamActions.Database.csproj" />
     <ProjectReference Include="..\StreamActions.Scripting\StreamActions.Scripting.csproj" />
     <ProjectReference Include="..\StreamActions.Twitch.UI\StreamActions.Twitch.UI.csproj" />
     <ProjectReference Include="..\StreamActions.Twitch\StreamActions.Twitch.csproj" />
+    <ProjectReference Include="..\StreamActions.Web.Abstractions\StreamActions.Web.Abstractions.csproj" />
     <ProjectReference Include="..\StreamActions.Web\StreamActions.Web.csproj" />
   </ItemGroup>
 

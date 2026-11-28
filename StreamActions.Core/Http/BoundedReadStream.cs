@@ -15,9 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
-
-using StreamActions.Core.Models;
-
 namespace StreamActions.Core.Http;
 
 /// <summary>
@@ -198,4 +195,3 @@ public sealed class BoundedReadStream : Stream
         await base.DisposeAsync().ConfigureAwait(false);
     }
 }
-

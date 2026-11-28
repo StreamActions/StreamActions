@@ -17,10 +17,9 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 
@@ -302,4 +301,3 @@ public sealed class WorkspaceCommandPermissionTracker : IWorkspaceCommandPermiss
         return false;
     }
 }
-

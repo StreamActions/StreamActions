@@ -31,12 +31,15 @@ using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Permissions;
+using StreamActions.Core.Workspaces;
 using StreamActions.Daemon;
-using StreamActions.Daemon.Platforms;
+using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Web.Security;
 using System.Buffers.Binary;
 using System.Formats.Cbor;
@@ -49,7 +52,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
 using XunitTestContext = Xunit.TestContext;
-
 namespace StreamActions.Web.Tests;
 
 public sealed partial class LoginAndWorkspaceTests

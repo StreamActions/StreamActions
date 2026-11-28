@@ -19,12 +19,14 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Workspaces
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.DependencyInjection
-@using StreamActions.Core.Abstractions
-@using StreamActions.Core.Models
-@using StreamActions.Core.Models.Entities
 
 @inject IWorkspaceSessionContext WorkspaceSession
 @inject IInstanceSettingsService InstanceSettingsService

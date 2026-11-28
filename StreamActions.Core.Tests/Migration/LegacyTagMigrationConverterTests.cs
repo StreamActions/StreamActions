@@ -18,7 +18,6 @@
 
 using FluentAssertions;
 using StreamActions.Core.Migration;
-using StreamActions.Core.Models;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Templates;
 using Xunit;

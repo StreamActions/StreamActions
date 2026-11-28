@@ -19,12 +19,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Templates;
+using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -636,12 +635,12 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
         PlatformUserIdentity actor = triggerEvent.ActorIdentity
             ?? new PlatformUserIdentity(triggerEvent.PlatformId, "system", "system");
 
-        IMessageEnvelope message = triggerEvent.Message ?? new Models.Messaging.ChatMessage(
+        IMessageEnvelope message = triggerEvent.Message ?? new ChatMessage(
             triggerEvent.WorkspaceId,
             triggerEvent.PlatformId,
             MessageId: Guid.NewGuid().ToString("N"),
-            Sender: new Models.Messaging.ChatUser(actor.PlatformId, actor.PlatformUserId, actor.Username, actor.Username, actor.Designations),
-            Channel: new Models.Messaging.ChatChannel(triggerEvent.WorkspaceId, triggerEvent.PlatformId, triggerEvent.ChannelId, triggerEvent.ChannelName),
+            Sender: new ChatUser(actor.PlatformId, actor.PlatformUserId, actor.Username, actor.Username, actor.Designations),
+            Channel: new ChatChannel(triggerEvent.WorkspaceId, triggerEvent.PlatformId, triggerEvent.ChannelId, triggerEvent.ChannelName),
             RawText: triggerEvent.MessageText ?? string.Empty,
             ReceivedAtUtc: this._timeProvider.GetUtcNow());
 

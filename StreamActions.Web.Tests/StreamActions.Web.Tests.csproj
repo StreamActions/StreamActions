@@ -32,6 +32,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\StreamActions.Abstractions\StreamActions.Abstractions.csproj" />
+    <ProjectReference Include="..\StreamActions.Web.Abstractions\StreamActions.Web.Abstractions.csproj" />
     <ProjectReference Include="..\StreamActions.Web\StreamActions.Web.csproj" />
     <ProjectReference Include="..\StreamActions.Daemon\StreamActions.Daemon.csproj" />
   </ItemGroup>

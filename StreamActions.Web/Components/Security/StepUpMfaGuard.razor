@@ -16,12 +16,13 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  *@
 
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Workspaces
 @using System.Globalization
 @using System.Security.Claims
 @using Microsoft.Extensions.DependencyInjection
-@using StreamActions.Core.Abstractions
-@using StreamActions.Core.Models
-@using StreamActions.Core.Models.Entities
 
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IMfaPolicyService MfaPolicyService
@@ -415,4 +416,3 @@ else
         return AuthClaims.SafeReturnUrlOrDefault(relative, "/");
     }
 }
-

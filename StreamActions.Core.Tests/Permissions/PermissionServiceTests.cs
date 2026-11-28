@@ -20,11 +20,10 @@ using FluentAssertions;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Events;
 using StreamActions.Core.Permissions;
-using StreamActions.Core.Services;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Permissions;

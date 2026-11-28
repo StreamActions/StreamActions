@@ -18,8 +18,9 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Workspaces;
 using StreamActions.Web.Security;
 using System.Security.Claims;
 

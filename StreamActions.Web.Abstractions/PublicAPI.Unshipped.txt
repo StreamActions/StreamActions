@@ -1,0 +1,77 @@
+#nullable enable
+StreamActions.Web.Abstractions.IPlatformUiModule
+StreamActions.Web.Abstractions.IPlatformUiModule.DashboardWidgets.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor!>!
+StreamActions.Web.Abstractions.IPlatformUiModule.DisplayName.get -> string!
+StreamActions.Web.Abstractions.IPlatformUiModule.NavCategories.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.UiNavCategory!>!
+StreamActions.Web.Abstractions.IPlatformUiModule.PlatformId.get -> string!
+StreamActions.Web.Abstractions.IPluginEndpointMapper
+StreamActions.Web.Abstractions.IPluginEndpointMapper.MapEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints) -> void
+StreamActions.Web.Abstractions.IWorkspaceSearchProvider
+StreamActions.Web.Abstractions.IWorkspaceSearchProvider.ProviderId.get -> string!
+StreamActions.Web.Abstractions.IWorkspaceSearchProvider.SearchAsync(StreamActions.Web.Abstractions.WorkspaceSearchQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.WorkspaceSearchResultItem!>!>
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.ComponentType.get -> System.Type!
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.ComponentType.init -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.Description.get -> string?
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.Description.init -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.RequiredPermission.get -> string?
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.RequiredPermission.init -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.SortOrder.get -> int
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.SortOrder.init -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.Title.get -> string!
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.Title.init -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.UiDashboardWidgetDescriptor(string! WidgetId, string! Title, System.Type! ComponentType, string? RequiredPermission = null, int SortOrder = 0, string? Description = null) -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.WidgetId.get -> string!
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.WidgetId.init -> void
+StreamActions.Web.Abstractions.UiNavCategory
+StreamActions.Web.Abstractions.UiNavCategory.Icon.get -> string?
+StreamActions.Web.Abstractions.UiNavCategory.Icon.init -> void
+StreamActions.Web.Abstractions.UiNavCategory.Id.get -> string!
+StreamActions.Web.Abstractions.UiNavCategory.Id.init -> void
+StreamActions.Web.Abstractions.UiNavCategory.Items.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.UiNavItem!>!
+StreamActions.Web.Abstractions.UiNavCategory.Items.init -> void
+StreamActions.Web.Abstractions.UiNavCategory.SortOrder.get -> int
+StreamActions.Web.Abstractions.UiNavCategory.SortOrder.init -> void
+StreamActions.Web.Abstractions.UiNavCategory.Title.get -> string!
+StreamActions.Web.Abstractions.UiNavCategory.Title.init -> void
+StreamActions.Web.Abstractions.UiNavCategory.UiNavCategory(string! Id, string! Title, string? Icon = null, int SortOrder = 0, System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.UiNavItem!>? Items = null) -> void
+StreamActions.Web.Abstractions.UiNavItem
+StreamActions.Web.Abstractions.UiNavItem.BadgeText.get -> string?
+StreamActions.Web.Abstractions.UiNavItem.BadgeText.init -> void
+StreamActions.Web.Abstractions.UiNavItem.Icon.get -> string?
+StreamActions.Web.Abstractions.UiNavItem.Icon.init -> void
+StreamActions.Web.Abstractions.UiNavItem.RequiredPermission.get -> string?
+StreamActions.Web.Abstractions.UiNavItem.RequiredPermission.init -> void
+StreamActions.Web.Abstractions.UiNavItem.Route.get -> string!
+StreamActions.Web.Abstractions.UiNavItem.Route.init -> void
+StreamActions.Web.Abstractions.UiNavItem.SortOrder.get -> int
+StreamActions.Web.Abstractions.UiNavItem.SortOrder.init -> void
+StreamActions.Web.Abstractions.UiNavItem.Title.get -> string!
+StreamActions.Web.Abstractions.UiNavItem.Title.init -> void
+StreamActions.Web.Abstractions.UiNavItem.UiNavItem(string! Title, string! Route, string? Icon = null, string? RequiredPermission = null, int SortOrder = 0, string? BadgeText = null) -> void
+StreamActions.Web.Abstractions.WorkspaceSearchQuery
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.CategoryFilter.get -> string?
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.CategoryFilter.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.MaxResults.get -> int
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.MaxResults.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.QueryText.get -> string!
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.QueryText.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.WorkspaceId.get -> System.Guid
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.WorkspaceId.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.WorkspaceSearchQuery(System.Guid WorkspaceId, string! QueryText, int MaxResults = 20, string? CategoryFilter = null) -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Category.get -> string?
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Category.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Icon.get -> string?
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Icon.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.ProviderId.get -> string!
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.ProviderId.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.RelevanceScore.get -> double
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.RelevanceScore.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Route.get -> string?
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Route.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Subtitle.get -> string?
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Subtitle.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Title.get -> string!
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Title.init -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.WorkspaceSearchResultItem(string! ProviderId, string! Title, string? Subtitle = null, string? Route = null, string? Icon = null, string? Category = null, double RelevanceScore = 1) -> void

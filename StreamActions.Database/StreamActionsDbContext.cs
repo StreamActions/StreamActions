@@ -18,7 +18,12 @@
 
 using Microsoft.EntityFrameworkCore;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Platforms;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Scripting;
 
 namespace StreamActions.Database;

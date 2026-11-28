@@ -17,8 +17,8 @@
  */
 
 using FluentAssertions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Configuration;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Models;

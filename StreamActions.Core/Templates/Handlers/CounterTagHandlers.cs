@@ -16,9 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
 using System.Globalization;
 
 namespace StreamActions.Core.Templates.Handlers;
@@ -93,11 +90,11 @@ internal static class CounterTagHelper
                 : (CounterScopeMode.Global, string.Empty);
         }
 
-        IReadOnlyList<WorkspaceCounter> allCounters = await counterStore.GetAllAsync(context.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<WorkspaceCounterInfo> allCounters = await counterStore.GetAllAsync(context.WorkspaceId, cancellationToken).ConfigureAwait(false);
         bool hasPerGame = false;
         bool hasGlobal = false;
 
-        foreach (WorkspaceCounter counter in allCounters)
+        foreach (WorkspaceCounterInfo counter in allCounters)
         {
             if (!string.Equals(counter.CounterName, counterName, StringComparison.OrdinalIgnoreCase))
             {
@@ -126,7 +123,7 @@ internal static class CounterTagHelper
 
         if (!string.IsNullOrEmpty(normalizedGame))
         {
-            WorkspaceCounter? globalExisting = await counterStore.GetAsync(
+            WorkspaceCounterInfo? globalExisting = await counterStore.GetAsync(
                 context.WorkspaceId,
                 counterName,
                 CounterScopeMode.Global,
@@ -137,7 +134,7 @@ internal static class CounterTagHelper
                 return (CounterScopeMode.Global, string.Empty);
             }
 
-            WorkspaceCounter? perGameExisting = await counterStore.GetAsync(
+            WorkspaceCounterInfo? perGameExisting = await counterStore.GetAsync(
                 context.WorkspaceId,
                 counterName,
                 CounterScopeMode.PerGame,
@@ -470,7 +467,7 @@ public sealed class CountTagHandler : ICommandTagHandler
         string gameCategory,
         CancellationToken cancellationToken)
     {
-        WorkspaceCounter? existing = await counterStore.GetAsync(
+        WorkspaceCounterInfo? existing = await counterStore.GetAsync(
             context.WorkspaceId,
             counterName,
             scopeMode,
@@ -511,7 +508,7 @@ public sealed class CountTagHandler : ICommandTagHandler
         bool includePrefix,
         CancellationToken cancellationToken)
     {
-        WorkspaceCounter updated = await counterStore.AdjustAsync(
+        WorkspaceCounterInfo updated = await counterStore.AdjustAsync(
             context.WorkspaceId,
             counterName,
             delta,
@@ -563,7 +560,7 @@ public sealed class CountTagHandler : ICommandTagHandler
         bool includePrefix,
         CancellationToken cancellationToken)
     {
-        WorkspaceCounter updated = await counterStore.SetAsync(
+        WorkspaceCounterInfo updated = await counterStore.SetAsync(
             context.WorkspaceId,
             counterName,
             value,
@@ -708,7 +705,7 @@ public sealed class CounterGetTagHandler : ICommandTagHandler
                 cancellationToken).ConfigureAwait(false);
         }
 
-        WorkspaceCounter? existing = await counterStore.GetAsync(
+        WorkspaceCounterInfo? existing = await counterStore.GetAsync(
             context.WorkspaceId,
             counterName,
             scopeMode,
@@ -763,10 +760,10 @@ public sealed class CounterTotalTagHandler : ICommandTagHandler
         }
 
         string counterName = nameResult.Value.Trim();
-        IReadOnlyList<WorkspaceCounter> counters = await counterStore.GetAllAsync(context.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<WorkspaceCounterInfo> counters = await counterStore.GetAllAsync(context.WorkspaceId, cancellationToken).ConfigureAwait(false);
 
         long total = 0L;
-        foreach (WorkspaceCounter counter in counters)
+        foreach (WorkspaceCounterInfo counter in counters)
         {
             if (string.Equals(counter.CounterName, counterName, StringComparison.OrdinalIgnoreCase))
             {
@@ -825,7 +822,7 @@ public sealed class CountResetTagHandler : ICommandTagHandler
             trimmedName,
             cancellationToken).ConfigureAwait(false);
 
-        WorkspaceCounter updated = await counterStore.SetAsync(
+        WorkspaceCounterInfo updated = await counterStore.SetAsync(
             context.WorkspaceId,
             trimmedName,
             0L,

@@ -17,7 +17,7 @@
  */
 
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using StreamActions.Core.Abstractions;
+using StreamActions.Core.Plugins;
 
 namespace StreamActions.Web.Health;
 

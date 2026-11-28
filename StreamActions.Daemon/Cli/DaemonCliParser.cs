@@ -15,9 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
-
-using StreamActions.Core.Models;
-
 namespace StreamActions.Daemon.Cli;
 
 /// <summary>
@@ -71,6 +68,18 @@ internal static class DaemonCliParser
                 continue;
             }
 
+            if (TryReadBooleanFlag(arg, "--disable-external-plugins", out string? disableExternalPlugins))
+            {
+                overrides["Bootstrap:Security:DisableExternalPlugins"] = disableExternalPlugins;
+                continue;
+            }
+
+            if (TryReadBooleanFlag(arg, "--allow-unsigned-local-plugins", out string? allowUnsignedLocalPlugins))
+            {
+                overrides["Bootstrap:Security:AllowUnsignedLocalPlugins"] = allowUnsignedLocalPlugins;
+                continue;
+            }
+
             if (TryReadOption(args, ref i, "--mode", out string? modeValue))
             {
                 if (TryParseNodeMode(modeValue, out NodeMode parsedMode))
@@ -84,6 +93,12 @@ internal static class DaemonCliParser
             if (TryReadOption(args, ref i, "--shard-id", out string? shardId))
             {
                 overrides["Bootstrap:Node:ShardId"] = shardId;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--total-shards", out string? totalShards))
+            {
+                overrides["Bootstrap:Node:TotalShards"] = totalShards;
                 continue;
             }
 
@@ -159,6 +174,33 @@ internal static class DaemonCliParser
         {
             index++;
             value = args[index];
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Attempts to parse a boolean CLI flag in either bare (<c>--flag</c>) or explicit (<c>--flag=true|false</c>) form.
+    /// </summary>
+    /// <param name="arg">The raw argument token.</param>
+    /// <param name="flagName">The flag name to match.</param>
+    /// <param name="value">When this method returns <see langword="true"/>, contains the normalized boolean string value.</param>
+    /// <returns><see langword="true"/> if the argument matched <paramref name="flagName"/>; otherwise <see langword="false"/>.</returns>
+    private static bool TryReadBooleanFlag(string arg, string flagName, out string? value)
+    {
+        if (string.Equals(arg, flagName, StringComparison.OrdinalIgnoreCase))
+        {
+            value = "true";
+            return true;
+        }
+
+        string prefix = $"{flagName}=";
+        if (arg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            string rawValue = arg[prefix.Length..].Trim();
+            value = string.IsNullOrWhiteSpace(rawValue) ? "true" : rawValue;
             return true;
         }
 

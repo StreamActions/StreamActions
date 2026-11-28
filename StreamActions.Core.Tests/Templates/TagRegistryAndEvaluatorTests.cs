@@ -18,7 +18,6 @@
 
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Models.Messaging;
 using StreamActions.Core.Templates;
 using System.Text;
 using Xunit;

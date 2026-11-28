@@ -25,8 +25,11 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
+using Microsoft.Extensions.Options;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Configuration;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Workspaces;
 using StreamActions.Web.Components;
 using StreamActions.Web.Endpoints;
 using StreamActions.Web.Health;
@@ -195,6 +198,12 @@ public static class WebServiceCollectionExtensions
         _ = app.UseAntiforgery();
         _ = app.MapStaticAssets();
 
+        BootstrapOptions? bootstrapOptions = app.Services.GetService<IOptions<BootstrapOptions>>()?.Value;
+        if (!string.IsNullOrWhiteSpace(bootstrapOptions?.Paths.PluginsDir))
+        {
+            _ = app.MapPluginStaticAssets(bootstrapOptions.Paths.PluginsDir);
+        }
+
         _ = app.MapHealthChecks("/healthz", new HealthCheckOptions
         {
             Predicate = static _ => false
@@ -211,6 +220,11 @@ public static class WebServiceCollectionExtensions
         _ = app.MapHub<ModerationHub>("/hubs/moderation");
         _ = app.MapHub<CommandHub>("/hubs/commands");
         _ = app.MapHub<PermissionHub>("/hubs/permissions");
+
+        foreach (IPluginEndpointMapper endpointMapper in app.Services.GetServices<IPluginEndpointMapper>())
+        {
+            endpointMapper.MapEndpoints(app);
+        }
 
         RazorComponentsEndpointConventionBuilder razorComponents = app.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode();

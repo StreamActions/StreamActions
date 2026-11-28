@@ -16,9 +16,9 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Templates;
+using StreamActions.Abstractions.Commands;
+using StreamActions.Abstractions.Platforms;
+using StreamActions.Abstractions.Templates;
 using StreamActions.Twitch.Api.Channels;
 using StreamActions.Twitch.Api.Common;
 using StreamActions.Twitch.Api.Streams;
@@ -841,7 +841,7 @@ public sealed class TwitchHoursTagHandler : ICommandTagHandler
             decimals = Math.Clamp(parsedDecimals, MinDecimals, MaxDecimals);
         }
 
-        WorkspaceViewerProfile? profile = await FindProfileAsync(context, store, explicitUser, cancellationToken)
+        ViewerLoyaltyProfile? profile = await FindProfileAsync(context, store, explicitUser, cancellationToken)
             .ConfigureAwait(false);
 
         if (explicitUser is null && profile is null && string.IsNullOrWhiteSpace(context.Message.Sender.PlatformUserId) && string.IsNullOrWhiteSpace(context.Message.Sender.Username))
@@ -865,8 +865,8 @@ public sealed class TwitchHoursTagHandler : ICommandTagHandler
     /// <param name="store">The viewer loyalty store.</param>
     /// <param name="explicitUser">Optional cleaned user login or ID.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>The matching <see cref="WorkspaceViewerProfile"/>, or <see langword="null"/> if not found.</returns>
-    private static async ValueTask<WorkspaceViewerProfile?> FindProfileAsync(
+    /// <returns>The matching <see cref="ViewerLoyaltyProfile"/>, or <see langword="null"/> if not found.</returns>
+    private static async ValueTask<ViewerLoyaltyProfile?> FindProfileAsync(
         ITagEvaluationContext context,
         IViewerLoyaltyStore store,
         string? explicitUser,
@@ -874,7 +874,7 @@ public sealed class TwitchHoursTagHandler : ICommandTagHandler
     {
         if (!string.IsNullOrWhiteSpace(explicitUser))
         {
-            WorkspaceViewerProfile? byLogin = await store
+            ViewerLoyaltyProfile? byLogin = await store
                 .GetProfileByLoginAsync(context.WorkspaceId, context.PlatformId, explicitUser, cancellationToken)
                 .ConfigureAwait(false);
             if (byLogin is not null)
@@ -882,7 +882,7 @@ public sealed class TwitchHoursTagHandler : ICommandTagHandler
                 return byLogin;
             }
 
-            WorkspaceViewerProfile? byId = await store
+            ViewerLoyaltyProfile? byId = await store
                 .GetProfileAsync(context.WorkspaceId, context.PlatformId, explicitUser, cancellationToken)
                 .ConfigureAwait(false);
             return byId is not null
@@ -898,7 +898,7 @@ public sealed class TwitchHoursTagHandler : ICommandTagHandler
 
         if (!string.IsNullOrWhiteSpace(context.Message.Sender.PlatformUserId))
         {
-            WorkspaceViewerProfile? bySenderId = await store
+            ViewerLoyaltyProfile? bySenderId = await store
                 .GetProfileAsync(context.WorkspaceId, context.PlatformId, context.Message.Sender.PlatformUserId, cancellationToken)
                 .ConfigureAwait(false);
             if (bySenderId is not null)

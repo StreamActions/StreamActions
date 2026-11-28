@@ -18,7 +18,7 @@
 
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
-using StreamActions.Core.Models;
+using StreamActions.Core.Auth;
 using System.Security.Cryptography;
 
 namespace StreamActions.Database.Security;

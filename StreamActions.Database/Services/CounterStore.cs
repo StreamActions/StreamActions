@@ -17,10 +17,9 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Counters;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Abstractions.Commands;
+using StreamActions.Abstractions.Events;
+using StreamActions.Core.Entities.Features;
 using System.Collections.Concurrent;
 
 namespace StreamActions.Database.Services;
@@ -71,7 +70,7 @@ public sealed class CounterStore : ICounterStore
     }
 
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceCounter?> GetAsync(
+    public async ValueTask<WorkspaceCounterInfo?> GetAsync(
         Guid workspaceId,
         string counterName,
         CounterScopeMode scopeMode = CounterScopeMode.Global,
@@ -83,7 +82,7 @@ public sealed class CounterStore : ICounterStore
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            return await db.WorkspaceCounters
+            WorkspaceCounter? entity = await db.WorkspaceCounters
                 .FirstOrDefaultAsync(
                     x => (x.WorkspaceId == workspaceId)
                         && (x.CounterName == normalizedName)
@@ -91,29 +90,33 @@ public sealed class CounterStore : ICounterStore
                         && (x.GameCategory == normalizedCategory),
                     cancellationToken)
                 .ConfigureAwait(false);
+
+            return entity is null ? null : ToInfo(entity);
         }
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IReadOnlyList<WorkspaceCounter>> GetAllAsync(
+    public async ValueTask<IReadOnlyList<WorkspaceCounterInfo>> GetAllAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default)
     {
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            return await db.WorkspaceCounters
+            List<WorkspaceCounter> entities = await db.WorkspaceCounters
                 .Where(x => x.WorkspaceId == workspaceId)
                 .OrderBy(static x => x.CounterName)
                 .ThenBy(static x => x.ScopeMode)
                 .ThenBy(static x => x.GameCategory)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
+
+            return [.. entities.Select(ToInfo)];
         }
     }
 
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceCounter> AdjustAsync(
+    public async ValueTask<WorkspaceCounterInfo> AdjustAsync(
         Guid workspaceId,
         string counterName,
         long delta,
@@ -182,7 +185,7 @@ public sealed class CounterStore : ICounterStore
                     now),
                 cancellationToken).ConfigureAwait(false);
 
-            return counter;
+            return ToInfo(counter);
         }
         finally
         {
@@ -191,7 +194,7 @@ public sealed class CounterStore : ICounterStore
     }
 
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceCounter> SetAsync(
+    public async ValueTask<WorkspaceCounterInfo> SetAsync(
         Guid workspaceId,
         string counterName,
         long value,
@@ -260,7 +263,7 @@ public sealed class CounterStore : ICounterStore
                     now),
                 cancellationToken).ConfigureAwait(false);
 
-            return counter;
+            return ToInfo(counter);
         }
         finally
         {
@@ -353,6 +356,20 @@ public sealed class CounterStore : ICounterStore
 
         return (normalizedName, normalizedCategory);
     }
+
+    /// <summary>
+    /// Maps a persisted <see cref="WorkspaceCounter"/> entity to an immutable <see cref="WorkspaceCounterInfo"/> snapshot.
+    /// </summary>
+    /// <param name="entity">The persisted entity.</param>
+    /// <returns>The immutable <see cref="WorkspaceCounterInfo"/> snapshot.</returns>
+    private static WorkspaceCounterInfo ToInfo(WorkspaceCounter entity) => new(
+        entity.Id,
+        entity.WorkspaceId,
+        entity.CounterName,
+        entity.ScopeMode,
+        entity.GameCategory,
+        entity.CurrentValue,
+        entity.UpdatedAtUtc);
 
     /// <summary>
     /// Gets or creates the per-counter semaphore serializing mutations for a specific counter key.

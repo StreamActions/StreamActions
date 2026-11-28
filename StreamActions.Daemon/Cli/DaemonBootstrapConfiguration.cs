@@ -71,7 +71,33 @@ internal static class DaemonBootstrapConfiguration
     }
 
     /// <summary>
-    /// Applies default path configuration and parsed CLI overrides to the host configuration builder.
+    /// Resolves host security configuration overrides from flat <c>STREAMACTIONS_*</c> environment variables.
+    /// </summary>
+    /// <param name="getEnvironmentVariable">Optional environment variable lookup delegate used for testing.</param>
+    /// <returns>A dictionary of <c>Bootstrap:Security:*</c> configuration overrides.</returns>
+    public static IReadOnlyDictionary<string, string?> GetSecurityEnvironmentConfiguration(
+        Func<string, string?>? getEnvironmentVariable = null)
+    {
+        Func<string, string?> lookup = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
+        Dictionary<string, string?> overrides = new(StringComparer.OrdinalIgnoreCase);
+
+        string? disableExternal = lookup("STREAMACTIONS_DISABLE_EXTERNAL_PLUGINS");
+        if (!string.IsNullOrWhiteSpace(disableExternal))
+        {
+            overrides["Bootstrap:Security:DisableExternalPlugins"] = disableExternal.Trim();
+        }
+
+        string? allowUnsigned = lookup("STREAMACTIONS_ALLOW_UNSIGNED_LOCAL_PLUGINS");
+        if (!string.IsNullOrWhiteSpace(allowUnsigned))
+        {
+            overrides["Bootstrap:Security:AllowUnsignedLocalPlugins"] = allowUnsigned.Trim();
+        }
+
+        return overrides;
+    }
+
+    /// <summary>
+    /// Applies default path configuration, flat security environment variables, and parsed CLI overrides to the host configuration builder.
     /// </summary>
     /// <param name="configurationBuilder">The configuration builder to update.</param>
     /// <param name="cliOptions">The parsed CLI options.</param>
@@ -91,6 +117,12 @@ internal static class DaemonBootstrapConfiguration
             });
         }
 
+        IReadOnlyDictionary<string, string?> securityEnv = GetSecurityEnvironmentConfiguration();
+        if (securityEnv.Count > 0)
+        {
+            _ = configurationBuilder.AddInMemoryCollection(securityEnv);
+        }
+
         if (cliOptions.ConfigurationOverrides.Count > 0)
         {
             _ = configurationBuilder.AddInMemoryCollection(cliOptions.ConfigurationOverrides);
@@ -101,8 +133,11 @@ internal static class DaemonBootstrapConfiguration
     /// Builds pre-database <see cref="BootstrapOptions"/> from FHS defaults, environment variables, CLI arguments, and optional <c>bootstrap.sentry.json</c>.
     /// </summary>
     /// <param name="cliOptions">The parsed CLI options.</param>
+    /// <param name="getEnvironmentVariable">Optional environment variable lookup delegate used for testing.</param>
     /// <returns>The resolved <see cref="BootstrapOptions"/>.</returns>
-    public static BootstrapOptions BuildPreDatabaseOptions(DaemonCliOptions cliOptions)
+    public static BootstrapOptions BuildPreDatabaseOptions(
+        DaemonCliOptions cliOptions,
+        Func<string, string?>? getEnvironmentVariable = null)
     {
         ArgumentNullException.ThrowIfNull(cliOptions);
 
@@ -115,6 +150,12 @@ internal static class DaemonBootstrapConfiguration
 
         _ = configBuilder.AddEnvironmentVariables();
         _ = configBuilder.AddEnvironmentVariables("STREAMACTIONS_");
+
+        IReadOnlyDictionary<string, string?> securityEnv = GetSecurityEnvironmentConfiguration(getEnvironmentVariable);
+        if (securityEnv.Count > 0)
+        {
+            _ = configBuilder.AddInMemoryCollection(securityEnv);
+        }
 
         if (cliOptions.ConfigurationOverrides.Count > 0)
         {

@@ -20,10 +20,8 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Services;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Platforms;
 using System.Collections.Concurrent;
 using Xunit;
 

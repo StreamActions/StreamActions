@@ -19,8 +19,9 @@
 using Microsoft.ClearScript;
 using Microsoft.ClearScript.V8;
 using Microsoft.Extensions.Logging;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Actions;
+using StreamActions.Core.Http;
+using StreamActions.Core.Messaging;
 using StreamActions.Core.Scripting;
 using StreamActions.Scripting.Proxies;
 using StreamActions.Twitch.Api.Common;

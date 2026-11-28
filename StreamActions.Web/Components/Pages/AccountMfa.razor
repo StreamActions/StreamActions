@@ -21,13 +21,14 @@
 @implements IDisposable
 @rendermode InteractiveServer
 
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Workspaces
 @using System.Security.Claims
 @using System.Text.Json.Serialization
 @using Microsoft.AspNetCore.Components
 @using Microsoft.Extensions.DependencyInjection
-@using StreamActions.Core.Abstractions
-@using StreamActions.Core.Models
-@using StreamActions.Core.Models.Entities
 @using StreamActions.Web.Components.Security
 
 @inject AuthenticationStateProvider AuthStateProvider
@@ -636,4 +637,3 @@
         public IReadOnlyList<string>? RecoveryCodes { get; init; }
     }
 }
-

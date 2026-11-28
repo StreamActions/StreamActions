@@ -22,10 +22,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using StreamActions.Core;
-using StreamActions.Core.Abstractions;
+using StreamActions.Core.Auth;
 using StreamActions.Core.Configuration;
-using StreamActions.Core.Models;
-using StreamActions.Core.Services;
+using StreamActions.Core.Plugins;
+using StreamActions.Core.Security;
 using StreamActions.Daemon.Cli;
 using StreamActions.Daemon.Platforms;
 using StreamActions.Daemon.Services;
@@ -34,9 +34,10 @@ using StreamActions.Database;
 using StreamActions.Database.Services;
 using StreamActions.Scripting;
 using StreamActions.Scripting.Runtime;
-using StreamActions.Twitch.UI;
+using StreamActions.Twitch.UI.Plugins;
 using StreamActions.Web;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 namespace StreamActions.Daemon;
 
@@ -88,14 +89,22 @@ public partial class Program
 
                 _ = services.AddStreamActionsCore(hostContext.Configuration);
                 _ = services.AddStreamActionsDatabase(hostContext.Configuration);
-                _ = services.AddStreamActionsWeb();
-                _ = services.AddStreamActionsTwitchUi();
+
+                Assembly[] pluginStartupAssemblies =
+                [
+                    typeof(CorePluginStartup).Assembly,
+                    typeof(TwitchPluginStartup).Assembly,
+                ];
+                Assembly[] webPluginAssemblies =
+                [
+                    typeof(TwitchPluginStartup).Assembly,
+                ];
+
+                _ = services.AddStreamActionsWeb(webPluginAssemblies);
+                _ = PluginStartupHost.DiscoverAndConfigure(services, pluginStartupAssemblies, bootstrap);
                 services.TryAddSingleton<ITwitchSessionLeaseProvider, TwitchUiSessionLeaseProvider>();
                 _ = services.AddStreamActionsScripting();
                 _ = services.AddHttpClient();
-
-                services.TryAddSingleton<TwitchPlatformOAuthProvider>();
-                services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformOAuthProvider, TwitchPlatformOAuthProvider>());
 
                 string keyRingDir = string.IsNullOrWhiteSpace(bootstrap.DataProtection.KeyRingDir)
                     ? Path.Combine(bootstrap.Paths.DataDir, "keys")
@@ -117,6 +126,7 @@ public partial class Program
                 services.TryAddSingleton<ConsoleBootstrapTokenService>();
                 services.TryAddSingleton<IBootstrapTokenService>(static sp => sp.GetRequiredService<ConsoleBootstrapTokenService>());
                 services.TryAddSingleton<DaemonCommandProcessor>();
+                _ = services.AddHostedService<PluginLifecycleHostedService>();
                 services.TryAddSingleton<GracefulShutdownLifecycleService>();
                 _ = services.AddHostedService(static sp => sp.GetRequiredService<GracefulShutdownLifecycleService>());
                 services.TryAddSingleton<SentryBootstrapSyncService>();
@@ -135,6 +145,7 @@ public partial class Program
             WebApplication app = builder.Build();
 
             await InitializeDatabaseAsync(app.Services).ConfigureAwait(false);
+            await ConfigureAndMigratePluginsAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 
             bool noWeb = cliOptions.NoWeb
                 || app.Configuration.GetValue<bool>("NoWeb")
@@ -226,6 +237,45 @@ public partial class Program
             {
                 await DatabaseMigrationService.ReleaseAdvisoryLockAsync(dbContext, bootstrap.Database.Provider).ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>
+    /// Invokes all registered <see cref="IPluginDbContextConfigurator"/> implementations to configure and migrate plugin schemas.
+    /// </summary>
+    /// <param name="services">The application service provider.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A task representing the asynchronous plugin database migration operation.</returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Plugin database configurators expect lowercase provider identifiers such as sqlite or postgres.")]
+    private static async Task ConfigureAndMigratePluginsAsync(
+        IServiceProvider services,
+        CancellationToken cancellationToken)
+    {
+        List<IPluginDbContextConfigurator> configurators =
+        [
+            .. services.GetServices<IPluginDbContextConfigurator>()
+                .OrderBy(static configurator => configurator.PluginId, StringComparer.OrdinalIgnoreCase),
+        ];
+
+        if (configurators.Count == 0)
+        {
+            return;
+        }
+
+        BootstrapOptions bootstrap = services.GetRequiredService<IOptions<BootstrapOptions>>().Value;
+        string databaseProvider = bootstrap.Database.Provider.ToString().ToLowerInvariant();
+        string connectionString = bootstrap.Database.Provider == DatabaseProvider.Sqlite
+            && string.IsNullOrWhiteSpace(bootstrap.Database.ConnectionString)
+            ? $"Data Source={Path.Combine(bootstrap.Paths.DataDir, "streamactions.db")}"
+            : bootstrap.Database.ConnectionString ?? string.Empty;
+
+        foreach (IPluginDbContextConfigurator configurator in configurators)
+        {
+            await configurator.ConfigureAndMigrateAsync(
+                databaseProvider,
+                connectionString,
+                services,
+                cancellationToken).ConfigureAwait(false);
         }
     }
 }

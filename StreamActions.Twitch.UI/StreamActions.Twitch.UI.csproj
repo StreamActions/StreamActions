@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="StreamActions.Daemon" />
     <InternalsVisibleTo Include="StreamActions.Twitch.UI.Tests" />
   </ItemGroup>
@@ -29,8 +33,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\StreamActions.Core\StreamActions.Core.csproj" />
+    <ProjectReference Include="..\StreamActions.Abstractions\StreamActions.Abstractions.csproj" />
     <ProjectReference Include="..\StreamActions.Twitch\StreamActions.Twitch.csproj" />
+    <ProjectReference Include="..\StreamActions.Web.Abstractions\StreamActions.Web.Abstractions.csproj" />
   </ItemGroup>
 
 </Project>

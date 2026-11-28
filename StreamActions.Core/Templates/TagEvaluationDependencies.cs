@@ -16,7 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
+using StreamActions.Core.Commands;
+using StreamActions.Core.Http;
 
 namespace StreamActions.Core.Templates;
 

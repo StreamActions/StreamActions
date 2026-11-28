@@ -17,10 +17,11 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Metadata;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Permissions;
+using StreamActions.Core.Platforms;
+using StreamActions.Core.Workspaces;
 using StreamActions.Database.Security;
 using System.Text;
 

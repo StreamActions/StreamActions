@@ -134,7 +134,7 @@ public sealed class TwitchActionBlockActionsTests
         public void Dispose() => this._lease.Dispose();
     }
 
-    private sealed class EmptyActionBlockStore : Core.Abstractions.IActionBlockStore
+    private sealed class EmptyActionBlockStore : Core.Actions.IActionBlockStore
     {
         public ValueTask<IReadOnlyList<WorkspaceActionBlockTask>> GetTasksAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<WorkspaceActionBlockTask>>([]);
         public ValueTask<WorkspaceActionBlockTask?> GetTaskByIdAsync(Guid workspaceId, Guid taskId, CancellationToken cancellationToken = default) => ValueTask.FromResult<WorkspaceActionBlockTask?>(null);
@@ -150,4 +150,3 @@ public sealed class TwitchActionBlockActionsTests
         public ValueTask<bool> DeleteProfileAsync(Guid workspaceId, Guid profileId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
     }
 }
-

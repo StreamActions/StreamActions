@@ -21,8 +21,8 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Services;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Events;
 using StreamActions.Core.Templates;
 using Xunit;
 

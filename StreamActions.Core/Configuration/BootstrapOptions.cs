@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Models;
 using System.Diagnostics.CodeAnalysis;
 
 namespace StreamActions.Core.Configuration;
@@ -204,7 +203,22 @@ public sealed class SecurityBootstrapOptions
     public bool DisableExternalPlugins { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether unsigned local external plugins are allowed to load.
+    /// </summary>
+    public bool AllowUnsignedLocalPlugins { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether ClearScript JavaScript execution is disabled at the host level.
     /// </summary>
     public bool DisableClearScript { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether unsigned local external plugins are effectively allowed after enforcing <see cref="DisableExternalPlugins"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When <see cref="DisableExternalPlugins"/> is <see langword="true"/>, external plugin loading is unconditionally disabled and this property always evaluates to <see langword="false"/>.
+    /// </para>
+    /// </remarks>
+    public bool EffectiveAllowUnsignedLocalPlugins => !this.DisableExternalPlugins && this.AllowUnsignedLocalPlugins;
 }

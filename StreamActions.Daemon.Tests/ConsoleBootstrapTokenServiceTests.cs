@@ -19,7 +19,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Abstractions;
+using StreamActions.Core.Auth;
 using StreamActions.Daemon.Services;
 using Xunit;
 

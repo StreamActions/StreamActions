@@ -19,8 +19,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Tests.Commands;
@@ -363,4 +363,3 @@ public sealed class ActionBlockTriggerDispatcherAndBindingTests
 
     #endregion
 }
-

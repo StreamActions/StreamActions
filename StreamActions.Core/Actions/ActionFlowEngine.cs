@@ -18,9 +18,9 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Messaging;
+using StreamActions.Core.Commands;
+using StreamActions.Core.Http;
+using StreamActions.Core.Messaging;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Templates;

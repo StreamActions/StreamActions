@@ -16,9 +16,9 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Workspaces;
 using StreamActions.Database.Security;
 using System.Collections.ObjectModel;
 using System.Text.Json;

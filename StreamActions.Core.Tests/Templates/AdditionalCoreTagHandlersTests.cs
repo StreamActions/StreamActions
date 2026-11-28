@@ -19,11 +19,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Messaging;
+using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Tests.Commands;
 using Xunit;

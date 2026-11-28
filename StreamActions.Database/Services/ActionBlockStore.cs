@@ -17,9 +17,8 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Permissions;
 using System.Text.Json;
 
@@ -131,7 +130,10 @@ public sealed class ActionBlockStore : IActionBlockStore
         IReadOnlyList<PermissionGroup> globalGroups = await this._permissionStore
             .GetGlobalGroupsForWorkspaceAsync(task.WorkspaceId, cancellationToken)
             .ConfigureAwait(false);
-        WorkspaceResourceQuotas quotas = WorkspaceResourceQuotas.ResolveEffective(globalGroups);
+        WorkspaceResourceQuotas quotas = WorkspaceResourceQuotas.ResolveEffective(globalGroups.Select(static g => new WorkspaceResourceQuotas(
+            g.MaxClearScriptTotalRamBytes,
+            g.MaxActionBlocksPerFlow,
+            g.MaxActionBlockFlowRuntimeSeconds)));
         int totalBlocks = ActionBlockJson.CountTotalBlocks(task.Blocks);
         if (totalBlocks > quotas.EffectiveMaxActionBlocksPerFlow)
         {
@@ -431,4 +433,3 @@ public sealed class ActionBlockStore : IActionBlockStore
                 group.FreeformExpression,
                 group.UseFreeform);
 }
-

@@ -16,8 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
 using StreamActions.Core.Permissions;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -669,7 +667,7 @@ public static class CoreActionBlockCatalogFactory
                 : null;
             CounterScopeMode scopeMode = gameCategory is null ? CounterScopeMode.Global : CounterScopeMode.PerGame;
 
-            Models.Entities.WorkspaceCounter updated = await counterStore
+            WorkspaceCounterInfo updated = await counterStore
                 .AdjustAsync(context.WorkspaceId, counterName, delta, scopeMode, gameCategory ?? string.Empty, cancellationToken)
                 .ConfigureAwait(false);
             return updated.CurrentValue.ToString(CultureInfo.InvariantCulture);

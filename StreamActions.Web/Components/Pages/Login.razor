@@ -18,13 +18,15 @@
 
 @page "/login"
 
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Workspaces
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.DataProtection
 @using Microsoft.AspNetCore.Http
 @using Microsoft.Extensions.DependencyInjection
-@using StreamActions.Core.Abstractions
-@using StreamActions.Core.Models
-@using StreamActions.Core.Models.Entities
 @using StreamActions.Web.Security
 @using System.Globalization
 

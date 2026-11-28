@@ -16,8 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Actions;
-using StreamActions.Core.Permissions;
+using StreamActions.Abstractions.Actions;
+using StreamActions.Abstractions.Permissions;
 using StreamActions.Twitch.Api.Channels;
 using StreamActions.Twitch.Api.Chat;
 using StreamActions.Twitch.Api.Clips;

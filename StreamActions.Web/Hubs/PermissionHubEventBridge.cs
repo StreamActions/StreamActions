@@ -18,7 +18,6 @@
 
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Permissions;
 
 namespace StreamActions.Web.Hubs;

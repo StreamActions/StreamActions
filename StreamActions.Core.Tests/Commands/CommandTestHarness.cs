@@ -21,16 +21,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Messaging;
-using StreamActions.Core.Models.Metadata;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Events;
+using StreamActions.Core.Localization;
 using StreamActions.Core.Permissions;
-using StreamActions.Core.Services;
+using StreamActions.Core.Platforms;
 using StreamActions.Core.Templates;
+using StreamActions.Core.Workspaces;
 using System.Globalization;
 using System.Text.Json;
 
@@ -656,10 +657,10 @@ internal static class CommandTestHarness
         /// <summary>
         /// Counters keyed by workspace, uppercase counter name, scope mode, and uppercase game category.
         /// </summary>
-        private readonly Dictionary<(Guid WorkspaceId, string Name, CounterScopeMode Scope, string Game), WorkspaceCounter> _counters = [];
+        private readonly Dictionary<(Guid WorkspaceId, string Name, CounterScopeMode Scope, string Game), WorkspaceCounterInfo> _counters = [];
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceCounter?> GetAsync(
+        public ValueTask<WorkspaceCounterInfo?> GetAsync(
             Guid workspaceId,
             string counterName,
             CounterScopeMode scopeMode = CounterScopeMode.Global,
@@ -671,11 +672,11 @@ internal static class CommandTestHarness
         }
 
         /// <inheritdoc/>
-        public ValueTask<IReadOnlyList<WorkspaceCounter>> GetAllAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IReadOnlyList<WorkspaceCounter>>([.. this._counters.Values.Where(c => c.WorkspaceId == workspaceId)]);
+        public ValueTask<IReadOnlyList<WorkspaceCounterInfo>> GetAllAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceCounterInfo>>([.. this._counters.Values.Where(c => c.WorkspaceId == workspaceId)]);
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceCounter> AdjustAsync(
+        public ValueTask<WorkspaceCounterInfo> AdjustAsync(
             Guid workspaceId,
             string counterName,
             long delta,
@@ -684,26 +685,29 @@ internal static class CommandTestHarness
             CancellationToken cancellationToken = default)
         {
             (Guid, string, CounterScopeMode, string) key = (workspaceId, counterName.ToUpperInvariant(), scopeMode, gameCategory.ToUpperInvariant());
-            if (!this._counters.TryGetValue(key, out WorkspaceCounter? counter))
+            if (!this._counters.TryGetValue(key, out WorkspaceCounterInfo? counter))
             {
-                counter = new WorkspaceCounter
-                {
-                    Id = Guid.NewGuid(),
-                    WorkspaceId = workspaceId,
-                    CounterName = counterName,
-                    ScopeMode = scopeMode,
-                    GameCategory = gameCategory,
-                };
-                this._counters[key] = counter;
+                counter = new WorkspaceCounterInfo(
+                    Guid.NewGuid(),
+                    workspaceId,
+                    counterName,
+                    scopeMode,
+                    gameCategory,
+                    0L,
+                    DateTimeOffset.UtcNow);
             }
 
-            counter.CurrentValue += delta;
-            counter.UpdatedAtUtc = DateTimeOffset.UtcNow;
-            return ValueTask.FromResult(counter);
+            WorkspaceCounterInfo updated = counter with
+            {
+                CurrentValue = counter.CurrentValue + delta,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+            this._counters[key] = updated;
+            return ValueTask.FromResult(updated);
         }
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceCounter> SetAsync(
+        public ValueTask<WorkspaceCounterInfo> SetAsync(
             Guid workspaceId,
             string counterName,
             long value,
@@ -712,22 +716,25 @@ internal static class CommandTestHarness
             CancellationToken cancellationToken = default)
         {
             (Guid, string, CounterScopeMode, string) key = (workspaceId, counterName.ToUpperInvariant(), scopeMode, gameCategory.ToUpperInvariant());
-            if (!this._counters.TryGetValue(key, out WorkspaceCounter? counter))
+            if (!this._counters.TryGetValue(key, out WorkspaceCounterInfo? counter))
             {
-                counter = new WorkspaceCounter
-                {
-                    Id = Guid.NewGuid(),
-                    WorkspaceId = workspaceId,
-                    CounterName = counterName,
-                    ScopeMode = scopeMode,
-                    GameCategory = gameCategory,
-                };
-                this._counters[key] = counter;
+                counter = new WorkspaceCounterInfo(
+                    Guid.NewGuid(),
+                    workspaceId,
+                    counterName,
+                    scopeMode,
+                    gameCategory,
+                    0L,
+                    DateTimeOffset.UtcNow);
             }
 
-            counter.CurrentValue = value;
-            counter.UpdatedAtUtc = DateTimeOffset.UtcNow;
-            return ValueTask.FromResult(counter);
+            WorkspaceCounterInfo updated = counter with
+            {
+                CurrentValue = value,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+            this._counters[key] = updated;
+            return ValueTask.FromResult(updated);
         }
 
         /// <inheritdoc/>
@@ -751,7 +758,7 @@ internal static class CommandTestHarness
         /// <summary>
         /// Viewer profiles keyed by <c>(WorkspaceId, PlatformId, PlatformUserId)</c>.
         /// </summary>
-        private readonly Dictionary<(Guid WorkspaceId, string PlatformId, string UserId), WorkspaceViewerProfile> _profiles = [];
+        private readonly Dictionary<(Guid WorkspaceId, string PlatformId, string UserId), ViewerLoyaltyProfile> _profiles = [];
 
         /// <summary>
         /// Seeds or overwrites a viewer's loyalty points balance.
@@ -762,8 +769,9 @@ internal static class CommandTestHarness
         /// <param name="points">The points balance.</param>
         public void SetPoints(Guid workspaceId, string platformId, string platformUserId, long points)
         {
-            WorkspaceViewerProfile profile = this.GetOrCreateInternal(workspaceId, platformId, platformUserId, platformUserId, platformUserId);
-            profile.Points = points;
+            (Guid, string, string) key = (workspaceId, platformId.ToUpperInvariant(), platformUserId);
+            ViewerLoyaltyProfile profile = this.GetOrCreateInternal(workspaceId, platformId, platformUserId, platformUserId, platformUserId);
+            this._profiles[key] = profile with { Points = points, UpdatedAtUtc = DateTimeOffset.UtcNow };
         }
 
         /// <summary>
@@ -774,16 +782,16 @@ internal static class CommandTestHarness
         /// <param name="platformUserId">The platform user identifier.</param>
         /// <returns>The current points balance (0 if no profile exists).</returns>
         public long GetPoints(Guid workspaceId, string platformId, string platformUserId) =>
-            this._profiles.TryGetValue((workspaceId, platformId.ToUpperInvariant(), platformUserId), out WorkspaceViewerProfile? profile)
+            this._profiles.TryGetValue((workspaceId, platformId.ToUpperInvariant(), platformUserId), out ViewerLoyaltyProfile? profile)
                 ? profile.Points
                 : 0L;
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceViewerProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
+        public ValueTask<ViewerLoyaltyProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(this._profiles.GetValueOrDefault((workspaceId, platformId.ToUpperInvariant(), platformUserId)));
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceViewerProfile?> GetProfileByLoginAsync(Guid workspaceId, string platformId, string login, CancellationToken cancellationToken = default)
+        public ValueTask<ViewerLoyaltyProfile?> GetProfileByLoginAsync(Guid workspaceId, string platformId, string login, CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
             ArgumentException.ThrowIfNullOrWhiteSpace(login);
@@ -791,7 +799,7 @@ internal static class CommandTestHarness
             string normalizedPlatform = platformId.Trim();
             string normalizedLogin = login.Trim();
 
-            WorkspaceViewerProfile? match = this._profiles.Values
+            ViewerLoyaltyProfile? match = this._profiles.Values
                 .Where(p => p.WorkspaceId == workspaceId
                     && string.Equals(p.PlatformId, normalizedPlatform, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(p.LastKnownLogin.Trim(), normalizedLogin, StringComparison.OrdinalIgnoreCase))
@@ -802,34 +810,45 @@ internal static class CommandTestHarness
         }
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceViewerProfile> GetOrCreateProfileAsync(Guid workspaceId, string platformId, string platformUserId, string login, string displayName, CancellationToken cancellationToken = default) =>
+        public ValueTask<ViewerLoyaltyProfile> GetOrCreateProfileAsync(Guid workspaceId, string platformId, string platformUserId, string login, string displayName, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(this.GetOrCreateInternal(workspaceId, platformId, platformUserId, login, displayName));
 
         /// <inheritdoc/>
-        public ValueTask<IReadOnlyList<WorkspaceViewerProfile>> GetTopByPointsAsync(Guid workspaceId, int count = 10, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IReadOnlyList<WorkspaceViewerProfile>>([.. this._profiles.Values
+        public ValueTask<IReadOnlyList<ViewerLoyaltyProfile>> GetTopByPointsAsync(Guid workspaceId, int count = 10, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<ViewerLoyaltyProfile>>([.. this._profiles.Values
                 .Where(p => p.WorkspaceId == workspaceId)
                 .OrderByDescending(static p => p.Points)
                 .Take(count)]);
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceViewerProfile> AdjustPointsAsync(Guid workspaceId, string platformId, string platformUserId, long delta, CancellationToken cancellationToken = default)
+        public ValueTask<ViewerLoyaltyProfile> AdjustPointsAsync(Guid workspaceId, string platformId, string platformUserId, long delta, CancellationToken cancellationToken = default)
         {
-            WorkspaceViewerProfile profile = this.GetOrCreateInternal(workspaceId, platformId, platformUserId, platformUserId, platformUserId);
-            profile.Points = Math.Max(0L, profile.Points + delta);
-            return ValueTask.FromResult(profile);
+            (Guid, string, string) key = (workspaceId, platformId.ToUpperInvariant(), platformUserId);
+            ViewerLoyaltyProfile profile = this.GetOrCreateInternal(workspaceId, platformId, platformUserId, platformUserId, platformUserId);
+            ViewerLoyaltyProfile updated = profile with
+            {
+                Points = Math.Max(0L, profile.Points + delta),
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+            this._profiles[key] = updated;
+            return ValueTask.FromResult(updated);
         }
 
         /// <inheritdoc/>
         public ValueTask<bool> TrySpendPointsAsync(Guid workspaceId, string platformId, string platformUserId, long cost, CancellationToken cancellationToken = default)
         {
-            WorkspaceViewerProfile profile = this.GetOrCreateInternal(workspaceId, platformId, platformUserId, platformUserId, platformUserId);
+            (Guid, string, string) key = (workspaceId, platformId.ToUpperInvariant(), platformUserId);
+            ViewerLoyaltyProfile profile = this.GetOrCreateInternal(workspaceId, platformId, platformUserId, platformUserId, platformUserId);
             if (profile.Points < cost)
             {
                 return ValueTask.FromResult(false);
             }
 
-            profile.Points -= cost;
+            this._profiles[key] = profile with
+            {
+                Points = profile.Points - cost,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
             return ValueTask.FromResult(true);
         }
 
@@ -845,21 +864,23 @@ internal static class CommandTestHarness
         /// <param name="platformUserId">Platform user identifier.</param>
         /// <param name="login">Login username.</param>
         /// <param name="displayName">Display name.</param>
-        /// <returns>The profile entity.</returns>
-        private WorkspaceViewerProfile GetOrCreateInternal(Guid workspaceId, string platformId, string platformUserId, string login, string displayName)
+        /// <returns>The profile snapshot.</returns>
+        private ViewerLoyaltyProfile GetOrCreateInternal(Guid workspaceId, string platformId, string platformUserId, string login, string displayName)
         {
             (Guid, string, string) key = (workspaceId, platformId.ToUpperInvariant(), platformUserId);
-            if (!this._profiles.TryGetValue(key, out WorkspaceViewerProfile? profile))
+            if (!this._profiles.TryGetValue(key, out ViewerLoyaltyProfile? profile))
             {
-                profile = new WorkspaceViewerProfile
-                {
-                    Id = Guid.NewGuid(),
-                    WorkspaceId = workspaceId,
-                    PlatformId = platformId,
-                    PlatformUserId = platformUserId,
-                    LastKnownLogin = login,
-                    LastKnownDisplayName = displayName,
-                };
+                profile = new ViewerLoyaltyProfile(
+                    Guid.NewGuid(),
+                    workspaceId,
+                    platformId,
+                    platformUserId,
+                    login,
+                    displayName,
+                    0L,
+                    0L,
+                    0L,
+                    DateTimeOffset.UtcNow);
                 this._profiles[key] = profile;
             }
 

@@ -20,13 +20,14 @@
 @attribute [Authorize(Policy = AuthClaims.RootOrGlobalAdminPolicy)]
 @rendermode InteractiveServer
 
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Workspaces
 @using System.Security.Claims
 @using System.Text.Json
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.DependencyInjection
-@using StreamActions.Core.Abstractions
-@using StreamActions.Core.Models
-@using StreamActions.Core.Models.Entities
 
 @inject IInstanceSettingsService InstanceSettingsService
 @inject IInstanceOAuthConfigService InstanceOAuthConfigService

@@ -18,9 +18,8 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Configuration;
-using StreamActions.Core.Models;
+using StreamActions.Core.Plugins;
 using StreamActions.Database;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;

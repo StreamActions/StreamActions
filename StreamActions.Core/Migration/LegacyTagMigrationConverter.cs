@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Models;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Templates;
 using System.Collections.ObjectModel;

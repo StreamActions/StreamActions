@@ -18,7 +18,8 @@
 
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Database.Interceptors;
 
 namespace StreamActions.Database.Tests;

@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
 using System.Security.Cryptography;
 
 namespace StreamActions.Core.Templates.Handlers;

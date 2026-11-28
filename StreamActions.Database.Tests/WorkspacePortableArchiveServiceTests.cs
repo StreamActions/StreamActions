@@ -19,8 +19,10 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Platforms;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Database.Services;
 using System.Text;
 using Xunit;

@@ -17,10 +17,8 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Metadata;
+using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Scripting;
 using System.Text.Json;
 

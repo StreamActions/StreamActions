@@ -19,15 +19,15 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Messaging;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Http;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Templates.Handlers;
+using StreamActions.Core.Workspaces;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -462,7 +462,15 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             rawArguments,
             actorIdentity,
             this._outboundDispatcher,
-            this._workspaceStore,
+            this._workspaceStore is null
+                ? null
+                : async (workspaceId, platformId, ct) =>
+                {
+                    WorkspacePlatform? platform = await this._workspaceStore
+                        .GetPlatformAsync(workspaceId, platformId, ct)
+                        .ConfigureAwait(false);
+                    return platform?.PlatformChannelId;
+                },
             this._localizer,
             this._timeProvider,
             this._serviceProvider);
@@ -939,7 +947,7 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
     }
 
     /// <summary>
-    /// Delivers rendered command output messages through <see cref="IOutboundChatDispatcher"/> according to <see cref="CustomCommand.DeliveryMode"/> and <see cref="Models.Metadata.CommandMetadata.TargetScope"/>.
+    /// Delivers rendered command output messages through <see cref="IOutboundChatDispatcher"/> according to <see cref="CustomCommand.DeliveryMode"/> and <see cref="CommandMetadata.TargetScope"/>.
     /// </summary>
     /// <param name="invocation">The inbound command invocation.</param>
     /// <param name="command">The executed custom command.</param>

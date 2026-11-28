@@ -16,8 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 

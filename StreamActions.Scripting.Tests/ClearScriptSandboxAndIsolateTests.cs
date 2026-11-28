@@ -17,6 +17,7 @@
  */
 
 using FluentAssertions;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Scripting;
 using StreamActions.Scripting.Runtime;
 using Xunit;
@@ -134,7 +135,7 @@ public sealed class ClearScriptSandboxAndIsolateTests
     {
         using ScriptingTestRig rig = new();
         Guid workspaceB = Guid.CreateVersion7();
-        rig.PermissionStore.SeedWorkspace(new Core.Models.Entities.Workspace
+        rig.PermissionStore.SeedWorkspace(new Core.Entities.Workspaces.Workspace
         {
             Id = workspaceB,
             OwnerUserId = rig.OwnerUserId,
@@ -219,4 +220,3 @@ public sealed class ClearScriptSandboxAndIsolateTests
 
     #endregion
 }
-

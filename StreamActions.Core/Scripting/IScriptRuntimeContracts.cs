@@ -16,43 +16,9 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
+using StreamActions.Abstractions.Messaging;
 
 namespace StreamActions.Core.Scripting;
-
-/// <summary>
-/// Tracks dynamic command permission keys across both custom commands and VFS ClearScript scripts, cleaning up unused permission grants automatically.
-/// </summary>
-public interface IWorkspaceCommandPermissionTracker
-{
-    /// <summary>
-    /// Synchronizes command permission registrations and seeds initial designation defaults for a workspace script's declared commands,
-    /// and cleans up any command permission keys no longer referenced anywhere in the workspace.
-    /// </summary>
-    /// <param name="workspaceId">The workspace identifier.</param>
-    /// <param name="previousTriggers">Normalized command triggers previously associated with the modified/deleted item.</param>
-    /// <param name="currentRegistrations">Current script command registrations (empty when deleting).</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>A <see cref="ValueTask"/> representing the synchronization operation.</returns>
-    ValueTask SyncScriptCommandPermissionsAsync(
-        Guid workspaceId,
-        IEnumerable<string> previousTriggers,
-        IEnumerable<ScriptCommandRegistration> currentRegistrations,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Removes workspace permission grants, user overrides, and unreferenced registry entries for any candidate command triggers
-    /// that now have zero references across custom commands and workspace scripts.
-    /// </summary>
-    /// <param name="workspaceId">The workspace identifier.</param>
-    /// <param name="candidateTriggers">Normalized command triggers to check for remaining references.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>The list of orphaned permission keys that were removed.</returns>
-    ValueTask<IReadOnlyList<string>> CleanupOrphanedCommandPermissionsAsync(
-        Guid workspaceId,
-        IEnumerable<string> candidateTriggers,
-        CancellationToken cancellationToken = default);
-}
 
 /// <summary>
 /// Bridges Action Block flows and event dispatchers in <c>StreamActions.Core</c> to the sandboxed ClearScript V8 runtime without introducing a direct ClearScript dependency in Core.

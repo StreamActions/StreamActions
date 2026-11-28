@@ -37,12 +37,14 @@ using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Services;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Events;
+using StreamActions.Core.Workspaces;
 using StreamActions.Daemon;
-using StreamActions.Daemon.Platforms;
+using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Web.Components.Layout;
 using StreamActions.Web.Components.Pages;
 using StreamActions.Web.Security;
@@ -915,4 +917,3 @@ public sealed partial class SessionRevocationTests
         }
     }
 }
-

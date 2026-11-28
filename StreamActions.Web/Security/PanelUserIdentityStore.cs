@@ -17,9 +17,8 @@
  */
 
 using Microsoft.AspNetCore.Identity;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Auth;
 
 namespace StreamActions.Web.Security;
 

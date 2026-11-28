@@ -16,7 +16,7 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
+using StreamActions.Abstractions.Storage;
 using StreamActions.Twitch.UI.Abstractions;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;

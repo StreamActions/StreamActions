@@ -17,7 +17,7 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Models;
+using StreamActions.Core.Configuration;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 

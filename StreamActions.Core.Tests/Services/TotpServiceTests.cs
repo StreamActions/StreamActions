@@ -18,7 +18,7 @@
 
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Services;
+using StreamActions.Core.Auth;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Services;

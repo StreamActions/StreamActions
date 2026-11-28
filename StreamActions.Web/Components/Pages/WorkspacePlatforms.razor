@@ -21,9 +21,12 @@
 @rendermode InteractiveServer
 @implements IDisposable
 
-@using StreamActions.Core.Abstractions
-@using StreamActions.Core.Models
-@using StreamActions.Core.Models.Entities
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Platforms
+@using StreamActions.Core.Workspaces
 @using StreamActions.Core.Permissions
 
 @inject IWorkspaceSessionContext WorkspaceSession
@@ -799,7 +802,7 @@ else
     }
 
     /// <summary>
-    /// Toggles <see cref="StreamActions.Core.Models.Metadata.PlatformMetadata.UseBroadcasterAsBot"/> for an attached platform.
+    /// Toggles <see cref="StreamActions.Core.Platforms.PlatformMetadata.UseBroadcasterAsBot"/> for an attached platform.
     /// </summary>
     /// <param name="attachment">The platform attachment.</param>
     /// <param name="args">The checkbox change event arguments.</param>

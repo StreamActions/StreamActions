@@ -19,8 +19,7 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Auth;
 using StreamActions.Database.Security;
 using StreamActions.Database.Services;
 using Xunit;

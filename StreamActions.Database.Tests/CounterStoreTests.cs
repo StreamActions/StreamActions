@@ -22,11 +22,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Counters;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Services;
+using StreamActions.Core.Events;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -49,9 +45,9 @@ public sealed class CounterStoreTests
         _ = await store.SetAsync(workspaceId, "  Deaths ", 10, CounterScopeMode.Global, "Ignored Category", ct);
         _ = await store.SetAsync(workspaceId, "DEATHS", 4, CounterScopeMode.PerGame, "  Elden Ring ", ct);
 
-        WorkspaceCounter? global = await store.GetAsync(workspaceId, "deaths", CounterScopeMode.Global, "Anything", ct);
-        WorkspaceCounter? perGame = await store.GetAsync(workspaceId, "  deaths ", CounterScopeMode.PerGame, "Elden Ring", ct);
-        WorkspaceCounter? otherGame = await store.GetAsync(workspaceId, "deaths", CounterScopeMode.PerGame, "elden ring", ct);
+        WorkspaceCounterInfo? global = await store.GetAsync(workspaceId, "deaths", CounterScopeMode.Global, "Anything", ct);
+        WorkspaceCounterInfo? perGame = await store.GetAsync(workspaceId, "  deaths ", CounterScopeMode.PerGame, "Elden Ring", ct);
+        WorkspaceCounterInfo? otherGame = await store.GetAsync(workspaceId, "deaths", CounterScopeMode.PerGame, "elden ring", ct);
 
         _ = global.Should().NotBeNull();
         _ = global!.CounterName.Should().Be("deaths");
@@ -76,7 +72,7 @@ public sealed class CounterStoreTests
         using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
         CounterStore store = new(factory, TimeProvider.System, eventBus);
 
-        WorkspaceCounter? missing = await store.GetAsync(workspaceId, "missing", CounterScopeMode.Global, string.Empty, ct);
+        WorkspaceCounterInfo? missing = await store.GetAsync(workspaceId, "missing", CounterScopeMode.Global, string.Empty, ct);
         _ = missing.Should().BeNull();
     }
     #endregion
@@ -99,7 +95,7 @@ public sealed class CounterStoreTests
         _ = await store.SetAsync(workspaceA, "deaths", 5, CounterScopeMode.Global, string.Empty, ct);
         _ = await store.SetAsync(workspaceB, "other", 99, CounterScopeMode.Global, string.Empty, ct);
 
-        IReadOnlyList<WorkspaceCounter> allA = await store.GetAllAsync(workspaceA, ct);
+        IReadOnlyList<WorkspaceCounterInfo> allA = await store.GetAllAsync(workspaceA, ct);
         _ = allA.Should().HaveCount(4);
         _ = allA.Select(static c => (c.CounterName, c.ScopeMode, c.GameCategory, c.CurrentValue))
             .Should().Equal(
@@ -136,11 +132,11 @@ public sealed class CounterStoreTests
             return ValueTask.CompletedTask;
         });
 
-        WorkspaceCounter created = await store.AdjustAsync(workspaceId, "  Deaths ", 5, CounterScopeMode.Global, string.Empty, ct);
+        WorkspaceCounterInfo created = await store.AdjustAsync(workspaceId, "  Deaths ", 5, CounterScopeMode.Global, string.Empty, ct);
         timeProvider.Advance(TimeSpan.FromMinutes(5));
-        WorkspaceCounter incremented = await store.AdjustAsync(workspaceId, "deaths", 3, CounterScopeMode.Global, string.Empty, ct);
+        WorkspaceCounterInfo incremented = await store.AdjustAsync(workspaceId, "deaths", 3, CounterScopeMode.Global, string.Empty, ct);
         timeProvider.Advance(TimeSpan.FromMinutes(5));
-        WorkspaceCounter decremented = await store.AdjustAsync(workspaceId, "deaths", -2, CounterScopeMode.Global, string.Empty, ct);
+        WorkspaceCounterInfo decremented = await store.AdjustAsync(workspaceId, "deaths", -2, CounterScopeMode.Global, string.Empty, ct);
 
         await threeEventsTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
 
@@ -168,12 +164,12 @@ public sealed class CounterStoreTests
         CounterStore store = new(factory, TimeProvider.System, eventBus);
 
         const int concurrentCalls = 25;
-        IEnumerable<Task<WorkspaceCounter>> tasks = Enumerable.Range(0, concurrentCalls)
+        IEnumerable<Task<WorkspaceCounterInfo>> tasks = Enumerable.Range(0, concurrentCalls)
             .Select(_ => store.AdjustAsync(workspaceId, "Deaths", 1L, CounterScopeMode.Global, string.Empty, ct).AsTask());
 
         _ = await Task.WhenAll(tasks);
 
-        WorkspaceCounter? final = await store.GetAsync(workspaceId, "deaths", CounterScopeMode.Global, string.Empty, ct);
+        WorkspaceCounterInfo? final = await store.GetAsync(workspaceId, "deaths", CounterScopeMode.Global, string.Empty, ct);
         _ = final.Should().NotBeNull();
         _ = final!.CurrentValue.Should().Be(concurrentCalls);
     }
@@ -205,9 +201,9 @@ public sealed class CounterStoreTests
             return ValueTask.CompletedTask;
         });
 
-        WorkspaceCounter first = await store.SetAsync(workspaceId, "Wins", 10, CounterScopeMode.PerGame, " Halo ", ct);
+        WorkspaceCounterInfo first = await store.SetAsync(workspaceId, "Wins", 10, CounterScopeMode.PerGame, " Halo ", ct);
         timeProvider.Advance(TimeSpan.FromHours(1));
-        WorkspaceCounter second = await store.SetAsync(workspaceId, "wins", 42, CounterScopeMode.PerGame, "Halo", ct);
+        WorkspaceCounterInfo second = await store.SetAsync(workspaceId, "wins", 42, CounterScopeMode.PerGame, "Halo", ct);
 
         await twoEventsTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
 

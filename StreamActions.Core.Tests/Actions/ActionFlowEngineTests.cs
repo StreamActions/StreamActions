@@ -21,13 +21,12 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Messaging;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Events;
 using StreamActions.Core.Permissions;
-using StreamActions.Core.Services;
+using StreamActions.Core.Platforms;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Tests.Commands;
 using System.Collections.Concurrent;
@@ -484,4 +483,3 @@ internal sealed class ActionBlockTestRig : IDisposable
             ValueTask.FromResult(this._profiles.TryGetValue(profileId, out WorkspaceActionBlockProfile? p) && p.WorkspaceId == workspaceId && this._profiles.TryRemove(profileId, out _));
     }
 }
-

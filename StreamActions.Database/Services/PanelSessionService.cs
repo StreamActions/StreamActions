@@ -18,9 +18,8 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Auth;
 
 namespace StreamActions.Database.Services;
 
@@ -428,4 +427,3 @@ public sealed class PanelSessionService : IPanelSessionService
     /// <param name="PanelUserId">The owning panel user identifier.</param>
     private sealed record CachedSessionValidation(bool IsActive, Guid PanelUserId);
 }
-

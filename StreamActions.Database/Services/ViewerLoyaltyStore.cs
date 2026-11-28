@@ -17,8 +17,8 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Abstractions.Commands;
+using StreamActions.Core.Entities.Features;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 
@@ -61,7 +61,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
     }
 
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceViewerProfile?> GetProfileAsync(
+    public async ValueTask<ViewerLoyaltyProfile?> GetProfileAsync(
         Guid workspaceId,
         string platformId,
         string platformUserId,
@@ -72,13 +72,15 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            return await db.WorkspaceViewerProfiles
+            WorkspaceViewerProfile? entity = await db.WorkspaceViewerProfiles
                 .FirstOrDefaultAsync(
                     x => (x.WorkspaceId == workspaceId)
                         && (x.PlatformId == normalizedPlatformId)
                         && (x.PlatformUserId == normalizedUserId),
                     cancellationToken)
                 .ConfigureAwait(false);
+
+            return entity is null ? null : ToProfile(entity);
         }
     }
 
@@ -86,7 +88,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
     [SuppressMessage("Globalization", "CA1304:Specify CultureInfo", Justification = "EF Core translates string.ToLower() to SQL LOWER() across SQLite, PostgreSQL, MySQL, and SQL Server.")]
     [SuppressMessage("Globalization", "CA1311:Specify a culture or use an invariant version", Justification = "EF Core translates string.ToLower() to SQL LOWER() across SQLite, PostgreSQL, MySQL, and SQL Server.")]
     [SuppressMessage("Performance", "CA1862:Use the 'StringComparison' method overloads to perform case-insensitive string comparisons", Justification = "EF Core cannot translate StringComparison overloads to SQL on all supported providers.")]
-    public async ValueTask<WorkspaceViewerProfile?> GetProfileByLoginAsync(
+    public async ValueTask<ViewerLoyaltyProfile?> GetProfileByLoginAsync(
         Guid workspaceId,
         string platformId,
         string login,
@@ -104,14 +106,16 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            return matches
+            WorkspaceViewerProfile? entity = matches
                 .OrderByDescending(static x => x.UpdatedAtUtc)
                 .FirstOrDefault();
+
+            return entity is null ? null : ToProfile(entity);
         }
     }
 
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceViewerProfile> GetOrCreateProfileAsync(
+    public async ValueTask<ViewerLoyaltyProfile> GetOrCreateProfileAsync(
         Guid workspaceId,
         string platformId,
         string platformUserId,
@@ -162,7 +166,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
 
                     _ = db.WorkspaceViewerProfiles.Add(created);
                     _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    return created;
+                    return ToProfile(created);
                 }
 
                 existing.LastKnownLogin = normalizedLogin;
@@ -170,7 +174,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
                 existing.UpdatedAtUtc = now;
 
                 _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                return existing;
+                return ToProfile(existing);
             }
         }
         finally
@@ -180,7 +184,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IReadOnlyList<WorkspaceViewerProfile>> GetTopByPointsAsync(
+    public async ValueTask<IReadOnlyList<ViewerLoyaltyProfile>> GetTopByPointsAsync(
         Guid workspaceId,
         int count = 10,
         CancellationToken cancellationToken = default)
@@ -207,13 +211,14 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
                     .ThenBy(static x => x.UpdatedAtUtc)
                     .ThenBy(static x => x.PlatformId, StringComparer.Ordinal)
                     .ThenBy(static x => x.PlatformUserId, StringComparer.Ordinal)
-                    .Take(count),
+                    .Take(count)
+                    .Select(ToProfile),
             ];
         }
     }
 
     /// <inheritdoc/>
-    public async ValueTask<WorkspaceViewerProfile> AdjustPointsAsync(
+    public async ValueTask<ViewerLoyaltyProfile> AdjustPointsAsync(
         Guid workspaceId,
         string platformId,
         string platformUserId,
@@ -258,14 +263,14 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
 
                     _ = db.WorkspaceViewerProfiles.Add(created);
                     _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    return created;
+                    return ToProfile(created);
                 }
 
                 existing.Points += delta;
                 existing.UpdatedAtUtc = now;
 
                 _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                return existing;
+                return ToProfile(existing);
             }
         }
         finally
@@ -393,6 +398,23 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore
 
         return (platformId.Trim().ToLowerInvariant(), platformUserId.Trim().ToLowerInvariant());
     }
+
+    /// <summary>
+    /// Maps a persisted <see cref="WorkspaceViewerProfile"/> entity to an immutable <see cref="ViewerLoyaltyProfile"/> snapshot.
+    /// </summary>
+    /// <param name="entity">The persisted entity.</param>
+    /// <returns>The immutable <see cref="ViewerLoyaltyProfile"/> snapshot.</returns>
+    private static ViewerLoyaltyProfile ToProfile(WorkspaceViewerProfile entity) => new(
+        entity.Id,
+        entity.WorkspaceId,
+        entity.PlatformId,
+        entity.PlatformUserId,
+        entity.LastKnownLogin,
+        entity.LastKnownDisplayName,
+        entity.Points,
+        entity.WatchTimeSeconds,
+        entity.ChatXp,
+        entity.UpdatedAtUtc);
 
     /// <summary>
     /// Gets or creates the per-viewer semaphore serializing concurrent mutations for a specific viewer key.

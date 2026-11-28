@@ -18,7 +18,7 @@
 
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Auth;
 using StreamActions.Database.Services;
 using Xunit;
 

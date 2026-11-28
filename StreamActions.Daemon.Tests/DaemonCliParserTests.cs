@@ -36,6 +36,9 @@ public sealed class DaemonCliParserTests
             "--no-web",
             "--mode=source",
             "--shard-id=3",
+            "--total-shards=8",
+            "--disable-external-plugins",
+            "--allow-unsigned-local-plugins",
             "--config-dir=/tmp/cfg",
             "--data-dir=/tmp/data",
             "--log-dir=/tmp/logs",
@@ -53,6 +56,9 @@ public sealed class DaemonCliParserTests
         _ = parsed.RemainingArgs.Should().BeEmpty();
         _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Node:Mode", "Source"));
         _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Node:ShardId", "3"));
+        _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Node:TotalShards", "8"));
+        _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Security:DisableExternalPlugins", "true"));
+        _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Security:AllowUnsignedLocalPlugins", "true"));
         _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Paths:ConfigDir", "/tmp/cfg"));
         _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Paths:DataDir", "/tmp/data"));
         _ = parsed.ConfigurationOverrides.Should().Contain(new KeyValuePair<string, string?>("Bootstrap:Paths:LogDir", "/tmp/logs"));
@@ -126,6 +132,44 @@ public sealed class DaemonCliParserTests
 
         _ = config["Bootstrap:Paths:ConfigDir"].Should().Be("/etc/streamactions");
         _ = config["Bootstrap:Paths:DataDir"].Should().Be("/custom/data");
+    }
+
+    [Fact]
+    [Trait("Member", "BuildPreDatabaseOptions")]
+    public void BuildPreDatabaseOptions_WhenDisableExternalPluginsSetViaCliOrEnv_OverridesAllowUnsignedLocalPlugins()
+    {
+        DaemonCliOptions cliBoth = DaemonCliParser.Parse(["--disable-external-plugins", "--allow-unsigned-local-plugins"]);
+        BootstrapOptions cliBootstrap = DaemonBootstrapConfiguration.BuildPreDatabaseOptions(cliBoth);
+
+        _ = cliBootstrap.Security.DisableExternalPlugins.Should().BeTrue();
+        _ = cliBootstrap.Security.AllowUnsignedLocalPlugins.Should().BeTrue();
+        _ = cliBootstrap.Security.EffectiveAllowUnsignedLocalPlugins.Should().BeFalse();
+
+        DaemonCliOptions emptyCli = DaemonCliParser.Parse([]);
+        BootstrapOptions envBoth = DaemonBootstrapConfiguration.BuildPreDatabaseOptions(
+            emptyCli,
+            name => name switch
+            {
+                "STREAMACTIONS_DISABLE_EXTERNAL_PLUGINS" => "true",
+                "STREAMACTIONS_ALLOW_UNSIGNED_LOCAL_PLUGINS" => "true",
+                _ => null,
+            });
+
+        _ = envBoth.Security.DisableExternalPlugins.Should().BeTrue();
+        _ = envBoth.Security.AllowUnsignedLocalPlugins.Should().BeTrue();
+        _ = envBoth.Security.EffectiveAllowUnsignedLocalPlugins.Should().BeFalse();
+
+        BootstrapOptions envAllowUnsignedOnly = DaemonBootstrapConfiguration.BuildPreDatabaseOptions(
+            emptyCli,
+            name => name switch
+            {
+                "STREAMACTIONS_ALLOW_UNSIGNED_LOCAL_PLUGINS" => "true",
+                _ => null,
+            });
+
+        _ = envAllowUnsignedOnly.Security.DisableExternalPlugins.Should().BeFalse();
+        _ = envAllowUnsignedOnly.Security.AllowUnsignedLocalPlugins.Should().BeTrue();
+        _ = envAllowUnsignedOnly.Security.EffectiveAllowUnsignedLocalPlugins.Should().BeTrue();
     }
     #endregion
 }

@@ -22,12 +22,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Core;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Metadata;
-using StreamActions.Core.Services;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Events;
 using StreamActions.Database.Services;
 using Xunit;
 

@@ -16,9 +16,9 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Abstractions.Templates;
 using StreamActions.Common.Exceptions;
 using StreamActions.Common.Net;
-using StreamActions.Core.Templates;
 using StreamActions.Twitch.Api.Channels;
 using StreamActions.Twitch.Api.Common;
 using StreamActions.Twitch.Api.Streams;

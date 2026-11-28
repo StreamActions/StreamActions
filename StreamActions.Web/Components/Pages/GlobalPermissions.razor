@@ -21,10 +21,12 @@
 @rendermode InteractiveServer
 @implements IDisposable
 
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Permissions
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Workspaces
 @using Microsoft.Extensions.DependencyInjection
-@using StreamActions.Core.Abstractions
-@using StreamActions.Core.Models
-@using StreamActions.Core.Models.Entities
 @using StreamActions.Core.Permissions
 
 @inject IPermissionStore PermissionStore

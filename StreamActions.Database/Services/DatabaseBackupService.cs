@@ -20,10 +20,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Configuration;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Workspaces;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 

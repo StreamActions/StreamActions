@@ -18,9 +18,11 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using StreamActions.Core.Abstractions;
+using StreamActions.Core.Auth;
 using StreamActions.Core.Configuration;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Plugins;
+using StreamActions.Core.Workspaces;
 using StreamActions.Database;
 using System.Globalization;
 

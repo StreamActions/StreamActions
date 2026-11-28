@@ -17,9 +17,8 @@
  */
 
 using Microsoft.Extensions.DependencyInjection;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Templates;
 using System.Diagnostics.CodeAnalysis;

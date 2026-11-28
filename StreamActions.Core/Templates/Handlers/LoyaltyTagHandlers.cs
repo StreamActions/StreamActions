@@ -16,8 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Commands;
+using StreamActions.Core.Entities.Features;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -72,20 +72,20 @@ internal static class LoyaltyTagHelper
     }
 
     /// <summary>
-    /// Resolves a target user's <see cref="WorkspaceViewerProfile"/> by login handle first, then by platform user identifier.
+    /// Resolves a target user's <see cref="ViewerLoyaltyProfile"/> by login handle first, then by platform user identifier.
     /// </summary>
     /// <param name="context">The runtime evaluation context.</param>
     /// <param name="store">The viewer loyalty store.</param>
     /// <param name="cleanedUser">The cleaned login handle or platform user identifier.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>The matching <see cref="WorkspaceViewerProfile"/>, or <see langword="null"/> if none exists.</returns>
-    internal static async ValueTask<WorkspaceViewerProfile?> FindProfileAsync(
+    /// <returns>The matching <see cref="ViewerLoyaltyProfile"/>, or <see langword="null"/> if none exists.</returns>
+    internal static async ValueTask<ViewerLoyaltyProfile?> FindProfileAsync(
         ITagEvaluationContext context,
         IViewerLoyaltyStore store,
         string cleanedUser,
         CancellationToken cancellationToken)
     {
-        WorkspaceViewerProfile? byLogin = await store.GetProfileByLoginAsync(
+        ViewerLoyaltyProfile? byLogin = await store.GetProfileByLoginAsync(
             context.WorkspaceId,
             context.PlatformId,
             cleanedUser,
@@ -95,7 +95,7 @@ internal static class LoyaltyTagHelper
             return byLogin;
         }
 
-        WorkspaceViewerProfile? byId = await store.GetProfileAsync(
+        ViewerLoyaltyProfile? byId = await store.GetProfileAsync(
             context.WorkspaceId,
             context.PlatformId,
             cleanedUser,
@@ -127,7 +127,7 @@ internal static class LoyaltyTagHelper
         string cleanedUser,
         CancellationToken cancellationToken)
     {
-        WorkspaceViewerProfile? existing = await FindProfileAsync(context, store, cleanedUser, cancellationToken).ConfigureAwait(false);
+        ViewerLoyaltyProfile? existing = await FindProfileAsync(context, store, cleanedUser, cancellationToken).ConfigureAwait(false);
         return existing is not null && !string.IsNullOrWhiteSpace(existing.PlatformUserId)
             ? existing.PlatformUserId
             : MatchesSender(context.Message.Sender, cleanedUser) && !string.IsNullOrWhiteSpace(context.Message.Sender.PlatformUserId)
@@ -439,7 +439,7 @@ public sealed class PointsTagHandler : ICommandTagHandler
             return TagResult.Incomplete;
         }
 
-        WorkspaceViewerProfile? profile;
+        ViewerLoyaltyProfile? profile;
         if (unevaluatedArgs.Count >= 1)
         {
             string? target = await LoyaltyTagHelper.EvaluateCleanedUserAsync(context, unevaluatedArgs[0], cancellationToken).ConfigureAwait(false);

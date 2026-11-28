@@ -17,10 +17,8 @@
  */
 
 using Microsoft.Extensions.Localization;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Messaging;
+using StreamActions.Core.Commands;
+using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Templates;
 using System.Globalization;
 
@@ -121,7 +119,7 @@ internal static class TemplateTestHarness
         /// <summary>
         /// Stored counters keyed by workspace, counter name, scope mode, and game category.
         /// </summary>
-        private readonly Dictionary<(Guid WorkspaceId, string Name, CounterScopeMode Scope, string Game), WorkspaceCounter> _counters = [];
+        private readonly Dictionary<(Guid WorkspaceId, string Name, CounterScopeMode Scope, string Game), WorkspaceCounterInfo> _counters = [];
 
         /// <summary>
         /// Gets the total number of mutating calls (<see cref="AdjustAsync"/>, <see cref="SetAsync"/>, <see cref="DeleteAsync"/>).
@@ -129,7 +127,7 @@ internal static class TemplateTestHarness
         internal int MutationCount { get; private set; }
 
         /// <inheritdoc />
-        public ValueTask<WorkspaceCounter?> GetAsync(
+        public ValueTask<WorkspaceCounterInfo?> GetAsync(
             Guid workspaceId,
             string counterName,
             CounterScopeMode scopeMode = CounterScopeMode.Global,
@@ -137,19 +135,19 @@ internal static class TemplateTestHarness
             CancellationToken cancellationToken = default)
         {
             (Guid, string, CounterScopeMode, string) key = (workspaceId, counterName.ToUpperInvariant(), scopeMode, gameCategory.ToUpperInvariant());
-            _ = this._counters.TryGetValue(key, out WorkspaceCounter? counter);
+            _ = this._counters.TryGetValue(key, out WorkspaceCounterInfo? counter);
             return ValueTask.FromResult(counter);
         }
 
         /// <inheritdoc />
-        public ValueTask<IReadOnlyList<WorkspaceCounter>> GetAllAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        public ValueTask<IReadOnlyList<WorkspaceCounterInfo>> GetAllAsync(Guid workspaceId, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<WorkspaceCounter> result = [.. this._counters.Values.Where(c => c.WorkspaceId == workspaceId)];
+            IReadOnlyList<WorkspaceCounterInfo> result = [.. this._counters.Values.Where(c => c.WorkspaceId == workspaceId)];
             return ValueTask.FromResult(result);
         }
 
         /// <inheritdoc />
-        public ValueTask<WorkspaceCounter> AdjustAsync(
+        public ValueTask<WorkspaceCounterInfo> AdjustAsync(
             Guid workspaceId,
             string counterName,
             long delta,
@@ -159,28 +157,29 @@ internal static class TemplateTestHarness
         {
             this.MutationCount++;
             (Guid, string, CounterScopeMode, string) key = (workspaceId, counterName.ToUpperInvariant(), scopeMode, gameCategory.ToUpperInvariant());
-            if (!this._counters.TryGetValue(key, out WorkspaceCounter? counter))
+            if (!this._counters.TryGetValue(key, out WorkspaceCounterInfo? counter))
             {
-                counter = new WorkspaceCounter
-                {
-                    Id = Guid.NewGuid(),
-                    WorkspaceId = workspaceId,
-                    CounterName = counterName,
-                    ScopeMode = scopeMode,
-                    GameCategory = gameCategory,
-                    CurrentValue = 0,
-                    UpdatedAtUtc = DateTimeOffset.UtcNow,
-                };
-                this._counters[key] = counter;
+                counter = new WorkspaceCounterInfo(
+                    Guid.NewGuid(),
+                    workspaceId,
+                    counterName,
+                    scopeMode,
+                    gameCategory,
+                    0L,
+                    DateTimeOffset.UtcNow);
             }
 
-            counter.CurrentValue += delta;
-            counter.UpdatedAtUtc = DateTimeOffset.UtcNow;
-            return ValueTask.FromResult(counter);
+            WorkspaceCounterInfo updated = counter with
+            {
+                CurrentValue = counter.CurrentValue + delta,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+            this._counters[key] = updated;
+            return ValueTask.FromResult(updated);
         }
 
         /// <inheritdoc />
-        public ValueTask<WorkspaceCounter> SetAsync(
+        public ValueTask<WorkspaceCounterInfo> SetAsync(
             Guid workspaceId,
             string counterName,
             long value,
@@ -190,22 +189,25 @@ internal static class TemplateTestHarness
         {
             this.MutationCount++;
             (Guid, string, CounterScopeMode, string) key = (workspaceId, counterName.ToUpperInvariant(), scopeMode, gameCategory.ToUpperInvariant());
-            if (!this._counters.TryGetValue(key, out WorkspaceCounter? counter))
+            if (!this._counters.TryGetValue(key, out WorkspaceCounterInfo? counter))
             {
-                counter = new WorkspaceCounter
-                {
-                    Id = Guid.NewGuid(),
-                    WorkspaceId = workspaceId,
-                    CounterName = counterName,
-                    ScopeMode = scopeMode,
-                    GameCategory = gameCategory,
-                };
-                this._counters[key] = counter;
+                counter = new WorkspaceCounterInfo(
+                    Guid.NewGuid(),
+                    workspaceId,
+                    counterName,
+                    scopeMode,
+                    gameCategory,
+                    0L,
+                    DateTimeOffset.UtcNow);
             }
 
-            counter.CurrentValue = value;
-            counter.UpdatedAtUtc = DateTimeOffset.UtcNow;
-            return ValueTask.FromResult(counter);
+            WorkspaceCounterInfo updated = counter with
+            {
+                CurrentValue = value,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+            this._counters[key] = updated;
+            return ValueTask.FromResult(updated);
         }
 
         /// <inheritdoc />

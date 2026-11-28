@@ -23,8 +23,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
+using StreamActions.Core.Localization;
 using StreamActions.Core.Permissions;
-using StreamActions.Core.Services;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Commands;

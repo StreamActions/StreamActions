@@ -18,8 +18,7 @@
 
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Messaging;
+using StreamActions.Core.Http;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Templates.Handlers;
 using System.Globalization;

@@ -22,8 +22,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -44,8 +42,8 @@ public sealed class ViewerLoyaltyStoreTests
 
         _ = await store.GetOrCreateProfileAsync(workspaceA, "  TWITCH ", " User123 ", "viewer_login", "Viewer Display", ct);
 
-        WorkspaceViewerProfile? found = await store.GetProfileAsync(workspaceA, "twitch", "user123", ct);
-        WorkspaceViewerProfile? otherWorkspace = await store.GetProfileAsync(workspaceB, "twitch", "user123", ct);
+        ViewerLoyaltyProfile? found = await store.GetProfileAsync(workspaceA, "twitch", "user123", ct);
+        ViewerLoyaltyProfile? otherWorkspace = await store.GetProfileAsync(workspaceB, "twitch", "user123", ct);
 
         _ = found.Should().NotBeNull();
         _ = found!.PlatformId.Should().Be("twitch");
@@ -68,9 +66,9 @@ public sealed class ViewerLoyaltyStoreTests
         _ = await store.GetOrCreateProfileAsync(workspaceA, "TWITCH", "uid-99", "Viewer_Login", "Viewer Display", ct);
         _ = await store.AdjustPointsAsync(workspaceA, "twitch", "uid-99", 420, ct);
 
-        WorkspaceViewerProfile? found = await store.GetProfileByLoginAsync(workspaceA, "  Twitch ", "  viewer_LOGIN ", ct);
-        WorkspaceViewerProfile? missingLogin = await store.GetProfileByLoginAsync(workspaceA, "twitch", "unknown_user", ct);
-        WorkspaceViewerProfile? otherWorkspace = await store.GetProfileByLoginAsync(workspaceB, "twitch", "viewer_login", ct);
+        ViewerLoyaltyProfile? found = await store.GetProfileByLoginAsync(workspaceA, "  Twitch ", "  viewer_LOGIN ", ct);
+        ViewerLoyaltyProfile? missingLogin = await store.GetProfileByLoginAsync(workspaceA, "twitch", "unknown_user", ct);
+        ViewerLoyaltyProfile? otherWorkspace = await store.GetProfileByLoginAsync(workspaceB, "twitch", "viewer_login", ct);
 
         _ = found.Should().NotBeNull();
         _ = found!.PlatformUserId.Should().Be("uid-99");
@@ -109,7 +107,7 @@ public sealed class ViewerLoyaltyStoreTests
         FakeTimeProvider timeProvider = new(t0);
         ViewerLoyaltyStore store = new(factory, timeProvider);
 
-        WorkspaceViewerProfile created = await store.GetOrCreateProfileAsync(
+        ViewerLoyaltyProfile created = await store.GetOrCreateProfileAsync(
             workspaceId,
             "TWITCH",
             "User42",
@@ -124,7 +122,7 @@ public sealed class ViewerLoyaltyStoreTests
         await store.AddWatchTimeAndXpAsync(workspaceId, "twitch", "user42", 180, 40, ct);
 
         timeProvider.Advance(TimeSpan.FromHours(2));
-        WorkspaceViewerProfile updated = await store.GetOrCreateProfileAsync(
+        ViewerLoyaltyProfile updated = await store.GetOrCreateProfileAsync(
             workspaceId,
             "twitch",
             "user42",
@@ -150,10 +148,10 @@ public sealed class ViewerLoyaltyStoreTests
         (_, Guid workspaceId) = await factory.SeedWorkspaceAsync(ct);
         ViewerLoyaltyStore store = new(factory, TimeProvider.System);
 
-        IEnumerable<Task<WorkspaceViewerProfile>> tasks = Enumerable.Range(0, 10)
+        IEnumerable<Task<ViewerLoyaltyProfile>> tasks = Enumerable.Range(0, 10)
             .Select(_ => store.GetOrCreateProfileAsync(workspaceId, "twitch", "concurrent_user", "login", "Display", ct).AsTask());
 
-        WorkspaceViewerProfile[] results = await Task.WhenAll(tasks);
+        ViewerLoyaltyProfile[] results = await Task.WhenAll(tasks);
         _ = results.Select(static r => r.Id).Distinct().Should().ContainSingle();
 
         await using StreamActionsDbContext db = factory.CreateDbContext();
@@ -173,9 +171,9 @@ public sealed class ViewerLoyaltyStoreTests
         FakeTimeProvider timeProvider = new(t0);
         ViewerLoyaltyStore store = new(factory, timeProvider);
 
-        WorkspaceViewerProfile created = await store.AdjustPointsAsync(workspaceId, "Twitch", "U1", 100, ct);
+        ViewerLoyaltyProfile created = await store.AdjustPointsAsync(workspaceId, "Twitch", "U1", 100, ct);
         timeProvider.Advance(TimeSpan.FromMinutes(1));
-        WorkspaceViewerProfile adjusted = await store.AdjustPointsAsync(workspaceId, "twitch", "u1", -35, ct);
+        ViewerLoyaltyProfile adjusted = await store.AdjustPointsAsync(workspaceId, "twitch", "u1", -35, ct);
 
         _ = created.Points.Should().Be(100);
         _ = adjusted.Points.Should().Be(65);
@@ -192,12 +190,12 @@ public sealed class ViewerLoyaltyStoreTests
         ViewerLoyaltyStore store = new(factory, TimeProvider.System);
 
         const int concurrentCalls = 25;
-        IEnumerable<Task<WorkspaceViewerProfile>> tasks = Enumerable.Range(0, concurrentCalls)
+        IEnumerable<Task<ViewerLoyaltyProfile>> tasks = Enumerable.Range(0, concurrentCalls)
             .Select(_ => store.AdjustPointsAsync(workspaceId, "twitch", "u_conc", 10L, ct).AsTask());
 
         _ = await Task.WhenAll(tasks);
 
-        WorkspaceViewerProfile? profile = await store.GetProfileAsync(workspaceId, "twitch", "u_conc", ct);
+        ViewerLoyaltyProfile? profile = await store.GetProfileAsync(workspaceId, "twitch", "u_conc", ct);
         _ = profile.Should().NotBeNull();
         _ = profile!.Points.Should().Be(concurrentCalls * 10L);
     }
@@ -228,7 +226,7 @@ public sealed class ViewerLoyaltyStoreTests
         _ = exactSpend.Should().BeTrue();
         _ = missingProfileSpend.Should().BeFalse();
 
-        WorkspaceViewerProfile? after = await store.GetProfileAsync(workspaceId, "twitch", "spender", ct);
+        ViewerLoyaltyProfile? after = await store.GetProfileAsync(workspaceId, "twitch", "spender", ct);
         _ = after.Should().NotBeNull();
         _ = after!.Points.Should().Be(0);
         _ = after.UpdatedAtUtc.Should().Be(t0.AddMinutes(5));
@@ -280,7 +278,7 @@ public sealed class ViewerLoyaltyStoreTests
         _ = outcomes.Count(static o => o).Should().Be(3);
         _ = outcomes.Count(static o => !o).Should().Be(7);
 
-        WorkspaceViewerProfile? profile = await store.GetProfileAsync(workspaceId, "twitch", "race_user", ct);
+        ViewerLoyaltyProfile? profile = await store.GetProfileAsync(workspaceId, "twitch", "race_user", ct);
         _ = profile.Should().NotBeNull();
         _ = profile!.Points.Should().Be(10L);
     }
@@ -302,7 +300,7 @@ public sealed class ViewerLoyaltyStoreTests
         timeProvider.Advance(TimeSpan.FromMinutes(2));
         await store.AddWatchTimeAndXpAsync(workspaceId, "twitch", "watcher", 120, 30, ct);
 
-        WorkspaceViewerProfile? profile = await store.GetProfileAsync(workspaceId, "twitch", "watcher", ct);
+        ViewerLoyaltyProfile? profile = await store.GetProfileAsync(workspaceId, "twitch", "watcher", ct);
         _ = profile.Should().NotBeNull();
         _ = profile!.WatchTimeSeconds.Should().Be(180);
         _ = profile.ChatXp.Should().Be(45);
@@ -332,11 +330,11 @@ public sealed class ViewerLoyaltyStoreTests
         _ = await store.AdjustPointsAsync(workspaceA, "twitch", "u_top", 500, ct);
         _ = await store.AdjustPointsAsync(workspaceB, "twitch", "u_other_ws", 9999, ct);
 
-        IReadOnlyList<WorkspaceViewerProfile> top4 = await store.GetTopByPointsAsync(workspaceA, 4, ct);
+        IReadOnlyList<ViewerLoyaltyProfile> top4 = await store.GetTopByPointsAsync(workspaceA, 4, ct);
         _ = top4.Select(static p => p.PlatformUserId)
             .Should().Equal("u_top", "u_tie_a", "u_tie_b", "u_tie_later");
 
-        IReadOnlyList<WorkspaceViewerProfile> zero = await store.GetTopByPointsAsync(workspaceA, 0, ct);
+        IReadOnlyList<ViewerLoyaltyProfile> zero = await store.GetTopByPointsAsync(workspaceA, 0, ct);
         _ = zero.Should().BeEmpty();
 
         Func<Task> negativeCount = async () => _ = await store.GetTopByPointsAsync(workspaceA, -1, ct).ConfigureAwait(false);

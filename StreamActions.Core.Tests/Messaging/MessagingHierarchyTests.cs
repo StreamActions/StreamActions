@@ -20,13 +20,9 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Counters;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Messaging;
-using StreamActions.Core.Models.Metadata;
-using StreamActions.Core.Services;
+using StreamActions.Core.Messaging;
+using StreamActions.Core.Platforms;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Messaging;

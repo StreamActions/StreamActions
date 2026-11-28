@@ -22,11 +22,15 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Commands;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Plugins;
+using StreamActions.Core.Workspaces;
 using StreamActions.Daemon.Services;
 using StreamActions.Daemon.Telemetry;
 using StreamActions.Database;
+using StreamActions.Twitch.UI.Platforms;
+using StreamActions.Twitch.UI.Plugins;
 using System.Net;
 using Xunit;
 
@@ -120,6 +124,45 @@ public sealed class DaemonHostIntegrationTests
             "StopAsync",
             "StoppedAsync");
     }
+
+    [Fact]
+    [Trait("Member", "Main")]
+    public async Task Host_WhenBooted_DiscoversPluginStartupsInitializesPluginsAndRunsDbContextConfigurators()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TempDaemonDirectories dirs = new();
+        RecordingPluginDbContextConfigurator dbConfigurator = new();
+        using DaemonWebApplicationFactory factory = new(
+            dirs,
+            noWeb: true,
+            configureServices: services => _ = services.AddSingleton<IPluginDbContextConfigurator>(dbConfigurator));
+        using HttpClient client = factory.CreateClient();
+
+        HttpResponseMessage readyResponse = await client.GetAsync(new Uri("/readyz", UriKind.Relative), ct);
+        _ = readyResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        IReadOnlyList<IPlugin> plugins = [.. factory.Services.GetServices<IPlugin>()];
+        _ = plugins.OfType<CommandsPlugin>().Should().ContainSingle();
+        _ = plugins.OfType<TwitchPlatformPlugin>().Should().ContainSingle();
+
+        IReadOnlyList<IPlatformUiModule> uiModules = [.. factory.Services.GetServices<IPlatformUiModule>()];
+        _ = uiModules.OfType<TwitchPlatformUiModule>().Should().ContainSingle();
+
+        IReadOnlyList<IPlatformOAuthProvider> oauthProviders = [.. factory.Services.GetServices<IPlatformOAuthProvider>()];
+        _ = oauthProviders.OfType<TwitchPlatformOAuthProvider>().Should().ContainSingle();
+
+        PluginManager pluginManager = factory.Services.GetRequiredService<IPluginManager>()
+            .Should().BeOfType<PluginManager>().Subject;
+        _ = pluginManager.InitializedPluginIds.Should().Contain(["core.commands", "platform.twitch"]);
+        _ = pluginManager.FaultedPlugins.Should().BeEmpty();
+
+        IBuiltInCommandRegistry commandRegistry = factory.Services.GetRequiredService<IBuiltInCommandRegistry>();
+        _ = commandRegistry.ResolveByCommandId("bot.command").Should().NotBeNull();
+
+        _ = dbConfigurator.Invocations.Should().ContainSingle();
+        _ = dbConfigurator.Invocations[0].DatabaseProvider.Should().Be("sqlite");
+        _ = dbConfigurator.Invocations[0].ConnectionString.Should().Contain("streamactions.db");
+    }
     #endregion
 
     #region CheckHealthAsync
@@ -186,9 +229,27 @@ public sealed class DaemonHostIntegrationTests
         }
     }
 
+    private sealed class RecordingPluginDbContextConfigurator : IPluginDbContextConfigurator
+    {
+        public string PluginId => "test.recording";
+
+        public List<(string DatabaseProvider, string ConnectionString)> Invocations { get; } = [];
+
+        public ValueTask ConfigureAndMigrateAsync(
+            string databaseProvider,
+            string connectionString,
+            IServiceProvider services,
+            CancellationToken cancellationToken = default)
+        {
+            this.Invocations.Add((databaseProvider, connectionString));
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class DaemonWebApplicationFactory(
         TempDaemonDirectories dirs,
-        bool noWeb) : WebApplicationFactory<Program>
+        bool noWeb,
+        Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -201,6 +262,11 @@ public sealed class DaemonHostIntegrationTests
             _ = builder.UseSetting("Bootstrap:Paths:BackupDir", dirs.BackupDir);
             _ = builder.UseSetting("Bootstrap:Node:InstanceId", $"test-{Guid.NewGuid():N}");
             _ = builder.UseSetting("Bootstrap:Sentry:Enabled", "false");
+
+            if (configureServices is not null)
+            {
+                _ = builder.ConfigureServices(configureServices);
+            }
         }
     }
 }

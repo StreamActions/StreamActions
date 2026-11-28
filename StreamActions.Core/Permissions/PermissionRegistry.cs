@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Models;
 using System.Collections.Concurrent;
 
 namespace StreamActions.Core.Permissions;

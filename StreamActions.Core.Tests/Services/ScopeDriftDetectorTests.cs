@@ -19,9 +19,9 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Services;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Events;
+using StreamActions.Core.Plugins;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Services;

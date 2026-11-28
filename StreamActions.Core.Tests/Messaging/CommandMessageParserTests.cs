@@ -17,10 +17,7 @@
  */
 
 using FluentAssertions;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Messaging;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Messaging;

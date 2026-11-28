@@ -1,0 +1,1524 @@
+#nullable enable
+abstract StreamActions.Abstractions.Actions.ActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+abstract StreamActions.Abstractions.Templates.TemplateNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
+const StreamActions.Abstractions.Actions.IActionFlowRunner.MaxTaskCallDepth = 5 -> int
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionManageCounters = "action.manage_counters" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionManageQuotes = "action.manage_quotes" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionRunCommand = "action.run_command" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionTriggerAlert = "action.trigger_alert" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionTriggerSoundboard = "action.trigger_soundboard" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.DefaultWorkspacePlanGroupName = "Default Workspace Plan" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureActionBlocksOfflineSchedule = "feature.action_blocks.offline_schedule" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureAddonDiscord = "feature.addon.discord" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureAlerts = "feature.alerts" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCounters = "feature.counters" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustomBotAccount = "feature.custom_bot_account" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustomCommands = "feature.custom_commands" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustomOAuthApp = "feature.custom_oauth_app" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustomOidcProvider = "feature.custom_oidc_provider" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureLoyalty = "feature.loyalty" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureModeration = "feature.moderation" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlays = "feature.overlays" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePlugins = "feature.plugins" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicAnonymousAccess = "feature.public.anonymous_access" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicViewerLogin = "feature.public.viewer_login" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureQuotes = "feature.quotes" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureScriptingClearScript = "feature.scripting.clearscript" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureScriptingClearScriptPersistent = "feature.scripting.clearscript.persistent" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureSoundboard = "feature.soundboard" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureTimers = "feature.timers" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationBan = "moderation.ban" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationBypassCaps = "moderation.bypass_caps" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationBypassLinks = "moderation.bypass_links" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationBypassSpam = "moderation.bypass_spam" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationDeleteMessage = "moderation.delete_message" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationManageFilters = "moderation.manage_filters" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationTimeout = "moderation.timeout" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationUnban = "moderation.unban" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiAuditLogView = "ui.audit_log.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsActionsDiscordRoles = "ui.commands.actions.discord_roles" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsEdit = "ui.commands.edit" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsScriptEdit = "ui.commands.script.edit" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsView = "ui.commands.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCountersManage = "ui.counters.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiDashboardView = "ui.dashboard.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiLoyaltyManage = "ui.loyalty.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiModerationManage = "ui.moderation.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPanelAccess = "ui.panel.access" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPermissionsManage = "ui.permissions.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiQuotesManage = "ui.quotes.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiSecretsManage = "ui.secrets.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiSecretsView = "ui.secrets.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiSettingsManage = "ui.settings.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTaskManagerTerminate = "ui.task_manager.terminate" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTaskManagerView = "ui.task_manager.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTimersManage = "ui.timers.manage" -> string!
+const StreamActions.Abstractions.Permissions.PermissionCategories.Actions = "Actions" -> string!
+const StreamActions.Abstractions.Permissions.PermissionCategories.DefaultWorkspacePlanGroupName = "Default Workspace Plan" -> string!
+const StreamActions.Abstractions.Permissions.PermissionCategories.Features = "Features" -> string!
+const StreamActions.Abstractions.Permissions.PermissionCategories.Moderation = "Moderation" -> string!
+const StreamActions.Abstractions.Permissions.PermissionCategories.Ui = "UI" -> string!
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds = 15 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow = 25 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes = 16777216 -> long
+const StreamActions.Abstractions.Storage.PagedRequest.ShowAllPageSize = -1 -> int
+override StreamActions.Abstractions.Actions.DelayActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.DisableProfileActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.EnableProfileActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.IfActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.PerformTaskActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.PlatformActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.RunJsActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.SendMessageActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Actions.SetVariableActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+override StreamActions.Abstractions.Templates.CompositeNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
+override StreamActions.Abstractions.Templates.LiteralNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
+override StreamActions.Abstractions.Templates.TagNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
+static StreamActions.Abstractions.Actions.ActionBlockJson.CountTotalBlocks(System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Actions.ActionBlock!>? blocks) -> int
+static StreamActions.Abstractions.Actions.ActionBlockJson.Default.get -> System.Text.Json.JsonSerializerOptions!
+static StreamActions.Abstractions.Messaging.CommandDispatchResult.NotFound(string? trigger = null) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
+static StreamActions.Abstractions.Messaging.CommandDispatchResult.Rejected(StreamActions.Abstractions.Messaging.CommandDispatchStatus status, string! trigger, string? failureReason = null) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
+static StreamActions.Abstractions.Messaging.CommandDispatchResult.Success(string! trigger) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
+static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultBaseline.get -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
+static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.ResolveEffective(System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!>! quotas) -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
+static StreamActions.Abstractions.Storage.PagedResult.FromEnumerable<T>(System.Collections.Generic.IEnumerable<T>! source, StreamActions.Abstractions.Storage.PagedRequest! request, System.Func<T, string!, bool>? searchPredicate = null, int? totalUnfilteredCountOverride = null) -> StreamActions.Abstractions.Storage.PagedResult<T>!
+static StreamActions.Abstractions.Storage.PagedResult<T>.FromEnumerable(System.Collections.Generic.IEnumerable<T>! source, StreamActions.Abstractions.Storage.PagedRequest! request, System.Func<T, string!, bool>? searchPredicate = null, int? totalUnfilteredCountOverride = null) -> StreamActions.Abstractions.Storage.PagedResult<T>!
+static StreamActions.Abstractions.Templates.TagResult.Complete(string! value) -> StreamActions.Abstractions.Templates.TagResult
+static StreamActions.Abstractions.Templates.TagResult.FromNonEmpty(string? value) -> StreamActions.Abstractions.Templates.TagResult
+static StreamActions.Abstractions.Templates.TagResult.Incomplete.get -> StreamActions.Abstractions.Templates.TagResult
+StreamActions.Abstractions.Actions.ActionBlock
+StreamActions.Abstractions.Actions.ActionBlock.Id.get -> System.Guid
+StreamActions.Abstractions.Actions.ActionBlock.Id.init -> void
+StreamActions.Abstractions.Actions.ActionBlock.InlineCondition.get -> StreamActions.Abstractions.Actions.ActionBlockConditionGroup?
+StreamActions.Abstractions.Actions.ActionBlock.InlineCondition.init -> void
+StreamActions.Abstractions.Actions.ActionBlock.IsEnabled.get -> bool
+StreamActions.Abstractions.Actions.ActionBlock.IsEnabled.init -> void
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.Contains = 6 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.Equals = 0 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.GreaterThan = 2 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.GreaterThanOrEqual = 3 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.In = 8 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.LessThan = 4 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.LessThanOrEqual = 5 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.MatchesRegex = 10 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.NotContains = 7 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.NotEquals = 1 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.NotIn = 9 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockComparisonOperator.NotMatchesRegex = 11 -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockConditionClause
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.ActionBlockConditionClause(string! LeftExpression, StreamActions.Abstractions.Actions.ActionBlockComparisonOperator Operator, string! RightExpression, StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator CombinatorWithNext = StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator.And, int IndentLevel = 0) -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.CombinatorWithNext.get -> StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.CombinatorWithNext.init -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.IndentLevel.get -> int
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.IndentLevel.init -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.LeftExpression.get -> string!
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.LeftExpression.init -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.Operator.get -> StreamActions.Abstractions.Actions.ActionBlockComparisonOperator
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.Operator.init -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.RightExpression.get -> string!
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.RightExpression.init -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.ActionBlockConditionGroup(System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlockConditionClause!>! Clauses, string? FreeformExpression = null, bool UseFreeform = false) -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.Clauses.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlockConditionClause!>!
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.Clauses.init -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.FreeformExpression.get -> string?
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.FreeformExpression.init -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.UseFreeform.get -> bool
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.UseFreeform.init -> void
+StreamActions.Abstractions.Actions.ActionBlockJson
+StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator
+StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator.And = 0 -> StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator
+StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator.Or = 1 -> StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator
+StreamActions.Abstractions.Actions.ActionCategoryNode
+StreamActions.Abstractions.Actions.ActionCategoryNode.ActionCategoryNode(string! Name, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionCategoryNode!>! Children, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>! Actions) -> void
+StreamActions.Abstractions.Actions.ActionCategoryNode.Actions.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>!
+StreamActions.Abstractions.Actions.ActionCategoryNode.Actions.init -> void
+StreamActions.Abstractions.Actions.ActionCategoryNode.Children.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionCategoryNode!>!
+StreamActions.Abstractions.Actions.ActionCategoryNode.Children.init -> void
+StreamActions.Abstractions.Actions.ActionCategoryNode.Name.get -> string!
+StreamActions.Abstractions.Actions.ActionCategoryNode.Name.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ActionExecutionRequest() -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ActorIdentity.get -> StreamActions.Abstractions.Platforms.PlatformUserIdentity?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ActorIdentity.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ChannelId.get -> string!
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ChannelId.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ChannelName.get -> string!
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ChannelName.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.DryRun.get -> bool
+StreamActions.Abstractions.Actions.ActionExecutionRequest.DryRun.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.InitialVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.InitialVariables.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.Message.get -> StreamActions.Abstractions.Messaging.IMessageEnvelope?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.Message.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.PlatformId.get -> string!
+StreamActions.Abstractions.Actions.ActionExecutionRequest.PlatformId.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ProfileId.get -> System.Guid?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ProfileId.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ProfileName.get -> string?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.ProfileName.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.TaskId.get -> System.Guid?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.TaskId.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.TaskOverride.get -> StreamActions.Abstractions.Actions.WorkspaceActionBlockTask?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.TaskOverride.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.TriggerId.get -> string?
+StreamActions.Abstractions.Actions.ActionExecutionRequest.TriggerId.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionRequest.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Actions.ActionExecutionRequest.WorkspaceId.set -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace
+StreamActions.Abstractions.Actions.ActionExecutionTrace.ActionExecutionTrace(System.Guid ExecutionId, bool Succeeded, int TotalExecutedSteps, System.TimeSpan TotalDuration, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionStepTraceEntry!>! Steps, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! FinalVariables, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>! DryRunOutboundMessages, string? FailureReason = null) -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.DryRunOutboundMessages.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>!
+StreamActions.Abstractions.Actions.ActionExecutionTrace.DryRunOutboundMessages.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.ExecutionId.get -> System.Guid
+StreamActions.Abstractions.Actions.ActionExecutionTrace.ExecutionId.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.FailureReason.get -> string?
+StreamActions.Abstractions.Actions.ActionExecutionTrace.FailureReason.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.FinalVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Actions.ActionExecutionTrace.FinalVariables.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.Steps.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionStepTraceEntry!>!
+StreamActions.Abstractions.Actions.ActionExecutionTrace.Steps.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.Succeeded.get -> bool
+StreamActions.Abstractions.Actions.ActionExecutionTrace.Succeeded.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.TotalDuration.get -> System.TimeSpan
+StreamActions.Abstractions.Actions.ActionExecutionTrace.TotalDuration.init -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.TotalExecutedSteps.get -> int
+StreamActions.Abstractions.Actions.ActionExecutionTrace.TotalExecutedSteps.init -> void
+StreamActions.Abstractions.Actions.ActionFlowQuotaExceededException
+StreamActions.Abstractions.Actions.ActionFlowQuotaExceededException.ActionFlowQuotaExceededException() -> void
+StreamActions.Abstractions.Actions.ActionFlowQuotaExceededException.ActionFlowQuotaExceededException(string! message) -> void
+StreamActions.Abstractions.Actions.ActionFlowQuotaExceededException.ActionFlowQuotaExceededException(string! message, System.Exception! innerException) -> void
+StreamActions.Abstractions.Actions.ActionFlowRecursionLimitException
+StreamActions.Abstractions.Actions.ActionFlowRecursionLimitException.ActionFlowRecursionLimitException() -> void
+StreamActions.Abstractions.Actions.ActionFlowRecursionLimitException.ActionFlowRecursionLimitException(string! message) -> void
+StreamActions.Abstractions.Actions.ActionFlowRecursionLimitException.ActionFlowRecursionLimitException(string! message, System.Exception! innerException) -> void
+StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.Boolean = 3 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.DateTime = 8 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.Decimal = 2 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.Integer = 1 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.ProfileSelector = 6 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.ScriptSelector = 7 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.SelectList = 4 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.TaskSelector = 5 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionInputKind.TemplateString = 0 -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionParameterSchema
+StreamActions.Abstractions.Actions.ActionParameterSchema.ActionParameterSchema(string! Key, string! Label, StreamActions.Abstractions.Actions.ActionInputKind Kind, bool IsRequired = true, string? DefaultValue = null, System.Collections.Generic.IReadOnlyList<string!>? AllowedValues = null) -> void
+StreamActions.Abstractions.Actions.ActionParameterSchema.AllowedValues.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Actions.ActionParameterSchema.AllowedValues.init -> void
+StreamActions.Abstractions.Actions.ActionParameterSchema.DefaultValue.get -> string?
+StreamActions.Abstractions.Actions.ActionParameterSchema.DefaultValue.init -> void
+StreamActions.Abstractions.Actions.ActionParameterSchema.IsRequired.get -> bool
+StreamActions.Abstractions.Actions.ActionParameterSchema.IsRequired.init -> void
+StreamActions.Abstractions.Actions.ActionParameterSchema.Key.get -> string!
+StreamActions.Abstractions.Actions.ActionParameterSchema.Key.init -> void
+StreamActions.Abstractions.Actions.ActionParameterSchema.Kind.get -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionParameterSchema.Kind.init -> void
+StreamActions.Abstractions.Actions.ActionParameterSchema.Label.get -> string!
+StreamActions.Abstractions.Actions.ActionParameterSchema.Label.init -> void
+StreamActions.Abstractions.Actions.ActionStepExecutionStatus
+StreamActions.Abstractions.Actions.ActionStepExecutionStatus.Executed = 0 -> StreamActions.Abstractions.Actions.ActionStepExecutionStatus
+StreamActions.Abstractions.Actions.ActionStepExecutionStatus.Failed = 3 -> StreamActions.Abstractions.Actions.ActionStepExecutionStatus
+StreamActions.Abstractions.Actions.ActionStepExecutionStatus.SkippedCondition = 2 -> StreamActions.Abstractions.Actions.ActionStepExecutionStatus
+StreamActions.Abstractions.Actions.ActionStepExecutionStatus.SkippedDisabled = 1 -> StreamActions.Abstractions.Actions.ActionStepExecutionStatus
+StreamActions.Abstractions.Actions.ActionStepTraceEntry
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.ActionStepTraceEntry(int StepIndex, System.Guid BlockId, string! BlockType, System.Guid TaskId, int CallDepth, StreamActions.Abstractions.Actions.ActionStepExecutionStatus Status, System.TimeSpan Duration, System.Collections.Generic.IReadOnlyDictionary<string!, string?>! VariableChanges, string? Detail = null) -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.BlockId.get -> System.Guid
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.BlockId.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.BlockType.get -> string!
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.BlockType.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.CallDepth.get -> int
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.CallDepth.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Detail.get -> string?
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Detail.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Duration.get -> System.TimeSpan
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Duration.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Status.get -> StreamActions.Abstractions.Actions.ActionStepExecutionStatus
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Status.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.StepIndex.get -> int
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.StepIndex.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.TaskId.get -> System.Guid
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.TaskId.init -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.VariableChanges.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string?>!
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.VariableChanges.init -> void
+StreamActions.Abstractions.Actions.DelayActionBlock
+StreamActions.Abstractions.Actions.DelayActionBlock.DelayActionBlock(int DurationMs, string? DurationTemplate = null) -> void
+StreamActions.Abstractions.Actions.DelayActionBlock.DurationMs.get -> int
+StreamActions.Abstractions.Actions.DelayActionBlock.DurationMs.init -> void
+StreamActions.Abstractions.Actions.DelayActionBlock.DurationTemplate.get -> string?
+StreamActions.Abstractions.Actions.DelayActionBlock.DurationTemplate.init -> void
+StreamActions.Abstractions.Actions.DisableProfileActionBlock
+StreamActions.Abstractions.Actions.DisableProfileActionBlock.DisableProfileActionBlock(System.Guid TargetProfileId) -> void
+StreamActions.Abstractions.Actions.DisableProfileActionBlock.TargetProfileId.get -> System.Guid
+StreamActions.Abstractions.Actions.DisableProfileActionBlock.TargetProfileId.init -> void
+StreamActions.Abstractions.Actions.EnableProfileActionBlock
+StreamActions.Abstractions.Actions.EnableProfileActionBlock.EnableProfileActionBlock(System.Guid TargetProfileId) -> void
+StreamActions.Abstractions.Actions.EnableProfileActionBlock.TargetProfileId.get -> System.Guid
+StreamActions.Abstractions.Actions.EnableProfileActionBlock.TargetProfileId.init -> void
+StreamActions.Abstractions.Actions.IActionBlockCatalog
+StreamActions.Abstractions.Actions.IActionBlockCatalog.BuildActionCategoryTree() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionCategoryNode!>!
+StreamActions.Abstractions.Actions.IActionBlockCatalog.GetAction(string! actionId) -> StreamActions.Abstractions.Actions.IPlatformActionHandler?
+StreamActions.Abstractions.Actions.IActionBlockCatalog.GetAllActions() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>!
+StreamActions.Abstractions.Actions.IActionBlockCatalog.GetAllTriggers() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ITriggerDescriptor!>!
+StreamActions.Abstractions.Actions.IActionBlockCatalog.GetTrigger(string! triggerId) -> StreamActions.Abstractions.Actions.ITriggerDescriptor?
+StreamActions.Abstractions.Actions.IActionBlockCatalog.SearchActions(string? query) -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>!
+StreamActions.Abstractions.Actions.IActionBlockTriggerProvider
+StreamActions.Abstractions.Actions.IActionBlockTriggerProvider.GetTriggers() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ITriggerDescriptor!>!
+StreamActions.Abstractions.Actions.IActionExecutionContext
+StreamActions.Abstractions.Actions.IActionExecutionContext.ActiveTaskStack.get -> System.Collections.Generic.IReadOnlyList<System.Guid>!
+StreamActions.Abstractions.Actions.IActionExecutionContext.ActorIdentity.get -> StreamActions.Abstractions.Platforms.PlatformUserIdentity!
+StreamActions.Abstractions.Actions.IActionExecutionContext.CallDepth.get -> int
+StreamActions.Abstractions.Actions.IActionExecutionContext.ChannelId.get -> string!
+StreamActions.Abstractions.Actions.IActionExecutionContext.DelayAsync(System.TimeSpan duration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Actions.IActionExecutionContext.DryRun.get -> bool
+StreamActions.Abstractions.Actions.IActionExecutionContext.EvaluateConditionAsync(StreamActions.Abstractions.Actions.ActionBlockConditionGroup? condition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Actions.IActionExecutionContext.ExecuteIfAsync(StreamActions.Abstractions.Actions.ActionBlockConditionGroup! condition, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>! thenBlocks, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>? elseBlocks, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Actions.IActionExecutionContext.ExecutionId.get -> System.Guid
+StreamActions.Abstractions.Actions.IActionExecutionContext.InvokePlatformActionAsync(string! actionId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! parameters, string? outputVariableName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Actions.IActionExecutionContext.InvokeScriptAsync(System.Guid scriptId, string? entryFunction, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? arguments, string? outputVariableName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Actions.IActionExecutionContext.PerformSubTaskAsync(System.Guid targetTaskId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! arguments, string? resultVariablePrefix, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Actions.IActionExecutionContext.PlatformId.get -> string!
+StreamActions.Abstractions.Actions.IActionExecutionContext.ResolveTemplateAsync(string? templateText, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
+StreamActions.Abstractions.Actions.IActionExecutionContext.SendOutboundMessageAsync(string! messageTemplate, string? platformId, string? channelId, StreamActions.Abstractions.Messaging.OutboundTargetScope targetScope, StreamActions.Abstractions.Messaging.CommandDeliveryMode deliveryMode, string? replyToMessageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Actions.IActionExecutionContext.ServiceProvider.get -> System.IServiceProvider?
+StreamActions.Abstractions.Actions.IActionExecutionContext.SetProfileEnabledAsync(System.Guid targetProfileId, bool isEnabled, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Actions.IActionExecutionContext.SetVariable(string! name, string! value) -> void
+StreamActions.Abstractions.Actions.IActionExecutionContext.TimeProvider.get -> System.TimeProvider!
+StreamActions.Abstractions.Actions.IActionExecutionContext.TryGetVariable(string! name, out string? value) -> bool
+StreamActions.Abstractions.Actions.IActionExecutionContext.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Actions.IActionExecutionContext.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Actions.IActionFlowRunner
+StreamActions.Abstractions.Actions.IActionFlowRunner.ExecuteAsync(StreamActions.Abstractions.Actions.ActionExecutionRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Actions.ActionExecutionTrace!>
+StreamActions.Abstractions.Actions.IfActionBlock
+StreamActions.Abstractions.Actions.IfActionBlock.Condition.get -> StreamActions.Abstractions.Actions.ActionBlockConditionGroup!
+StreamActions.Abstractions.Actions.IfActionBlock.Condition.init -> void
+StreamActions.Abstractions.Actions.IfActionBlock.ElseBlocks.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>?
+StreamActions.Abstractions.Actions.IfActionBlock.ElseBlocks.init -> void
+StreamActions.Abstractions.Actions.IfActionBlock.IfActionBlock(StreamActions.Abstractions.Actions.ActionBlockConditionGroup! Condition, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>! ThenBlocks, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>? ElseBlocks = null) -> void
+StreamActions.Abstractions.Actions.IfActionBlock.ThenBlocks.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>!
+StreamActions.Abstractions.Actions.IfActionBlock.ThenBlocks.init -> void
+StreamActions.Abstractions.Actions.IPlatformActionHandler
+StreamActions.Abstractions.Actions.IPlatformActionHandler.ActionId.get -> string!
+StreamActions.Abstractions.Actions.IPlatformActionHandler.CategoryPath.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Actions.IPlatformActionHandler.DefaultOutputVariableName.get -> string?
+StreamActions.Abstractions.Actions.IPlatformActionHandler.DisplayName.get -> string!
+StreamActions.Abstractions.Actions.IPlatformActionHandler.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! resolvedParameters, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Actions.IPlatformActionHandler.Parameters.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionParameterSchema!>!
+StreamActions.Abstractions.Actions.IPlatformActionHandler.PlatformId.get -> string!
+StreamActions.Abstractions.Actions.IPlatformActionHandler.RequiredPermissionKey.get -> string!
+StreamActions.Abstractions.Actions.ITriggerDescriptor
+StreamActions.Abstractions.Actions.ITriggerDescriptor.CategoryPath.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Actions.ITriggerDescriptor.Description.get -> string!
+StreamActions.Abstractions.Actions.ITriggerDescriptor.DisplayName.get -> string!
+StreamActions.Abstractions.Actions.ITriggerDescriptor.OutputParameters.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.TaskParameterDefinition!>!
+StreamActions.Abstractions.Actions.ITriggerDescriptor.PlatformId.get -> string!
+StreamActions.Abstractions.Actions.ITriggerDescriptor.SupportsSchedule.get -> bool
+StreamActions.Abstractions.Actions.ITriggerDescriptor.TriggerId.get -> string!
+StreamActions.Abstractions.Actions.PerformTaskActionBlock
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.Arguments.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.Arguments.init -> void
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.PerformTaskActionBlock(System.Guid TargetTaskId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Arguments, string? ResultVariablePrefix = null) -> void
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.ResultVariablePrefix.get -> string?
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.ResultVariablePrefix.init -> void
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.TargetTaskId.get -> System.Guid
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.TargetTaskId.init -> void
+StreamActions.Abstractions.Actions.PlatformActionBlock
+StreamActions.Abstractions.Actions.PlatformActionBlock.ActionId.get -> string!
+StreamActions.Abstractions.Actions.PlatformActionBlock.ActionId.init -> void
+StreamActions.Abstractions.Actions.PlatformActionBlock.OutputVariableName.get -> string?
+StreamActions.Abstractions.Actions.PlatformActionBlock.OutputVariableName.init -> void
+StreamActions.Abstractions.Actions.PlatformActionBlock.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Actions.PlatformActionBlock.Parameters.init -> void
+StreamActions.Abstractions.Actions.PlatformActionBlock.PlatformActionBlock(string! ActionId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Parameters, string? OutputVariableName = null) -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.CommandTrigger.get -> string?
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.CommandTrigger.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.CronExpression.get -> string?
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.CronExpression.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.IntervalSeconds.get -> int
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.IntervalSeconds.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.KeywordPattern.get -> string?
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.KeywordPattern.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.OneShotFiredAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.OneShotFiredAtUtc.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.PlatformId.get -> string?
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.PlatformId.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.ProfileTriggerDefinition() -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.ScheduledAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.ScheduledAtUtc.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.ScheduleMode.get -> StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.ScheduleMode.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.Settings.get -> System.Collections.Generic.Dictionary<string!, string!>!
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.Settings.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.TriggerId.get -> string!
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.TriggerId.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode
+StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode.Cron = 2 -> StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode
+StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode.Interval = 1 -> StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode
+StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode.None = 0 -> StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode
+StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode.OneShot = 3 -> StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode
+StreamActions.Abstractions.Actions.RunJsActionBlock
+StreamActions.Abstractions.Actions.RunJsActionBlock.Arguments.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Actions.RunJsActionBlock.Arguments.init -> void
+StreamActions.Abstractions.Actions.RunJsActionBlock.EntryFunction.get -> string?
+StreamActions.Abstractions.Actions.RunJsActionBlock.EntryFunction.init -> void
+StreamActions.Abstractions.Actions.RunJsActionBlock.OutputVariableName.get -> string?
+StreamActions.Abstractions.Actions.RunJsActionBlock.OutputVariableName.init -> void
+StreamActions.Abstractions.Actions.RunJsActionBlock.RunJsActionBlock(System.Guid ScriptId, string? EntryFunction = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Arguments = null, string? OutputVariableName = null) -> void
+StreamActions.Abstractions.Actions.RunJsActionBlock.ScriptId.get -> System.Guid
+StreamActions.Abstractions.Actions.RunJsActionBlock.ScriptId.init -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock
+StreamActions.Abstractions.Actions.SendMessageActionBlock.ChannelId.get -> string?
+StreamActions.Abstractions.Actions.SendMessageActionBlock.ChannelId.init -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock.DeliveryMode.get -> StreamActions.Abstractions.Messaging.CommandDeliveryMode
+StreamActions.Abstractions.Actions.SendMessageActionBlock.DeliveryMode.init -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock.Message.get -> string!
+StreamActions.Abstractions.Actions.SendMessageActionBlock.Message.init -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock.PlatformId.get -> string?
+StreamActions.Abstractions.Actions.SendMessageActionBlock.PlatformId.init -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock.ReplyToMessageId.get -> string?
+StreamActions.Abstractions.Actions.SendMessageActionBlock.ReplyToMessageId.init -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock.SendMessageActionBlock(string! Message, string? PlatformId = null, string? ChannelId = null, StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope = StreamActions.Abstractions.Messaging.OutboundTargetScope.OriginPlatform, StreamActions.Abstractions.Messaging.CommandDeliveryMode DeliveryMode = StreamActions.Abstractions.Messaging.CommandDeliveryMode.Chat, string? ReplyToMessageId = null) -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock.TargetScope.get -> StreamActions.Abstractions.Messaging.OutboundTargetScope
+StreamActions.Abstractions.Actions.SendMessageActionBlock.TargetScope.init -> void
+StreamActions.Abstractions.Actions.SetVariableActionBlock
+StreamActions.Abstractions.Actions.SetVariableActionBlock.SetVariableActionBlock(string! VariableName, string! ValueTemplate) -> void
+StreamActions.Abstractions.Actions.SetVariableActionBlock.ValueTemplate.get -> string!
+StreamActions.Abstractions.Actions.SetVariableActionBlock.ValueTemplate.init -> void
+StreamActions.Abstractions.Actions.SetVariableActionBlock.VariableName.get -> string!
+StreamActions.Abstractions.Actions.SetVariableActionBlock.VariableName.init -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition
+StreamActions.Abstractions.Actions.TaskParameterDefinition.DefaultValue.get -> string?
+StreamActions.Abstractions.Actions.TaskParameterDefinition.DefaultValue.init -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition.IsRequired.get -> bool
+StreamActions.Abstractions.Actions.TaskParameterDefinition.IsRequired.init -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Kind.get -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Kind.init -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Label.get -> string!
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Label.init -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Name.get -> string!
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Name.init -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition.PopulatedFromTriggerKey.get -> string?
+StreamActions.Abstractions.Actions.TaskParameterDefinition.PopulatedFromTriggerKey.init -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition.TaskParameterDefinition(string! Name, string! Label, StreamActions.Abstractions.Actions.ActionInputKind Kind = StreamActions.Abstractions.Actions.ActionInputKind.TemplateString, bool IsRequired = false, string? DefaultValue = null, string? PopulatedFromTriggerKey = null) -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.AttachedTaskId.get -> System.Guid
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.AttachedTaskId.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Id.get -> System.Guid
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Id.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.IsEnabled.get -> bool
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.IsEnabled.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Name.get -> string!
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Name.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.ParameterMappings.get -> System.Collections.Generic.Dictionary<string!, string!>!
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.ParameterMappings.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Predicates.get -> StreamActions.Abstractions.Actions.ActionBlockConditionGroup?
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Predicates.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Trigger.get -> StreamActions.Abstractions.Actions.ProfileTriggerDefinition!
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.Trigger.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.UpdatedAtUtc.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.WorkspaceActionBlockProfile() -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Actions.WorkspaceActionBlockProfile.WorkspaceId.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.Blocks.get -> System.Collections.Generic.List<StreamActions.Abstractions.Actions.ActionBlock!>!
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.Blocks.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.Id.get -> System.Guid
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.Id.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.InputParameters.get -> System.Collections.Generic.List<StreamActions.Abstractions.Actions.TaskParameterDefinition!>!
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.InputParameters.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.IsEnabled.get -> bool
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.IsEnabled.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.Name.get -> string!
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.Name.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.UpdatedAtUtc.set -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.WorkspaceActionBlockTask() -> void
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Actions.WorkspaceActionBlockTask.WorkspaceId.set -> void
+StreamActions.Abstractions.Commands.BuiltInCommandContext
+StreamActions.Abstractions.Commands.BuiltInCommandContext.ActorIdentity.get -> StreamActions.Abstractions.Platforms.PlatformUserIdentity!
+StreamActions.Abstractions.Commands.BuiltInCommandContext.Arguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Commands.BuiltInCommandContext.BuiltInCommandContext(StreamActions.Abstractions.Messaging.ICommandInvocation! invocation, string! commandId, string! matchedTrigger, bool isSubCommandInvocation, System.Collections.Generic.IReadOnlyList<string!>! arguments, string! rawArguments, StreamActions.Abstractions.Platforms.PlatformUserIdentity? actorIdentity = null, StreamActions.Abstractions.Messaging.IOutboundChatDispatcher? outboundDispatcher = null, System.Func<System.Guid, string!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<string?>>? channelIdResolver = null, StreamActions.Abstractions.Localization.IStreamActionsLocalizer? localizer = null, System.TimeProvider? timeProvider = null, System.IServiceProvider? services = null) -> void
+StreamActions.Abstractions.Commands.BuiltInCommandContext.CommandId.get -> string!
+StreamActions.Abstractions.Commands.BuiltInCommandContext.Invocation.get -> StreamActions.Abstractions.Messaging.ICommandInvocation!
+StreamActions.Abstractions.Commands.BuiltInCommandContext.IsSubCommandInvocation.get -> bool
+StreamActions.Abstractions.Commands.BuiltInCommandContext.Localizer.get -> StreamActions.Abstractions.Localization.IStreamActionsLocalizer?
+StreamActions.Abstractions.Commands.BuiltInCommandContext.MatchedTrigger.get -> string!
+StreamActions.Abstractions.Commands.BuiltInCommandContext.RawArguments.get -> string!
+StreamActions.Abstractions.Commands.BuiltInCommandContext.Result.get -> StreamActions.Abstractions.Messaging.CommandDispatchResult?
+StreamActions.Abstractions.Commands.BuiltInCommandContext.Result.set -> void
+StreamActions.Abstractions.Commands.BuiltInCommandContext.SendReplyAsync(string! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Commands.BuiltInCommandContext.SentResponses.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Commands.BuiltInCommandContext.Services.get -> System.IServiceProvider?
+StreamActions.Abstractions.Commands.BuiltInCommandContext.TimeProvider.get -> System.TimeProvider!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.AllowCustomOverride.get -> bool
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.AllowCustomOverride.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.AllTopLevelCandidateTriggers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.AllTopLevelCandidateTriggers.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.BuiltInCommandRegistration(StreamActions.Abstractions.Commands.IBuiltInCommandHandler! Handler, string! CommandId, string! DefaultSubCommandTrigger, System.Collections.Generic.IReadOnlyList<string!>! SubCommandTriggers, System.Collections.Generic.IReadOnlyList<string!>! OptionalTopLevelTriggers, System.Collections.Generic.IReadOnlyList<string!>! AllTopLevelCandidateTriggers, bool AllowCustomOverride, string? RequiredPermissionKey, int GlobalCooldownSeconds, int UserCooldownSeconds, string? Description = null) -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.CommandId.get -> string!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.CommandId.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.DefaultSubCommandTrigger.get -> string!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.DefaultSubCommandTrigger.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.Description.get -> string?
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.Description.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.GlobalCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.GlobalCooldownSeconds.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.Handler.get -> StreamActions.Abstractions.Commands.IBuiltInCommandHandler!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.Handler.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.OptionalTopLevelTriggers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.OptionalTopLevelTriggers.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.RequiredPermissionKey.get -> string?
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.RequiredPermissionKey.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.SubCommandTriggers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.SubCommandTriggers.init -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.UserCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.UserCooldownSeconds.init -> void
+StreamActions.Abstractions.Commands.CommandAttribute
+StreamActions.Abstractions.Commands.CommandAttribute.Aliases.get -> string![]!
+StreamActions.Abstractions.Commands.CommandAttribute.Aliases.set -> void
+StreamActions.Abstractions.Commands.CommandAttribute.AllowCustomOverride.get -> bool
+StreamActions.Abstractions.Commands.CommandAttribute.AllowCustomOverride.set -> void
+StreamActions.Abstractions.Commands.CommandAttribute.CommandAttribute(string! trigger) -> void
+StreamActions.Abstractions.Commands.CommandAttribute.DefaultPermissionKey.get -> string?
+StreamActions.Abstractions.Commands.CommandAttribute.DefaultPermissionKey.set -> void
+StreamActions.Abstractions.Commands.CommandAttribute.Description.get -> string?
+StreamActions.Abstractions.Commands.CommandAttribute.Description.set -> void
+StreamActions.Abstractions.Commands.CommandAttribute.GlobalCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.CommandAttribute.GlobalCooldownSeconds.set -> void
+StreamActions.Abstractions.Commands.CommandAttribute.Trigger.get -> string!
+StreamActions.Abstractions.Commands.CommandAttribute.UserCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.CommandAttribute.UserCooldownSeconds.set -> void
+StreamActions.Abstractions.Commands.CounterScopeMode
+StreamActions.Abstractions.Commands.CounterScopeMode.Global = 0 -> StreamActions.Abstractions.Commands.CounterScopeMode
+StreamActions.Abstractions.Commands.CounterScopeMode.PerGame = 1 -> StreamActions.Abstractions.Commands.CounterScopeMode
+StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.CounterUsageBehavior.DecrementOnUse = 2 -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.CounterUsageBehavior.IncrementOnUse = 1 -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.CounterUsageBehavior.None = 0 -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.CounterUsageBehavior.Parameterized = 6 -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.CounterUsageBehavior.ReadOnly = 3 -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.CounterUsageBehavior.ResetToZero = 5 -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.CounterUsageBehavior.SetFromArg1 = 4 -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.AllowCustomOverride.get -> bool
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.CommandId.get -> string!
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.DefaultSubCommandTrigger.get -> string!
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.ExecuteAsync(StreamActions.Abstractions.Commands.BuiltInCommandContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.GlobalCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.OptionalTopLevelTriggers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.RequiredPermissionKey.get -> string?
+StreamActions.Abstractions.Commands.IBuiltInCommandHandler.UserCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry.GetAll() -> System.Collections.Generic.IReadOnlyCollection<StreamActions.Abstractions.Commands.BuiltInCommandRegistration!>!
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry.IsTopLevelAliasEnabledAsync(System.Guid workspaceId, string! commandId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry.Register(StreamActions.Abstractions.Commands.IBuiltInCommandHandler! handler) -> void
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry.ResolveByCommandId(string! commandId) -> StreamActions.Abstractions.Commands.BuiltInCommandRegistration?
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry.ResolveBySubCommandTrigger(string! subCommandTrigger) -> StreamActions.Abstractions.Commands.BuiltInCommandRegistration?
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry.ResolveByTopLevelTriggerAsync(System.Guid workspaceId, string! trigger, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.BuiltInCommandRegistration?>
+StreamActions.Abstractions.Commands.IBuiltInCommandRegistry.SetTopLevelAliasEnabledAsync(System.Guid workspaceId, string! commandId, bool enabled, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Commands.ICounterStore
+StreamActions.Abstractions.Commands.ICounterStore.AdjustAsync(System.Guid workspaceId, string! counterName, long delta, StreamActions.Abstractions.Commands.CounterScopeMode scopeMode = StreamActions.Abstractions.Commands.CounterScopeMode.Global, string! gameCategory = "", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.WorkspaceCounterInfo!>
+StreamActions.Abstractions.Commands.ICounterStore.DeleteAsync(System.Guid workspaceId, string! counterName, StreamActions.Abstractions.Commands.CounterScopeMode scopeMode = StreamActions.Abstractions.Commands.CounterScopeMode.Global, string! gameCategory = "", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Commands.ICounterStore.GetAllAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Commands.WorkspaceCounterInfo!>!>
+StreamActions.Abstractions.Commands.ICounterStore.GetAsync(System.Guid workspaceId, string! counterName, StreamActions.Abstractions.Commands.CounterScopeMode scopeMode = StreamActions.Abstractions.Commands.CounterScopeMode.Global, string! gameCategory = "", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.WorkspaceCounterInfo?>
+StreamActions.Abstractions.Commands.ICounterStore.SetAsync(System.Guid workspaceId, string! counterName, long value, StreamActions.Abstractions.Commands.CounterScopeMode scopeMode = StreamActions.Abstractions.Commands.CounterScopeMode.Global, string! gameCategory = "", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.WorkspaceCounterInfo!>
+StreamActions.Abstractions.Commands.ILoyaltyRankProvider
+StreamActions.Abstractions.Commands.ILoyaltyRankProvider.GetRankTitleAsync(System.Guid workspaceId, string! platformId, string! platformUserIdOrLogin, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Commands.ILoyaltySettingsProvider
+StreamActions.Abstractions.Commands.ILoyaltySettingsProvider.GetCurrencyNameAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<(string! Singular, string! Plural)>
+StreamActions.Abstractions.Commands.ITipProvider
+StreamActions.Abstractions.Commands.ITipProvider.GetLastTipSummaryAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore.AddWatchTimeAndXpAsync(System.Guid workspaceId, string! platformId, string! platformUserId, long watchTimeSecondsDelta, long chatXpDelta, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore.AdjustPointsAsync(System.Guid workspaceId, string! platformId, string! platformUserId, long delta, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.ViewerLoyaltyProfile!>
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore.GetOrCreateProfileAsync(System.Guid workspaceId, string! platformId, string! platformUserId, string! login, string! displayName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.ViewerLoyaltyProfile!>
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore.GetProfileAsync(System.Guid workspaceId, string! platformId, string! platformUserId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.ViewerLoyaltyProfile?>
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore.GetProfileByLoginAsync(System.Guid workspaceId, string! platformId, string! login, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.ViewerLoyaltyProfile?>
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore.GetTopByPointsAsync(System.Guid workspaceId, int count = 10, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Commands.ViewerLoyaltyProfile!>!>
+StreamActions.Abstractions.Commands.IViewerLoyaltyStore.TrySpendPointsAsync(System.Guid workspaceId, string! platformId, string! platformUserId, long cost, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Commands.IWorkspaceCommandPermissionTracker
+StreamActions.Abstractions.Commands.IWorkspaceCommandPermissionTracker.CleanupOrphanedCommandPermissionsAsync(System.Guid workspaceId, System.Collections.Generic.IEnumerable<string!>! candidateTriggers, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
+StreamActions.Abstractions.Commands.IWorkspaceCommandPermissionTracker.SyncScriptCommandPermissionsAsync(System.Guid workspaceId, System.Collections.Generic.IEnumerable<string!>! previousTriggers, System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Commands.ScriptCommandRegistration!>! currentRegistrations, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Commands.ScriptCommandRegistration
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.DefaultAllowedDesignations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.DefaultAllowedDesignations.init -> void
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.GlobalCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.GlobalCooldownSeconds.init -> void
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.ScriptCommandRegistration(string! Trigger, StreamActions.Abstractions.Platforms.PlatformUserDesignations DefaultAllowedDesignations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.Everyone, int GlobalCooldownSeconds = 0, int UserCooldownSeconds = 0) -> void
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.Trigger.get -> string!
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.Trigger.init -> void
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.UserCooldownSeconds.get -> int
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.UserCooldownSeconds.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ChatXp.get -> long
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ChatXp.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Id.get -> System.Guid
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Id.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastKnownDisplayName.get -> string!
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastKnownDisplayName.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastKnownLogin.get -> string!
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastKnownLogin.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.PlatformId.get -> string!
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.PlatformId.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.PlatformUserId.get -> string!
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.PlatformUserId.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Points.get -> long
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Points.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ViewerLoyaltyProfile(System.Guid Id, System.Guid WorkspaceId, string! PlatformId, string! PlatformUserId, string! LastKnownLogin, string! LastKnownDisplayName, long Points, long WatchTimeSeconds, long ChatXp, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.WatchTimeSeconds.get -> long
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.WatchTimeSeconds.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.WorkspaceId.init -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.CounterName.get -> string!
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.CounterName.init -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.CurrentValue.get -> long
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.CurrentValue.init -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.GameCategory.get -> string!
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.GameCategory.init -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.Id.get -> System.Guid
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.Id.init -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.ScopeMode.get -> StreamActions.Abstractions.Commands.CounterScopeMode
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.ScopeMode.init -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.WorkspaceCounterInfo(System.Guid Id, System.Guid WorkspaceId, string! CounterName, StreamActions.Abstractions.Commands.CounterScopeMode ScopeMode, string! GameCategory, long CurrentValue, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.CommandsInvalidatedEvent
+StreamActions.Abstractions.Events.CommandsInvalidatedEvent.CommandsInvalidatedEvent(System.Guid? WorkspaceId) -> void
+StreamActions.Abstractions.Events.CommandsInvalidatedEvent.WorkspaceId.get -> System.Guid?
+StreamActions.Abstractions.Events.CommandsInvalidatedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent
+StreamActions.Abstractions.Events.CounterUpdatedEvent.CounterName.get -> string!
+StreamActions.Abstractions.Events.CounterUpdatedEvent.CounterName.init -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.CounterUpdatedEvent(System.Guid WorkspaceId, string! CounterName, StreamActions.Abstractions.Commands.CounterScopeMode ScopeMode, string! GameCategory, long? PreviousValue, long? CurrentValue, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.CurrentValue.get -> long?
+StreamActions.Abstractions.Events.CounterUpdatedEvent.CurrentValue.init -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.GameCategory.get -> string!
+StreamActions.Abstractions.Events.CounterUpdatedEvent.GameCategory.init -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.PreviousValue.get -> long?
+StreamActions.Abstractions.Events.CounterUpdatedEvent.PreviousValue.init -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.ScopeMode.get -> StreamActions.Abstractions.Commands.CounterScopeMode
+StreamActions.Abstractions.Events.CounterUpdatedEvent.ScopeMode.init -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.CounterUpdatedEvent.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.CounterUpdatedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.IEventBus
+StreamActions.Abstractions.Events.IEventBus.PublishAsync<TEvent>(TEvent! eventData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Events.IEventBus.Subscribe<TEvent>(System.Func<TEvent!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> System.IDisposable!
+StreamActions.Abstractions.Events.PermissionsInvalidatedEvent
+StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.PermissionsInvalidatedEvent(System.Guid? WorkspaceId) -> void
+StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.WorkspaceId.get -> System.Guid?
+StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetAvailableCulturesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetCommandDefinitionsAsync(System.Guid workspaceId, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Localization.LocalizedCommandDefinition!>!>
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetResponseTemplateAsync(System.Guid workspaceId, string! module, string! key, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetStringAsync(System.Guid workspaceId, string! module, string! key, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.InvalidateWorkspaceCacheAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.ReloadCatalogs() -> void
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.RemoveWorkspaceOverrideAsync(System.Guid workspaceId, string! module, string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.ResolveCommandIdAsync(System.Guid workspaceId, string! trigger, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.SetWorkspaceCommandTriggersAsync(System.Guid workspaceId, string! commandId, System.Collections.Generic.IReadOnlyCollection<string!>! triggers, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.SetWorkspaceOverrideAsync(System.Guid workspaceId, string! module, string! key, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.CommandId.get -> string!
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.CommandId.init -> void
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Description.get -> string?
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Description.init -> void
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.LocalizedCommandDefinition(string! CommandId, System.Collections.Generic.IReadOnlyList<string!>! Triggers, string? Description = null, string? Module = null) -> void
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Module.get -> string?
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Module.init -> void
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Triggers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Triggers.init -> void
+StreamActions.Abstractions.Messaging.ChatChannel
+StreamActions.Abstractions.Messaging.ChatChannel.ChannelId.get -> string!
+StreamActions.Abstractions.Messaging.ChatChannel.ChannelId.init -> void
+StreamActions.Abstractions.Messaging.ChatChannel.ChannelName.get -> string!
+StreamActions.Abstractions.Messaging.ChatChannel.ChannelName.init -> void
+StreamActions.Abstractions.Messaging.ChatChannel.ChatChannel(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! ChannelName) -> void
+StreamActions.Abstractions.Messaging.ChatChannel.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.ChatChannel.PlatformId.init -> void
+StreamActions.Abstractions.Messaging.ChatChannel.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.ChatChannel.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand
+StreamActions.Abstractions.Messaging.ChatCommand.Arguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Messaging.ChatCommand.Arguments.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.Channel.get -> StreamActions.Abstractions.Messaging.IChatChannel!
+StreamActions.Abstractions.Messaging.ChatCommand.Channel.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.ChatCommand(System.Guid WorkspaceId, string! PlatformId, string! MessageId, StreamActions.Abstractions.Messaging.IChatUser! Sender, StreamActions.Abstractions.Messaging.IChatChannel! Channel, string! RawText, System.DateTimeOffset ReceivedAtUtc, string! Prefix, string! Trigger, System.Collections.Generic.IReadOnlyList<string!>! Arguments, string! RawArguments, string? ReplyToMessageId = null, bool IsAction = false, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
+StreamActions.Abstractions.Messaging.ChatCommand.IsAction.get -> bool
+StreamActions.Abstractions.Messaging.ChatCommand.IsAction.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.MessageId.get -> string!
+StreamActions.Abstractions.Messaging.ChatCommand.MessageId.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Messaging.ChatCommand.Metadata.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.ChatCommand.PlatformId.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.Prefix.get -> string!
+StreamActions.Abstractions.Messaging.ChatCommand.Prefix.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.RawArguments.get -> string!
+StreamActions.Abstractions.Messaging.ChatCommand.RawArguments.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.RawText.get -> string!
+StreamActions.Abstractions.Messaging.ChatCommand.RawText.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.ReceivedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Messaging.ChatCommand.ReceivedAtUtc.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.ReplyToMessageId.get -> string?
+StreamActions.Abstractions.Messaging.ChatCommand.ReplyToMessageId.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.Sender.get -> StreamActions.Abstractions.Messaging.IChatUser!
+StreamActions.Abstractions.Messaging.ChatCommand.Sender.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.Trigger.get -> string!
+StreamActions.Abstractions.Messaging.ChatCommand.Trigger.init -> void
+StreamActions.Abstractions.Messaging.ChatCommand.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.ChatCommand.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage
+StreamActions.Abstractions.Messaging.ChatMessage.Channel.get -> StreamActions.Abstractions.Messaging.IChatChannel!
+StreamActions.Abstractions.Messaging.ChatMessage.Channel.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.ChatMessage(System.Guid WorkspaceId, string! PlatformId, string! MessageId, StreamActions.Abstractions.Messaging.IChatUser! Sender, StreamActions.Abstractions.Messaging.IChatChannel! Channel, string! RawText, System.DateTimeOffset ReceivedAtUtc, string? ReplyToMessageId = null, bool IsAction = false, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
+StreamActions.Abstractions.Messaging.ChatMessage.IsAction.get -> bool
+StreamActions.Abstractions.Messaging.ChatMessage.IsAction.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.MessageId.get -> string!
+StreamActions.Abstractions.Messaging.ChatMessage.MessageId.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Messaging.ChatMessage.Metadata.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.ChatMessage.PlatformId.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.RawText.get -> string!
+StreamActions.Abstractions.Messaging.ChatMessage.RawText.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.ReceivedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Messaging.ChatMessage.ReceivedAtUtc.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.ReplyToMessageId.get -> string?
+StreamActions.Abstractions.Messaging.ChatMessage.ReplyToMessageId.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.Sender.get -> StreamActions.Abstractions.Messaging.IChatUser!
+StreamActions.Abstractions.Messaging.ChatMessage.Sender.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.ChatMessage.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.ChatUser
+StreamActions.Abstractions.Messaging.ChatUser.ChatUser(string! PlatformId, string! PlatformUserId, string! Username, string! DisplayName, StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None) -> void
+StreamActions.Abstractions.Messaging.ChatUser.Designations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Messaging.ChatUser.Designations.init -> void
+StreamActions.Abstractions.Messaging.ChatUser.DisplayName.get -> string!
+StreamActions.Abstractions.Messaging.ChatUser.DisplayName.init -> void
+StreamActions.Abstractions.Messaging.ChatUser.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.ChatUser.PlatformId.init -> void
+StreamActions.Abstractions.Messaging.ChatUser.PlatformUserId.get -> string!
+StreamActions.Abstractions.Messaging.ChatUser.PlatformUserId.init -> void
+StreamActions.Abstractions.Messaging.ChatUser.Username.get -> string!
+StreamActions.Abstractions.Messaging.ChatUser.Username.init -> void
+StreamActions.Abstractions.Messaging.CommandDeliveryMode
+StreamActions.Abstractions.Messaging.CommandDeliveryMode.Chat = 0 -> StreamActions.Abstractions.Messaging.CommandDeliveryMode
+StreamActions.Abstractions.Messaging.CommandDeliveryMode.ThreadedReply = 1 -> StreamActions.Abstractions.Messaging.CommandDeliveryMode
+StreamActions.Abstractions.Messaging.CommandDeliveryMode.Whisper = 2 -> StreamActions.Abstractions.Messaging.CommandDeliveryMode
+StreamActions.Abstractions.Messaging.CommandDispatchResult
+StreamActions.Abstractions.Messaging.CommandDispatchResult.CommandDispatchResult(StreamActions.Abstractions.Messaging.CommandDispatchStatus Status, bool Matched, bool Executed, string? Trigger = null, string? FailureReason = null) -> void
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Executed.get -> bool
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Executed.init -> void
+StreamActions.Abstractions.Messaging.CommandDispatchResult.FailureReason.get -> string?
+StreamActions.Abstractions.Messaging.CommandDispatchResult.FailureReason.init -> void
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Matched.get -> bool
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Matched.init -> void
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Status.get -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Status.init -> void
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Trigger.get -> string?
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Trigger.init -> void
+StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.Disabled = 2 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.Executed = 1 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.Failed = 9 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.InsufficientPoints = 6 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.NotFound = 0 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.OnGlobalCooldown = 4 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.OnUserCooldown = 5 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.PermissionDenied = 3 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.PlatformNotAllowed = 8 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.CommandDispatchStatus.StreamStatusMismatch = 7 -> StreamActions.Abstractions.Messaging.CommandDispatchStatus
+StreamActions.Abstractions.Messaging.DuplicateMessagePolicy
+StreamActions.Abstractions.Messaging.DuplicateMessagePolicy.Allow = 2 -> StreamActions.Abstractions.Messaging.DuplicateMessagePolicy
+StreamActions.Abstractions.Messaging.DuplicateMessagePolicy.PlatformDefault = 0 -> StreamActions.Abstractions.Messaging.DuplicateMessagePolicy
+StreamActions.Abstractions.Messaging.DuplicateMessagePolicy.Suppress = 1 -> StreamActions.Abstractions.Messaging.DuplicateMessagePolicy
+StreamActions.Abstractions.Messaging.IChatChannel
+StreamActions.Abstractions.Messaging.IChatChannel.ChannelId.get -> string!
+StreamActions.Abstractions.Messaging.IChatChannel.ChannelName.get -> string!
+StreamActions.Abstractions.Messaging.IChatChannel.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.IChatChannel.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.IChatCommand
+StreamActions.Abstractions.Messaging.IChatMessage
+StreamActions.Abstractions.Messaging.IChatMessage.Channel.get -> StreamActions.Abstractions.Messaging.IChatChannel!
+StreamActions.Abstractions.Messaging.IChatMessage.IsAction.get -> bool
+StreamActions.Abstractions.Messaging.IChatMessage.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Messaging.IChatMessage.ReplyToMessageId.get -> string?
+StreamActions.Abstractions.Messaging.IChatUser
+StreamActions.Abstractions.Messaging.IChatUser.Designations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Messaging.IChatUser.DisplayName.get -> string!
+StreamActions.Abstractions.Messaging.IChatUser.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.IChatUser.PlatformUserId.get -> string!
+StreamActions.Abstractions.Messaging.IChatUser.ToIdentity() -> StreamActions.Abstractions.Platforms.PlatformUserIdentity!
+StreamActions.Abstractions.Messaging.IChatUser.Username.get -> string!
+StreamActions.Abstractions.Messaging.ICommandDispatcher
+StreamActions.Abstractions.Messaging.ICommandDispatcher.DispatchAsync(StreamActions.Abstractions.Messaging.ICommandInvocation! invocation, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Messaging.CommandDispatchResult!>
+StreamActions.Abstractions.Messaging.ICommandInvocation
+StreamActions.Abstractions.Messaging.ICommandInvocation.Arguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Messaging.ICommandInvocation.Prefix.get -> string!
+StreamActions.Abstractions.Messaging.ICommandInvocation.RawArguments.get -> string!
+StreamActions.Abstractions.Messaging.ICommandInvocation.Trigger.get -> string!
+StreamActions.Abstractions.Messaging.ICrossPlatformMessageDispatcher
+StreamActions.Abstractions.Messaging.ICrossPlatformMessageDispatcher.ScheduleMessageAsync(System.Guid workspaceId, string! platformId, string! channelName, System.TimeSpan delay, string! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Messaging.ICrossPlatformMessageDispatcher.SendCrossPlatformMessageAsync(System.Guid workspaceId, string! targetPlatformId, string? targetChannel, string! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Messaging.IDelayedCommandScheduler
+StreamActions.Abstractions.Messaging.IDelayedCommandScheduler.ScheduleCommandAsync(StreamActions.Abstractions.Messaging.ICommandInvocation! invocation, System.TimeSpan delay, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Messaging.IMessageEnvelope
+StreamActions.Abstractions.Messaging.IMessageEnvelope.MessageId.get -> string!
+StreamActions.Abstractions.Messaging.IMessageEnvelope.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.IMessageEnvelope.RawText.get -> string!
+StreamActions.Abstractions.Messaging.IMessageEnvelope.ReceivedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Messaging.IMessageEnvelope.Sender.get -> StreamActions.Abstractions.Messaging.IChatUser!
+StreamActions.Abstractions.Messaging.IMessageEnvelope.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.IOutboundChatDispatcher
+StreamActions.Abstractions.Messaging.IOutboundChatDispatcher.EnqueueAsync(StreamActions.Abstractions.Messaging.OutboundChatMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Messaging.IWhisper
+StreamActions.Abstractions.Messaging.IWhisper.TargetPlatformUserId.get -> string?
+StreamActions.Abstractions.Messaging.IWhisperCommand
+StreamActions.Abstractions.Messaging.OutboundChatMessage
+StreamActions.Abstractions.Messaging.OutboundChatMessage.ChannelId.get -> string!
+StreamActions.Abstractions.Messaging.OutboundChatMessage.ChannelId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.DuplicatePolicy.get -> StreamActions.Abstractions.Messaging.DuplicateMessagePolicy
+StreamActions.Abstractions.Messaging.OutboundChatMessage.DuplicatePolicy.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.IsWhisper.get -> bool
+StreamActions.Abstractions.Messaging.OutboundChatMessage.IsWhisper.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.MaxChunks.get -> int?
+StreamActions.Abstractions.Messaging.OutboundChatMessage.MaxChunks.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Message.get -> string!
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Message.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.OutboundChatMessage(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! Message, StreamActions.Abstractions.Messaging.OutboundChatPriority Priority = StreamActions.Abstractions.Messaging.OutboundChatPriority.CommandReply, StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope = StreamActions.Abstractions.Messaging.OutboundTargetScope.OriginPlatform, StreamActions.Abstractions.Messaging.DuplicateMessagePolicy DuplicatePolicy = StreamActions.Abstractions.Messaging.DuplicateMessagePolicy.PlatformDefault, string? ReplyToMessageId = null, bool IsWhisper = false, string? TargetPlatformUserId = null, int? MaxChunks = null) -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.OutboundChatMessage.PlatformId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Priority.get -> StreamActions.Abstractions.Messaging.OutboundChatPriority
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Priority.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.ReplyToMessageId.get -> string?
+StreamActions.Abstractions.Messaging.OutboundChatMessage.ReplyToMessageId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetPlatformUserId.get -> string?
+StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetPlatformUserId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetScope.get -> StreamActions.Abstractions.Messaging.OutboundTargetScope
+StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetScope.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.OutboundChatMessage.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatPriority
+StreamActions.Abstractions.Messaging.OutboundChatPriority.CommandReply = 1 -> StreamActions.Abstractions.Messaging.OutboundChatPriority
+StreamActions.Abstractions.Messaging.OutboundChatPriority.EventAnnouncement = 2 -> StreamActions.Abstractions.Messaging.OutboundChatPriority
+StreamActions.Abstractions.Messaging.OutboundChatPriority.ModerationImmediate = 0 -> StreamActions.Abstractions.Messaging.OutboundChatPriority
+StreamActions.Abstractions.Messaging.OutboundChatPriority.Timer = 3 -> StreamActions.Abstractions.Messaging.OutboundChatPriority
+StreamActions.Abstractions.Messaging.OutboundTargetScope
+StreamActions.Abstractions.Messaging.OutboundTargetScope.AllActiveStreamPlatforms = 2 -> StreamActions.Abstractions.Messaging.OutboundTargetScope
+StreamActions.Abstractions.Messaging.OutboundTargetScope.OriginPlatform = 0 -> StreamActions.Abstractions.Messaging.OutboundTargetScope
+StreamActions.Abstractions.Messaging.OutboundTargetScope.PrimaryPlatformOnly = 1 -> StreamActions.Abstractions.Messaging.OutboundTargetScope
+StreamActions.Abstractions.Messaging.TimerSelectionMode
+StreamActions.Abstractions.Messaging.TimerSelectionMode.RandomShuffle = 1 -> StreamActions.Abstractions.Messaging.TimerSelectionMode
+StreamActions.Abstractions.Messaging.TimerSelectionMode.Sequential = 0 -> StreamActions.Abstractions.Messaging.TimerSelectionMode
+StreamActions.Abstractions.Messaging.WhisperCommand
+StreamActions.Abstractions.Messaging.WhisperCommand.Arguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Messaging.WhisperCommand.Arguments.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.MessageId.get -> string!
+StreamActions.Abstractions.Messaging.WhisperCommand.MessageId.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.WhisperCommand.PlatformId.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.Prefix.get -> string!
+StreamActions.Abstractions.Messaging.WhisperCommand.Prefix.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.RawArguments.get -> string!
+StreamActions.Abstractions.Messaging.WhisperCommand.RawArguments.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.RawText.get -> string!
+StreamActions.Abstractions.Messaging.WhisperCommand.RawText.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.ReceivedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Messaging.WhisperCommand.ReceivedAtUtc.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.Sender.get -> StreamActions.Abstractions.Messaging.IChatUser!
+StreamActions.Abstractions.Messaging.WhisperCommand.Sender.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.TargetPlatformUserId.get -> string?
+StreamActions.Abstractions.Messaging.WhisperCommand.TargetPlatformUserId.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.Trigger.get -> string!
+StreamActions.Abstractions.Messaging.WhisperCommand.Trigger.init -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.WhisperCommand(System.Guid WorkspaceId, string! PlatformId, string! MessageId, StreamActions.Abstractions.Messaging.IChatUser! Sender, string! RawText, System.DateTimeOffset ReceivedAtUtc, string! Prefix, string! Trigger, System.Collections.Generic.IReadOnlyList<string!>! Arguments, string! RawArguments, string? TargetPlatformUserId = null) -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.WhisperCommand.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.WhisperMessage
+StreamActions.Abstractions.Messaging.WhisperMessage.MessageId.get -> string!
+StreamActions.Abstractions.Messaging.WhisperMessage.MessageId.init -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.PlatformId.get -> string!
+StreamActions.Abstractions.Messaging.WhisperMessage.PlatformId.init -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.RawText.get -> string!
+StreamActions.Abstractions.Messaging.WhisperMessage.RawText.init -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.ReceivedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Messaging.WhisperMessage.ReceivedAtUtc.init -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.Sender.get -> StreamActions.Abstractions.Messaging.IChatUser!
+StreamActions.Abstractions.Messaging.WhisperMessage.Sender.init -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.TargetPlatformUserId.get -> string?
+StreamActions.Abstractions.Messaging.WhisperMessage.TargetPlatformUserId.init -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.WhisperMessage(System.Guid WorkspaceId, string! PlatformId, string! MessageId, StreamActions.Abstractions.Messaging.IChatUser! Sender, string! RawText, System.DateTimeOffset ReceivedAtUtc, string? TargetPlatformUserId = null) -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.WhisperMessage.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor
+StreamActions.Abstractions.Overlays.EmoteDescriptor.Code.get -> string!
+StreamActions.Abstractions.Overlays.EmoteDescriptor.Code.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.EmoteDescriptor(string! EmoteId, string! Code, string! PlatformId, System.Uri! ImageUrl, bool IsAnimated = false, string? SetId = null) -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.EmoteId.get -> string!
+StreamActions.Abstractions.Overlays.EmoteDescriptor.EmoteId.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.ImageUrl.get -> System.Uri!
+StreamActions.Abstractions.Overlays.EmoteDescriptor.ImageUrl.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.IsAnimated.get -> bool
+StreamActions.Abstractions.Overlays.EmoteDescriptor.IsAnimated.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.PlatformId.get -> string!
+StreamActions.Abstractions.Overlays.EmoteDescriptor.PlatformId.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.SetId.get -> string?
+StreamActions.Abstractions.Overlays.EmoteDescriptor.SetId.init -> void
+StreamActions.Abstractions.Overlays.IEmoteProvider
+StreamActions.Abstractions.Overlays.IEmoteProvider.GetChannelEmotesAsync(System.Guid workspaceId, string! channelId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.EmoteDescriptor!>!>
+StreamActions.Abstractions.Overlays.IEmoteProvider.PlatformId.get -> string!
+StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher
+StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher.DispatchAlertAsync(System.Guid workspaceId, string! file, double durationSeconds = 5, double volume = 1, string? css = null, string? message = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher.DispatchAlertTextAsync(System.Guid workspaceId, string! message, double durationSeconds = 5, string? css = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher.DispatchSoundAsync(System.Guid workspaceId, string! hook, double volume = 1, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IOverlayComponentProvider
+StreamActions.Abstractions.Overlays.IOverlayComponentProvider.GetOverlayComponents() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.OverlayComponentDescriptor!>!
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.ComponentId.get -> string!
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.ComponentId.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultRoute.get -> string?
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultRoute.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Description.get -> string!
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Description.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DisplayName.get -> string!
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DisplayName.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.OverlayComponentDescriptor(string! ComponentId, string! PlatformId, string! DisplayName, string! Description, string? DefaultRoute = null, string? RequiredPermissionKey = null) -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.PlatformId.get -> string!
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.PlatformId.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RequiredPermissionKey.get -> string?
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RequiredPermissionKey.init -> void
+StreamActions.Abstractions.Permissions.BuiltInPermissionKeys
+StreamActions.Abstractions.Permissions.IPermissionRegistry
+StreamActions.Abstractions.Permissions.IPermissionRegistry.GetAll() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionDescriptor!>!
+StreamActions.Abstractions.Permissions.IPermissionRegistry.GetByCategory(string! category) -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionDescriptor!>!
+StreamActions.Abstractions.Permissions.IPermissionRegistry.GetByKey(string! key) -> StreamActions.Abstractions.Permissions.PermissionDescriptor?
+StreamActions.Abstractions.Permissions.IPermissionRegistry.GetCategories() -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Permissions.IPermissionRegistry.Register(StreamActions.Abstractions.Permissions.PermissionDescriptor! descriptor) -> void
+StreamActions.Abstractions.Permissions.IPermissionRegistry.Unregister(string! key) -> bool
+StreamActions.Abstractions.Permissions.IPermissionService
+StreamActions.Abstractions.Permissions.IPermissionService.EvaluateAsync(System.Guid workspaceId, StreamActions.Abstractions.Platforms.PlatformUserIdentity! actor, string! permissionKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Permissions.PermissionEvaluationResult!>
+StreamActions.Abstractions.Permissions.IPermissionService.ExplainUserPermissionAsync(System.Guid workspaceId, StreamActions.Abstractions.Platforms.PlatformUserIdentity! actor, string! permissionKey, bool viewerIsRootOrGlobalAdmin = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Permissions.PermissionAuditBreakdown!>
+StreamActions.Abstractions.Permissions.IPermissionService.ExplainUserPermissionsAsync(System.Guid workspaceId, StreamActions.Abstractions.Platforms.PlatformUserIdentity! actor, bool viewerIsRootOrGlobalAdmin = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionAuditBreakdown!>!>
+StreamActions.Abstractions.Permissions.IPermissionService.ExplainWorkspacePermissionAsync(System.Guid workspaceId, string! permissionKey, bool viewerIsRootOrGlobalAdmin = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Permissions.PermissionAuditBreakdown!>
+StreamActions.Abstractions.Permissions.IPermissionService.ExplainWorkspacePermissionsAsync(System.Guid workspaceId, bool viewerIsRootOrGlobalAdmin = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionAuditBreakdown!>!>
+StreamActions.Abstractions.Permissions.IPermissionService.GetEffectiveResourceQuotasAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!>
+StreamActions.Abstractions.Permissions.IPermissionService.InvalidateGlobalAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Permissions.IPermissionService.InvalidateWorkspaceAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Permissions.IPermissionService.IsAllowedAsync(System.Guid workspaceId, StreamActions.Abstractions.Platforms.PlatformUserIdentity! actor, string! permissionKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Contributions.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionContribution!>!
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Contributions.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DefaultState.get -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DefaultState.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DefaultStateDisplay.get -> string!
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DefaultStateDisplay.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Descriptor.get -> StreamActions.Abstractions.Permissions.PermissionDescriptor!
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Descriptor.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DeterminedByDisplay.get -> string!
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DeterminedByDisplay.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DeterminedByTier.get -> StreamActions.Abstractions.Permissions.PermissionDeterminingTier
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.DeterminedByTier.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.EffectiveState.get -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.EffectiveState.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.IsAllowed.get -> bool
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.IsAllowed.init -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.PermissionAuditBreakdown(StreamActions.Abstractions.Permissions.PermissionDescriptor! Descriptor, bool IsAllowed, StreamActions.Abstractions.Permissions.PermissionState EffectiveState, StreamActions.Abstractions.Permissions.PermissionDeterminingTier DeterminedByTier, string! DeterminedByDisplay, string! SummaryReason, StreamActions.Abstractions.Permissions.PermissionState DefaultState, string! DefaultStateDisplay, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionContribution!>! Contributions) -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.SummaryReason.get -> string!
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.SummaryReason.init -> void
+StreamActions.Abstractions.Permissions.PermissionCategories
+StreamActions.Abstractions.Permissions.PermissionContribution
+StreamActions.Abstractions.Permissions.PermissionContribution.DisplayState.get -> string!
+StreamActions.Abstractions.Permissions.PermissionContribution.DisplayState.init -> void
+StreamActions.Abstractions.Permissions.PermissionContribution.GroupId.get -> System.Guid?
+StreamActions.Abstractions.Permissions.PermissionContribution.GroupId.init -> void
+StreamActions.Abstractions.Permissions.PermissionContribution.IsDefaultState.get -> bool
+StreamActions.Abstractions.Permissions.PermissionContribution.IsDefaultState.init -> void
+StreamActions.Abstractions.Permissions.PermissionContribution.IsGlobalTier.get -> bool
+StreamActions.Abstractions.Permissions.PermissionContribution.IsGlobalTier.init -> void
+StreamActions.Abstractions.Permissions.PermissionContribution.PermissionContribution(string! SourceName, StreamActions.Abstractions.Permissions.PermissionState State, string! DisplayState, bool IsGlobalTier, bool IsDefaultState = false, System.Guid? GroupId = null) -> void
+StreamActions.Abstractions.Permissions.PermissionContribution.SourceName.get -> string!
+StreamActions.Abstractions.Permissions.PermissionContribution.SourceName.init -> void
+StreamActions.Abstractions.Permissions.PermissionContribution.State.get -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionContribution.State.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Category.get -> string!
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Category.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.DefaultAllowedDesignations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Permissions.PermissionDescriptor.DefaultAllowedDesignations.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.DefaultState.get -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionDescriptor.DefaultState.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Description.get -> string!
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Description.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.DisplayName.get -> string!
+StreamActions.Abstractions.Permissions.PermissionDescriptor.DisplayName.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.IsDangerousGlobalFeature.get -> bool
+StreamActions.Abstractions.Permissions.PermissionDescriptor.IsDangerousGlobalFeature.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.IsGloballyGated.get -> bool
+StreamActions.Abstractions.Permissions.PermissionDescriptor.IsGloballyGated.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Key.get -> string!
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Key.init -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.PermissionDescriptor(string! Key, string! Category, string! DisplayName, string! Description, bool IsGloballyGated = false, bool IsDangerousGlobalFeature = false, StreamActions.Abstractions.Platforms.PlatformUserDesignations DefaultAllowedDesignations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None, StreamActions.Abstractions.Permissions.PermissionState DefaultState = StreamActions.Abstractions.Permissions.PermissionState.Inherit) -> void
+StreamActions.Abstractions.Permissions.PermissionDeterminingTier
+StreamActions.Abstractions.Permissions.PermissionDeterminingTier.DefaultState = 0 -> StreamActions.Abstractions.Permissions.PermissionDeterminingTier
+StreamActions.Abstractions.Permissions.PermissionDeterminingTier.GlobalTier1 = 1 -> StreamActions.Abstractions.Permissions.PermissionDeterminingTier
+StreamActions.Abstractions.Permissions.PermissionDeterminingTier.RootOrOwnerBypass = 3 -> StreamActions.Abstractions.Permissions.PermissionDeterminingTier
+StreamActions.Abstractions.Permissions.PermissionDeterminingTier.WorkspaceTier2 = 2 -> StreamActions.Abstractions.Permissions.PermissionDeterminingTier
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.DenyingGroupId.get -> System.Guid?
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.DenyingGroupId.init -> void
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.DenyingGroupName.get -> string?
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.DenyingGroupName.init -> void
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.EffectiveState.get -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.EffectiveState.init -> void
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.IsAllowed.get -> bool
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.IsAllowed.init -> void
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.PermissionEvaluationResult(bool IsAllowed, StreamActions.Abstractions.Permissions.PermissionState EffectiveState, string! Reason, System.Guid? DenyingGroupId = null, string? DenyingGroupName = null) -> void
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Reason.get -> string!
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Reason.init -> void
+StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionState.Allow = 1 -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionState.Deny = 2 -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.PermissionState.Inherit = 0 -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActionBlockFlowRuntimeSeconds.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActionBlocksPerFlow.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClearScriptTotalRamBytes.get -> long
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlocksPerFlow.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlocksPerFlow.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTotalRamBytes.get -> long?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTotalRamBytes.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null) -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.ChannelPointRedemptionContext(string! RedemptionId, string! RewardId, string! RewardTitle, long Cost, string! RedeemerUserId, string! RedeemerLogin, string! RedeemerDisplayName, string! Status = "UNFULFILLED", string? RewardPrompt = null, string? UserInput = null) -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Cost.get -> long
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Cost.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedeemerDisplayName.get -> string!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedeemerDisplayName.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedeemerLogin.get -> string!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedeemerLogin.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedeemerUserId.get -> string!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedeemerUserId.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedemptionId.get -> string!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RedemptionId.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RewardId.get -> string!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RewardId.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RewardPrompt.get -> string?
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RewardPrompt.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RewardTitle.get -> string!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.RewardTitle.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Status.get -> string!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Status.init -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.UserInput.get -> string?
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.UserInput.init -> void
+StreamActions.Abstractions.Platforms.CredentialStatus
+StreamActions.Abstractions.Platforms.CredentialStatus.Active = 0 -> StreamActions.Abstractions.Platforms.CredentialStatus
+StreamActions.Abstractions.Platforms.CredentialStatus.Expired = 1 -> StreamActions.Abstractions.Platforms.CredentialStatus
+StreamActions.Abstractions.Platforms.CredentialStatus.KeyRingMismatchRequiresReauth = 2 -> StreamActions.Abstractions.Platforms.CredentialStatus
+StreamActions.Abstractions.Platforms.CredentialStatus.Revoked = 3 -> StreamActions.Abstractions.Platforms.CredentialStatus
+StreamActions.Abstractions.Platforms.IChannelChatterProvider
+StreamActions.Abstractions.Platforms.IChannelChatterProvider.GetActiveChattersAsync(System.Guid workspaceId, string! platformId, bool excludeLurking = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
+StreamActions.Abstractions.Platforms.IChatPlatform
+StreamActions.Abstractions.Platforms.IChatPlatform.Capabilities.get -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.IChatPlatform.ConnectWorkspaceAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IChatPlatform.DisconnectWorkspaceAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IChatPlatform.DisplayName.get -> string!
+StreamActions.Abstractions.Platforms.IChatPlatform.IsBotModeratorOrVipAsync(System.Guid workspaceId, string! channelId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Platforms.IChatPlatform.MaxMessageLength.get -> int
+StreamActions.Abstractions.Platforms.IChatPlatform.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.IChatPlatform.SendMessageAsync(System.Guid workspaceId, string! channelId, string! message, string? replyToMessageId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IChatPlatform.SendWhisperAsync(System.Guid workspaceId, string! targetPlatformUserId, string! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IChatPlatform.SupportsDuplicateMessagesAsNonModerator.get -> bool
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.BuildAuthorizationUri(string! clientId, System.Uri! redirectUri, System.Collections.Generic.IReadOnlyCollection<string!>? scopes, string! state, bool forceVerify = false, string? nonce = null, string? codeChallenge = null, string? codeChallengeMethod = null) -> System.Uri!
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.DefaultBotScopes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.DefaultBroadcasterScopes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.DefaultLoginScopes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.ExchangeCodeAsync(string! clientId, string? clientSecret, string! code, System.Uri! redirectUri, string? expectedNonce = null, string? codeVerifier = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult!>
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.RefreshTokenAsync(string! clientId, string? clientSecret, string! refreshToken, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult!>
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.RevokeTokenAsync(string! clientId, string! token, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.ValidateTokenAsync(string! accessToken, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformTokenValidationResult!>
+StreamActions.Abstractions.Platforms.IPlatformScopeRequirement
+StreamActions.Abstractions.Platforms.IPlatformScopeRequirement.GetRequiredScopes(string! platformId) -> System.Collections.Generic.IReadOnlyCollection<string!>!
+StreamActions.Abstractions.Platforms.IPlatformSessionCredentialProvider
+StreamActions.Abstractions.Platforms.IPlatformSessionCredentialProvider.GetSessionCredentialsAsync(System.Guid workspaceId, string! platformId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials?>
+StreamActions.Abstractions.Platforms.IPlatformSessionCredentialProvider.RefreshTokenAsync(System.Guid? scopeWorkspaceId, string! platformId, StreamActions.Abstractions.Platforms.TokenRole role, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformTokenPayload?>
+StreamActions.Abstractions.Platforms.IPlatformUserLookup
+StreamActions.Abstractions.Platforms.IPlatformUserLookup.GetAccountCreatedAtAsync(System.Guid workspaceId, string! platformId, string! userIdOrLogin, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.DateTimeOffset?>
+StreamActions.Abstractions.Platforms.IStreamStatusProvider
+StreamActions.Abstractions.Platforms.IStreamStatusProvider.GetActiveStreamPlatformIdsAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
+StreamActions.Abstractions.Platforms.IStreamStatusProvider.GetCurrentGameCategoryAsync(System.Guid workspaceId, string? platformId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Platforms.IStreamStatusProvider.IsStreamLiveAsync(System.Guid workspaceId, string? platformId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.Chat = 4 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.EventSub = 16 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.Loyalty = 8 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.Moderation = 64 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.None = 0 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.PrimaryWorkspace = 1 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.SlashCommands = 32 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.WorkspaceAddon = 2 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ClientId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ClientId.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ClientSecret.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ClientSecret.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.PlatformOAuthAppCredentials(string! ClientId, string? ClientSecret = null, System.Uri? RedirectUri = null) -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.RedirectUri.get -> System.Uri?
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.RedirectUri.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.AccessToken.get -> string!
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.AccessToken.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.DisplayName.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.DisplayName.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Email.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Email.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.ExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.ExpiresAtUtc.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.IdToken.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.IdToken.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.PlatformOAuthTokenResult(string! AccessToken, string? RefreshToken = null, System.DateTimeOffset? ExpiresAtUtc = null, System.Collections.Generic.IReadOnlyList<string!>? Scopes = null, string? TokenType = null, string? IdToken = null, string? PlatformUserId = null, string? PlatformUsername = null, string? DisplayName = null, string? Email = null) -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.PlatformUserId.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.PlatformUserId.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.PlatformUsername.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.PlatformUsername.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.RefreshToken.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.RefreshToken.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Scopes.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Scopes.init -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.TokenType.get -> string?
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.TokenType.init -> void
+StreamActions.Abstractions.Platforms.PlatformRole
+StreamActions.Abstractions.Platforms.PlatformRole.Addon = 2 -> StreamActions.Abstractions.Platforms.PlatformRole
+StreamActions.Abstractions.Platforms.PlatformRole.Primary = 0 -> StreamActions.Abstractions.Platforms.PlatformRole
+StreamActions.Abstractions.Platforms.PlatformRole.SimulcastPeer = 1 -> StreamActions.Abstractions.Platforms.PlatformRole
+StreamActions.Abstractions.Platforms.PlatformTokenPayload
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.AccessToken.get -> string!
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.AccessToken.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.ClientId.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.ClientId.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.ExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.ExpiresAtUtc.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.PlatformTokenPayload(string! AccessToken, string? RefreshToken = null, System.DateTimeOffset? ExpiresAtUtc = null, System.Collections.Generic.IReadOnlyList<string!>? Scopes = null, string? TokenType = null, string? PlatformUserId = null, string? PlatformUsername = null, string? ClientId = null) -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.PlatformUserId.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.PlatformUserId.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.PlatformUsername.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.PlatformUsername.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.RefreshToken.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.RefreshToken.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.Scopes.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.Scopes.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.TokenType.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.TokenType.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.ClientId.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.ClientId.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.ExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.ExpiresAtUtc.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.IsValid.get -> bool
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.IsValid.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.PlatformTokenValidationResult(bool IsValid, string? ClientId = null, string? PlatformUserId = null, string? PlatformUsername = null, System.Collections.Generic.IReadOnlyList<string!>? Scopes = null, System.DateTimeOffset? ExpiresAtUtc = null) -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.PlatformUserId.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.PlatformUserId.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.PlatformUsername.get -> string?
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.PlatformUsername.init -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.Scopes.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.Scopes.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.Broadcaster = 1 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.Everyone = 64 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.Follower = 32 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.Moderator = 2 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.None = 0 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.Regular = 16 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.Subscriber = 8 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserDesignations.Vip = 4 -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserIdentity
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.Designations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.Designations.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.IsGlobalAdmin.get -> bool
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.IsGlobalAdmin.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.IsRoot.get -> bool
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.IsRoot.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.OidcGroupClaims.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.OidcGroupClaims.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.PanelUserId.get -> System.Guid?
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.PanelUserId.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.PlatformId.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.PlatformUserId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.PlatformUserId.init -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.PlatformUserIdentity(string! PlatformId, string! PlatformUserId, string! Username, StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None, System.Guid? PanelUserId = null, bool IsRoot = false, bool IsGlobalAdmin = false, System.Collections.Generic.IReadOnlyCollection<string!>? OidcGroupClaims = null) -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.Username.get -> string!
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.Username.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.BroadcasterId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.BroadcasterId.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.BroadcasterLogin.get -> string!
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.BroadcasterLogin.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ClientId.get -> string?
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ClientId.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ClientSecret.get -> string?
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ClientSecret.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ExtraSettings.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ExtraSettings.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.Payload.get -> StreamActions.Abstractions.Platforms.PlatformTokenPayload!
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.Payload.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.PlatformWorkspaceSessionCredentials(string! BroadcasterId, string! BroadcasterLogin, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! ExtraSettings, System.Guid? ScopeWorkspaceId, StreamActions.Abstractions.Platforms.TokenRole ResolvedRole, StreamActions.Abstractions.Platforms.PlatformTokenPayload! Payload, string? ClientId, string? ClientSecret) -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ResolvedRole.get -> StreamActions.Abstractions.Platforms.TokenRole
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ResolvedRole.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ScopeWorkspaceId.get -> System.Guid?
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ScopeWorkspaceId.init -> void
+StreamActions.Abstractions.Platforms.StreamStatusRequirement
+StreamActions.Abstractions.Platforms.StreamStatusRequirement.Both = 0 -> StreamActions.Abstractions.Platforms.StreamStatusRequirement
+StreamActions.Abstractions.Platforms.StreamStatusRequirement.OfflineOnly = 2 -> StreamActions.Abstractions.Platforms.StreamStatusRequirement
+StreamActions.Abstractions.Platforms.StreamStatusRequirement.OnlineOnly = 1 -> StreamActions.Abstractions.Platforms.StreamStatusRequirement
+StreamActions.Abstractions.Platforms.TokenRole
+StreamActions.Abstractions.Platforms.TokenRole.App = 2 -> StreamActions.Abstractions.Platforms.TokenRole
+StreamActions.Abstractions.Platforms.TokenRole.BotChat = 1 -> StreamActions.Abstractions.Platforms.TokenRole
+StreamActions.Abstractions.Platforms.TokenRole.Broadcaster = 0 -> StreamActions.Abstractions.Platforms.TokenRole
+StreamActions.Abstractions.Plugins.INodeTopology
+StreamActions.Abstractions.Plugins.INodeTopology.InstanceId.get -> string!
+StreamActions.Abstractions.Plugins.INodeTopology.Mode.get -> StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.INodeTopology.ShardId.get -> int
+StreamActions.Abstractions.Plugins.INodeTopology.TotalShards.get -> int
+StreamActions.Abstractions.Plugins.IPlugin
+StreamActions.Abstractions.Plugins.IPlugin.Id.get -> string!
+StreamActions.Abstractions.Plugins.IPlugin.InitializeAsync(StreamActions.Abstractions.Plugins.IPluginContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlugin.Name.get -> string!
+StreamActions.Abstractions.Plugins.IPlugin.RequiredPlatformId.get -> string?
+StreamActions.Abstractions.Plugins.IPlugin.RequiredPlatformScopes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyCollection<string!>!>!
+StreamActions.Abstractions.Plugins.IPlugin.ShutdownAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlugin.Version.get -> System.Version!
+StreamActions.Abstractions.Plugins.IPluginContext
+StreamActions.Abstractions.Plugins.IPluginContext.EventBus.get -> StreamActions.Abstractions.Events.IEventBus!
+StreamActions.Abstractions.Plugins.IPluginContext.LoggerFactory.get -> Microsoft.Extensions.Logging.ILoggerFactory!
+StreamActions.Abstractions.Plugins.IPluginContext.Services.get -> System.IServiceProvider!
+StreamActions.Abstractions.Plugins.IPluginDbContextConfigurator
+StreamActions.Abstractions.Plugins.IPluginDbContextConfigurator.ConfigureAndMigrateAsync(string! databaseProvider, string! connectionString, System.IServiceProvider! services, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPluginDbContextConfigurator.PluginId.get -> string!
+StreamActions.Abstractions.Plugins.IPluginHostEnvironment
+StreamActions.Abstractions.Plugins.IPluginHostEnvironment.HostApiVersion.get -> System.Version!
+StreamActions.Abstractions.Plugins.IPluginHostEnvironment.IsExternalPlugin.get -> bool
+StreamActions.Abstractions.Plugins.IPluginHostEnvironment.NodeTopology.get -> StreamActions.Abstractions.Plugins.INodeTopology!
+StreamActions.Abstractions.Plugins.IPluginHostEnvironment.PluginDataDirectory.get -> string?
+StreamActions.Abstractions.Plugins.IPluginHostEnvironment.PluginId.get -> string!
+StreamActions.Abstractions.Plugins.IPluginHostEnvironment.PluginRootDirectory.get -> string?
+StreamActions.Abstractions.Plugins.IPluginManager
+StreamActions.Abstractions.Plugins.IPluginManager.GetPlugin(string! pluginId) -> StreamActions.Abstractions.Plugins.IPlugin?
+StreamActions.Abstractions.Plugins.IPluginManager.InitializeAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPluginManager.Plugins.get -> System.Collections.Generic.IReadOnlyCollection<StreamActions.Abstractions.Plugins.IPlugin!>!
+StreamActions.Abstractions.Plugins.IPluginManager.ShutdownAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPluginStartup
+StreamActions.Abstractions.Plugins.IPluginStartup.ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection! services, StreamActions.Abstractions.Plugins.IPluginHostEnvironment! environment) -> void
+StreamActions.Abstractions.Plugins.IWorkspaceShardRouter
+StreamActions.Abstractions.Plugins.IWorkspaceShardRouter.GetShardForWorkspace(System.Guid workspaceId) -> int
+StreamActions.Abstractions.Plugins.IWorkspaceShardRouter.IsWorkspaceOwnedByCurrentNode(System.Guid workspaceId) -> bool
+StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.NodeMode.AllInOne = 0 -> StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.NodeMode.Sink = 2 -> StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.NodeMode.Source = 1 -> StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.PluginManifestMetadata
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.EntryAssembly.get -> string!
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.EntryAssembly.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Id.get -> string!
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Id.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.IsUnsigned.get -> bool
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.IsUnsigned.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.MinHostVersion.get -> System.Version?
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.MinHostVersion.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Name.get -> string!
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Name.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.PluginApiVersion.get -> System.Version!
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.PluginApiVersion.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.PluginManifestMetadata(string! Id, string! Name, System.Version! Version, System.Version! PluginApiVersion, string! EntryAssembly, string? StartupType = null, string? PublisherKeyId = null, System.Version? MinHostVersion = null, bool IsUnsigned = false) -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.PublisherKeyId.get -> string?
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.PublisherKeyId.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.StartupType.get -> string?
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.StartupType.init -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Version.get -> System.Version!
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Version.init -> void
+StreamActions.Abstractions.Security.ISafeExternalHttpClient
+StreamActions.Abstractions.Security.ISafeExternalHttpClient.SendAsync(StreamActions.Abstractions.Security.SafeExternalHttpRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Security.SafeExternalHttpResponse!>
+StreamActions.Abstractions.Security.ISecretRedactor
+StreamActions.Abstractions.Security.ISecretRedactor.Redact(string? input) -> string?
+StreamActions.Abstractions.Security.ISecretRedactor.RegisterSecret(string! secretValue) -> void
+StreamActions.Abstractions.Security.ISecretVault
+StreamActions.Abstractions.Security.ISecretVault.DeleteSecretAsync(System.Guid workspaceId, string! secretName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Security.ISecretVault.GetSecretsMetadataAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Security.WorkspaceSecretMetadata!>!>
+StreamActions.Abstractions.Security.ISecretVault.GetSecretValueAsync(System.Guid workspaceId, string! secretName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Security.ISecretVault.ResolveForHostAsync(System.Guid workspaceId, string! secretName, System.Uri! targetUri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Security.SecretResolutionResult!>
+StreamActions.Abstractions.Security.ISecretVault.SetSecretAsync(System.Guid workspaceId, string! secretName, string! plaintextValue, System.Collections.Generic.IReadOnlyCollection<string!>! allowedHostPatterns, System.DateTimeOffset? expiresAtUtc = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Security.ISecretVault.UpdateSecretPolicyAsync(System.Guid workspaceId, string! secretName, System.Collections.Generic.IReadOnlyCollection<string!>! allowedHostPatterns, System.DateTimeOffset? expiresAtUtc = null, string? newPlaintextValue = null, bool broadcasterConfirmed = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Security.SafeExternalHttpException
+StreamActions.Abstractions.Security.SafeExternalHttpException.Reason.get -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpException.SafeExternalHttpException() -> void
+StreamActions.Abstractions.Security.SafeExternalHttpException.SafeExternalHttpException(StreamActions.Abstractions.Security.SafeExternalHttpFailureReason reason, string! message, System.Exception? innerException = null, StreamActions.Abstractions.Security.SecretResolutionStatus? secretResolutionStatus = null) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpException.SafeExternalHttpException(string! message) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpException.SafeExternalHttpException(string! message, System.Exception! innerException) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpException.SecretResolutionStatus.get -> StreamActions.Abstractions.Security.SecretResolutionStatus?
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.BlockedIpAddress = 5 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.DisallowedScheme = 1 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.DnsResolutionFailed = 6 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.InvalidRequest = 0 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.RequestFailed = 10 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.ResponseTooLarge = 8 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.SecretHostNotAllowed = 4 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.SecretInAuthority = 2 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.SecretResolutionFailed = 3 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.Timeout = 9 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpFailureReason.TooManyRedirects = 7 -> StreamActions.Abstractions.Security.SafeExternalHttpFailureReason
+StreamActions.Abstractions.Security.SafeExternalHttpRequest
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Body.get -> string?
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Body.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.ContentType.get -> string?
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.ContentType.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Headers.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Method.get -> System.Net.Http.HttpMethod?
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Method.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.SafeExternalHttpRequest(string! Url, System.Net.Http.HttpMethod? Method = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Headers = null, string? Body = null, string? ContentType = null, System.Guid? WorkspaceId = null, System.TimeSpan? Timeout = null) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Timeout.get -> System.TimeSpan?
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Timeout.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Url.get -> string!
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Url.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.WorkspaceId.get -> System.Guid?
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.WorkspaceId.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpResponse
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.Body.get -> string!
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.Body.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.FinalUri.get -> System.Uri!
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.FinalUri.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>!
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.Headers.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.IsSuccessStatusCode.get -> bool
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.RedirectCount.get -> int
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.RedirectCount.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.SafeExternalHttpResponse(int StatusCode, string! Body, System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>! Headers, System.Uri! FinalUri, int RedirectCount = 0) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.StatusCode.get -> int
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.StatusCode.init -> void
+StreamActions.Abstractions.Security.SecretResolutionResult
+StreamActions.Abstractions.Security.SecretResolutionResult.AllowedHostPatterns.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Security.SecretResolutionResult.AllowedHostPatterns.init -> void
+StreamActions.Abstractions.Security.SecretResolutionResult.IsSuccess.get -> bool
+StreamActions.Abstractions.Security.SecretResolutionResult.PlaintextValue.get -> string?
+StreamActions.Abstractions.Security.SecretResolutionResult.PlaintextValue.init -> void
+StreamActions.Abstractions.Security.SecretResolutionResult.SecretResolutionResult(StreamActions.Abstractions.Security.SecretResolutionStatus Status, string? PlaintextValue = null, System.Collections.Generic.IReadOnlyList<string!>? AllowedHostPatterns = null) -> void
+StreamActions.Abstractions.Security.SecretResolutionResult.Status.get -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.SecretResolutionResult.Status.init -> void
+StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.SecretResolutionStatus.Expired = 3 -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.SecretResolutionStatus.HostNotAllowed = 2 -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.SecretResolutionStatus.KeyRingMismatch = 4 -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.SecretResolutionStatus.NotFound = 1 -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.SecretResolutionStatus.Resolved = 0 -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.SecretResolutionStatus.Revoked = 5 -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.AllowedHostPatterns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.AllowedHostPatterns.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.ExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.ExpiresAtUtc.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.HasSecretConfigured.get -> bool
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.HasSecretConfigured.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.Id.get -> System.Guid
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.Id.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.IsExpired.get -> bool
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.IsExpired.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.SecretName.get -> string!
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.SecretName.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.Status.get -> StreamActions.Abstractions.Platforms.CredentialStatus
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.Status.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.WorkspaceId.init -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.WorkspaceSecretMetadata(System.Guid Id, System.Guid WorkspaceId, string! SecretName, System.Collections.Generic.IReadOnlyList<string!>! AllowedHostPatterns, StreamActions.Abstractions.Platforms.CredentialStatus Status, System.DateTimeOffset? ExpiresAtUtc, bool IsExpired, System.DateTimeOffset UpdatedAtUtc, bool HasSecretConfigured) -> void
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.DeleteAsync(System.Guid workspaceId, string! table, string! section, string! variable, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.GetBoolAsync(System.Guid workspaceId, string! table, string! section, string! variable, bool defaultValue = false, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.GetDoubleAsync(System.Guid workspaceId, string! table, string! section, string! variable, double defaultValue = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<double>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.GetFloatAsync(System.Guid workspaceId, string! table, string! section, string! variable, float defaultValue = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<float>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.GetIntAsync(System.Guid workspaceId, string! table, string! section, string! variable, int defaultValue = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.GetKeysAsync(System.Guid workspaceId, string! table, string! section, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.GetLongAsync(System.Guid workspaceId, string! table, string! section, string! variable, long defaultValue = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.GetStringAsync(System.Guid workspaceId, string! table, string! section, string! variable, string? defaultValue = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.IncrementLongAsync(System.Guid workspaceId, string! table, string! section, string! variable, long delta = 1, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long>
+StreamActions.Abstractions.Storage.IWorkspaceKeyValueStore.SetAsync<T>(System.Guid workspaceId, string! table, string! section, string! variable, T value, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Storage.PagedRequest
+StreamActions.Abstractions.Storage.PagedRequest.IsInfiniteScroll.get -> bool
+StreamActions.Abstractions.Storage.PagedRequest.PagedRequest(int PageNumber = 1, int PageSize = 25, string? SearchQuery = null, string? SortColumn = null, bool SortDescending = false) -> void
+StreamActions.Abstractions.Storage.PagedRequest.PageNumber.get -> int
+StreamActions.Abstractions.Storage.PagedRequest.PageNumber.init -> void
+StreamActions.Abstractions.Storage.PagedRequest.PageSize.get -> int
+StreamActions.Abstractions.Storage.PagedRequest.PageSize.init -> void
+StreamActions.Abstractions.Storage.PagedRequest.SearchQuery.get -> string?
+StreamActions.Abstractions.Storage.PagedRequest.SearchQuery.init -> void
+StreamActions.Abstractions.Storage.PagedRequest.SortColumn.get -> string?
+StreamActions.Abstractions.Storage.PagedRequest.SortColumn.init -> void
+StreamActions.Abstractions.Storage.PagedRequest.SortDescending.get -> bool
+StreamActions.Abstractions.Storage.PagedRequest.SortDescending.init -> void
+StreamActions.Abstractions.Storage.PagedResult
+StreamActions.Abstractions.Storage.PagedResult<T>
+StreamActions.Abstractions.Storage.PagedResult<T>.Items.get -> System.Collections.Generic.IReadOnlyList<T>!
+StreamActions.Abstractions.Storage.PagedResult<T>.Items.init -> void
+StreamActions.Abstractions.Storage.PagedResult<T>.PagedResult(System.Collections.Generic.IReadOnlyList<T>! Items, int TotalUnfilteredCount, int TotalFilteredCount, int PageNumber, int PageSize) -> void
+StreamActions.Abstractions.Storage.PagedResult<T>.PageNumber.get -> int
+StreamActions.Abstractions.Storage.PagedResult<T>.PageNumber.init -> void
+StreamActions.Abstractions.Storage.PagedResult<T>.PageSize.get -> int
+StreamActions.Abstractions.Storage.PagedResult<T>.PageSize.init -> void
+StreamActions.Abstractions.Storage.PagedResult<T>.TotalFilteredCount.get -> int
+StreamActions.Abstractions.Storage.PagedResult<T>.TotalFilteredCount.init -> void
+StreamActions.Abstractions.Storage.PagedResult<T>.TotalUnfilteredCount.get -> int
+StreamActions.Abstractions.Storage.PagedResult<T>.TotalUnfilteredCount.init -> void
+StreamActions.Abstractions.Templates.CompositeNode
+StreamActions.Abstractions.Templates.CompositeNode.Children.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>!
+StreamActions.Abstractions.Templates.CompositeNode.Children.init -> void
+StreamActions.Abstractions.Templates.CompositeNode.CompositeNode(System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! Children) -> void
+StreamActions.Abstractions.Templates.CounterMutationKind
+StreamActions.Abstractions.Templates.CounterMutationKind.Decremented = 2 -> StreamActions.Abstractions.Templates.CounterMutationKind
+StreamActions.Abstractions.Templates.CounterMutationKind.Incremented = 1 -> StreamActions.Abstractions.Templates.CounterMutationKind
+StreamActions.Abstractions.Templates.CounterMutationKind.Read = 0 -> StreamActions.Abstractions.Templates.CounterMutationKind
+StreamActions.Abstractions.Templates.CounterMutationKind.Reset = 4 -> StreamActions.Abstractions.Templates.CounterMutationKind
+StreamActions.Abstractions.Templates.CounterMutationKind.Set = 3 -> StreamActions.Abstractions.Templates.CounterMutationKind
+StreamActions.Abstractions.Templates.CounterMutationResult
+StreamActions.Abstractions.Templates.CounterMutationResult.CounterMutationResult(string! CounterName, StreamActions.Abstractions.Commands.CounterScopeMode ScopeMode, string! GameCategory, long? PreviousValue, long NewValue, StreamActions.Abstractions.Templates.CounterMutationKind Kind) -> void
+StreamActions.Abstractions.Templates.CounterMutationResult.CounterName.get -> string!
+StreamActions.Abstractions.Templates.CounterMutationResult.CounterName.init -> void
+StreamActions.Abstractions.Templates.CounterMutationResult.GameCategory.get -> string!
+StreamActions.Abstractions.Templates.CounterMutationResult.GameCategory.init -> void
+StreamActions.Abstractions.Templates.CounterMutationResult.Kind.get -> StreamActions.Abstractions.Templates.CounterMutationKind
+StreamActions.Abstractions.Templates.CounterMutationResult.Kind.init -> void
+StreamActions.Abstractions.Templates.CounterMutationResult.Mutated.get -> bool
+StreamActions.Abstractions.Templates.CounterMutationResult.NewValue.get -> long
+StreamActions.Abstractions.Templates.CounterMutationResult.NewValue.init -> void
+StreamActions.Abstractions.Templates.CounterMutationResult.PreviousValue.get -> long?
+StreamActions.Abstractions.Templates.CounterMutationResult.PreviousValue.init -> void
+StreamActions.Abstractions.Templates.CounterMutationResult.ScopeMode.get -> StreamActions.Abstractions.Commands.CounterScopeMode
+StreamActions.Abstractions.Templates.CounterMutationResult.ScopeMode.init -> void
+StreamActions.Abstractions.Templates.ICommandTagHandler
+StreamActions.Abstractions.Templates.ICommandTagHandler.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! unevaluatedArgs, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
+StreamActions.Abstractions.Templates.ICommandTagHandler.PlatformId.get -> string?
+StreamActions.Abstractions.Templates.ICommandTagHandler.TagName.get -> string!
+StreamActions.Abstractions.Templates.ITagEvaluationContext
+StreamActions.Abstractions.Templates.ITagEvaluationContext.ActorIdentity.get -> StreamActions.Abstractions.Platforms.PlatformUserIdentity!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.AddBufferChars(int charCount) -> void
+StreamActions.Abstractions.Templates.ITagEvaluationContext.Arguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.BoundCounterName.get -> string?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.BoundCounterScopeMode.get -> StreamActions.Abstractions.Commands.CounterScopeMode?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.BufferChars.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.Cancel(string? reason = null) -> void
+StreamActions.Abstractions.Templates.ITagEvaluationContext.CancelReason.get -> string?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.CanMutateBoundCounter.get -> bool
+StreamActions.Abstractions.Templates.ITagEvaluationContext.ChainDepth.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.ChannelName.get -> string!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.ChannelPointRedemption.get -> StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.CounterMutations.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.CounterMutationResult!>!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.CounterUsageBehavior.get -> StreamActions.Abstractions.Commands.CounterUsageBehavior
+StreamActions.Abstractions.Templates.ITagEvaluationContext.CurrentAstDepth.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.CurrentGameCategory.get -> string?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.DelayedActionCount.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.EnterTagDepth() -> void
+StreamActions.Abstractions.Templates.ITagEvaluationContext.EvaluationCount.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.ExitTagDepth() -> void
+StreamActions.Abstractions.Templates.ITagEvaluationContext.GetOrComputeMemoizedAsync<T>(string! key, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<T>>! factory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<T>
+StreamActions.Abstractions.Templates.ITagEvaluationContext.GetService<T>() -> T?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.IncrementEvaluationCount() -> void
+StreamActions.Abstractions.Templates.ITagEvaluationContext.IsCanceled.get -> bool
+StreamActions.Abstractions.Templates.ITagEvaluationContext.LastCounterMutation.get -> StreamActions.Abstractions.Templates.CounterMutationResult?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.MaxAstNestingDepth.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.MaxDelayedActionsPerExecution.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.MaxEvaluationBufferChars.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.MaxTagEvaluationsPerExecution.get -> int
+StreamActions.Abstractions.Templates.ITagEvaluationContext.Message.get -> StreamActions.Abstractions.Messaging.IMessageEnvelope!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.PlatformId.get -> string!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.RawArguments.get -> string!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.RecordCounterMutation(StreamActions.Abstractions.Templates.CounterMutationResult! mutation) -> void
+StreamActions.Abstractions.Templates.ITagEvaluationContext.ServiceProvider.get -> System.IServiceProvider?
+StreamActions.Abstractions.Templates.ITagEvaluationContext.SetVariable(string! name, string! value) -> void
+StreamActions.Abstractions.Templates.ITagEvaluationContext.TagRegistry.get -> StreamActions.Abstractions.Templates.ITagRegistry!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.TimeProvider.get -> System.TimeProvider!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.TryGetVariable(string! name, out string? value) -> bool
+StreamActions.Abstractions.Templates.ITagEvaluationContext.TryReserveDelayedAction() -> bool
+StreamActions.Abstractions.Templates.ITagEvaluationContext.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.VisitedCommandTriggers.get -> System.Collections.Generic.IReadOnlySet<string!>!
+StreamActions.Abstractions.Templates.ITagEvaluationContext.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Templates.ITagRegistry
+StreamActions.Abstractions.Templates.ITagRegistry.GetRegisteredTagNames(string? platformId = null) -> System.Collections.Generic.IReadOnlyCollection<string!>!
+StreamActions.Abstractions.Templates.ITagRegistry.IsRegistered(string! tagName, string? platformId = null) -> bool
+StreamActions.Abstractions.Templates.ITagRegistry.Register(StreamActions.Abstractions.Templates.ICommandTagHandler! handler) -> void
+StreamActions.Abstractions.Templates.ITagRegistry.Resolve(string! tagName, string? platformId = null) -> StreamActions.Abstractions.Templates.ICommandTagHandler?
+StreamActions.Abstractions.Templates.LiteralNode
+StreamActions.Abstractions.Templates.LiteralNode.LiteralNode(string! Text) -> void
+StreamActions.Abstractions.Templates.LiteralNode.Text.get -> string!
+StreamActions.Abstractions.Templates.LiteralNode.Text.init -> void
+StreamActions.Abstractions.Templates.TagEvaluationException
+StreamActions.Abstractions.Templates.TagEvaluationException.Reason.get -> StreamActions.Abstractions.Templates.TagEvaluationFailureReason
+StreamActions.Abstractions.Templates.TagEvaluationException.TagEvaluationException() -> void
+StreamActions.Abstractions.Templates.TagEvaluationException.TagEvaluationException(StreamActions.Abstractions.Templates.TagEvaluationFailureReason reason, string! message, System.Exception? innerException = null) -> void
+StreamActions.Abstractions.Templates.TagEvaluationException.TagEvaluationException(string! message) -> void
+StreamActions.Abstractions.Templates.TagEvaluationException.TagEvaluationException(string! message, System.Exception! innerException) -> void
+StreamActions.Abstractions.Templates.TagEvaluationFailureReason
+StreamActions.Abstractions.Templates.TagEvaluationFailureReason.EvaluationFailed = 4 -> StreamActions.Abstractions.Templates.TagEvaluationFailureReason
+StreamActions.Abstractions.Templates.TagEvaluationFailureReason.MaxAstNestingDepthExceeded = 2 -> StreamActions.Abstractions.Templates.TagEvaluationFailureReason
+StreamActions.Abstractions.Templates.TagEvaluationFailureReason.MaxEvaluationBufferExceeded = 1 -> StreamActions.Abstractions.Templates.TagEvaluationFailureReason
+StreamActions.Abstractions.Templates.TagEvaluationFailureReason.MaxTagEvaluationsExceeded = 0 -> StreamActions.Abstractions.Templates.TagEvaluationFailureReason
+StreamActions.Abstractions.Templates.TagEvaluationFailureReason.Timeout = 3 -> StreamActions.Abstractions.Templates.TagEvaluationFailureReason
+StreamActions.Abstractions.Templates.TagNode
+StreamActions.Abstractions.Templates.TagNode.Arguments.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>!
+StreamActions.Abstractions.Templates.TagNode.Arguments.init -> void
+StreamActions.Abstractions.Templates.TagNode.TagName.get -> string!
+StreamActions.Abstractions.Templates.TagNode.TagName.init -> void
+StreamActions.Abstractions.Templates.TagNode.TagNode(string! TagName, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! Arguments) -> void
+StreamActions.Abstractions.Templates.TagResult
+StreamActions.Abstractions.Templates.TagResult.IsComplete.get -> bool
+StreamActions.Abstractions.Templates.TagResult.IsComplete.init -> void
+StreamActions.Abstractions.Templates.TagResult.TagResult() -> void
+StreamActions.Abstractions.Templates.TagResult.TagResult(string! Value, bool IsComplete) -> void
+StreamActions.Abstractions.Templates.TagResult.Value.get -> string!
+StreamActions.Abstractions.Templates.TagResult.Value.init -> void
+StreamActions.Abstractions.Templates.TemplateDiagnostic
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Code.get -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Code.init -> void
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Length.get -> int
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Length.init -> void
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Message.get -> string!
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Message.init -> void
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Position.get -> int
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Position.init -> void
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Severity.get -> StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Severity.init -> void
+StreamActions.Abstractions.Templates.TemplateDiagnostic.TemplateDiagnostic(StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity Severity, StreamActions.Abstractions.Templates.TemplateDiagnosticCode Code, string! Message, int Position, int Length) -> void
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.EmptyTag = 3 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.MaxNestingDepthExceeded = 4 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnclosedBrace = 0 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnclosedQuote = 2 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnexpectedClosingBrace = 1 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnknownTag = 5 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity
+StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity.Error = 1 -> StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity
+StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity.Warning = 0 -> StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity
+StreamActions.Abstractions.Templates.TemplateNode
+StreamActions.Abstractions.Templates.TemplateParseResult
+StreamActions.Abstractions.Templates.TemplateParseResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateDiagnostic!>!
+StreamActions.Abstractions.Templates.TemplateParseResult.Diagnostics.init -> void
+StreamActions.Abstractions.Templates.TemplateParseResult.HasErrors.get -> bool
+StreamActions.Abstractions.Templates.TemplateParseResult.IsValid.get -> bool
+StreamActions.Abstractions.Templates.TemplateParseResult.Root.get -> StreamActions.Abstractions.Templates.TemplateNode!
+StreamActions.Abstractions.Templates.TemplateParseResult.Root.init -> void
+StreamActions.Abstractions.Templates.TemplateParseResult.TemplateParseResult(StreamActions.Abstractions.Templates.TemplateNode! Root, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateDiagnostic!>! Diagnostics) -> void

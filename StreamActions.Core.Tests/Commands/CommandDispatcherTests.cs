@@ -19,13 +19,10 @@
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Messaging;
-using StreamActions.Core.Models.Metadata;
+using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Permissions;
+using StreamActions.Core.Plugins;
 using StreamActions.Core.Templates;
 using Xunit;
 
@@ -700,19 +697,19 @@ public sealed class CommandDispatcherTests
     private sealed class ThrowingCounterStore : ICounterStore
     {
         /// <inheritdoc/>
-        public ValueTask<WorkspaceCounter?> GetAsync(Guid workspaceId, string counterName, CounterScopeMode scopeMode = CounterScopeMode.Global, string gameCategory = "", CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<WorkspaceCounter?>(null);
+        public ValueTask<WorkspaceCounterInfo?> GetAsync(Guid workspaceId, string counterName, CounterScopeMode scopeMode = CounterScopeMode.Global, string gameCategory = "", CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceCounterInfo?>(null);
 
         /// <inheritdoc/>
-        public ValueTask<IReadOnlyList<WorkspaceCounter>> GetAllAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IReadOnlyList<WorkspaceCounter>>([]);
+        public ValueTask<IReadOnlyList<WorkspaceCounterInfo>> GetAllAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceCounterInfo>>([]);
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceCounter> AdjustAsync(Guid workspaceId, string counterName, long delta, CounterScopeMode scopeMode = CounterScopeMode.Global, string gameCategory = "", CancellationToken cancellationToken = default) =>
+        public ValueTask<WorkspaceCounterInfo> AdjustAsync(Guid workspaceId, string counterName, long delta, CounterScopeMode scopeMode = CounterScopeMode.Global, string gameCategory = "", CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Simulated counter persistence failure.");
 
         /// <inheritdoc/>
-        public ValueTask<WorkspaceCounter> SetAsync(Guid workspaceId, string counterName, long value, CounterScopeMode scopeMode = CounterScopeMode.Global, string gameCategory = "", CancellationToken cancellationToken = default) =>
+        public ValueTask<WorkspaceCounterInfo> SetAsync(Guid workspaceId, string counterName, long value, CounterScopeMode scopeMode = CounterScopeMode.Global, string gameCategory = "", CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Simulated counter persistence failure.");
 
         /// <inheritdoc/>

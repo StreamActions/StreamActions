@@ -17,7 +17,7 @@
  */
 
 using FluentAssertions;
-using StreamActions.Core.Services;
+using StreamActions.Core.Security;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Services;

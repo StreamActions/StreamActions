@@ -17,8 +17,7 @@
  */
 
 using Microsoft.Extensions.Caching.Hybrid;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Templates;
 using System.Collections.Concurrent;
 

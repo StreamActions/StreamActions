@@ -16,13 +16,13 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Templates;
+using StreamActions.Abstractions.Templates;
 using StreamActions.Twitch.UI.Templates.Handlers;
 
 namespace StreamActions.Twitch.UI.Templates;
 
 /// <summary>
-/// Creates the default set of Twitch-scoped <see cref="ICommandTagHandler"/> instances and layered <see cref="TagRegistry"/>.
+/// Creates and registers the default set of Twitch-scoped <see cref="ICommandTagHandler"/> instances.
 /// </summary>
 public static class TwitchTagRegistryFactory
 {
@@ -76,18 +76,17 @@ public static class TwitchTagRegistryFactory
     }
 
     /// <summary>
-    /// Creates a new <see cref="TagRegistry"/> populated with all universal Core handlers and Twitch platform handlers.
+    /// Registers all default Twitch platform <see cref="ICommandTagHandler"/> instances onto <paramref name="registry"/>.
     /// </summary>
-    /// <returns>A configured <see cref="TagRegistry"/>.</returns>
-    public static TagRegistry CreateDefaultRegistry()
+    /// <param name="registry">The target tag registry.</param>
+    public static void RegisterDefaultHandlers(ITagRegistry registry)
     {
-        TagRegistry registry = CoreTagRegistryFactory.CreateDefaultRegistry();
+        ArgumentNullException.ThrowIfNull(registry);
+
         foreach (ICommandTagHandler handler in CreateDefaultHandlers())
         {
             registry.Register(handler);
         }
-
-        return registry;
     }
 
     #endregion Public Methods

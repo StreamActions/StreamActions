@@ -22,12 +22,14 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Models.Messaging;
-using StreamActions.Core.Models.Metadata;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Configuration;
+using StreamActions.Core.Entities.Platforms;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Platforms;
+using StreamActions.Core.Plugins;
 using StreamActions.Core.Templates;
+using StreamActions.Core.Workspaces;
 using StreamActions.Twitch.Api;
 using StreamActions.Twitch.Api.ChannelPoints;
 using StreamActions.Twitch.Api.Channels;
@@ -39,6 +41,7 @@ using StreamActions.Twitch.Api.Teams.Objects;
 using StreamActions.Twitch.Api.Users;
 using StreamActions.Twitch.OAuth;
 using StreamActions.Twitch.UI.Abstractions;
+using StreamActions.Twitch.UI.Plugins;
 using StreamActions.Twitch.UI.Services;
 using StreamActions.Twitch.UI.Templates;
 using StreamActions.Twitch.UI.Tests.Infrastructure;
@@ -66,16 +69,16 @@ public sealed class TwitchTagHandlersTests
     #region RegistryAndDi
 
     /// <summary>
-    /// Verifies <see cref="ServiceCollectionExtensions.AddStreamActionsTwitchUi"/> and <see cref="TwitchTagRegistryFactory"/> register all 32 Twitch tags and override Core <c>{account_age}</c>.
+    /// Verifies <see cref="TwitchPluginStartup.ConfigureServices"/> and <see cref="TwitchTagRegistryFactory"/> register all 32 Twitch tags and override Core <c>{account_age}</c>.
     /// </summary>
     [Fact]
-    [Trait("Member", "AddStreamActionsTwitchUi")]
-    public async Task AddStreamActionsTwitchUiWhenRegisteredRegistersAllTwitchHandlersAndOverridesAccountAge()
+    [Trait("Member", "ConfigureServices")]
+    public async Task TwitchPluginStartupWhenRegisteredRegistersAllTwitchHandlersAndOverridesAccountAge()
     {
         ServiceCollection services = new();
         IConfiguration configuration = new ConfigurationBuilder().Build();
         _ = services.AddStreamActionsCore(configuration);
-        _ = services.AddStreamActionsTwitchUi();
+        new TwitchPluginStartup().ConfigureServices(services, CreateTestEnvironment());
 
         ServiceProvider provider = services.BuildServiceProvider();
         await using (provider.ConfigureAwait(false))
@@ -170,10 +173,12 @@ public sealed class TwitchTagHandlersTests
                 "resolved-client-id",
                 "resolved-client-secret"));
 
-            TwitchWorkspaceSessionProvider sessionProvider = new(
+            PlatformSessionCredentialProvider credentialProvider = new(
                 credentialStore,
                 oauthResolver,
-                workspaceStore,
+                workspaceStore);
+            TwitchWorkspaceSessionProvider sessionProvider = new(
+                credentialProvider,
                 fakeTime,
                 server.HelixBaseUri);
 
@@ -207,7 +212,8 @@ public sealed class TwitchTagHandlersTests
         StubWorkspaceStore workspaceStore = new();
         StubOAuthClientConfigResolver oauthResolver = new(null);
 
-        TwitchWorkspaceSessionProvider provider = new(credentialStore, oauthResolver, workspaceStore);
+        PlatformSessionCredentialProvider credentialProvider = new(credentialStore, oauthResolver, workspaceStore);
+        TwitchWorkspaceSessionProvider provider = new(credentialProvider);
         _ = (await provider.GetSessionAsync(Guid.Empty, ct)).Should().BeNull();
         _ = (await provider.GetSessionAsync(_workspaceId, ct)).Should().BeNull();
 
@@ -245,7 +251,8 @@ public sealed class TwitchTagHandlersTests
 
         StubWorkspaceStore workspaceStore = new();
         StubOAuthClientConfigResolver oauthResolver = new(new ResolvedOAuthClientConfig("twitch", "client-1", "secret-1"));
-        TwitchWorkspaceSessionProvider provider = new(credentialStore, oauthResolver, workspaceStore);
+        PlatformSessionCredentialProvider credentialProvider = new(credentialStore, oauthResolver, workspaceStore);
+        TwitchWorkspaceSessionProvider provider = new(credentialProvider);
 
         TwitchWorkspaceSessionLease? lease1 = await provider.GetSessionAsync(_workspaceId, cts.Token);
         TwitchWorkspaceSessionLease? lease2 = await provider.GetSessionAsync(_workspaceId, cts.Token);
@@ -307,14 +314,15 @@ public sealed class TwitchTagHandlersTests
                     new PlatformTokenPayload("fresh-access", "refresh-2", PlatformUserId: "9001", PlatformUsername: "mychannel"),
                     WasRefreshed: true));
 
-            TwitchWorkspaceSessionProvider provider = new(
+            PlatformSessionCredentialProvider credentialProvider = new(
                 credentialStore,
                 oauthResolver,
                 workspaceStore,
+                tokenLifecycleService);
+            TwitchWorkspaceSessionProvider provider = new(
+                credentialProvider,
                 TimeProvider.System,
-                server.HelixBaseUri,
-                customHttpClient: null,
-                tokenLifecycleService: tokenLifecycleService);
+                server.HelixBaseUri);
 
             TwitchWorkspaceSessionLease? lease = await provider.GetSessionAsync(_workspaceId, ct);
             _ = lease.Should().NotBeNull();
@@ -728,24 +736,28 @@ public sealed class TwitchTagHandlersTests
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         InMemoryLoyaltyStore loyaltyStore = new();
-        loyaltyStore.AddProfile(new WorkspaceViewerProfile
-        {
-            Id = Guid.NewGuid(),
-            WorkspaceId = _workspaceId,
-            PlatformId = "twitch",
-            PlatformUserId = "user-42",
-            LastKnownLogin = "alice",
-            WatchTimeSeconds = 5400,
-        });
-        loyaltyStore.AddProfile(new WorkspaceViewerProfile
-        {
-            Id = Guid.NewGuid(),
-            WorkspaceId = _workspaceId,
-            PlatformId = "twitch",
-            PlatformUserId = "user-99",
-            LastKnownLogin = "bob",
-            WatchTimeSeconds = 8100,
-        });
+        loyaltyStore.AddProfile(new ViewerLoyaltyProfile(
+            Guid.NewGuid(),
+            _workspaceId,
+            "twitch",
+            "user-42",
+            "alice",
+            string.Empty,
+            0L,
+            5400L,
+            0L,
+            DateTimeOffset.UtcNow));
+        loyaltyStore.AddProfile(new ViewerLoyaltyProfile(
+            Guid.NewGuid(),
+            _workspaceId,
+            "twitch",
+            "user-99",
+            "bob",
+            string.Empty,
+            0L,
+            8100L,
+            0L,
+            DateTimeOffset.UtcNow));
 
         ServiceProvider sp = BuildServiceProvider(server: null, "1001", "streamer", loyaltyStore: loyaltyStore);
         await using (sp.ConfigureAwait(false))
@@ -1032,11 +1044,13 @@ public sealed class TwitchTagHandlersTests
                 "test-client-id",
                 "test-client-secret"));
 
+            PlatformSessionCredentialProvider credentialProvider = new(
+                credentialStore,
+                oauthResolver,
+                workspaceStore);
             _ = services.AddSingleton<ITwitchWorkspaceSessionProvider>(
                 new TwitchWorkspaceSessionProvider(
-                    credentialStore,
-                    oauthResolver,
-                    workspaceStore,
+                    credentialProvider,
                     timeProvider,
                     server.HelixBaseUri));
         }
@@ -1056,9 +1070,16 @@ public sealed class TwitchTagHandlersTests
             _ = services.AddSingleton(timeProvider);
         }
 
-        _ = services.AddStreamActionsTwitchUi();
+        new TwitchPluginStartup().ConfigureServices(services, CreateTestEnvironment());
         return services.BuildServiceProvider();
     }
+
+    /// <summary>
+    /// Creates a minimal <see cref="IPluginHostEnvironment"/> for unit tests.
+    /// </summary>
+    /// <returns>A configured <see cref="PluginHostEnvironment"/>.</returns>
+    private static PluginHostEnvironment CreateTestEnvironment() =>
+        new("StreamActions.Twitch.UI", new DefaultNodeTopology(new NodeBootstrapOptions()));
 
     /// <summary>
     /// Creates a Twitch <see cref="TagEvaluationContext"/> backed by <paramref name="serviceProvider"/>.
@@ -1162,38 +1183,38 @@ public sealed class TwitchTagHandlersTests
         /// <summary>
         /// Stored viewer profiles.
         /// </summary>
-        private readonly List<WorkspaceViewerProfile> _profiles = [];
+        private readonly List<ViewerLoyaltyProfile> _profiles = [];
 
         /// <summary>
         /// Adds a viewer profile to the in-memory store.
         /// </summary>
         /// <param name="profile">The profile to add.</param>
-        internal void AddProfile(WorkspaceViewerProfile profile) => this._profiles.Add(profile);
+        internal void AddProfile(ViewerLoyaltyProfile profile) => this._profiles.Add(profile);
 
         /// <inheritdoc />
-        public ValueTask<WorkspaceViewerProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
+        public ValueTask<ViewerLoyaltyProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(this._profiles.FirstOrDefault(p =>
                 p.WorkspaceId == workspaceId
                 && string.Equals(p.PlatformId, platformId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(p.PlatformUserId, platformUserId, StringComparison.OrdinalIgnoreCase)));
 
         /// <inheritdoc />
-        public ValueTask<WorkspaceViewerProfile?> GetProfileByLoginAsync(Guid workspaceId, string platformId, string login, CancellationToken cancellationToken = default) =>
+        public ValueTask<ViewerLoyaltyProfile?> GetProfileByLoginAsync(Guid workspaceId, string platformId, string login, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(this._profiles.FirstOrDefault(p =>
                 p.WorkspaceId == workspaceId
                 && string.Equals(p.PlatformId, platformId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(p.LastKnownLogin, login, StringComparison.OrdinalIgnoreCase)));
 
         /// <inheritdoc />
-        public ValueTask<WorkspaceViewerProfile> GetOrCreateProfileAsync(Guid workspaceId, string platformId, string platformUserId, string login, string displayName, CancellationToken cancellationToken = default) =>
+        public ValueTask<ViewerLoyaltyProfile> GetOrCreateProfileAsync(Guid workspaceId, string platformId, string platformUserId, string login, string displayName, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         /// <inheritdoc />
-        public ValueTask<IReadOnlyList<WorkspaceViewerProfile>> GetTopByPointsAsync(Guid workspaceId, int count = 10, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IReadOnlyList<WorkspaceViewerProfile>>([]);
+        public ValueTask<IReadOnlyList<ViewerLoyaltyProfile>> GetTopByPointsAsync(Guid workspaceId, int count = 10, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<ViewerLoyaltyProfile>>([]);
 
         /// <inheritdoc />
-        public ValueTask<WorkspaceViewerProfile> AdjustPointsAsync(Guid workspaceId, string platformId, string platformUserId, long delta, CancellationToken cancellationToken = default) =>
+        public ValueTask<ViewerLoyaltyProfile> AdjustPointsAsync(Guid workspaceId, string platformId, string platformUserId, long delta, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         /// <inheritdoc />

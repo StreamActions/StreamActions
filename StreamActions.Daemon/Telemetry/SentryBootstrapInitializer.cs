@@ -17,7 +17,6 @@
  */
 
 using Sentry.Protocol;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Configuration;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;

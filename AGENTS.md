@@ -21,12 +21,16 @@ This file contains instructions for Generative AI Agents
 | Project | Role |
 | :-- | :-- |
 | `StreamActions.Common` | Shared utilities (`Util.BuildUri`, JSON converters, `NameValueCollection` extensions, exceptions, `DocParserAttribute`) |
+| `StreamActions.Abstractions` | Pure plugin/platform/store/sharding SDK contracts across 12 functional-area subnamespaces (`Plugins`, `Events`, `Platforms`, `Messaging`, `Commands`, `Templates`, `Actions`, `Permissions`, `Storage`, `Localization`, `Security`, `Overlays`) with `EnablePackageValidation` and `PublicApiAnalyzers` (zero EF Core, ASP.NET Core, or `StreamActions.Core` dependencies) |
+| `StreamActions.Web.Abstractions` | Flat pure web/UI plugin contracts (`IPlatformUiModule`, `UiNavCategory`, `UiNavItem`, `UiDashboardWidgetDescriptor`, `IWorkspaceSearchProvider`, `IPluginEndpointMapper`) referencing only `StreamActions.Abstractions` |
 | `StreamActions.Twitch` | Pure Twitch Helix API, EventSub, and OAuth client library |
-| `StreamActions.Core` | Pure domain models, store/plugin/platform abstractions, `BootstrapOptions`, `ISecretRedactor`, bounded `InMemoryEventBus`, and `PluginManager` (zero DB/ASP.NET Core dependencies) |
-| `StreamActions.Database` | EF Core 10 persistence (`StreamActionsDbContext`, `IDbContextFactory`, SQLite/PostgreSQL/MySQL/MariaDB/SQL Server providers, Data Protection encryption, `HybridCache`, `IWorkspaceKeyValueStore`, hot backups, `.sabackup` archives) |
-| `StreamActions.Web` | ASP.NET Core & Blazor Server 10 shell, strongly-typed SignalR hubs, and `/healthz` / `/readyz` health endpoints |
-| `StreamActions.Daemon` | Host composition root (`Program.cs`), pre-DB Sentry bootstrap, Windows Service / `systemd`, 3-phase graceful shutdown, CLI & local IPC, `Dockerfile`, and RID publish profiles |
-| `StreamActions.Common.Tests`, `StreamActions.Twitch.Tests`, `StreamActions.Core.Tests`, `StreamActions.Database.Tests`, `StreamActions.Daemon.Tests` | xUnit v3 + FluentAssertions test projects |
+| `StreamActions.Core` | Domain entities (`Entities/<Area>`), host/panel-internal stores, permissions/auth/localization/AST/Action Block engines, `BootstrapOptions`, `SecretRedactor`, bounded `InMemoryEventBus`, and `PluginManager` organized by functional area (zero DB/ASP.NET Core dependencies) |
+| `StreamActions.Database` | EF Core 10 persistence (`StreamActionsDbContext`, `IDbContextFactory`, mirrored `Configurations/<Area>/`, SQLite/PostgreSQL/MySQL/MariaDB/SQL Server providers, Data Protection encryption, `HybridCache`, `IWorkspaceKeyValueStore`, hot backups, `.sabackup` archives) |
+| `StreamActions.Scripting` | Sandboxed ClearScript V8 per-script isolate runtime, `$` root namespace bridge, and workspace VFS script execution |
+| `StreamActions.Web` | ASP.NET Core & Blazor Server 10 shell, strongly-typed SignalR hubs, `/_content/<PluginAssembly>/` read-only static asset mounting, `IPluginEndpointMapper` routing, and `/healthz` / `/readyz` health endpoints |
+| `StreamActions.Twitch.UI` | First-party Twitch plugin RCL implementing `IPluginStartup`, `IPlugin`, `IPlatformUiModule`, OAuth provider, `{tag}` handlers, and Action Block handlers on `StreamActions.Abstractions` and `StreamActions.Web.Abstractions` |
+| `StreamActions.Daemon` | Host composition root (`Program.cs`), unified `IPluginStartup` discovery, `PluginLifecycleHostedService`, `IPluginDbContextConfigurator` migrations, pre-DB Sentry bootstrap, Windows Service / `systemd`, 3-phase graceful shutdown, CLI & local IPC, `Dockerfile`, and RID publish profiles |
+| `StreamActions.Common.Tests`, `StreamActions.Twitch.Tests`, `StreamActions.Core.Tests`, `StreamActions.Database.Tests`, `StreamActions.Scripting.Tests`, `StreamActions.Twitch.UI.Tests`, `StreamActions.Web.Tests`, `StreamActions.Daemon.Tests` | xUnit v3 + FluentAssertions test projects |
 
 - The project name is the root namespace and the project folder name. Sub-folders map to sub-namespaces
 - Projects may contain `Usings.cs` (project-wide `global using` directives) and `GlobalSuppressions.cs` (assembly-level `SuppressMessage` attributes)

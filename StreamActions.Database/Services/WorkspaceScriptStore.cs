@@ -17,7 +17,6 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Scripting;
 using System.Diagnostics.CodeAnalysis;
@@ -306,4 +305,3 @@ public sealed class WorkspaceScriptStore : IWorkspaceScriptStore
         UpdatedAtUtc = source.UpdatedAtUtc,
     };
 }
-

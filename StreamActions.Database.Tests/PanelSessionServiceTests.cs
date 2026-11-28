@@ -22,9 +22,9 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
-using StreamActions.Core.Services;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Events;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -303,4 +303,3 @@ public sealed class PanelSessionServiceTests
         }
     }
 }
-

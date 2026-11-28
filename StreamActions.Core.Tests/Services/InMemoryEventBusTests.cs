@@ -18,7 +18,7 @@
 
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using StreamActions.Core.Services;
+using StreamActions.Core.Events;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Services;

@@ -18,9 +18,10 @@
 
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Auth;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Workspaces;
 using System.Security.Claims;
 
 namespace StreamActions.Web.Security;

@@ -16,7 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Models;
+using StreamActions.Abstractions.Commands;
+using StreamActions.Abstractions.Platforms;
 using System.Diagnostics.CodeAnalysis;
 
 namespace StreamActions.Core.Scripting;
@@ -41,19 +42,6 @@ public enum ScriptLifecycleMode
     /// </summary>
     PermanentResident = 2,
 }
-
-/// <summary>
-/// Structured chat command metadata declared by a VFS ClearScript script outside the JavaScript source code.
-/// </summary>
-/// <param name="Trigger">The chat command trigger (for example, <c>!heist</c> or <c>heist</c>).</param>
-/// <param name="DefaultAllowedDesignations">Default platform user designations granted access on initial registration.</param>
-/// <param name="GlobalCooldownSeconds">Optional global cooldown in seconds.</param>
-/// <param name="UserCooldownSeconds">Optional per-user cooldown in seconds.</param>
-public sealed record ScriptCommandRegistration(
-    string Trigger,
-    PlatformUserDesignations DefaultAllowedDesignations = PlatformUserDesignations.Everyone,
-    int GlobalCooldownSeconds = 0,
-    int UserCooldownSeconds = 0);
 
 /// <summary>
 /// Represents a ClearScript V8 JavaScript file stored in the workspace Virtual File System (<c>WorkspaceScripts</c>).

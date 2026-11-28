@@ -17,8 +17,7 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Abstractions;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Workspaces;
 using System.Collections.Concurrent;
 using System.Globalization;
 

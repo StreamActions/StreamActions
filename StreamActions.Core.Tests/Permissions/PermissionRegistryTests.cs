@@ -17,7 +17,6 @@
  */
 
 using FluentAssertions;
-using StreamActions.Core.Models;
 using StreamActions.Core.Permissions;
 using Xunit;
 

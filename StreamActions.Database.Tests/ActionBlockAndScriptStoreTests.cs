@@ -22,11 +22,10 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Events;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
-using StreamActions.Core.Services;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -261,4 +260,3 @@ public sealed class ActionBlockAndScriptStoreTests
 
     #endregion
 }
-

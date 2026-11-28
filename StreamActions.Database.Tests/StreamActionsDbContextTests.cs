@@ -22,8 +22,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Entities;
+using StreamActions.Core.Configuration;
+using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Platforms;
+using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Scripting;
 using StreamActions.Database.Providers;
 using Xunit;
 
@@ -49,6 +55,63 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(28);
+    }
+
+    [Theory]
+    [Trait("Member", "OnModelCreating")]
+    [InlineData(DatabaseProvider.Sqlite)]
+    [InlineData(DatabaseProvider.Postgres)]
+    [InlineData(DatabaseProvider.MySql)]
+    [InlineData(DatabaseProvider.MariaDb)]
+    [InlineData(DatabaseProvider.SqlServer)]
+    public void OnModelCreating_MapsAllExpectedEntityTypes_AcrossAllProviderContexts(DatabaseProvider provider)
+    {
+        using StreamActionsDbContext context = CreateProviderContext(provider);
+
+        IModelValidator validator = context.GetService<IModelValidator>();
+        IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger = context.GetService<IDiagnosticsLogger<DbLoggerCategory.Model.Validation>>();
+        IModel designTimeModel = context.GetService<IDesignTimeModel>().Model;
+
+        Action validate = () => validator.Validate(designTimeModel, logger);
+        _ = validate.Should().NotThrow();
+
+        Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
+        _ = mappedClrTypes.Should().HaveCount(28);
+
+        Type[] expectedEntityTypes =
+        [
+            typeof(PanelUser),
+            typeof(PanelUserMfaCredential),
+            typeof(PanelUserSession),
+            typeof(UserLoginIdentity),
+            typeof(ExternalOidcProvider),
+            typeof(Workspace),
+            typeof(WorkspacePlatform),
+            typeof(WorkspacePlatformRoleRoster),
+            typeof(WorkspaceAuditLog),
+            typeof(WorkspaceKeyValueEntry),
+            typeof(WorkspaceSecret),
+            typeof(WorkspaceVerifierToken),
+            typeof(PermissionGroup),
+            typeof(PermissionGroupMember),
+            typeof(PermissionGrant),
+            typeof(UserPermissionOverride),
+            typeof(WorkspaceGlobalGroupAssignment),
+            typeof(PlatformCredential),
+            typeof(PluginState),
+            typeof(CustomCommand),
+            typeof(WorkspaceCounter),
+            typeof(WorkspaceTimer),
+            typeof(WorkspaceViewerProfile),
+            typeof(WorkspaceLoyaltyStoreItem),
+            typeof(InstanceSettings),
+            typeof(WorkspaceActionBlockTask),
+            typeof(WorkspaceActionBlockProfile),
+            typeof(WorkspaceScript),
+        ];
+
+        _ = mappedClrTypes.Should().BeEquivalentTo(expectedEntityTypes);
     }
 
     [Fact]

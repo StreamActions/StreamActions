@@ -18,8 +18,6 @@
 
 using FluentAssertions;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Models;
-using StreamActions.Core.Models.Messaging;
 using StreamActions.Core.Scripting;
 using StreamActions.Scripting.Runtime;
 using Xunit;
