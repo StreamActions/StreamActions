@@ -99,7 +99,7 @@ public sealed class ProfileTriggerDefinition
     public int IntervalSeconds { get; set; }
 
     /// <summary>
-    /// Gets or sets the 5-field UTC cron expression when <see cref="ScheduleMode"/> is <see cref="ProfileTriggerScheduleMode.Cron"/>.
+    /// Gets or sets the 5-field cron expression evaluated in the configured trigger or workspace timezone when <see cref="ScheduleMode"/> is <see cref="ProfileTriggerScheduleMode.Cron"/>.
     /// </summary>
     public string? CronExpression { get; set; }
 
@@ -112,6 +112,11 @@ public sealed class ProfileTriggerDefinition
     /// Gets or sets the UTC timestamp when a <see cref="ProfileTriggerScheduleMode.OneShot"/> trigger fired, preventing duplicate fires across restarts.
     /// </summary>
     public DateTimeOffset? OneShotFiredAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional IANA or Windows timezone identifier used to evaluate scheduled triggers (<see langword="null"/> inherits the workspace default timezone).
+    /// </summary>
+    public string? TimeZoneId { get; set; }
 
     /// <summary>
     /// Gets or sets additional trigger-specific settings.

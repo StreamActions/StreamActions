@@ -151,6 +151,21 @@ public sealed class InstanceSettings
     public int ClearScriptMaxConcurrencyPerWorkspace { get; set; } = 4;
 
     /// <summary>
+    /// Gets or sets the optional global ClearScript V8 RAM cap across all workspaces in bytes; <see langword="null"/> derives the cap from <see cref="MaxGlobalClearScriptRamPercent"/>.
+    /// </summary>
+    public long? MaxGlobalClearScriptRamBytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the global ClearScript V8 RAM cap expressed as a percentage (1 to 90%) of total available host memory when <see cref="MaxGlobalClearScriptRamBytes"/> is unset.
+    /// </summary>
+    public int MaxGlobalClearScriptRamPercent { get; set; } = 25;
+
+    /// <summary>
+    /// Gets or sets the host process memory load high-watermark percentage (50 to 95%) that triggers proactive ClearScript V8 isolate shedding.
+    /// </summary>
+    public int ClearScriptMemoryPressureHighWatermarkPercent { get; set; } = 85;
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when settings were last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }

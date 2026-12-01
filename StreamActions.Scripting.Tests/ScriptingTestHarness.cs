@@ -87,7 +87,9 @@ internal sealed class ScriptingTestRig : IDisposable
         this.PermissionService = new PermissionService(this.PermissionStore, this.PermissionRegistry, cache, this._eventBus);
     }
 
-    public ClearScriptRuntimeService CreateRuntimeService(ISafeExternalHttpClient? safeHttp = null) =>
+    public ClearScriptRuntimeService CreateRuntimeService(
+        ISafeExternalHttpClient? safeHttp = null,
+        Func<ProcessMemorySnapshot>? memorySnapshotProvider = null) =>
         new(
             this.ScriptStore,
             this.KeyValueStore,
@@ -100,15 +102,22 @@ internal sealed class ScriptingTestRig : IDisposable
             new RecordingOutboundDispatcher(this.SentMessages),
             this.TwitchSessionProvider,
             scopeFactory: null,
-            this.FakeTime);
+            this.FakeTime,
+            logger: null,
+            memorySnapshotProvider);
 
-    public void GrantClearScriptFeature(Guid workspaceId, bool includePersistent = false, long? ramQuotaBytes = null)
+    public void GrantClearScriptFeature(
+        Guid workspaceId,
+        bool includePersistent = false,
+        long? ramQuotaBytes = null,
+        long? burstRamQuotaBytes = null)
     {
         PermissionGroup group = new()
         {
             Id = Guid.CreateVersion7(),
             Name = $"Scripting Plan {Guid.NewGuid():N}",
             MaxClearScriptTotalRamBytes = ramQuotaBytes,
+            MaxClearScriptBurstRamBytes = burstRamQuotaBytes,
         };
 
         List<PermissionGrant> grants =

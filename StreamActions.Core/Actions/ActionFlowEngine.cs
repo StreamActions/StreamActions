@@ -19,9 +19,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StreamActions.Core.Commands;
-using StreamActions.Core.Http;
-using StreamActions.Core.Messaging;
-using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Templates;
 using System.Diagnostics.CodeAnalysis;
@@ -575,7 +572,16 @@ ActionFlowRunner.FlowExecutionState shared,
         }
 
         /// <inheritdoc/>
-        public async ValueTask<string> ResolveTemplateAsync(string? templateText, CancellationToken cancellationToken = default)
+        public ValueTask<string> ResolveTemplateAsync(string? templateText, CancellationToken cancellationToken = default) =>
+            this.ResolveTemplateAsync(templateText, predicateContext: null, cancellationToken);
+
+        /// <summary>
+        /// Resolves predicate keys, built-in state dot-paths, and <c>{tag}</c> templates using an optional shared <see cref="ActionBlockPredicateContext"/>.
+        /// </summary>
+        private async ValueTask<string> ResolveTemplateAsync(
+            string? templateText,
+            ActionBlockPredicateContext? predicateContext,
+            CancellationToken cancellationToken)
         {
             if (string.IsNullOrEmpty(templateText))
             {
@@ -583,6 +589,15 @@ ActionFlowRunner.FlowExecutionState shared,
             }
 
             string trimmed = templateText.Trim();
+            ActionBlockPredicateContext effectivePredicateContext = predicateContext ?? this.CreatePredicateContext();
+            ActionBlockPredicateResolution resolution = await this._shared.Owner._catalog
+                .TryResolvePredicateAsync(trimmed, effectivePredicateContext, cancellationToken)
+                .ConfigureAwait(false);
+            if (resolution.Handled)
+            {
+                return resolution.Value ?? string.Empty;
+            }
+
             if (await this.TryResolveBuiltInStateKeyAsync(trimmed, cancellationToken).ConfigureAwait(false) is string stateValue)
             {
                 return stateValue;
@@ -648,8 +663,19 @@ ActionFlowRunner.FlowExecutionState shared,
         }
 
         /// <inheritdoc/>
-        public ValueTask<bool> EvaluateConditionAsync(ActionBlockConditionGroup? condition, CancellationToken cancellationToken = default) =>
-            ActionBlockConditionEvaluator.EvaluateAsync(condition, this.ResolveTemplateAsync, cancellationToken);
+        public ValueTask<bool> EvaluateConditionAsync(ActionBlockConditionGroup? condition, CancellationToken cancellationToken = default)
+        {
+            if (condition is null)
+            {
+                return ValueTask.FromResult(true);
+            }
+
+            ActionBlockPredicateContext predicateContext = this.CreatePredicateContext();
+            return ActionBlockConditionEvaluator.EvaluateAsync(
+                condition,
+                (expr, ct) => this.ResolveTemplateAsync(expr, predicateContext, ct),
+                cancellationToken);
+        }
 
         /// <inheritdoc/>
         public async ValueTask DelayAsync(TimeSpan duration, CancellationToken cancellationToken = default)
@@ -935,6 +961,29 @@ ActionFlowRunner.FlowExecutionState shared,
                 : string.Equals(expression, "User.Username", StringComparison.OrdinalIgnoreCase)
                 ? this.ActorIdentity.Username
                 : this._variables.TryGetValue(expression, out string? variableValue) ? variableValue : null;
+        }
+
+        /// <summary>
+        /// Creates a per-evaluation <see cref="ActionBlockPredicateContext"/> snapshot from the active flow scope.
+        /// </summary>
+        private ActionBlockPredicateContext CreatePredicateContext()
+        {
+            Dictionary<string, string?> variablesCopy = new(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, string> kvp in this._variables)
+            {
+                variablesCopy[kvp.Key] = kvp.Value;
+            }
+
+            return new ActionBlockPredicateContext
+            {
+                WorkspaceId = this.WorkspaceId,
+                PlatformId = this.PlatformId,
+                ActorIdentity = this.ActorIdentity,
+                Payload = variablesCopy,
+                Variables = variablesCopy,
+                ServiceProvider = this.ServiceProvider,
+                EvaluationCache = new Dictionary<string, object?>(StringComparer.Ordinal),
+            };
         }
 
         /// <summary>

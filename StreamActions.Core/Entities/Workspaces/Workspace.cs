@@ -87,6 +87,11 @@ public sealed class Workspace
     public string BotCulture { get; set; } = "en-US";
 
     /// <summary>
+    /// Gets or sets the IANA or Windows timezone identifier used as the workspace default for scheduled Action Blocks.
+    /// </summary>
+    public string TimeZoneId { get; set; } = "UTC";
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when the workspace was created.
     /// </summary>
     public DateTimeOffset CreatedAtUtc { get; set; }

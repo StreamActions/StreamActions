@@ -35,6 +35,11 @@ namespace StreamActions.Scripting.Runtime;
 internal sealed partial class ScriptIsolateInstance : IDisposable
 {
     /// <summary>
+    /// Default maximum V8 runtime call stack usage in bytes (512 KB).
+    /// </summary>
+    public const nuint DefaultMaxRuntimeStackUsageBytes = 512 * 1024;
+
+    /// <summary>
     /// Strict JavaScript identifier pattern for validating optional local entry function names.
     /// </summary>
     [GeneratedRegex("^[A-Za-z_$][A-Za-z0-9_$]*$", RegexOptions.CultureInvariant)]
@@ -51,17 +56,57 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
     private readonly CancellationTokenSource _lifetimeCts = new();
 
     /// <summary>
-    /// Time provider for lifecycle idle tracking.
+    /// Time provider for lifecycle idle tracking and active-slice CPU accounting.
     /// </summary>
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
-    /// Workspace RAM quota snapshot in bytes.
+    /// Rolling active-slice CPU utilization tracker for synchronous V8 execution.
+    /// </summary>
+    private readonly ActiveSliceCpuTracker _cpuTracker;
+
+    /// <summary>
+    /// Optional callback invoked when a CPU execution timeout interrupts this isolate.
+    /// </summary>
+    private readonly Action<DateTimeOffset>? _onTimeout;
+
+    /// <summary>
+    /// Workspace base RAM quota snapshot in bytes.
     /// </summary>
     private long _workspaceRamQuotaBytes;
 
     /// <summary>
-    /// Cumulative execution ticks measured via <see cref="Stopwatch"/>.
+    /// Workspace transient burst RAM allowance snapshot in bytes.
+    /// </summary>
+    private long _workspaceBurstRamQuotaBytes;
+
+    /// <summary>
+    /// Number of currently executing invocations on this isolate.
+    /// </summary>
+    private int _activeExecutionCount;
+
+    /// <summary>
+    /// Cumulative post-run exhaustive GC burst reclaim events observed for this isolate.
+    /// </summary>
+    private long _burstReclaimCount;
+
+    /// <summary>
+    /// Cumulative memory-pressure shed events observed for this isolate.
+    /// </summary>
+    private long _memoryPressureShedCount;
+
+    /// <summary>
+    /// Cumulative CPU execution timeouts observed for this isolate.
+    /// </summary>
+    private long _timeoutCount;
+
+    /// <summary>
+    /// UTC ticks of the most recent CPU execution timeout, or <see cref="long.MinValue"/> if none recorded.
+    /// </summary>
+    private long _lastTimeoutUtcTicks = long.MinValue;
+
+    /// <summary>
+    /// Cumulative active execution ticks measured via <see cref="Stopwatch"/>.
     /// </summary>
     private long _cumulativeStopwatchTicks;
 
@@ -78,6 +123,20 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
     /// <summary>
     /// Initializes a new isolated <see cref="ScriptIsolateInstance"/> and sets mandatory V8 security boundaries.
     /// </summary>
+    /// <param name="workspaceId">The owning workspace identifier.</param>
+    /// <param name="script">The script metadata and source code.</param>
+    /// <param name="lifecycleMode">The initial automatic lifecycle mode.</param>
+    /// <param name="workspaceRamQuotaBytes">The workspace base V8 RAM quota in bytes.</param>
+    /// <param name="initialMaxHeapSize">The initial V8 <c>MaxRuntimeHeapSize</c> ceiling.</param>
+    /// <param name="dollarProxy">The scoped <c>$</c> namespace proxy for this script.</param>
+    /// <param name="contextObject">The <c>context</c> API bridge bound to this isolate.</param>
+    /// <param name="twitchProxy">Optional <c>twitch</c> API proxy.</param>
+    /// <param name="requireDelegate">Synchronous VFS <c>require()</c> callback.</param>
+    /// <param name="importScriptDelegate">Asynchronous VFS <c>importScript()</c> callback.</param>
+    /// <param name="timeProvider">The time provider for lifecycle tracking.</param>
+    /// <param name="workspaceBurstRamQuotaBytes">The workspace transient burst RAM allowance in bytes.</param>
+    /// <param name="maxRuntimeStackUsageBytes">Optional maximum V8 stack usage in bytes (defaults to 512 KB).</param>
+    /// <param name="onTimeout">Optional callback invoked with the UTC timestamp when a CPU execution timeout occurs.</param>
     public ScriptIsolateInstance(
         Guid workspaceId,
         WorkspaceScript script,
@@ -89,7 +148,10 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
         BoundNamespaceProxy? twitchProxy,
         Func<string, object?> requireDelegate,
         Func<string, Task<object?>> importScriptDelegate,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        long workspaceBurstRamQuotaBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes,
+        nuint? maxRuntimeStackUsageBytes = null,
+        Action<DateTimeOffset>? onTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(script);
         ArgumentNullException.ThrowIfNull(dollarProxy);
@@ -104,15 +166,24 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
         this.ScriptPath = script.Path;
         this.LifecycleMode = lifecycleMode;
         this._workspaceRamQuotaBytes = workspaceRamQuotaBytes;
+        this._workspaceBurstRamQuotaBytes = Math.Max(0L, workspaceBurstRamQuotaBytes);
         this._timeProvider = timeProvider;
+        this._cpuTracker = new ActiveSliceCpuTracker(timeProvider);
+        this._onTimeout = onTimeout;
         this.LoadedAtUtc = timeProvider.GetUtcNow();
         this.LastActivityAtUtc = this.LoadedAtUtc;
         this.ContextObject = contextObject;
+
+        nuint effectiveStackLimit = maxRuntimeStackUsageBytes is > 0
+            ? maxRuntimeStackUsageBytes.Value
+            : DefaultMaxRuntimeStackUsageBytes;
 
         this._engine = new V8ScriptEngine(V8ScriptEngineFlags.EnableTaskPromiseConversion)
         {
             AllowReflection = false,
             MaxRuntimeHeapSize = initialMaxHeapSize,
+            RuntimeHeapSizeSampleInterval = TimeSpan.FromMilliseconds(75),
+            MaxRuntimeStackUsage = effectiveStackLimit,
         };
 
         this._engine.Script.__sa_dollar = dollarProxy;
@@ -156,10 +227,58 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
     /// <summary>Gets a value indicating whether this isolate has been disposed or terminated.</summary>
     public bool IsDisposed => Volatile.Read(ref this._disposed) != 0;
 
+    /// <summary>Gets the number of active executions currently running inside this isolate.</summary>
+    public int ActiveExecutionCount => Volatile.Read(ref this._activeExecutionCount);
+
+    /// <summary>Gets a value indicating whether this isolate currently has an active execution in progress.</summary>
+    public bool IsExecuting => this.ActiveExecutionCount > 0;
+
+    /// <summary>Gets the effective Tier 1 workspace transient burst RAM allowance in bytes.</summary>
+    public long WorkspaceBurstRamQuotaBytes => Volatile.Read(ref this._workspaceBurstRamQuotaBytes);
+
+    /// <summary>Gets the cumulative post-run exhaustive GC burst reclaim count recorded for this isolate.</summary>
+    public long BurstReclaimCount => Interlocked.Read(ref this._burstReclaimCount);
+
+    /// <summary>Gets the cumulative memory-pressure shed count recorded for this isolate.</summary>
+    public long MemoryPressureShedCount => Interlocked.Read(ref this._memoryPressureShedCount);
+
+    /// <summary>Gets the cumulative CPU execution timeout count recorded for this isolate.</summary>
+    public long TimeoutCount => Interlocked.Read(ref this._timeoutCount);
+
+    /// <summary>Gets the UTC timestamp of the most recent CPU execution timeout for this isolate, if any.</summary>
+    public DateTimeOffset? LastTimeoutAtUtc
+    {
+        get
+        {
+            long ticks = Volatile.Read(ref this._lastTimeoutUtcTicks);
+            return ticks == long.MinValue ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+        }
+    }
+
     /// <summary>
-    /// Updates the cached workspace RAM quota and isolate heap ceiling.
+    /// Computes the rolling active-slice CPU utilization percentage (0..100) for synchronous V8 execution.
     /// </summary>
-    public void UpdateMaxRuntimeHeapSize(nuint maxHeapBytes, long? workspaceQuotaBytes = null)
+    /// <returns>Rolling active CPU utilization percentage in the range <c>[0.0, 100.0]</c>.</returns>
+    public double GetRecentActiveCpuPercent() =>
+        this._cpuTracker.GetRecentActiveCpuPercent(this._timeProvider.GetUtcNow(), this.LoadedAtUtc);
+
+    /// <summary>
+    /// Increments the burst reclaim counter for this isolate.
+    /// </summary>
+    public void RecordBurstReclaim() => _ = Interlocked.Increment(ref this._burstReclaimCount);
+
+    /// <summary>
+    /// Increments the memory-pressure shed counter for this isolate.
+    /// </summary>
+    public void RecordMemoryPressureShed() => _ = Interlocked.Increment(ref this._memoryPressureShedCount);
+
+    /// <summary>
+    /// Updates the cached workspace RAM quotas and isolate heap ceiling.
+    /// </summary>
+    /// <param name="maxHeapBytes">The updated V8 <c>MaxRuntimeHeapSize</c> ceiling.</param>
+    /// <param name="workspaceQuotaBytes">Optional updated workspace base RAM quota in bytes.</param>
+    /// <param name="workspaceBurstQuotaBytes">Optional updated workspace burst RAM allowance in bytes.</param>
+    public void UpdateMaxRuntimeHeapSize(nuint maxHeapBytes, long? workspaceQuotaBytes = null, long? workspaceBurstQuotaBytes = null)
     {
         if (this.IsDisposed)
         {
@@ -168,12 +287,38 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
 
         if (workspaceQuotaBytes.HasValue)
         {
-            this._workspaceRamQuotaBytes = workspaceQuotaBytes.Value;
+            Volatile.Write(ref this._workspaceRamQuotaBytes, workspaceQuotaBytes.Value);
+        }
+
+        if (workspaceBurstQuotaBytes.HasValue)
+        {
+            Volatile.Write(ref this._workspaceBurstRamQuotaBytes, Math.Max(0L, workspaceBurstQuotaBytes.Value));
         }
 
         try
         {
             this._engine.MaxRuntimeHeapSize = maxHeapBytes;
+        }
+        catch (ObjectDisposedException)
+        {
+            // Isolate disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Invokes V8 garbage collection on this isolate while ignoring disposal races.
+    /// </summary>
+    /// <param name="exhaustive">Whether to request exhaustive V8 garbage collection.</param>
+    public void CollectGarbage(bool exhaustive = true)
+    {
+        if (this.IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            this._engine.CollectGarbage(exhaustive);
         }
         catch (ObjectDisposedException)
         {
@@ -205,6 +350,9 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
     /// <summary>
     /// Builds a Task Manager metrics snapshot for this isolate.
     /// </summary>
+    /// <param name="exports">Names of properties and functions exported onto <c>$</c> by this script.</param>
+    /// <param name="boundEvents">Event names bound via <c>$.bind</c> / <c>$.on</c> by this script.</param>
+    /// <returns>The live <see cref="LoadedScriptInstanceInfo"/> snapshot.</returns>
     public LoadedScriptInstanceInfo ToSnapshot(IReadOnlyList<string> exports, IReadOnlyList<string> boundEvents) =>
         new(
             this.InstanceId,
@@ -213,12 +361,18 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
             this.ScriptPath,
             this.LifecycleMode,
             this.GetUsedHeapBytes(),
-            this._workspaceRamQuotaBytes,
+            Volatile.Read(ref this._workspaceRamQuotaBytes),
             Stopwatch.GetElapsedTime(0, Volatile.Read(ref this._cumulativeStopwatchTicks)),
             exports,
             boundEvents,
             this.LoadedAtUtc,
-            this.LastActivityAtUtc);
+            this.LastActivityAtUtc,
+            this.BurstReclaimCount,
+            this.MemoryPressureShedCount,
+            this.WorkspaceBurstRamQuotaBytes,
+            this.GetRecentActiveCpuPercent(),
+            this.TimeoutCount,
+            this.LastTimeoutAtUtc);
 
     /// <summary>
     /// Executes the script's top-level body inside an isolated strict IIFE closure.
@@ -399,7 +553,6 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
         }
 
         this.LastActivityAtUtc = this._timeProvider.GetUtcNow();
-        long startTimestamp = Stopwatch.GetTimestamp();
 
         using CancellationTokenSource timeoutCts = new(cpuTimeout);
         using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
@@ -422,13 +575,31 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
             }
         });
 
+        _ = Interlocked.Increment(ref this._activeExecutionCount);
         try
         {
-            object? rawResult = work();
+            object? rawResult;
+            long sliceStartTicks = Stopwatch.GetTimestamp();
+            this._cpuTracker.BeginActiveSlice();
+            try
+            {
+                rawResult = work();
+            }
+            finally
+            {
+                this._cpuTracker.EndActiveSlice();
+                long activeElapsed = Stopwatch.GetTimestamp() - sliceStartTicks;
+                _ = Interlocked.Add(ref this._cumulativeStopwatchTicks, activeElapsed);
+            }
+
             return await UnwrapPotentialPromiseOrTaskAsync(rawResult, linkedCts.Token).ConfigureAwait(false);
         }
         catch (ScriptInterruptedException ex) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested && !this._lifetimeCts.IsCancellationRequested)
         {
+            DateTimeOffset occurredAtUtc = this._timeProvider.GetUtcNow().ToUniversalTime();
+            _ = Interlocked.Increment(ref this._timeoutCount);
+            Volatile.Write(ref this._lastTimeoutUtcTicks, occurredAtUtc.UtcTicks);
+            this._onTimeout?.Invoke(occurredAtUtc);
             throw new TimeoutException($"Script '{this.ScriptPath}' exceeded the {cpuTimeout.TotalSeconds:0.##}s CPU execution timeout.", ex);
         }
         catch (ScriptInterruptedException ex)
@@ -437,8 +608,7 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
         }
         finally
         {
-            long elapsed = Stopwatch.GetTimestamp() - startTimestamp;
-            _ = Interlocked.Add(ref this._cumulativeStopwatchTicks, elapsed);
+            _ = Interlocked.Decrement(ref this._activeExecutionCount);
             this.LastActivityAtUtc = this._timeProvider.GetUtcNow();
         }
     }

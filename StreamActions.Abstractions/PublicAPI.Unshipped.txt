@@ -60,6 +60,7 @@ const StreamActions.Abstractions.Permissions.PermissionCategories.Moderation = "
 const StreamActions.Abstractions.Permissions.PermissionCategories.Ui = "UI" -> string!
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds = 15 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow = 25 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes = 8388608 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes = 16777216 -> long
 const StreamActions.Abstractions.Storage.PagedRequest.ShowAllPageSize = -1 -> int
 override StreamActions.Abstractions.Actions.DelayActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
@@ -76,6 +77,8 @@ override StreamActions.Abstractions.Templates.LiteralNode.EvaluateAsync(StreamAc
 override StreamActions.Abstractions.Templates.TagNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
 static StreamActions.Abstractions.Actions.ActionBlockJson.CountTotalBlocks(System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Actions.ActionBlock!>? blocks) -> int
 static StreamActions.Abstractions.Actions.ActionBlockJson.Default.get -> System.Text.Json.JsonSerializerOptions!
+static StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Found(string? value) -> StreamActions.Abstractions.Actions.ActionBlockPredicateResolution
+static StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.NotHandled.get -> StreamActions.Abstractions.Actions.ActionBlockPredicateResolution
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.NotFound(string? trigger = null) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.Rejected(StreamActions.Abstractions.Messaging.CommandDispatchStatus status, string! trigger, string? failureReason = null) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.Success(string! trigger) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
@@ -130,6 +133,47 @@ StreamActions.Abstractions.Actions.ActionBlockJson
 StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator
 StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator.And = 0 -> StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator
 StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator.Or = 1 -> StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.ActionBlockPredicateContext() -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.ActorIdentity.get -> StreamActions.Abstractions.Platforms.PlatformUserIdentity?
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.ActorIdentity.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.EvaluationCache.get -> System.Collections.Generic.IDictionary<string!, object?>!
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.EvaluationCache.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.Payload.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string?>!
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.Payload.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.PlatformId.get -> string?
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.PlatformId.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.ServiceProvider.get -> System.IServiceProvider?
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.ServiceProvider.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string?>!
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.Variables.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Actions.ActionBlockPredicateContext.WorkspaceId.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.ActionBlockPredicateDescriptor(string! Key, string! Label, System.Collections.Generic.IReadOnlyList<string!>! CategoryPath, StreamActions.Abstractions.Actions.ActionInputKind ValueKind = StreamActions.Abstractions.Actions.ActionInputKind.TemplateString, string? Description = null, bool SupportsKeyArgument = false, string? ArgumentPlaceholder = null, System.Collections.Generic.IReadOnlyList<string!>? AllowedValues = null) -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.AllowedValues.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.AllowedValues.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.ArgumentPlaceholder.get -> string?
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.ArgumentPlaceholder.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.CategoryPath.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.CategoryPath.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Description.get -> string?
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Description.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Key.get -> string!
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Key.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Label.get -> string!
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Label.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.SupportsKeyArgument.get -> bool
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.SupportsKeyArgument.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.ValueKind.get -> StreamActions.Abstractions.Actions.ActionInputKind
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.ValueKind.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.ActionBlockPredicateResolution() -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.ActionBlockPredicateResolution(bool Handled, string? Value) -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Handled.get -> bool
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Handled.init -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Value.get -> string?
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Value.init -> void
 StreamActions.Abstractions.Actions.ActionCategoryNode
 StreamActions.Abstractions.Actions.ActionCategoryNode.ActionCategoryNode(string! Name, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionCategoryNode!>! Children, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>! Actions) -> void
 StreamActions.Abstractions.Actions.ActionCategoryNode.Actions.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>!
@@ -260,8 +304,15 @@ StreamActions.Abstractions.Actions.IActionBlockCatalog.BuildActionCategoryTree()
 StreamActions.Abstractions.Actions.IActionBlockCatalog.GetAction(string! actionId) -> StreamActions.Abstractions.Actions.IPlatformActionHandler?
 StreamActions.Abstractions.Actions.IActionBlockCatalog.GetAllActions() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>!
 StreamActions.Abstractions.Actions.IActionBlockCatalog.GetAllTriggers() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ITriggerDescriptor!>!
+StreamActions.Abstractions.Actions.IActionBlockCatalog.GetPredicate(string! key) -> StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor?
+StreamActions.Abstractions.Actions.IActionBlockCatalog.GetPredicates() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor!>!
 StreamActions.Abstractions.Actions.IActionBlockCatalog.GetTrigger(string! triggerId) -> StreamActions.Abstractions.Actions.ITriggerDescriptor?
 StreamActions.Abstractions.Actions.IActionBlockCatalog.SearchActions(string? query) -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>!
+StreamActions.Abstractions.Actions.IActionBlockCatalog.SearchPredicates(string? query) -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor!>!
+StreamActions.Abstractions.Actions.IActionBlockCatalog.TryResolvePredicateAsync(string! key, StreamActions.Abstractions.Actions.ActionBlockPredicateContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Actions.ActionBlockPredicateResolution>
+StreamActions.Abstractions.Actions.IActionBlockPredicateProvider
+StreamActions.Abstractions.Actions.IActionBlockPredicateProvider.GetPredicates() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor!>!
+StreamActions.Abstractions.Actions.IActionBlockPredicateProvider.TryResolveAsync(string! key, StreamActions.Abstractions.Actions.ActionBlockPredicateContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Actions.ActionBlockPredicateResolution>
 StreamActions.Abstractions.Actions.IActionBlockTriggerProvider
 StreamActions.Abstractions.Actions.IActionBlockTriggerProvider.GetTriggers() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ITriggerDescriptor!>!
 StreamActions.Abstractions.Actions.IActionExecutionContext
@@ -350,6 +401,8 @@ StreamActions.Abstractions.Actions.ProfileTriggerDefinition.ScheduleMode.get -> 
 StreamActions.Abstractions.Actions.ProfileTriggerDefinition.ScheduleMode.set -> void
 StreamActions.Abstractions.Actions.ProfileTriggerDefinition.Settings.get -> System.Collections.Generic.Dictionary<string!, string!>!
 StreamActions.Abstractions.Actions.ProfileTriggerDefinition.Settings.set -> void
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.TimeZoneId.get -> string?
+StreamActions.Abstractions.Actions.ProfileTriggerDefinition.TimeZoneId.set -> void
 StreamActions.Abstractions.Actions.ProfileTriggerDefinition.TriggerId.get -> string!
 StreamActions.Abstractions.Actions.ProfileTriggerDefinition.TriggerId.set -> void
 StreamActions.Abstractions.Actions.ProfileTriggerScheduleMode
@@ -994,14 +1047,17 @@ StreamActions.Abstractions.Permissions.PermissionState.Inherit = 0 -> StreamActi
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActionBlockFlowRuntimeSeconds.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActionBlocksPerFlow.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClearScriptBurstRamBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClearScriptTotalRamBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlocksPerFlow.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlocksPerFlow.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptBurstRamBytes.get -> long?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptBurstRamBytes.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTotalRamBytes.get -> long?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTotalRamBytes.init -> void
-StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null, long? MaxClearScriptBurstRamBytes = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.ChannelPointRedemptionContext(string! RedemptionId, string! RewardId, string! RewardTitle, long Cost, string! RedeemerUserId, string! RedeemerLogin, string! RedeemerDisplayName, string! Status = "UNFULFILLED", string? RewardPrompt = null, string? UserInput = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Cost.get -> long

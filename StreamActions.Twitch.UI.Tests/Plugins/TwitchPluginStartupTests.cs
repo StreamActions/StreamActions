@@ -26,6 +26,7 @@ using StreamActions.Core.Configuration;
 using StreamActions.Core.Events;
 using StreamActions.Core.Plugins;
 using StreamActions.Twitch.UI.Abstractions;
+using StreamActions.Twitch.UI.Actions;
 using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Twitch.UI.Plugins;
 using StreamActions.Twitch.UI.Services;
@@ -91,13 +92,117 @@ public sealed class TwitchPluginStartupTests
                 .. provider.GetServices<IPlatformActionHandler>()
                     .Where(static a => string.Equals(a.PlatformId, "twitch", StringComparison.OrdinalIgnoreCase)),
             ];
-            _ = twitchActions.Should().HaveCount(4);
+            _ = twitchActions.Should().HaveCount(47);
+            _ = twitchActions.Select(static a => a.ActionId).Should().OnlyHaveUniqueItems();
+            _ = twitchActions.Should().AllSatisfy(static a =>
+                a.RequiredPermissionKey.Should().StartWith("action.twitch."));
+
+            TwitchActionBlockPredicateProvider twitchPredicateProvider = provider
+                .GetServices<IActionBlockPredicateProvider>()
+                .OfType<TwitchActionBlockPredicateProvider>()
+                .Should()
+                .ContainSingle()
+                .Subject;
+            IReadOnlyList<ActionBlockPredicateDescriptor> twitchPredicates = twitchPredicateProvider.GetPredicates();
+            _ = twitchPredicates.Should().HaveCount(56);
+            _ = twitchPredicates.Select(static p => p.Key).Should().OnlyHaveUniqueItems();
+
+            IActionBlockCatalog catalog = provider.GetRequiredService<IActionBlockCatalog>();
+            _ = catalog.GetPredicates().Select(static p => p.Key).Should().Contain(
+            [
+                "Stream.IsOnline",
+                "Twitch.Stream.IsLive",
+                "Twitch.Channel.FollowerCount",
+                "Twitch.Chat.SlowMode",
+                "Twitch.Moderation.ShieldModeActive",
+                "Twitch.User.IsVip",
+                "Twitch.Poll.IsActive",
+                "Twitch.Prediction.IsActive",
+                "Twitch.Ads.SnoozeCount",
+                "Twitch.ChannelPoints.RewardCost",
+                "Twitch.HypeTrain.IsActive",
+                "Twitch.Goals.HasActiveGoal",
+                "Twitch.Charity.HasActiveCampaign",
+                "Twitch.Schedule.IsOnVacation",
+                "Twitch.GuestStar.IsSessionActive",
+            ]);
+            _ = catalog.GetPredicate("Twitch.User.IsVip:alice").Should().NotBeNull();
+            _ = catalog.GetPredicate("Twitch.ChannelPoints.RewardIsEnabled:11111111-1111-1111-1111-111111111111").Should().NotBeNull();
         }
     }
 
     #endregion
 
     #region InitializeAsyncAndShutdownAsync
+
+    [Fact]
+    [Trait("Member", "InitializeAsync")]
+    public async Task TwitchPlatformPluginInitializeRegistersAllTwitchActionPermissionsWithSafeDefaultDesignations()
+    {
+        ServiceCollection services = new();
+        IConfiguration configuration = new ConfigurationBuilder().Build();
+        _ = services.AddLogging();
+        _ = services.AddStreamActionsCore(configuration);
+
+        ServiceProvider provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+            TwitchPlatformPlugin plugin = new(new TwitchPlatformOAuthProvider());
+            PluginManager manager = new([plugin], provider, eventBus, NullLoggerFactory.Instance);
+
+            await manager.InitializeAllAsync(TestContext.Current.CancellationToken);
+
+            IPermissionRegistry registry = provider.GetRequiredService<IPermissionRegistry>();
+            IReadOnlyList<IPlatformActionHandler> twitchActions = TwitchActionBlockCatalogFactory.CreateDefaultActions();
+
+            foreach (IPlatformActionHandler handler in twitchActions)
+            {
+                PermissionDescriptor? descriptor = registry.GetByKey(handler.RequiredPermissionKey);
+                _ = descriptor.Should().NotBeNull($"permission '{handler.RequiredPermissionKey}' for '{handler.ActionId}' should be registered");
+                _ = descriptor!.Category.Should().Be(PermissionCategories.Actions);
+            }
+
+            string[] broadcasterOnlyKeys =
+            [
+                TwitchActionPermissions.AdsStartCommercial,
+                TwitchActionPermissions.AdsSnoozeNext,
+                TwitchActionPermissions.RaidsStart,
+                TwitchActionPermissions.RaidsCancel,
+                TwitchActionPermissions.ChannelsAddVip,
+                TwitchActionPermissions.ChannelsRemoveVip,
+                TwitchActionPermissions.ModerationAddModerator,
+                TwitchActionPermissions.ModerationRemoveModerator,
+                TwitchActionPermissions.ScheduleCreateSegment,
+                TwitchActionPermissions.ScheduleUpdateSegment,
+                TwitchActionPermissions.ScheduleDeleteSegment,
+                TwitchActionPermissions.GuestStarUpdateSettings,
+                TwitchActionPermissions.GuestStarCreateSession,
+                TwitchActionPermissions.GuestStarEndSession,
+                TwitchActionPermissions.GuestStarSendInvite,
+                TwitchActionPermissions.GuestStarDeleteInvite,
+                TwitchActionPermissions.GuestStarAssignSlot,
+                TwitchActionPermissions.GuestStarUpdateSlot,
+                TwitchActionPermissions.GuestStarDeleteSlot,
+                TwitchActionPermissions.GuestStarUpdateSlotSettings,
+                TwitchActionPermissions.WhispersSend,
+            ];
+
+            foreach (string key in broadcasterOnlyKeys)
+            {
+                PermissionDescriptor? descriptor = registry.GetByKey(key);
+                _ = descriptor.Should().NotBeNull();
+                _ = descriptor!.DefaultAllowedDesignations.Should().Be(PlatformUserDesignations.Broadcaster);
+                _ = (descriptor.DefaultAllowedDesignations & PlatformUserDesignations.Moderator).Should().Be(PlatformUserDesignations.None);
+            }
+
+            PermissionDescriptor? modifyChannel = registry.GetByKey(TwitchActionPermissions.ChannelsModify);
+            _ = modifyChannel.Should().NotBeNull();
+            _ = modifyChannel!.DefaultAllowedDesignations.Should().Be(PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator);
+
+            await manager.ShutdownAllAsync(TestContext.Current.CancellationToken);
+        }
+    }
 
     [Fact]
     [Trait("Member", "InitializeAsync")]

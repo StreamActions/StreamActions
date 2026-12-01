@@ -238,7 +238,8 @@ public sealed class PermissionService : IPermissionService
         return WorkspaceResourceQuotas.ResolveEffective(globalGroups.Select(static g => new WorkspaceResourceQuotas(
             g.Group.MaxClearScriptTotalRamBytes,
             g.Group.MaxActionBlocksPerFlow,
-            g.Group.MaxActionBlockFlowRuntimeSeconds)));
+            g.Group.MaxActionBlockFlowRuntimeSeconds,
+            g.Group.MaxClearScriptBurstRamBytes)));
     }
 
     /// <inheritdoc />

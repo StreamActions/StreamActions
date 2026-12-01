@@ -133,7 +133,8 @@ public sealed class ActionBlockStore : IActionBlockStore
         WorkspaceResourceQuotas quotas = WorkspaceResourceQuotas.ResolveEffective(globalGroups.Select(static g => new WorkspaceResourceQuotas(
             g.MaxClearScriptTotalRamBytes,
             g.MaxActionBlocksPerFlow,
-            g.MaxActionBlockFlowRuntimeSeconds)));
+            g.MaxActionBlockFlowRuntimeSeconds,
+            g.MaxClearScriptBurstRamBytes)));
         int totalBlocks = ActionBlockJson.CountTotalBlocks(task.Blocks);
         if (totalBlocks > quotas.EffectiveMaxActionBlocksPerFlow)
         {
@@ -274,10 +275,14 @@ public sealed class ActionBlockStore : IActionBlockStore
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentException.ThrowIfNullOrWhiteSpace(profile.Name);
+        ArgumentNullException.ThrowIfNull(profile.Trigger);
+
+        string? normalizedTimeZoneId = ScheduleTimeZoneHelper.NormalizeOrThrow(profile.Trigger.TimeZoneId, allowNullForInherit: true);
 
         string trimmedName = profile.Name.Trim();
         DateTimeOffset now = this._timeProvider.GetUtcNow();
         ProfileTriggerDefinition clonedTrigger = CloneTrigger(profile.Trigger);
+        clonedTrigger.TimeZoneId = normalizedTimeZoneId;
         ActionBlockConditionGroup? clonedPredicates = CloneConditionGroup(profile.Predicates);
         Dictionary<string, string> clonedMappings = new(profile.ParameterMappings, StringComparer.OrdinalIgnoreCase);
 
@@ -422,6 +427,7 @@ public sealed class ActionBlockStore : IActionBlockStore
         CronExpression = trigger.CronExpression,
         ScheduledAtUtc = trigger.ScheduledAtUtc,
         OneShotFiredAtUtc = trigger.OneShotFiredAtUtc,
+        TimeZoneId = trigger.TimeZoneId,
         Settings = new Dictionary<string, string>(trigger.Settings, StringComparer.OrdinalIgnoreCase),
     };
 

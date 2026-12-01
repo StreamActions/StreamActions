@@ -46,11 +46,17 @@ public sealed class InstanceSettingsServiceTests
         _ = initial.InstanceName.Should().Be("StreamActions");
         _ = initial.TotpIssuerName.Should().Be("StreamActions");
         _ = initial.StepUpSudoPolicy.Should().Be(StepUpSudoPolicy.Required);
+        _ = initial.MaxGlobalClearScriptRamBytes.Should().BeNull();
+        _ = initial.MaxGlobalClearScriptRamPercent.Should().Be(25);
+        _ = initial.ClearScriptMemoryPressureHighWatermarkPercent.Should().Be(85);
 
         initial.MaxBackupFiles = 14;
         initial.SentryEnabled = true;
         initial.InstanceName = "  Custom Bot Panel  ";
         initial.TotpIssuerName = "  Custom TOTP  ";
+        initial.MaxGlobalClearScriptRamBytes = 256L * 1024L * 1024L;
+        initial.MaxGlobalClearScriptRamPercent = 40;
+        initial.ClearScriptMemoryPressureHighWatermarkPercent = 80;
         AuthPolicyParser.SetPlatformOAuthAppPolicy(initial, "twitch", InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth);
         await service.UpdateAsync(initial, ct);
 
@@ -59,19 +65,29 @@ public sealed class InstanceSettingsServiceTests
         _ = eventSettings.SentryEnabled.Should().BeTrue();
         _ = eventSettings.InstanceName.Should().Be("Custom Bot Panel");
         _ = eventSettings.TotpIssuerName.Should().Be("Custom TOTP");
+        _ = eventSettings.MaxGlobalClearScriptRamBytes.Should().Be(256L * 1024L * 1024L);
+        _ = eventSettings.MaxGlobalClearScriptRamPercent.Should().Be(40);
+        _ = eventSettings.ClearScriptMemoryPressureHighWatermarkPercent.Should().Be(80);
         _ = AuthPolicyParser.ResolveOAuthAppPolicy(eventSettings, "twitch").Should().Be(InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth);
 
         InstanceSettings cached = await service.GetAsync(ct);
         _ = cached.MaxBackupFiles.Should().Be(14);
         _ = cached.InstanceName.Should().Be("Custom Bot Panel");
+        _ = cached.MaxGlobalClearScriptRamBytes.Should().Be(256L * 1024L * 1024L);
 
         cached.InstanceName = "   ";
         cached.TotpIssuerName = string.Empty;
+        cached.MaxGlobalClearScriptRamBytes = -10;
+        cached.MaxGlobalClearScriptRamPercent = 99;
+        cached.ClearScriptMemoryPressureHighWatermarkPercent = 10;
         await service.UpdateAsync(cached, ct);
 
         InstanceSettings afterBlank = await service.GetAsync(ct);
         _ = afterBlank.InstanceName.Should().Be("StreamActions");
         _ = afterBlank.TotpIssuerName.Should().Be("StreamActions");
+        _ = afterBlank.MaxGlobalClearScriptRamBytes.Should().BeNull();
+        _ = afterBlank.MaxGlobalClearScriptRamPercent.Should().Be(90);
+        _ = afterBlank.ClearScriptMemoryPressureHighWatermarkPercent.Should().Be(50);
     }
     #endregion
 }

@@ -21,7 +21,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Configuration;
-using StreamActions.Core.Permissions;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
@@ -151,6 +151,16 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
     private readonly ILogger<ActionBlockTriggerDispatcher>? _logger;
 
     /// <summary>
+    /// Optional workspace store for resolving workspace default timezones when trigger timezone is omitted.
+    /// </summary>
+    private readonly IWorkspaceStore? _workspaceStore;
+
+    /// <summary>
+    /// Optional Action Block catalog for resolving extensible predicates.
+    /// </summary>
+    private readonly IActionBlockCatalog? _catalog;
+
+    /// <summary>
     /// Tracks last observed offline timestamp and previous live state per workspace.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, WorkspaceStreamWindowState> _streamWindows = new();
@@ -172,7 +182,9 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
         IInstanceSettingsService? instanceSettingsService = null,
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
-        ILogger<ActionBlockTriggerDispatcher>? logger = null)
+        ILogger<ActionBlockTriggerDispatcher>? logger = null,
+        IWorkspaceStore? workspaceStore = null,
+        IActionBlockCatalog? catalog = null)
         : this(
             actionBlockStore,
             flowRunner,
@@ -182,7 +194,9 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
             instanceSettingsService,
             scopeFactory,
             timeProvider,
-            logger)
+            logger,
+            workspaceStore,
+            catalog)
     {
     }
 
@@ -198,7 +212,9 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
         IInstanceSettingsService? instanceSettingsService = null,
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
-        ILogger<ActionBlockTriggerDispatcher>? logger = null)
+        ILogger<ActionBlockTriggerDispatcher>? logger = null,
+        IWorkspaceStore? workspaceStore = null,
+        IActionBlockCatalog? catalog = null)
     {
         ArgumentNullException.ThrowIfNull(flowRunner);
         ArgumentNullException.ThrowIfNull(tagRegistry);
@@ -212,6 +228,8 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
         this._scopeFactory = scopeFactory;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger;
+        this._workspaceStore = workspaceStore;
+        this._catalog = catalog;
     }
 
     /// <inheritdoc/>
@@ -361,6 +379,9 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
         {
             IPermissionService? permissionService = this._permissionServiceOverride
                 ?? ownedScope?.ServiceProvider.GetService<IPermissionService>();
+            IWorkspaceStore? workspaceStore = this._workspaceStore
+                ?? ownedScope?.ServiceProvider.GetService<IWorkspaceStore>();
+            Dictionary<Guid, string?> workspaceTimeZoneCache = [];
 
             foreach (WorkspaceActionBlockProfile profile in allProfiles)
             {
@@ -374,7 +395,13 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
                     continue;
                 }
 
-                bool isDue = this.IsScheduleDue(profile, nowUtc);
+                TimeZoneInfo effectiveTimeZone = await ResolveProfileTimeZoneAsync(
+                    profile,
+                    workspaceStore,
+                    workspaceTimeZoneCache,
+                    cancellationToken).ConfigureAwait(false);
+
+                bool isDue = this.IsScheduleDue(profile, nowUtc, effectiveTimeZone);
                 if (!isDue)
                 {
                     continue;
@@ -400,6 +427,7 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
                 Dictionary<string, string> payload = new(StringComparer.OrdinalIgnoreCase)
                 {
                     ["firedAtUtc"] = nowUtc.ToString("O", CultureInfo.InvariantCulture),
+                    ["timeZoneId"] = effectiveTimeZone.Id,
                     ["isStreamLive"] = isLive ? "true" : "false",
                     ["gameCategory"] = gameCategory ?? string.Empty,
                 };
@@ -501,9 +529,13 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
     }
 
     /// <summary>
-    /// Checks whether a scheduled profile is due at <paramref name="nowUtc"/> without mutating fire history.
+    /// Checks whether a scheduled profile is due at <paramref name="nowUtc"/> in <paramref name="effectiveTimeZone"/> without mutating fire history.
     /// </summary>
-    private bool IsScheduleDue(WorkspaceActionBlockProfile profile, DateTimeOffset nowUtc)
+    /// <param name="profile">The scheduled profile to inspect.</param>
+    /// <param name="nowUtc">The current UTC timestamp.</param>
+    /// <param name="effectiveTimeZone">The resolved timezone for evaluating cron schedules.</param>
+    /// <returns><see langword="true"/> if the schedule is due; otherwise, <see langword="false"/>.</returns>
+    private bool IsScheduleDue(WorkspaceActionBlockProfile profile, DateTimeOffset nowUtc, TimeZoneInfo effectiveTimeZone)
     {
         DateTimeOffset? lastFired = this._lastScheduleFiredUtc.TryGetValue(profile.Id, out DateTimeOffset recorded)
             ? recorded
@@ -519,12 +551,77 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
             : profile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.Interval
             ? profile.Trigger.IntervalSeconds > 0 && (!lastFired.HasValue || (nowUtc - lastFired.Value) >= TimeSpan.FromSeconds(profile.Trigger.IntervalSeconds))
             : profile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.Cron && CronScheduleExpression.TryParse(profile.Trigger.CronExpression, out CronScheduleExpression? cron)
-                && cron.Matches(nowUtc)
-                && (!lastFired.HasValue
-                    || lastFired.Value.UtcDateTime.Year != nowUtc.UtcDateTime.Year
-                    || lastFired.Value.UtcDateTime.DayOfYear != nowUtc.UtcDateTime.DayOfYear
-                    || lastFired.Value.UtcDateTime.Hour != nowUtc.UtcDateTime.Hour
-                    || lastFired.Value.UtcDateTime.Minute != nowUtc.UtcDateTime.Minute);
+                && cron.Matches(nowUtc, effectiveTimeZone)
+                && !IsDuplicateCronMinute(lastFired, nowUtc, effectiveTimeZone);
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="nowUtc"/> falls within the same UTC minute or resolved local minute as <paramref name="lastFired"/>,
+    /// preventing duplicate cron execution across tick polling and DST fall-back folds.
+    /// </summary>
+    /// <param name="lastFired">The previous firing UTC timestamp, if any.</param>
+    /// <param name="nowUtc">The current UTC timestamp.</param>
+    /// <param name="effectiveTimeZone">The effective timezone for the profile.</param>
+    /// <returns><see langword="true"/> if the current minute was already fired; otherwise, <see langword="false"/>.</returns>
+    private static bool IsDuplicateCronMinute(DateTimeOffset? lastFired, DateTimeOffset nowUtc, TimeZoneInfo effectiveTimeZone)
+    {
+        if (!lastFired.HasValue)
+        {
+            return false;
+        }
+
+        DateTime lastUtc = lastFired.Value.UtcDateTime;
+        DateTime currentUtc = nowUtc.UtcDateTime;
+        if (lastUtc.Year == currentUtc.Year
+            && lastUtc.DayOfYear == currentUtc.DayOfYear
+            && lastUtc.Hour == currentUtc.Hour
+            && lastUtc.Minute == currentUtc.Minute)
+        {
+            return true;
+        }
+
+        DateTimeOffset lastLocal = TimeZoneInfo.ConvertTime(lastFired.Value, effectiveTimeZone);
+        DateTimeOffset currentLocal = TimeZoneInfo.ConvertTime(nowUtc, effectiveTimeZone);
+        return lastLocal.Year == currentLocal.Year
+            && lastLocal.Month == currentLocal.Month
+            && lastLocal.Day == currentLocal.Day
+            && lastLocal.Hour == currentLocal.Hour
+            && lastLocal.Minute == currentLocal.Minute;
+    }
+
+    /// <summary>
+    /// Resolves the effective <see cref="TimeZoneInfo"/> for a scheduled profile (trigger -&gt; workspace -&gt; UTC), caching workspace lookups per tick.
+    /// </summary>
+    /// <param name="profile">The scheduled profile.</param>
+    /// <param name="workspaceStore">Optional workspace store for inherited workspace timezones.</param>
+    /// <param name="workspaceTimeZoneCache">Per-tick cache mapping workspace IDs to workspace timezone IDs.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The resolved <see cref="TimeZoneInfo"/>.</returns>
+    private static async ValueTask<TimeZoneInfo> ResolveProfileTimeZoneAsync(
+        WorkspaceActionBlockProfile profile,
+        IWorkspaceStore? workspaceStore,
+        Dictionary<Guid, string?> workspaceTimeZoneCache,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(profile.Trigger.TimeZoneId)
+            && ScheduleTimeZoneHelper.TryResolveTimeZone(profile.Trigger.TimeZoneId, out TimeZoneInfo triggerTimeZone))
+        {
+            return triggerTimeZone;
+        }
+
+        if (workspaceStore is null)
+        {
+            return TimeZoneInfo.Utc;
+        }
+
+        if (!workspaceTimeZoneCache.TryGetValue(profile.WorkspaceId, out string? workspaceTimeZoneId))
+        {
+            Workspace? workspace = await workspaceStore.GetByIdAsync(profile.WorkspaceId, cancellationToken).ConfigureAwait(false);
+            workspaceTimeZoneId = workspace?.TimeZoneId;
+            workspaceTimeZoneCache[profile.WorkspaceId] = workspaceTimeZoneId;
+        }
+
+        return ScheduleTimeZoneHelper.ResolveEffectiveTimeZone(profile.Trigger.TimeZoneId, workspaceTimeZoneId);
     }
 
     /// <summary>
@@ -573,22 +670,57 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
     }
 
     /// <summary>
-    /// Evaluates <see cref="WorkspaceActionBlockProfile.Predicates"/> against the event payload and live stream status.
+    /// Evaluates <see cref="WorkspaceActionBlockProfile.Predicates"/> against the event payload, registered predicate providers, and live stream status.
     /// </summary>
     private async ValueTask<bool> EvaluateProfilePredicatesAsync(
         WorkspaceActionBlockProfile profile,
         ActionBlockTriggerEvent triggerEvent,
-        CancellationToken cancellationToken) => profile.Predicates is null || await ActionBlockConditionEvaluator.EvaluateAsync(
-            profile.Predicates,
-            (expr, ct) => this.ResolvePredicateExpressionAsync(expr, triggerEvent, ct),
-            cancellationToken).ConfigureAwait(false);
+        CancellationToken cancellationToken)
+    {
+        if (profile.Predicates is null)
+        {
+            return true;
+        }
+
+        AsyncServiceScope? ownedScope = this._scopeFactory?.CreateAsyncScope();
+        try
+        {
+            IServiceProvider? scopedServices = ownedScope?.ServiceProvider;
+            IActionBlockCatalog? effectiveCatalog = this._catalog ?? scopedServices?.GetService<IActionBlockCatalog>();
+            ActionBlockPredicateContext predicateContext = CreatePredicateContext(triggerEvent, scopedServices);
+            ConcurrentDictionary<string, object?> tagMemoCache = new(StringComparer.Ordinal);
+
+            return await ActionBlockConditionEvaluator.EvaluateAsync(
+                profile.Predicates,
+                (expr, ct) => this.ResolvePredicateExpressionAsync(
+                    expr,
+                    triggerEvent,
+                    predicateContext,
+                    effectiveCatalog,
+                    scopedServices,
+                    tagMemoCache,
+                    ct),
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (ownedScope.HasValue)
+            {
+                await ownedScope.Value.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
 
     /// <summary>
-    /// Resolves state dot-paths, trigger payload variables, and <c>{tag}</c> expressions inside profile predicates.
+    /// Resolves registered predicates, state dot-paths, trigger payload variables, and <c>{tag}</c> expressions inside profile predicates and parameter mappings.
     /// </summary>
     private async ValueTask<string> ResolvePredicateExpressionAsync(
         string expression,
         ActionBlockTriggerEvent triggerEvent,
+        ActionBlockPredicateContext predicateContext,
+        IActionBlockCatalog? catalog,
+        IServiceProvider? scopedServices,
+        ConcurrentDictionary<string, object?> tagMemoCache,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(expression))
@@ -597,17 +729,31 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
         }
 
         string trimmed = expression.Trim();
+        if (catalog is not null)
+        {
+            ActionBlockPredicateResolution resolution = await catalog
+                .TryResolvePredicateAsync(trimmed, predicateContext, cancellationToken)
+                .ConfigureAwait(false);
+            if (resolution.Handled)
+            {
+                return resolution.Value ?? string.Empty;
+            }
+        }
+
+        IStreamStatusProvider? effectiveStatusProvider = this._streamStatusProvider
+            ?? scopedServices?.GetService<IStreamStatusProvider>();
+
         if (string.Equals(trimmed, "Stream.IsOnline", StringComparison.OrdinalIgnoreCase))
         {
-            bool isLive = this._streamStatusProvider is not null
-                && await this._streamStatusProvider.IsStreamLiveAsync(triggerEvent.WorkspaceId, triggerEvent.PlatformId, cancellationToken).ConfigureAwait(false);
+            bool isLive = effectiveStatusProvider is not null
+                && await effectiveStatusProvider.IsStreamLiveAsync(triggerEvent.WorkspaceId, triggerEvent.PlatformId, cancellationToken).ConfigureAwait(false);
             return isLive ? "true" : "false";
         }
 
         if (string.Equals(trimmed, "Stream.Game", StringComparison.OrdinalIgnoreCase))
         {
-            string? game = this._streamStatusProvider is not null
-                ? await this._streamStatusProvider.GetCurrentGameCategoryAsync(triggerEvent.WorkspaceId, triggerEvent.PlatformId, cancellationToken).ConfigureAwait(false)
+            string? game = effectiveStatusProvider is not null
+                ? await effectiveStatusProvider.GetCurrentGameCategoryAsync(triggerEvent.WorkspaceId, triggerEvent.PlatformId, cancellationToken).ConfigureAwait(false)
                 : null;
             return game ?? string.Empty;
         }
@@ -644,26 +790,70 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
             RawText: triggerEvent.MessageText ?? string.Empty,
             ReceivedAtUtc: this._timeProvider.GetUtcNow());
 
-        string? currentGame = this._streamStatusProvider is not null
-            ? await this._streamStatusProvider.GetCurrentGameCategoryAsync(triggerEvent.WorkspaceId, triggerEvent.PlatformId, cancellationToken).ConfigureAwait(false)
+        string? currentGame = effectiveStatusProvider is not null
+            ? await effectiveStatusProvider.GetCurrentGameCategoryAsync(triggerEvent.WorkspaceId, triggerEvent.PlatformId, cancellationToken).ConfigureAwait(false)
             : null;
+
+        TagEvaluationDependencies dependencies = new()
+        {
+            Localizer = scopedServices?.GetService<IStreamActionsLocalizer>(),
+            StreamStatusProvider = effectiveStatusProvider,
+            KeyValueStore = scopedServices?.GetService<IWorkspaceKeyValueStore>(),
+            SafeExternalHttpClient = scopedServices?.GetService<ISafeExternalHttpClient>(),
+            CounterStore = scopedServices?.GetService<ICounterStore>(),
+            CommandDispatcher = scopedServices?.GetService<ICommandDispatcher>(),
+            CommandRepository = scopedServices?.GetService<ICommandRepository>(),
+            ViewerLoyaltyStore = scopedServices?.GetService<IViewerLoyaltyStore>(),
+            LoyaltySettingsProvider = scopedServices?.GetService<ILoyaltySettingsProvider>(),
+            LoyaltyRankProvider = scopedServices?.GetService<ILoyaltyRankProvider>(),
+            ChannelChatterProvider = scopedServices?.GetService<IChannelChatterProvider>(),
+            PlatformUserLookup = scopedServices?.GetService<IPlatformUserLookup>(),
+            TipProvider = scopedServices?.GetService<ITipProvider>(),
+            OverlayAlertDispatcher = scopedServices?.GetService<IOverlayAlertDispatcher>(),
+            CrossPlatformMessageDispatcher = scopedServices?.GetService<ICrossPlatformMessageDispatcher>(),
+            DelayedCommandScheduler = scopedServices?.GetService<IDelayedCommandScheduler>(),
+            TimeProvider = this._timeProvider,
+        };
 
         TagEvaluationContext tagContext = new(
             message,
             this._tagRegistry,
             currentGameCategory: currentGame,
             actorIdentity: actor,
-            dependencies: new TagEvaluationDependencies
-            {
-                StreamStatusProvider = this._streamStatusProvider,
-                TimeProvider = this._timeProvider,
-            },
+            serviceProvider: scopedServices,
+            dependencies: dependencies,
             timeProvider: this._timeProvider,
-            variables: triggerEvent.Payload);
+            variables: triggerEvent.Payload,
+            memoizedCache: tagMemoCache);
 
         TemplateParseResult parsed = TemplateParser.Parse(expression, this._tagRegistry, triggerEvent.PlatformId);
         TagResult evaluated = await TemplateEvaluator.EvaluateAsync(parsed.Root, tagContext, cancellationToken: cancellationToken).ConfigureAwait(false);
         return evaluated.Value;
+    }
+
+    /// <summary>
+    /// Creates an <see cref="ActionBlockPredicateContext"/> with a shared per-evaluation cache for <paramref name="triggerEvent"/>.
+    /// </summary>
+    private static ActionBlockPredicateContext CreatePredicateContext(
+        ActionBlockTriggerEvent triggerEvent,
+        IServiceProvider? scopedServices)
+    {
+        Dictionary<string, string?> payloadCopy = new(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, string> kvp in triggerEvent.Payload)
+        {
+            payloadCopy[kvp.Key] = kvp.Value;
+        }
+
+        return new ActionBlockPredicateContext
+        {
+            WorkspaceId = triggerEvent.WorkspaceId,
+            PlatformId = triggerEvent.PlatformId,
+            ActorIdentity = triggerEvent.ActorIdentity,
+            Payload = payloadCopy,
+            Variables = payloadCopy,
+            ServiceProvider = scopedServices,
+            EvaluationCache = new Dictionary<string, object?>(StringComparer.Ordinal),
+        };
     }
 
     /// <summary>
@@ -680,18 +870,46 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
             variables[kvp.Key] = kvp.Value;
         }
 
-        foreach (KeyValuePair<string, string> mapping in profile.ParameterMappings)
+        if (profile.ParameterMappings.Count == 0)
         {
-            if (string.IsNullOrWhiteSpace(mapping.Key))
-            {
-                continue;
-            }
-
-            string resolved = await this.ResolvePredicateExpressionAsync(mapping.Value, triggerEvent, cancellationToken).ConfigureAwait(false);
-            variables[mapping.Key.Trim()] = resolved;
+            return variables;
         }
 
-        return variables;
+        AsyncServiceScope? ownedScope = this._scopeFactory?.CreateAsyncScope();
+        try
+        {
+            IServiceProvider? scopedServices = ownedScope?.ServiceProvider;
+            IActionBlockCatalog? effectiveCatalog = this._catalog ?? scopedServices?.GetService<IActionBlockCatalog>();
+            ActionBlockPredicateContext predicateContext = CreatePredicateContext(triggerEvent, scopedServices);
+            ConcurrentDictionary<string, object?> tagMemoCache = new(StringComparer.Ordinal);
+
+            foreach (KeyValuePair<string, string> mapping in profile.ParameterMappings)
+            {
+                if (string.IsNullOrWhiteSpace(mapping.Key))
+                {
+                    continue;
+                }
+
+                string resolved = await this.ResolvePredicateExpressionAsync(
+                    mapping.Value,
+                    triggerEvent,
+                    predicateContext,
+                    effectiveCatalog,
+                    scopedServices,
+                    tagMemoCache,
+                    cancellationToken).ConfigureAwait(false);
+                variables[mapping.Key.Trim()] = resolved;
+            }
+
+            return variables;
+        }
+        finally
+        {
+            if (ownedScope.HasValue)
+            {
+                await ownedScope.Value.DisposeAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>

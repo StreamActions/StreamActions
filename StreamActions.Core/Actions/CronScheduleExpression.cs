@@ -22,7 +22,7 @@ using System.Globalization;
 namespace StreamActions.Core.Actions;
 
 /// <summary>
-/// Parses and evaluates standard 5-field UTC cron expressions (<c>minute hour day-of-month month day-of-week</c>).
+/// Parses and evaluates standard 5-field cron expressions (<c>minute hour day-of-month month day-of-week</c>) in UTC or a target <see cref="TimeZoneInfo"/>.
 /// </summary>
 public sealed class CronScheduleExpression
 {
@@ -162,20 +162,45 @@ public sealed class CronScheduleExpression
     }
 
     /// <summary>
-    /// Determines whether the specified UTC timestamp matches this cron schedule at minute precision.
+    /// Determines whether the specified UTC timestamp matches this cron schedule at minute precision in UTC.
     /// </summary>
     /// <param name="utcTimestamp">The UTC timestamp to evaluate.</param>
-    /// <returns><see langword="true"/> if the minute, hour, month, and day match; otherwise, <see langword="false"/>.</returns>
-    public bool Matches(DateTimeOffset utcTimestamp)
+    /// <returns><see langword="true"/> if the minute, hour, month, and day match in UTC; otherwise, <see langword="false"/>.</returns>
+    public bool Matches(DateTimeOffset utcTimestamp) =>
+        this.Matches(utcTimestamp, TimeZoneInfo.Utc);
+
+    /// <summary>
+    /// Determines whether the specified UTC timestamp matches this cron schedule at minute precision in <paramref name="timeZone"/>.
+    /// </summary>
+    /// <param name="utcTimestamp">The UTC timestamp to evaluate.</param>
+    /// <param name="timeZone">The timezone in which to evaluate the cron fields.</param>
+    /// <returns>
+    /// <see langword="true"/> if the minute, hour, month, and day match in <paramref name="timeZone"/> (skipping nonexistent spring-forward times
+    /// and matching only the earlier occurrence during a fall-back fold); otherwise, <see langword="false"/>.
+    /// </returns>
+    public bool Matches(DateTimeOffset utcTimestamp, TimeZoneInfo timeZone)
     {
+        ArgumentNullException.ThrowIfNull(timeZone);
+
         DateTimeOffset utc = utcTimestamp.ToUniversalTime();
-        if (!this._minutes[utc.Minute] || !this._hours[utc.Hour] || !this._months[utc.Month])
+        DateTimeOffset local = TimeZoneInfo.ConvertTime(utc, timeZone);
+
+        if (timeZone.IsAmbiguousTime(local.DateTime))
+        {
+            TimeSpan earlierOffset = ScheduleTimeZoneHelper.GetEarlierAmbiguousOffset(timeZone, local.DateTime);
+            if (local.Offset != earlierOffset)
+            {
+                return false;
+            }
+        }
+
+        if (!this._minutes[local.Minute] || !this._hours[local.Hour] || !this._months[local.Month])
         {
             return false;
         }
 
-        bool domMatch = this._daysOfMonth[utc.Day];
-        bool dowMatch = this._daysOfWeek[(int)utc.DayOfWeek];
+        bool domMatch = this._daysOfMonth[local.Day];
+        bool dowMatch = this._daysOfWeek[(int)local.DayOfWeek];
 
         if (this._dayOfMonthWildcard && this._dayOfWeekWildcard)
         {
@@ -197,12 +222,23 @@ public sealed class CronScheduleExpression
     }
 
     /// <summary>
-    /// Computes the next UTC occurrence strictly after <paramref name="fromUtc"/>, searching up to 4 years ahead.
+    /// Computes the next UTC occurrence strictly after <paramref name="fromUtc"/> in UTC, searching up to 4 years ahead.
     /// </summary>
     /// <param name="fromUtc">The exclusive lower-bound UTC timestamp.</param>
     /// <returns>The next matching UTC timestamp truncated to minute precision, or <see langword="null"/> if none exists within 4 years.</returns>
-    public DateTimeOffset? GetNextOccurrenceUtc(DateTimeOffset fromUtc)
+    public DateTimeOffset? GetNextOccurrenceUtc(DateTimeOffset fromUtc) =>
+        this.GetNextOccurrenceUtc(fromUtc, TimeZoneInfo.Utc);
+
+    /// <summary>
+    /// Computes the next UTC occurrence strictly after <paramref name="fromUtc"/> when evaluated in <paramref name="timeZone"/>, searching up to 4 years ahead.
+    /// </summary>
+    /// <param name="fromUtc">The exclusive lower-bound UTC timestamp.</param>
+    /// <param name="timeZone">The timezone in which to evaluate the cron expression.</param>
+    /// <returns>The next matching UTC timestamp truncated to minute precision, or <see langword="null"/> if none exists within 4 years.</returns>
+    public DateTimeOffset? GetNextOccurrenceUtc(DateTimeOffset fromUtc, TimeZoneInfo timeZone)
     {
+        ArgumentNullException.ThrowIfNull(timeZone);
+
         DateTimeOffset utc = fromUtc.ToUniversalTime();
         DateTimeOffset candidate = new(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, 0, TimeSpan.Zero);
         candidate = candidate.AddMinutes(1);
@@ -210,7 +246,7 @@ public sealed class CronScheduleExpression
         DateTimeOffset limit = candidate.AddYears(4);
         while (candidate <= limit)
         {
-            if (this.Matches(candidate))
+            if (this.Matches(candidate, timeZone))
             {
                 return candidate;
             }

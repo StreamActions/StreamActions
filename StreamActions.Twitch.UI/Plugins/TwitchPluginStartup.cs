@@ -60,6 +60,8 @@ public sealed class TwitchPluginStartup : IPluginStartup
             services.TryAddEnumerable(ServiceDescriptor.Singleton(actionHandler));
         }
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IActionBlockPredicateProvider, TwitchActionBlockPredicateProvider>());
+
         services.TryAddSingleton<TwitchPlatformPlugin>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, TwitchPlatformPlugin>(
             static sp => sp.GetRequiredService<TwitchPlatformPlugin>()));

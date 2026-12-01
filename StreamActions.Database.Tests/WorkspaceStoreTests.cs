@@ -179,6 +179,74 @@ public sealed class WorkspaceStoreTests
         _ = reset.BotCulture.Should().Be("en-US");
     }
 
+    [Fact]
+    [Trait("Member", "CreateWorkspaceAsync")]
+    public async Task CreateAndUpdateWorkspaceAsync_DefaultsPersistsAndValidatesTimeZoneId()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        (Guid userId, _) = await factory.SeedWorkspaceAsync(ct);
+
+        SecretProtectionService protection = new(new EphemeralDataProtectionProvider(), NullLogger<SecretProtectionService>.Instance);
+        FakeTimeProvider timeProvider = new();
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        PermissionStore permissionStore = new(factory, timeProvider, eventBus);
+        WorkspaceStore store = new(factory, protection, permissionStore, timeProvider);
+
+        Workspace defaulted = await store.CreateWorkspaceAsync(
+            new Workspace
+            {
+                OwnerUserId = userId,
+                Name = "Default TZ Workspace",
+                PrimaryPlatformId = "twitch",
+                TimeZoneId = "   ",
+            },
+            cancellationToken: ct);
+        _ = defaulted.TimeZoneId.Should().Be("UTC");
+
+        Workspace ianaWorkspace = await store.CreateWorkspaceAsync(
+            new Workspace
+            {
+                OwnerUserId = userId,
+                Name = "IANA TZ Workspace",
+                PrimaryPlatformId = "twitch",
+                TimeZoneId = "  America/New_York  ",
+            },
+            cancellationToken: ct);
+        _ = ianaWorkspace.TimeZoneId.Should().Be("America/New_York");
+
+        Workspace? reloadedIana = await store.GetByIdAsync(ianaWorkspace.Id, ct);
+        _ = reloadedIana.Should().NotBeNull();
+        _ = reloadedIana!.TimeZoneId.Should().Be("America/New_York");
+
+        defaulted.TimeZoneId = "Eastern Standard Time";
+        Workspace windowsUpdated = await store.UpdateWorkspaceAsync(defaulted, ct);
+        _ = windowsUpdated.TimeZoneId.Should().Be("Eastern Standard Time");
+
+        Workspace? reloadedWindows = await store.GetByIdAsync(defaulted.Id, ct);
+        _ = reloadedWindows.Should().NotBeNull();
+        _ = reloadedWindows!.TimeZoneId.Should().Be("Eastern Standard Time");
+
+        windowsUpdated.TimeZoneId = string.Empty;
+        Workspace reset = await store.UpdateWorkspaceAsync(windowsUpdated, ct);
+        _ = reset.TimeZoneId.Should().Be("UTC");
+
+        Func<Task> createInvalid = async () => _ = await store.CreateWorkspaceAsync(
+            new Workspace
+            {
+                OwnerUserId = userId,
+                Name = "Invalid TZ Workspace",
+                PrimaryPlatformId = "twitch",
+                TimeZoneId = "Invalid/TimeZone",
+            },
+            cancellationToken: ct).ConfigureAwait(true);
+        _ = await createInvalid.Should().ThrowAsync<ArgumentException>();
+
+        reset.TimeZoneId = "Invalid/TimeZone";
+        Func<Task> updateInvalid = async () => _ = await store.UpdateWorkspaceAsync(reset, ct).ConfigureAwait(true);
+        _ = await updateInvalid.Should().ThrowAsync<ArgumentException>();
+    }
+
     #endregion
 
     #region CustomOAuthApp

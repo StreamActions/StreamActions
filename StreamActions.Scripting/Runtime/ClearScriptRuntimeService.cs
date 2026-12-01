@@ -24,9 +24,6 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Configuration;
-using StreamActions.Core.Http;
-using StreamActions.Core.Messaging;
-using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
@@ -63,9 +60,19 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ClearScriptRuntimeService>? _logger;
 
+    /// <summary>
+    /// Provider returning host process memory statistics for global cap and memory-pressure checks.
+    /// </summary>
+    private readonly Func<ProcessMemorySnapshot> _memorySnapshotProvider;
+
     private readonly ConcurrentDictionary<Guid, WorkspaceScriptEnvironment> _environments = new();
     private readonly ConcurrentDictionary<Guid, WorkspaceStreamTracker> _streamTrackers = new();
     private readonly SemaphoreSlim _processConcurrencyCap = new(16, 16);
+
+    /// <summary>
+    /// Cumulative count of isolates shed across all workspaces due to global cap or host memory pressure.
+    /// </summary>
+    private long _totalShedCount;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ClearScriptRuntimeService"/> class for dependency injection.
@@ -97,12 +104,13 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
             twitchSessionProvider,
             scopeFactory,
             timeProvider,
-            logger)
+            logger,
+            memorySnapshotProvider: null)
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ClearScriptRuntimeService"/> class with an explicit <see cref="IPermissionService"/> override for unit testing.
+    /// Initializes a new instance of the <see cref="ClearScriptRuntimeService"/> class with explicit test overrides.
     /// </summary>
     internal ClearScriptRuntimeService(
         IWorkspaceScriptStore scriptStore,
@@ -117,7 +125,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         ITwitchSessionLeaseProvider? twitchSessionProvider = null,
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
-        ILogger<ClearScriptRuntimeService>? logger = null)
+        ILogger<ClearScriptRuntimeService>? logger = null,
+        Func<ProcessMemorySnapshot>? memorySnapshotProvider = null)
     {
         ArgumentNullException.ThrowIfNull(scriptStore);
         ArgumentNullException.ThrowIfNull(keyValueStore);
@@ -137,6 +146,7 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         this._scopeFactory = scopeFactory;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger;
+        this._memorySnapshotProvider = memorySnapshotProvider ?? ProcessMemorySnapshot.CaptureFromGc;
     }
 
     /// <inheritdoc/>
@@ -543,6 +553,211 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
     }
 
     /// <summary>
+    /// Executes an aggregate workspace V8 memory audit across all loaded environments followed by global cap and host memory-pressure evaluation.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The total number of isolates evicted or shed during this pass.</returns>
+    public async ValueTask<int> EvaluateMemoryAuditAndPressureAsync(CancellationToken cancellationToken = default)
+    {
+        int auditedEvictions = await this.EvaluateWorkspaceMemoryAuditsAsync(cancellationToken).ConfigureAwait(false);
+        int shedCount = await this.EvaluateMemoryPressureAsync(cancellationToken).ConfigureAwait(false);
+        return auditedEvictions + shedCount;
+    }
+
+    /// <summary>
+    /// Runs aggregate RAM audits across every workspace environment.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The total number of over-quota isolates evicted across all workspaces.</returns>
+    internal async ValueTask<int> EvaluateWorkspaceMemoryAuditsAsync(CancellationToken cancellationToken = default)
+    {
+        int evicted = 0;
+        foreach (WorkspaceScriptEnvironment env in this._environments.Values)
+        {
+            evicted += await env.AuditWorkspaceMemoryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return evicted;
+    }
+
+    /// <summary>
+    /// Evaluates global ClearScript RAM cap and host process memory-pressure high-watermark triggers,
+    /// shedding isolates in deterministic priority order until below the safe low-watermark.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The number of isolates shed during this evaluation.</returns>
+    internal async ValueTask<int> EvaluateMemoryPressureAsync(CancellationToken cancellationToken = default)
+    {
+        long? maxGlobalRamBytes = null;
+        int maxGlobalRamPercent = 25;
+        int highWatermarkPercent = 85;
+
+        if (this._instanceSettingsService is not null)
+        {
+            InstanceSettings settings = await this._instanceSettingsService.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (settings.MaxGlobalClearScriptRamBytes is > 0)
+            {
+                maxGlobalRamBytes = settings.MaxGlobalClearScriptRamBytes;
+            }
+
+            if (settings.MaxGlobalClearScriptRamPercent > 0)
+            {
+                maxGlobalRamPercent = Math.Clamp(settings.MaxGlobalClearScriptRamPercent, 1, 90);
+            }
+
+            if (settings.ClearScriptMemoryPressureHighWatermarkPercent > 0)
+            {
+                highWatermarkPercent = Math.Clamp(settings.ClearScriptMemoryPressureHighWatermarkPercent, 50, 95);
+            }
+        }
+
+        ProcessMemorySnapshot snapshot = this._memorySnapshotProvider();
+        long globalCapBytes = maxGlobalRamBytes is > 0
+            ? maxGlobalRamBytes.Value
+            : snapshot.TotalAvailableMemoryBytes > 0
+                ? (long)(snapshot.TotalAvailableMemoryBytes * (maxGlobalRamPercent / 100.0))
+                : 0L;
+
+        long percentPressureThreshold = snapshot.TotalAvailableMemoryBytes > 0
+            ? (long)(snapshot.TotalAvailableMemoryBytes * (highWatermarkPercent / 100.0))
+            : 0L;
+
+        bool percentPressure = percentPressureThreshold > 0 && snapshot.MemoryLoadBytes >= percentPressureThreshold;
+        bool gcPressure = snapshot.HighMemoryLoadThresholdBytes > 0 && snapshot.MemoryLoadBytes >= snapshot.HighMemoryLoadThresholdBytes;
+        bool isProcessMemoryPressure = percentPressure || gcPressure;
+
+        List<SheddingCandidate> candidates = [];
+        long totalUsedHeapBytes = 0;
+        foreach (WorkspaceScriptEnvironment env in this._environments.Values)
+        {
+            foreach (ScriptIsolateInstance isolate in env.GetLoadedIsolates())
+            {
+                if (isolate.IsDisposed)
+                {
+                    continue;
+                }
+
+                long used = isolate.GetUsedHeapBytes();
+                totalUsedHeapBytes += used;
+                int tier = isolate.IsExecuting
+                    ? 3
+                    : isolate.LifecycleMode == ScriptLifecycleMode.PermanentResident
+                        ? 2
+                        : 1;
+                candidates.Add(new SheddingCandidate(env, isolate, used, tier));
+            }
+        }
+
+        bool globalCapExceeded = globalCapBytes > 0 && totalUsedHeapBytes > globalCapBytes;
+        bool isUnderPressure = globalCapExceeded || isProcessMemoryPressure;
+
+        long safeGlobalLowWatermark = globalCapBytes > 0 ? (long)(globalCapBytes * 0.75) : 0L;
+        long effectivePressureThreshold = (percentPressureThreshold, snapshot.HighMemoryLoadThresholdBytes) switch
+        {
+            ( > 0, > 0) => Math.Min(percentPressureThreshold, snapshot.HighMemoryLoadThresholdBytes),
+            ( > 0, _) => percentPressureThreshold,
+            (_, > 0) => snapshot.HighMemoryLoadThresholdBytes,
+            _ => 0L,
+        };
+        long safePressureLowWatermark = effectivePressureThreshold > 0 ? (long)(effectivePressureThreshold * 0.75) : 0L;
+
+        int shedNow = 0;
+        if (isUnderPressure && candidates.Count > 0)
+        {
+            candidates.Sort(static (a, b) =>
+            {
+                int tierCmp = a.Tier.CompareTo(b.Tier);
+                if (tierCmp != 0)
+                {
+                    return tierCmp;
+                }
+
+                int heapCmp = b.UsedHeapBytes.CompareTo(a.UsedHeapBytes);
+                if (heapCmp != 0)
+                {
+                    return heapCmp;
+                }
+
+                int activityCmp = a.Isolate.LastActivityAtUtc.CompareTo(b.Isolate.LastActivityAtUtc);
+                return activityCmp != 0 ? activityCmp : a.Isolate.ScriptId.CompareTo(b.Isolate.ScriptId);
+            });
+
+            string reason = globalCapExceeded && isProcessMemoryPressure
+                ? "Global ClearScript RAM cap exceeded and host memory pressure high-watermark reached."
+                : globalCapExceeded
+                    ? "Global ClearScript RAM cap exceeded."
+                    : "Host process memory-pressure high-watermark reached.";
+
+            long remainingUsedHeap = totalUsedHeapBytes;
+            long estimatedMemoryLoad = snapshot.MemoryLoadBytes;
+
+            foreach (SheddingCandidate candidate in candidates)
+            {
+                bool aboveGlobal = globalCapExceeded && remainingUsedHeap > safeGlobalLowWatermark;
+                bool abovePressure = isProcessMemoryPressure && estimatedMemoryLoad > safePressureLowWatermark;
+                if (!aboveGlobal && !abovePressure)
+                {
+                    break;
+                }
+
+                candidate.Isolate.RecordMemoryPressureShed();
+                this._executionTracker.RecordScriptMemoryPressureShed(
+                    candidate.Isolate.WorkspaceId,
+                    candidate.Isolate.ScriptId,
+                    reason);
+                _ = Interlocked.Increment(ref this._totalShedCount);
+
+                if (this._logger is not null)
+                {
+                    LogMemoryPressureShed(
+                        this._logger,
+                        candidate.Isolate.WorkspaceId,
+                        candidate.Isolate.ScriptId,
+                        candidate.Isolate.ScriptPath,
+                        candidate.Tier,
+                        candidate.UsedHeapBytes,
+                        reason);
+                }
+
+                await candidate.Env.UnloadScriptAsync(candidate.Isolate.ScriptId).ConfigureAwait(false);
+                shedNow++;
+
+                remainingUsedHeap = Math.Max(0L, remainingUsedHeap - candidate.UsedHeapBytes);
+                estimatedMemoryLoad = Math.Max(0L, estimatedMemoryLoad - candidate.UsedHeapBytes);
+                long latestLoad = this._memorySnapshotProvider().MemoryLoadBytes;
+                if (latestLoad < estimatedMemoryLoad)
+                {
+                    estimatedMemoryLoad = latestLoad;
+                }
+            }
+        }
+
+        ProcessMemorySnapshot postSnapshot = this._memorySnapshotProvider();
+        long postUsedHeap = 0;
+        foreach (WorkspaceScriptEnvironment env in this._environments.Values)
+        {
+            foreach (ScriptIsolateInstance isolate in env.GetLoadedIsolates())
+            {
+                if (!isolate.IsDisposed)
+                {
+                    postUsedHeap += isolate.GetUsedHeapBytes();
+                }
+            }
+        }
+
+        this._executionTracker.UpdateGlobalClearScriptSummary(new GlobalClearScriptRuntimeSummary(
+            TotalUsedHeapBytes: postUsedHeap,
+            GlobalCapBytes: globalCapBytes,
+            ProcessMemoryLoadBytes: postSnapshot.MemoryLoadBytes,
+            TotalAvailableMemoryBytes: postSnapshot.TotalAvailableMemoryBytes,
+            IsUnderMemoryPressure: isUnderPressure,
+            TotalShedCount: Interlocked.Read(ref this._totalShedCount),
+            LastEvaluatedAtUtc: this._timeProvider.GetUtcNow()));
+
+        return shedNow;
+    }
+
+    /// <summary>
     /// Logs a warning when permanently resident ClearScript preload fails during host startup.
     /// </summary>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to preload permanently resident ClearScript scripts on startup.")]
@@ -554,8 +769,20 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
     [LoggerMessage(Level = LogLevel.Error, Message = "Error during ClearScript lifecycle unload sweep.")]
     private static partial void LogSweepError(ILogger logger, Exception exception);
 
+    /// <summary>
+    /// Logs an unexpected failure during periodic ClearScript memory audit or pressure evaluation.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Error, Message = "Error during ClearScript memory audit or pressure monitoring.")]
+    private static partial void LogMemoryMonitorError(ILogger logger, Exception exception);
+
+    /// <summary>
+    /// Logs a structured warning when a ClearScript isolate is proactively shed due to memory pressure or global RAM cap exceedance.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Shed ClearScript isolate {ScriptId} ({ScriptPath}) in workspace {WorkspaceId} (Tier {Tier}, {UsedHeapBytes} bytes): {Reason}")]
+    private static partial void LogMemoryPressureShed(ILogger logger, Guid workspaceId, Guid scriptId, string scriptPath, int tier, long usedHeapBytes, string reason);
+
     /// <inheritdoc/>
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Background script lifecycle sweep must survive transient exceptions.")]
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Background script lifecycle and memory monitors must survive transient exceptions.")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
@@ -570,24 +797,66 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
             }
         }
 
-        using PeriodicTimer timer = new(TimeSpan.FromSeconds(30), this._timeProvider);
-        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+        Task auditLoop = this.RunPeriodicLoopAsync(
+            TimeSpan.FromSeconds(2),
+            this.EvaluateWorkspaceMemoryAuditsAsync,
+            LogMemoryMonitorError,
+            stoppingToken);
+
+        Task pressureLoop = this.RunPeriodicLoopAsync(
+            TimeSpan.FromSeconds(3),
+            this.EvaluateMemoryPressureAsync,
+            LogMemoryMonitorError,
+            stoppingToken);
+
+        Task lifecycleLoop = this.RunPeriodicLoopAsync(
+            TimeSpan.FromSeconds(30),
+            this.EvaluateLifecycleSweepAsync,
+            LogSweepError,
+            stoppingToken);
+
+        await Task.WhenAll(auditLoop, pressureLoop, lifecycleLoop).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs a periodic monitoring callback on the configured <see cref="TimeProvider"/> until <paramref name="stoppingToken"/> is cancelled.
+    /// </summary>
+    /// <param name="interval">The timer interval.</param>
+    /// <param name="callback">The asynchronous work item invoked on each tick.</param>
+    /// <param name="errorLogger">Logger action invoked if an unexpected exception occurs.</param>
+    /// <param name="stoppingToken">Cancellation token stopping the loop cleanly on shutdown.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Periodic runtime monitors must log and continue across transient errors.")]
+    private async Task RunPeriodicLoopAsync(
+        TimeSpan interval,
+        Func<CancellationToken, ValueTask<int>> callback,
+        Action<ILogger, Exception> errorLogger,
+        CancellationToken stoppingToken)
+    {
+        using PeriodicTimer timer = new(interval, this._timeProvider);
+        try
         {
-            try
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                _ = await this.EvaluateLifecycleSweepAsync(stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                if (this._logger is not null)
+                try
                 {
-                    LogSweepError(this._logger, ex);
+                    _ = await callback(stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (this._logger is not null)
+                    {
+                        errorLogger(this._logger, ex);
+                    }
                 }
             }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Clean shutdown.
         }
     }
 
@@ -687,11 +956,12 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         }
 
         long ramQuotaBytes = quotas.EffectiveMaxClearScriptTotalRamBytes;
+        long burstQuotaBytes = quotas.EffectiveMaxClearScriptBurstRamBytes;
         TimeSpan execTimeout = TimeSpan.FromSeconds(timeoutSeconds);
 
         if (this._environments.TryGetValue(workspaceId, out WorkspaceScriptEnvironment? existing))
         {
-            existing.UpdateLimits(ramQuotaBytes, execTimeout);
+            existing.UpdateLimits(ramQuotaBytes, execTimeout, burstQuotaBytes);
             return existing;
         }
 
@@ -707,7 +977,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
             this._outboundChatDispatcher,
             this._twitchSessionProvider,
             this._timeProvider,
-            this._logger);
+            this._logger,
+            burstQuotaBytes);
 
         if (this._environments.TryAdd(workspaceId, created))
         {
@@ -716,9 +987,52 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
 
         await created.DisposeAsync().ConfigureAwait(false);
         WorkspaceScriptEnvironment winner = this._environments[workspaceId];
-        winner.UpdateLimits(ramQuotaBytes, execTimeout);
+        winner.UpdateLimits(ramQuotaBytes, execTimeout, burstQuotaBytes);
         return winner;
     }
 
+    /// <summary>
+    /// Tracks stream online/offline state for post-stream grace window enforcement.
+    /// </summary>
+    /// <param name="LastKnownLive">Whether the stream was live on the last check.</param>
+    /// <param name="WentOfflineAtUtc">UTC timestamp when the stream transitioned offline.</param>
     private sealed record WorkspaceStreamTracker(bool LastKnownLive, DateTimeOffset? WentOfflineAtUtc);
+
+    /// <summary>
+    /// Candidate entry evaluated during proactive memory-pressure shedding.
+    /// </summary>
+    /// <param name="Env">Owning workspace script environment.</param>
+    /// <param name="Isolate">Candidate script isolate instance.</param>
+    /// <param name="UsedHeapBytes">Current V8 used heap size in bytes.</param>
+    /// <param name="Tier">Shedding priority tier (1 = idle non-persistent, 2 = idle persistent, 3 = active executing).</param>
+    private sealed record SheddingCandidate(
+        WorkspaceScriptEnvironment Env,
+        ScriptIsolateInstance Isolate,
+        long UsedHeapBytes,
+        int Tier);
+}
+
+/// <summary>
+/// Snapshot of host process memory utilization used for global ClearScript cap and memory-pressure evaluation.
+/// </summary>
+/// <param name="MemoryLoadBytes">Observed process/system memory load in bytes.</param>
+/// <param name="TotalAvailableMemoryBytes">Total memory available to the GC in bytes.</param>
+/// <param name="HighMemoryLoadThresholdBytes">GC high memory load threshold in bytes.</param>
+internal sealed record ProcessMemorySnapshot(
+    long MemoryLoadBytes,
+    long TotalAvailableMemoryBytes,
+    long HighMemoryLoadThresholdBytes)
+{
+    /// <summary>
+    /// Captures a live <see cref="ProcessMemorySnapshot"/> from <see cref="GC.GetGCMemoryInfo()"/>.
+    /// </summary>
+    /// <returns>The captured <see cref="ProcessMemorySnapshot"/>.</returns>
+    public static ProcessMemorySnapshot CaptureFromGc()
+    {
+        GCMemoryInfo info = GC.GetGCMemoryInfo();
+        return new ProcessMemorySnapshot(
+            info.MemoryLoadBytes,
+            info.TotalAvailableMemoryBytes,
+            info.HighMemoryLoadThresholdBytes);
+    }
 }

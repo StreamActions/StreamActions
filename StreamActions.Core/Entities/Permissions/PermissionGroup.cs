@@ -56,6 +56,11 @@ public sealed class PermissionGroup
     public long? MaxClearScriptTotalRamBytes { get; set; }
 
     /// <summary>
+    /// Gets or sets the optional Tier 1 ClearScript V8 transient burst heap allowance in bytes permitted above <see cref="MaxClearScriptTotalRamBytes"/> during active execution.
+    /// </summary>
+    public long? MaxClearScriptBurstRamBytes { get; set; }
+
+    /// <summary>
     /// Gets or sets the optional Tier 1 maximum Action Blocks per flow quota for workspaces assigned to this global group.
     /// </summary>
     public int? MaxActionBlocksPerFlow { get; set; }

@@ -299,6 +299,183 @@ public sealed class ActionFlowEngineTests
 
     #endregion
 
+    #region WorkspaceResourceQuotas
+
+    [Fact]
+    [Trait("Member", "ResolveEffective")]
+    public async Task ResolveEffectiveResolvesMaxClearScriptBurstRamBytesIndependentlyAndFallsBackToDefault()
+    {
+        WorkspaceResourceQuotas defaultsOnly = WorkspaceResourceQuotas.ResolveEffective([new WorkspaceResourceQuotas()]);
+        _ = defaultsOnly.EffectiveMaxClearScriptBurstRamBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes);
+
+        WorkspaceResourceQuotas legacyThreeArg = new(MaxClearScriptTotalRamBytes: 4L * 1024L * 1024L, MaxActionBlocksPerFlow: 10, MaxActionBlockFlowRuntimeSeconds: 5);
+        _ = legacyThreeArg.EffectiveMaxClearScriptBurstRamBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes);
+
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        using ActionBlockTestRig rig = new(fakeTime);
+        Guid workspaceId = CommandTestHarness.DefaultWorkspaceId;
+
+        await rig.AddGlobalGroupForWorkspaceAsync(workspaceId, new PermissionGroup
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Burst Plan Low",
+            MaxClearScriptTotalRamBytes = 32L * 1024L * 1024L,
+            MaxClearScriptBurstRamBytes = 4L * 1024L * 1024L,
+        });
+        await rig.AddGlobalGroupForWorkspaceAsync(workspaceId, new PermissionGroup
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Burst Plan High",
+            MaxClearScriptTotalRamBytes = 16L * 1024L * 1024L,
+            MaxClearScriptBurstRamBytes = 12L * 1024L * 1024L,
+        });
+
+        WorkspaceResourceQuotas effective = await rig.PermissionService
+            .GetEffectiveResourceQuotasAsync(workspaceId, TestContext.Current.CancellationToken);
+
+        _ = effective.EffectiveMaxClearScriptTotalRamBytes.Should().Be(32L * 1024L * 1024L);
+        _ = effective.EffectiveMaxClearScriptBurstRamBytes.Should().Be(12L * 1024L * 1024L);
+    }
+
+    #endregion
+
+    #region RuntimeExecutionTracker
+
+    [Fact]
+    [Trait("Member", "RecordScriptBurstReclaim")]
+    public void RuntimeExecutionTrackerTracksBurstReclaimsShedCountsAndGlobalSummary()
+    {
+        RuntimeExecutionTracker tracker = new();
+        Guid workspaceId = Guid.CreateVersion7();
+        Guid scriptId = Guid.CreateVersion7();
+        DateTimeOffset now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+        tracker.RegisterScriptIsolate(
+            workspaceId,
+            scriptId,
+            () => new LoadedScriptInstanceInfo(
+                Guid.CreateVersion7(),
+                workspaceId,
+                scriptId,
+                "scripts/test.js",
+                Core.Scripting.ScriptLifecycleMode.EventOnDemand,
+                1024L * 1024L,
+                16L * 1024L * 1024L,
+                TimeSpan.FromMilliseconds(50),
+                [],
+                [],
+                now,
+                now,
+                WorkspaceBurstRamQuotaBytes: 8L * 1024L * 1024L),
+            _ => ValueTask.CompletedTask);
+
+        tracker.RecordScriptBurstReclaim(workspaceId, scriptId);
+        tracker.RecordScriptBurstReclaim(workspaceId, scriptId);
+        tracker.RecordScriptMemoryPressureShed(workspaceId, scriptId, "High watermark");
+
+        LoadedScriptInstanceInfo scriptSnapshot = tracker.GetLoadedScripts(workspaceId).Should().ContainSingle().Subject;
+        _ = scriptSnapshot.BurstReclaimCount.Should().Be(2);
+        _ = scriptSnapshot.MemoryPressureShedCount.Should().Be(1);
+
+        WorkspaceRuntimeSummary summary = tracker.GetWorkspaceSummaries().Should().ContainSingle().Subject;
+        _ = summary.BurstRamQuotaBytes.Should().Be(8L * 1024L * 1024L);
+        _ = summary.TotalBurstReclaimCount.Should().Be(2);
+        _ = summary.TotalShedCount.Should().Be(1);
+
+        GlobalClearScriptRuntimeSummary global = new(
+            TotalUsedHeapBytes: 1024L * 1024L,
+            GlobalCapBytes: 64L * 1024L * 1024L,
+            ProcessMemoryLoadBytes: 500L * 1024L * 1024L,
+            TotalAvailableMemoryBytes: 1024L * 1024L * 1024L,
+            IsUnderMemoryPressure: true,
+            TotalShedCount: 1,
+            LastEvaluatedAtUtc: now);
+        tracker.UpdateGlobalClearScriptSummary(global);
+
+        _ = tracker.GetGlobalClearScriptSummary().Should().Be(global);
+    }
+
+    [Fact]
+    [Trait("Member", "RecordScriptTimeout")]
+    public void RuntimeExecutionTrackerAggregatesActiveCpuTimeoutsAndPreservesTotalTimeoutsAfterUnload()
+    {
+        RuntimeExecutionTracker tracker = new();
+        Guid workspaceId = Guid.CreateVersion7();
+        Guid scriptAId = Guid.CreateVersion7();
+        Guid scriptBId = Guid.CreateVersion7();
+        DateTimeOffset loadedAt = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        DateTimeOffset timeoutAt = loadedAt.AddSeconds(5);
+
+        tracker.RegisterScriptIsolate(
+            workspaceId,
+            scriptAId,
+            () => new LoadedScriptInstanceInfo(
+                Guid.CreateVersion7(),
+                workspaceId,
+                scriptAId,
+                "scripts/a.js",
+                Core.Scripting.ScriptLifecycleMode.EventOnDemand,
+                1024L,
+                16L * 1024L * 1024L,
+                TimeSpan.FromMilliseconds(200),
+                [],
+                [],
+                loadedAt,
+                timeoutAt,
+                RecentActiveCpuPercent: 32.5),
+            _ => ValueTask.CompletedTask);
+
+        tracker.RegisterScriptIsolate(
+            workspaceId,
+            scriptBId,
+            () => new LoadedScriptInstanceInfo(
+                Guid.CreateVersion7(),
+                workspaceId,
+                scriptBId,
+                "scripts/b.js",
+                Core.Scripting.ScriptLifecycleMode.PermanentResident,
+                2048L,
+                16L * 1024L * 1024L,
+                TimeSpan.FromMilliseconds(500),
+                [],
+                [],
+                loadedAt,
+                loadedAt,
+                RecentActiveCpuPercent: 47.5),
+            _ => ValueTask.CompletedTask);
+
+        tracker.RecordScriptTimeout(workspaceId, scriptAId, timeoutAt);
+        tracker.RecordScriptTimeout(workspaceId, scriptAId, timeoutAt.AddSeconds(2));
+
+        IReadOnlyList<LoadedScriptInstanceInfo> loaded = tracker.GetLoadedScripts(workspaceId);
+        _ = loaded.Should().HaveCount(2);
+
+        LoadedScriptInstanceInfo snapshotA = loaded.Single(s => s.ScriptId == scriptAId);
+        _ = snapshotA.RecentActiveCpuPercent.Should().Be(32.5);
+        _ = snapshotA.TimeoutCount.Should().Be(2);
+        _ = snapshotA.LastTimeoutAtUtc.Should().Be(timeoutAt.AddSeconds(2));
+
+        LoadedScriptInstanceInfo snapshotB = loaded.Single(s => s.ScriptId == scriptBId);
+        _ = snapshotB.RecentActiveCpuPercent.Should().Be(47.5);
+        _ = snapshotB.TimeoutCount.Should().Be(0);
+        _ = snapshotB.LastTimeoutAtUtc.Should().BeNull();
+
+        WorkspaceRuntimeSummary summaryBeforeUnload = tracker.GetWorkspaceSummaries().Should().ContainSingle().Subject;
+        _ = summaryBeforeUnload.AggregateActiveCpuPercent.Should().BeApproximately(80.0, 0.001);
+        _ = summaryBeforeUnload.TotalTimeoutCount.Should().Be(2);
+
+        tracker.UnregisterScriptIsolate(workspaceId, scriptAId);
+        tracker.UnregisterScriptIsolate(workspaceId, scriptBId);
+
+        _ = tracker.GetLoadedScripts(workspaceId).Should().BeEmpty();
+        WorkspaceRuntimeSummary summaryAfterUnload = tracker.GetWorkspaceSummaries().Should().ContainSingle().Subject;
+        _ = summaryAfterUnload.LoadedScriptCount.Should().Be(0);
+        _ = summaryAfterUnload.AggregateActiveCpuPercent.Should().Be(0.0);
+        _ = summaryAfterUnload.TotalTimeoutCount.Should().Be(2);
+    }
+
+    #endregion
+
     private static async Task<Guid> WaitForRunningFlowAsync(
         RuntimeExecutionTracker tracker,
         Guid workspaceId,

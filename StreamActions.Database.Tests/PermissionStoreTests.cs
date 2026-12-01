@@ -106,6 +106,19 @@ public sealed class PermissionStoreTests
         PermissionGroup defaultGroup = await store.SeedDefaultGlobalGroupAsync(enabledDangerousFeatureKeys: null, ct);
         _ = defaultGroup.Name.Should().Be(BuiltInPermissionKeys.DefaultWorkspacePlanGroupName);
         _ = defaultGroup.WorkspaceId.Should().BeNull();
+        _ = defaultGroup.MaxClearScriptTotalRamBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes);
+        _ = defaultGroup.MaxClearScriptBurstRamBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes);
+
+        PermissionGroup customGlobalGroup = await store.UpsertGroupAsync(new PermissionGroup
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Burst Pro Plan",
+            MaxClearScriptTotalRamBytes = 32L * 1024L * 1024L,
+            MaxClearScriptBurstRamBytes = 12L * 1024L * 1024L,
+        }, ct);
+        IReadOnlyList<PermissionGroup> persistedGroups = await store.GetGroupsAsync(workspaceId: null, ct);
+        _ = persistedGroups.Should().ContainSingle(g => g.Id == customGlobalGroup.Id)
+            .Which.MaxClearScriptBurstRamBytes.Should().Be(12L * 1024L * 1024L);
 
         IReadOnlyList<PermissionGrant> initialGrants = await store.GetGrantsAsync(defaultGroup.Id, ct);
         IReadOnlyList<PermissionDescriptor> standardGlobal = [.. registry.GetAll().Where(static d => d.IsGloballyGated && !d.IsDangerousGlobalFeature)];

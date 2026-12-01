@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Core.Permissions;
 using System.Collections.Concurrent;
 using System.Globalization;
 
@@ -92,13 +91,25 @@ public sealed class ActionBlockCatalog : IActionBlockCatalog
     private readonly ConcurrentDictionary<string, ITriggerDescriptor> _triggers = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ActionBlockCatalog"/> class from DI-registered handlers and triggers.
+    /// Registered predicate providers evaluated in registration order.
+    /// </summary>
+    private readonly IReadOnlyList<IActionBlockPredicateProvider> _predicateProviders;
+
+    /// <summary>
+    /// Registered predicate descriptors keyed by <see cref="ActionBlockPredicateDescriptor.Key"/>.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, ActionBlockPredicateDescriptor> _predicates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ActionBlockCatalog"/> class from DI-registered handlers, triggers, and optional predicate providers.
     /// </summary>
     /// <param name="actions">Registered <see cref="IPlatformActionHandler"/> instances.</param>
     /// <param name="triggers">Registered <see cref="ITriggerDescriptor"/> instances.</param>
+    /// <param name="predicateProviders">Optional registered <see cref="IActionBlockPredicateProvider"/> instances.</param>
     public ActionBlockCatalog(
         IEnumerable<IPlatformActionHandler> actions,
-        IEnumerable<ITriggerDescriptor> triggers)
+        IEnumerable<ITriggerDescriptor> triggers,
+        IEnumerable<IActionBlockPredicateProvider>? predicateProviders = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(triggers);
@@ -118,6 +129,35 @@ public sealed class ActionBlockCatalog : IActionBlockCatalog
                 this._triggers[trigger.TriggerId.Trim()] = trigger;
             }
         }
+
+        List<IActionBlockPredicateProvider> providers = [];
+        if (predicateProviders is not null)
+        {
+            foreach (IActionBlockPredicateProvider provider in predicateProviders)
+            {
+                if (provider is null)
+                {
+                    continue;
+                }
+
+                providers.Add(provider);
+                IReadOnlyList<ActionBlockPredicateDescriptor> descriptors = provider.GetPredicates();
+                if (descriptors is null)
+                {
+                    continue;
+                }
+
+                foreach (ActionBlockPredicateDescriptor descriptor in descriptors)
+                {
+                    if (descriptor is not null && !string.IsNullOrWhiteSpace(descriptor.Key))
+                    {
+                        this._predicates[descriptor.Key.Trim()] = descriptor;
+                    }
+                }
+            }
+        }
+
+        this._predicateProviders = providers;
     }
 
     /// <inheritdoc/>
@@ -192,6 +232,88 @@ public sealed class ActionBlockCatalog : IActionBlockCatalog
             : this._triggers.TryGetValue(triggerId.Trim(), out ITriggerDescriptor? descriptor)
                 ? descriptor
                 : null;
+
+    /// <inheritdoc/>
+    public IReadOnlyList<ActionBlockPredicateDescriptor> GetPredicates() =>
+        [.. this._predicates.Values
+            .OrderBy(static p => p.Label, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static p => p.Key, StringComparer.OrdinalIgnoreCase)];
+
+    /// <inheritdoc/>
+    public ActionBlockPredicateDescriptor? GetPredicate(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return null;
+        }
+
+        string trimmed = key.Trim();
+        if (this._predicates.TryGetValue(trimmed, out ActionBlockPredicateDescriptor? exact))
+        {
+            return exact;
+        }
+
+        int colonIndex = trimmed.IndexOf(':', StringComparison.Ordinal);
+        if (colonIndex > 0)
+        {
+            string baseKey = trimmed[..colonIndex].Trim();
+            if (this._predicates.TryGetValue(baseKey, out ActionBlockPredicateDescriptor? parameterized)
+                && parameterized.SupportsKeyArgument)
+            {
+                return parameterized;
+            }
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<ActionBlockPredicateDescriptor> SearchPredicates(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return this.GetPredicates();
+        }
+
+        string trimmed = query.Trim();
+        return [.. this._predicates.Values
+            .Where(p =>
+                p.Label.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+                || p.Key.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrWhiteSpace(p.Description) && p.Description.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+                || p.CategoryPath.Any(segment => segment.Contains(trimmed, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(p => p.Label.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase)
+                || p.Key.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(static p => p.Label, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static p => p.Key, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<ActionBlockPredicateResolution> TryResolvePredicateAsync(
+        string key,
+        ActionBlockPredicateContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return ActionBlockPredicateResolution.NotHandled;
+        }
+
+        foreach (IActionBlockPredicateProvider provider in this._predicateProviders)
+        {
+            ActionBlockPredicateResolution resolution = await provider
+                .TryResolveAsync(key, context, cancellationToken)
+                .ConfigureAwait(false);
+            if (resolution.Handled)
+            {
+                return resolution;
+            }
+        }
+
+        return ActionBlockPredicateResolution.NotHandled;
+    }
 
     /// <summary>
     /// Mutable tree builder node for <see cref="BuildActionCategoryTree"/>.
@@ -418,9 +540,10 @@ public static class CoreActionBlockCatalogFactory
             "core",
             ["Schedules"],
             "Timer / Cron",
-            "Fires on an interval or 5-field UTC cron schedule (off-stream requires feature.action_blocks.offline_schedule).",
+            "Fires on an interval or 5-field cron schedule in the configured trigger or workspace timezone (off-stream requires feature.action_blocks.offline_schedule).",
             [
                 new("firedAtUtc", "Fired At (UTC)", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "firedAtUtc"),
+                new("timeZoneId", "Time Zone ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "timeZoneId"),
                 new("isStreamLive", "Is Stream Live", ActionInputKind.Boolean, PopulatedFromTriggerKey: "isStreamLive"),
             ],
             SupportsSchedule: true),
@@ -429,10 +552,11 @@ public static class CoreActionBlockCatalogFactory
             "core",
             ["Schedules"],
             "One-Shot Date / Time",
-            "Fires once at or after a scheduled UTC date and time (off-stream requires feature.action_blocks.offline_schedule).",
+            "Fires once at or after a scheduled date and time (off-stream requires feature.action_blocks.offline_schedule).",
             [
                 new("scheduledAtUtc", "Scheduled At (UTC)", ActionInputKind.DateTime, PopulatedFromTriggerKey: "scheduledAtUtc"),
                 new("firedAtUtc", "Fired At (UTC)", ActionInputKind.DateTime, PopulatedFromTriggerKey: "firedAtUtc"),
+                new("timeZoneId", "Time Zone ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "timeZoneId"),
                 new("isStreamLive", "Is Stream Live", ActionInputKind.Boolean, PopulatedFromTriggerKey: "isStreamLive"),
             ],
             SupportsSchedule: true),

@@ -177,6 +177,76 @@ public sealed class ActionBlockAndScriptStoreTests
         _ = reloaded.Trigger.OneShotFiredAtUtc.Should().Be(firedAt);
     }
 
+    [Fact]
+    [Trait("Member", "UpsertProfileAsync")]
+    public async Task ActionBlockStore_TriggerTimeZoneId_RoundTripsAndRejectsInvalidIds()
+    {
+        using TestSqliteContextFactory factory = new();
+        (_, Guid workspaceId) = await factory.SeedWorkspaceAsync(TestContext.Current.CancellationToken);
+        ServiceCollection services = new();
+        _ = services.AddHybridCache();
+        using ServiceProvider sp = services.BuildServiceProvider();
+        HybridCache cache = sp.GetRequiredService<HybridCache>();
+
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        PermissionRegistry registry = new();
+        PermissionStore permissionStore = new(factory, TimeProvider.System, eventBus, registry);
+        ActionBlockStore actionBlockStore = new(factory, new WorkspaceCacheService(cache), permissionStore);
+
+        WorkspaceActionBlockTask savedTask = await actionBlockStore.UpsertTaskAsync(new WorkspaceActionBlockTask
+        {
+            WorkspaceId = workspaceId,
+            Name = "TZ Cron Task",
+            Blocks = [new SendMessageActionBlock("Scheduled ping")],
+        }, TestContext.Current.CancellationToken);
+
+        WorkspaceActionBlockProfile explicitTz = await actionBlockStore.UpsertProfileAsync(new WorkspaceActionBlockProfile
+        {
+            WorkspaceId = workspaceId,
+            Name = "NY Cron",
+            IsEnabled = true,
+            AttachedTaskId = savedTask.Id,
+            Trigger = new ProfileTriggerDefinition
+            {
+                TriggerId = BuiltInTriggerIds.TimerOrCron,
+                ScheduleMode = ProfileTriggerScheduleMode.Cron,
+                CronExpression = "0 12 * * *",
+                TimeZoneId = "  America/New_York  ",
+            },
+        }, TestContext.Current.CancellationToken);
+        _ = explicitTz.Trigger.TimeZoneId.Should().Be("America/New_York");
+
+        ServiceCollection freshServices = new();
+        _ = freshServices.AddHybridCache();
+        using ServiceProvider freshSp = freshServices.BuildServiceProvider();
+        ActionBlockStore freshStore = new(factory, new WorkspaceCacheService(freshSp.GetRequiredService<HybridCache>()), permissionStore);
+
+        WorkspaceActionBlockProfile? reloaded = await freshStore.GetProfileByIdAsync(workspaceId, explicitTz.Id, TestContext.Current.CancellationToken);
+        _ = reloaded.Should().NotBeNull();
+        _ = reloaded!.Trigger.TimeZoneId.Should().Be("America/New_York");
+
+        reloaded.Trigger.TimeZoneId = "   ";
+        WorkspaceActionBlockProfile inherited = await freshStore.UpsertProfileAsync(reloaded, TestContext.Current.CancellationToken);
+        _ = inherited.Trigger.TimeZoneId.Should().BeNull();
+
+        Func<Task> invalidAct = async () => _ = await freshStore.UpsertProfileAsync(new WorkspaceActionBlockProfile
+        {
+            WorkspaceId = workspaceId,
+            Name = "Invalid TZ Cron",
+            IsEnabled = true,
+            AttachedTaskId = savedTask.Id,
+            Trigger = new ProfileTriggerDefinition
+            {
+                TriggerId = BuiltInTriggerIds.TimerOrCron,
+                ScheduleMode = ProfileTriggerScheduleMode.Cron,
+                CronExpression = "0 12 * * *",
+                TimeZoneId = "Mars/Olympus_Mons",
+            },
+        }, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        _ = await invalidAct.Should().ThrowAsync<ArgumentException>();
+    }
+
     #endregion
 
     #region WorkspaceScriptStoreAndPermissionTracker

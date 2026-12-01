@@ -16,6 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Abstractions.Platforms;
+
 namespace StreamActions.Abstractions.Actions;
 
 /// <summary>
@@ -142,6 +144,112 @@ public interface IActionBlockTriggerProvider
 }
 
 /// <summary>
+/// Describes a selectable state predicate contributed by core or a platform plugin for Action Block profile conditions and <see cref="IfActionBlock"/> branches.
+/// </summary>
+/// <param name="Key">The unique dot-path predicate key (for example, <c>Stream.IsOnline</c> or <c>Twitch.User.IsVip</c>).</param>
+/// <param name="Label">The human-readable display label.</param>
+/// <param name="CategoryPath">The hierarchical category path for predicate pickers (for example, <c>["Twitch", "User"]</c>).</param>
+/// <param name="ValueKind">The expected value input kind for comparison operators and UI editors.</param>
+/// <param name="Description">Optional concise description of what this predicate resolves to.</param>
+/// <param name="SupportsKeyArgument">Whether the key accepts an optional colon-delimited argument suffix (for example, <c>Twitch.User.IsVip:alice</c>).</param>
+/// <param name="ArgumentPlaceholder">Optional placeholder text shown when <paramref name="SupportsKeyArgument"/> is <see langword="true"/>.</param>
+/// <param name="AllowedValues">Optional fixed list of allowed values when <paramref name="ValueKind"/> is <see cref="ActionInputKind.SelectList"/>.</param>
+public sealed record ActionBlockPredicateDescriptor(
+    string Key,
+    string Label,
+    IReadOnlyList<string> CategoryPath,
+    ActionInputKind ValueKind = ActionInputKind.TemplateString,
+    string? Description = null,
+    bool SupportsKeyArgument = false,
+    string? ArgumentPlaceholder = null,
+    IReadOnlyList<string>? AllowedValues = null);
+
+/// <summary>
+/// Runtime context passed to <see cref="IActionBlockPredicateProvider"/> implementations when resolving predicate expressions.
+/// </summary>
+public sealed class ActionBlockPredicateContext
+{
+    /// <summary>
+    /// Gets the target workspace identifier.
+    /// </summary>
+    public required Guid WorkspaceId { get; init; }
+
+    /// <summary>
+    /// Gets the originating platform identifier, if known.
+    /// </summary>
+    public string? PlatformId { get; init; }
+
+    /// <summary>
+    /// Gets the optional actor identity associated with the trigger event or flow execution.
+    /// </summary>
+    public PlatformUserIdentity? ActorIdentity { get; init; }
+
+    /// <summary>
+    /// Gets the trigger event payload dictionary keyed case-insensitively.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?> Payload { get; init; } = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets the active flow variables dictionary keyed case-insensitively.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?> Variables { get; init; } = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets the optional scoped <see cref="IServiceProvider"/> for resolving workspace-scoped platform services.
+    /// </summary>
+    public IServiceProvider? ServiceProvider { get; init; }
+
+    /// <summary>
+    /// Gets the per-evaluation memoization cache shared across all predicate clauses in a single condition group evaluation.
+    /// </summary>
+    public IDictionary<string, object?> EvaluationCache { get; init; } = new Dictionary<string, object?>(StringComparer.Ordinal);
+}
+
+/// <summary>
+/// Represents the outcome of attempting to resolve a predicate key via <see cref="IActionBlockPredicateProvider"/>.
+/// </summary>
+/// <param name="Handled"><see langword="true"/> if the provider recognized and handled the predicate key; otherwise, <see langword="false"/>.</param>
+/// <param name="Value">The resolved predicate value when <paramref name="Handled"/> is <see langword="true"/>, or <see langword="null"/> if unavailable.</param>
+public readonly record struct ActionBlockPredicateResolution(bool Handled, string? Value)
+{
+    /// <summary>
+    /// Gets a resolution indicating that the provider does not own the requested predicate key.
+    /// </summary>
+    public static ActionBlockPredicateResolution NotHandled => new(false, null);
+
+    /// <summary>
+    /// Creates a resolution indicating that the provider handled the requested predicate key with <paramref name="value"/>.
+    /// </summary>
+    /// <param name="value">The resolved predicate string value, or <see langword="null"/> when unavailable.</param>
+    /// <returns>A handled <see cref="ActionBlockPredicateResolution"/>.</returns>
+    public static ActionBlockPredicateResolution Found(string? value) => new(true, value);
+}
+
+/// <summary>
+/// Contributes <see cref="ActionBlockPredicateDescriptor"/> definitions and runtime resolution logic from core or platform plugins.
+/// </summary>
+public interface IActionBlockPredicateProvider
+{
+    /// <summary>
+    /// Returns the predicate descriptors provided by this module.
+    /// </summary>
+    /// <returns>A read-only list of <see cref="ActionBlockPredicateDescriptor"/> definitions.</returns>
+    IReadOnlyList<ActionBlockPredicateDescriptor> GetPredicates();
+
+    /// <summary>
+    /// Attempts to resolve <paramref name="key"/> against the current <paramref name="context"/>.
+    /// </summary>
+    /// <param name="key">The predicate key (optionally including a colon-delimited argument suffix).</param>
+    /// <param name="context">The active predicate evaluation context.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>An <see cref="ActionBlockPredicateResolution"/> indicating whether the key was handled and its resolved value.</returns>
+    ValueTask<ActionBlockPredicateResolution> TryResolveAsync(
+        string key,
+        ActionBlockPredicateContext context,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Represents a single node in the multi-level nested action menu hierarchy built from <see cref="IPlatformActionHandler.CategoryPath"/>.
 /// </summary>
 /// <param name="Name">The category display name at this level.</param>
@@ -153,7 +261,7 @@ public sealed record ActionCategoryNode(
     IReadOnlyList<IPlatformActionHandler> Actions);
 
 /// <summary>
-/// Provides lookup, multi-level category tree construction, and live search across registered <see cref="IPlatformActionHandler"/> and <see cref="ITriggerDescriptor"/> instances.
+/// Provides lookup, multi-level category tree construction, and live search across registered <see cref="IPlatformActionHandler"/>, <see cref="ITriggerDescriptor"/>, and <see cref="ActionBlockPredicateDescriptor"/> instances.
 /// </summary>
 public interface IActionBlockCatalog
 {
@@ -195,5 +303,37 @@ public interface IActionBlockCatalog
     /// <param name="triggerId">The trigger identifier.</param>
     /// <returns>The matching descriptor, or <see langword="null"/> if not found.</returns>
     ITriggerDescriptor? GetTrigger(string triggerId);
+
+    /// <summary>
+    /// Retrieves all registered predicate descriptors.
+    /// </summary>
+    /// <returns>All registered <see cref="ActionBlockPredicateDescriptor"/> instances.</returns>
+    IReadOnlyList<ActionBlockPredicateDescriptor> GetPredicates();
+
+    /// <summary>
+    /// Retrieves a predicate descriptor by its key (supporting colon-delimited argument suffixes when <see cref="ActionBlockPredicateDescriptor.SupportsKeyArgument"/> is <see langword="true"/>).
+    /// </summary>
+    /// <param name="key">The predicate key.</param>
+    /// <returns>The matching descriptor, or <see langword="null"/> if not found.</returns>
+    ActionBlockPredicateDescriptor? GetPredicate(string key);
+
+    /// <summary>
+    /// Searches registered predicates across label, key, description, and category path.
+    /// </summary>
+    /// <param name="query">The search query text.</param>
+    /// <returns>Matching predicate descriptors ordered by relevance and label.</returns>
+    IReadOnlyList<ActionBlockPredicateDescriptor> SearchPredicates(string? query);
+
+    /// <summary>
+    /// Attempts to resolve a predicate key across all registered <see cref="IActionBlockPredicateProvider"/> instances.
+    /// </summary>
+    /// <param name="key">The predicate key (optionally including a colon-delimited argument suffix).</param>
+    /// <param name="context">The active predicate evaluation context.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The first handled <see cref="ActionBlockPredicateResolution"/>, or <see cref="ActionBlockPredicateResolution.NotHandled"/>.</returns>
+    ValueTask<ActionBlockPredicateResolution> TryResolvePredicateAsync(
+        string key,
+        ActionBlockPredicateContext context,
+        CancellationToken cancellationToken = default);
 }
 

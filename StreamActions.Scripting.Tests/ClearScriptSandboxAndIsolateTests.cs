@@ -17,7 +17,7 @@
  */
 
 using FluentAssertions;
-using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Actions;
 using StreamActions.Core.Scripting;
 using StreamActions.Scripting.Runtime;
 using Xunit;
@@ -127,6 +127,153 @@ public sealed class ClearScriptSandboxAndIsolateTests
 
         _ = result.Succeeded.Should().BeFalse();
         _ = result.ErrorMessage.Should().Contain("CPU execution timeout");
+
+        // Top-level timeout unloads the failed isolate, while WorkspaceRuntimeSummary preserves TotalTimeoutCount.
+        _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().BeEmpty();
+        WorkspaceRuntimeSummary summary = rig.ExecutionTracker.GetWorkspaceSummaries().Should().ContainSingle().Subject;
+        _ = summary.TotalTimeoutCount.Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Member", "ExecuteScriptAsync")]
+    public async Task ExecuteScriptAsync_WhenSpinWaitHitsCpuTimeout_ReportsHighCpuTimeoutTelemetryAndDecaysPastWindow()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(rig.WorkspaceId, includePersistent: true);
+        rig.InstanceSettingsService.Current.ClearScriptExecutionTimeoutSeconds = 1;
+
+        WorkspaceScript spinScript = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/spin.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                function spin() {
+                    context.sendChat("spinning");
+                    while (true) {}
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        // Preload cleanly first so the isolate stays loaded when spin() hits cpuTimeout.
+        ScriptExecutionResult preloadResult = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = spinScript.Id },
+            TestContext.Current.CancellationToken);
+        _ = preloadResult.Succeeded.Should().BeTrue(preloadResult.ErrorMessage);
+
+        TaskCompletionSource spinStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ScriptExecutionResult> spinTask = runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest
+            {
+                WorkspaceId = rig.WorkspaceId,
+                ScriptId = spinScript.Id,
+                EntryFunction = "spin",
+                SendChatAsync = (message, cancellationToken) =>
+                {
+                    _ = message;
+                    _ = cancellationToken;
+                    _ = spinStarted.TrySetResult();
+                    return ValueTask.CompletedTask;
+                },
+            },
+            TestContext.Current.CancellationToken).AsTask();
+
+        await spinStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        LoadedScriptInstanceInfo duringSpin = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle().Subject;
+        _ = duringSpin.RecentActiveCpuPercent.Should().BeGreaterThan(50.0);
+
+        ScriptExecutionResult spinResult = await spinTask;
+        _ = spinResult.Succeeded.Should().BeFalse();
+        _ = spinResult.ErrorMessage.Should().Contain("CPU execution timeout");
+
+        LoadedScriptInstanceInfo afterTimeout = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle().Subject;
+        _ = afterTimeout.RecentActiveCpuPercent.Should().BeGreaterThan(50.0);
+        _ = afterTimeout.TimeoutCount.Should().Be(1);
+        _ = afterTimeout.LastTimeoutAtUtc.Should().Be(rig.FakeTime.GetUtcNow());
+
+        WorkspaceRuntimeSummary summaryAfterTimeout = rig.ExecutionTracker.GetWorkspaceSummaries().Should().ContainSingle().Subject;
+        _ = summaryAfterTimeout.AggregateActiveCpuPercent.Should().BeGreaterThan(50.0);
+        _ = summaryAfterTimeout.TotalTimeoutCount.Should().Be(1);
+
+        // Advancing FakeTimeProvider past the 15s rolling window decays active CPU back to 0% while retaining TimeoutCount.
+        rig.FakeTime.Advance(TimeSpan.FromSeconds(16));
+
+        LoadedScriptInstanceInfo afterDecay = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle().Subject;
+        _ = afterDecay.RecentActiveCpuPercent.Should().Be(0.0);
+        _ = afterDecay.TimeoutCount.Should().Be(1);
+
+        WorkspaceRuntimeSummary summaryAfterDecay = rig.ExecutionTracker.GetWorkspaceSummaries().Should().ContainSingle().Subject;
+        _ = summaryAfterDecay.AggregateActiveCpuPercent.Should().Be(0.0);
+        _ = summaryAfterDecay.TotalTimeoutCount.Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Member", "ExecuteScriptAsync")]
+    public async Task ExecuteScriptAsync_WhenAwaitingAsyncHostCall_ReportsNearZeroActiveSliceCpuPercent()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(rig.WorkspaceId, includePersistent: true);
+        rig.InstanceSettingsService.Current.ClearScriptExecutionTimeoutSeconds = 10;
+
+        WorkspaceScript asyncScript = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/async_wait.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                async function waitForHost() {
+                    await context.sendChat("waiting");
+                    return "completed";
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        ScriptExecutionResult preload = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = asyncScript.Id },
+            TestContext.Current.CancellationToken);
+        _ = preload.Succeeded.Should().BeTrue(preload.ErrorMessage);
+
+        // Advance FakeTimeProvider by 2s so the brief initial load slice sits in a 2s window before async wait starts.
+        rig.FakeTime.Advance(TimeSpan.FromSeconds(2));
+
+        TaskCompletionSource enteredAsyncWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseAsyncWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ScriptExecutionResult> asyncTask = runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest
+            {
+                WorkspaceId = rig.WorkspaceId,
+                ScriptId = asyncScript.Id,
+                EntryFunction = "waitForHost",
+                SendChatAsync = async (message, ct) =>
+                {
+                    _ = message;
+                    _ = enteredAsyncWait.TrySetResult();
+                    using CancellationTokenRegistration reg = ct.Register(() => _ = releaseAsyncWait.TrySetCanceled(ct));
+                    await releaseAsyncWait.Task.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+                },
+            },
+            TestContext.Current.CancellationToken).AsTask();
+
+        await enteredAsyncWait.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+
+        LoadedScriptInstanceInfo whileWaiting = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle().Subject;
+        _ = whileWaiting.RecentActiveCpuPercent.Should().BeLessThan(15.0);
+        _ = whileWaiting.TimeoutCount.Should().Be(0);
+
+        WorkspaceRuntimeSummary summaryWhileWaiting = rig.ExecutionTracker.GetWorkspaceSummaries().Should().ContainSingle().Subject;
+        _ = summaryWhileWaiting.AggregateActiveCpuPercent.Should().BeLessThan(15.0);
+
+        _ = releaseAsyncWait.TrySetResult();
+        ScriptExecutionResult finalResult = await asyncTask;
+        _ = finalResult.Succeeded.Should().BeTrue(finalResult.ErrorMessage);
+        _ = finalResult.ReturnValue.Should().Be("completed");
     }
 
     [Fact]
@@ -216,6 +363,179 @@ public sealed class ClearScriptSandboxAndIsolateTests
 
         _ = result.Succeeded.Should().BeFalse();
         _ = result.ErrorMessage.Should().Contain("MaxClearScriptTotalRamBytes");
+    }
+
+    [Fact]
+    [Trait("Member", "ExecuteScriptAsync")]
+    public async Task ExecuteScriptAsync_WhenRunawayRecursionOccurs_ThrowsCatchableStackExceptionWithoutCrashingHost()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(rig.WorkspaceId);
+
+        WorkspaceScript recursiveScript = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/recurse.js",
+            Code = """
+                function boom(n) {
+                    return boom(n + 1) + 1;
+                }
+                function ok() {
+                    return "healthy";
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        ScriptExecutionResult failed = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = recursiveScript.Id, EntryFunction = "boom" },
+            TestContext.Current.CancellationToken);
+
+        _ = failed.Succeeded.Should().BeFalse();
+        _ = failed.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+
+        ScriptExecutionResult healthy = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = recursiveScript.Id, EntryFunction = "ok" },
+            TestContext.Current.CancellationToken);
+
+        _ = healthy.Succeeded.Should().BeTrue(healthy.ErrorMessage);
+        _ = healthy.ReturnValue.Should().Be("healthy");
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchEventAsync")]
+    public async Task DispatchEventAsync_WhenOneIsolateHitsHeapQuota_UnloadsOnlyOffendingIsolateAndContinuesHealthySiblings()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(
+            rig.WorkspaceId,
+            includePersistent: true,
+            ramQuotaBytes: 8L * 1024L * 1024L,
+            burstRamQuotaBytes: 1024L * 1024L);
+
+        WorkspaceScript offending = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/offending.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                $.offendingExport = "still-here";
+                $.on("boomEvent", function() {
+                    const blocks = [];
+                    while (blocks.length < 2000000) {
+                        blocks.push("x".repeat(128) + blocks.length);
+                    }
+                    return blocks.length;
+                });
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        WorkspaceScript sibling = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/sibling.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                $.on("boomEvent", async function(evt) {
+                    await context.kv.set("events", "sibling", "marker", evt.tag);
+                });
+                function checkOffendingExport() {
+                    return typeof $.offendingExport;
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        // Preload offending first so its handler runs before sibling during DispatchEventAsync.
+        _ = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = offending.Id },
+            TestContext.Current.CancellationToken);
+        _ = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = sibling.Id },
+            TestContext.Current.CancellationToken);
+
+        int invoked = await runtime.DispatchEventAsync(
+            new ScriptEventDispatchRequest(
+                rig.WorkspaceId,
+                "boomEvent",
+                new Dictionary<string, object?> { ["tag"] = "survived" }),
+            TestContext.Current.CancellationToken);
+
+        _ = invoked.Should().Be(1);
+        string? siblingMarker = await rig.KeyValueStore.GetStringAsync(
+            rig.WorkspaceId,
+            "events",
+            "sibling",
+            "marker",
+            null,
+            TestContext.Current.CancellationToken);
+        _ = siblingMarker.Should().Be("survived");
+
+        _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle()
+            .Which.ScriptId.Should().Be(sibling.Id);
+
+        ScriptExecutionResult exportCheck = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = sibling.Id, EntryFunction = "checkOffendingExport" },
+            TestContext.Current.CancellationToken);
+        _ = exportCheck.Succeeded.Should().BeTrue(exportCheck.ErrorMessage);
+        _ = exportCheck.ReturnValue.Should().Be("undefined");
+    }
+
+    [Fact]
+    [Trait("Member", "InvokeCrossIsolateExport")]
+    public async Task ExecuteScriptAsync_WhenCrossIsolateExportHitsHeapQuota_UnloadsOnlyLibraryIsolate()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(
+            rig.WorkspaceId,
+            ramQuotaBytes: 8L * 1024L * 1024L,
+            burstRamQuotaBytes: 1024L * 1024L);
+
+        WorkspaceScript badLib = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "lib/leaky.js",
+            Code = """
+                $.leakyOp = function() {
+                    const blocks = [];
+                    while (blocks.length < 2000000) {
+                        blocks.push("z".repeat(128) + blocks.length);
+                    }
+                    return blocks.length;
+                };
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        WorkspaceScript caller = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/caller.js",
+            Code = """
+                require("lib/leaky.js");
+                function callLeaky() {
+                    try {
+                        $.leakyOp();
+                        return "unexpected";
+                    } catch (e) {
+                        return "caught:" + typeof $.leakyOp;
+                    }
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        ScriptExecutionResult result = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = caller.Id, EntryFunction = "callLeaky" },
+            TestContext.Current.CancellationToken);
+
+        _ = result.Succeeded.Should().BeTrue(result.ErrorMessage);
+        _ = result.ReturnValue.Should().Be("caught:undefined");
+        _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle()
+            .Which.ScriptId.Should().Be(caller.Id);
+        _ = badLib.Id.Should().NotBe(caller.Id);
     }
 
     #endregion

@@ -60,6 +60,12 @@ public sealed record RunningActionFlowInfo(
 /// <param name="BoundEvents">Event names bound via <c>$.bind</c> / <c>$.on</c> by this script.</param>
 /// <param name="LoadedAtUtc">UTC timestamp when the isolate was loaded.</param>
 /// <param name="LastActivityAtUtc">UTC timestamp of the most recent invocation.</param>
+/// <param name="BurstReclaimCount">Total number of times post-run exhaustive GC reclaimed burst memory for this isolate.</param>
+/// <param name="MemoryPressureShedCount">Total number of times this script isolate was shed due to global cap or memory pressure.</param>
+/// <param name="WorkspaceBurstRamQuotaBytes">Effective Tier 1 workspace ClearScript transient burst RAM allowance in bytes.</param>
+/// <param name="RecentActiveCpuPercent">Rolling active-slice CPU utilization percentage (0..100) for synchronous V8 execution.</param>
+/// <param name="TimeoutCount">Total number of CPU execution timeouts observed for this isolate.</param>
+/// <param name="LastTimeoutAtUtc">UTC timestamp of the most recent CPU execution timeout for this isolate, if any.</param>
 public sealed record LoadedScriptInstanceInfo(
     Guid InstanceId,
     Guid WorkspaceId,
@@ -72,7 +78,13 @@ public sealed record LoadedScriptInstanceInfo(
     IReadOnlyList<string> Exports,
     IReadOnlyList<string> BoundEvents,
     DateTimeOffset LoadedAtUtc,
-    DateTimeOffset LastActivityAtUtc);
+    DateTimeOffset LastActivityAtUtc,
+    long BurstReclaimCount = 0,
+    long MemoryPressureShedCount = 0,
+    long WorkspaceBurstRamQuotaBytes = 0,
+    double RecentActiveCpuPercent = 0.0,
+    long TimeoutCount = 0,
+    DateTimeOffset? LastTimeoutAtUtc = null);
 
 /// <summary>
 /// Aggregate runtime resource summary per workspace for Root/Global Admin Task Manager dashboards.
@@ -82,12 +94,41 @@ public sealed record LoadedScriptInstanceInfo(
 /// <param name="RamQuotaBytes">Effective Tier 1 workspace ClearScript RAM quota in bytes.</param>
 /// <param name="ActiveFlowCount">Number of currently executing Action Block flows.</param>
 /// <param name="LoadedScriptCount">Number of currently loaded ClearScript V8 isolates.</param>
+/// <param name="BurstRamQuotaBytes">Effective Tier 1 workspace ClearScript transient burst RAM allowance in bytes.</param>
+/// <param name="TotalBurstReclaimCount">Total post-run exhaustive GC burst reclaim events recorded for this workspace.</param>
+/// <param name="TotalShedCount">Total isolate sheds triggered by global cap or memory pressure in this workspace.</param>
+/// <param name="AggregateActiveCpuPercent">Sum of recent active-slice CPU percentages across loaded isolates in this workspace.</param>
+/// <param name="TotalTimeoutCount">Cumulative number of script CPU execution timeouts recorded for this workspace.</param>
 public sealed record WorkspaceRuntimeSummary(
     Guid WorkspaceId,
     long TotalUsedHeapBytes,
     long RamQuotaBytes,
     int ActiveFlowCount,
-    int LoadedScriptCount);
+    int LoadedScriptCount,
+    long BurstRamQuotaBytes = 0,
+    long TotalBurstReclaimCount = 0,
+    long TotalShedCount = 0,
+    double AggregateActiveCpuPercent = 0.0,
+    long TotalTimeoutCount = 0);
+
+/// <summary>
+/// Global ClearScript V8 memory telemetry and proactive shedding summary across all workspaces.
+/// </summary>
+/// <param name="TotalUsedHeapBytes">Total V8 heap bytes currently used across all workspaces.</param>
+/// <param name="GlobalCapBytes">Effective global ClearScript RAM cap in bytes.</param>
+/// <param name="ProcessMemoryLoadBytes">Observed host memory load in bytes.</param>
+/// <param name="TotalAvailableMemoryBytes">Total available host memory in bytes.</param>
+/// <param name="IsUnderMemoryPressure">Whether the most recent evaluation detected memory pressure or global cap exceedance.</param>
+/// <param name="TotalShedCount">Cumulative number of isolates shed due to global cap or memory pressure.</param>
+/// <param name="LastEvaluatedAtUtc">UTC timestamp of the most recent memory pressure evaluation.</param>
+public sealed record GlobalClearScriptRuntimeSummary(
+    long TotalUsedHeapBytes,
+    long GlobalCapBytes,
+    long ProcessMemoryLoadBytes,
+    long TotalAvailableMemoryBytes,
+    bool IsUnderMemoryPressure,
+    long TotalShedCount,
+    DateTimeOffset LastEvaluatedAtUtc);
 
 /// <summary>
 /// Provides real-time observability and surgical termination controls over running Action Block flows and loaded ClearScript V8 isolates.
@@ -154,6 +195,41 @@ public interface IRuntimeExecutionTracker
     /// </summary>
     /// <returns>Per-workspace runtime summaries.</returns>
     IReadOnlyList<WorkspaceRuntimeSummary> GetWorkspaceSummaries();
+
+    /// <summary>
+    /// Records a post-run exhaustive GC burst reclaim event for a script isolate within a workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="scriptId">The VFS script identifier.</param>
+    void RecordScriptBurstReclaim(Guid workspaceId, Guid scriptId);
+
+    /// <summary>
+    /// Records that a ClearScript V8 isolate was proactively shed due to global cap exceedance or host memory pressure.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="scriptId">The VFS script identifier.</param>
+    /// <param name="reason">A human-readable reason for the shed event.</param>
+    void RecordScriptMemoryPressureShed(Guid workspaceId, Guid scriptId, string reason);
+
+    /// <summary>
+    /// Records a CPU execution timeout for a ClearScript V8 script isolate within a workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="scriptId">The VFS script identifier.</param>
+    /// <param name="occurredAtUtc">The UTC timestamp when the timeout occurred.</param>
+    void RecordScriptTimeout(Guid workspaceId, Guid scriptId, DateTimeOffset occurredAtUtc);
+
+    /// <summary>
+    /// Updates the latest global ClearScript V8 memory telemetry summary.
+    /// </summary>
+    /// <param name="summary">The updated global memory summary.</param>
+    void UpdateGlobalClearScriptSummary(GlobalClearScriptRuntimeSummary summary);
+
+    /// <summary>
+    /// Retrieves the latest global ClearScript V8 memory telemetry summary.
+    /// </summary>
+    /// <returns>The latest <see cref="GlobalClearScriptRuntimeSummary"/>.</returns>
+    GlobalClearScriptRuntimeSummary GetGlobalClearScriptSummary();
 
     /// <summary>
     /// Surgically terminates a specific running Action Block flow.

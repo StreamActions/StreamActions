@@ -344,6 +344,7 @@ public sealed class PermissionStore : IPermissionStore
                 existing.MappedPlatformDesignation = trimmedDesignation;
                 existing.MappedOidcGroupClaim = trimmedOidcClaim;
                 existing.MaxClearScriptTotalRamBytes = group.MaxClearScriptTotalRamBytes;
+                existing.MaxClearScriptBurstRamBytes = group.MaxClearScriptBurstRamBytes;
                 existing.MaxActionBlocksPerFlow = group.MaxActionBlocksPerFlow;
                 existing.MaxActionBlockFlowRuntimeSeconds = group.MaxActionBlockFlowRuntimeSeconds;
                 persisted = existing;
@@ -358,6 +359,7 @@ public sealed class PermissionStore : IPermissionStore
                     MappedPlatformDesignation = trimmedDesignation,
                     MappedOidcGroupClaim = trimmedOidcClaim,
                     MaxClearScriptTotalRamBytes = group.MaxClearScriptTotalRamBytes,
+                    MaxClearScriptBurstRamBytes = group.MaxClearScriptBurstRamBytes,
                     MaxActionBlocksPerFlow = group.MaxActionBlocksPerFlow,
                     MaxActionBlockFlowRuntimeSeconds = group.MaxActionBlockFlowRuntimeSeconds,
                 };
@@ -907,6 +909,7 @@ public sealed class PermissionStore : IPermissionStore
                 WorkspaceId = null,
                 Name = BuiltInPermissionKeys.DefaultWorkspacePlanGroupName,
                 MaxClearScriptTotalRamBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes,
+                MaxClearScriptBurstRamBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes,
                 MaxActionBlocksPerFlow = WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow,
                 MaxActionBlockFlowRuntimeSeconds = WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds,
             };
@@ -914,10 +917,12 @@ public sealed class PermissionStore : IPermissionStore
             changed = true;
         }
         else if (!defaultGroup.MaxClearScriptTotalRamBytes.HasValue
+            || !defaultGroup.MaxClearScriptBurstRamBytes.HasValue
             || !defaultGroup.MaxActionBlocksPerFlow.HasValue
             || !defaultGroup.MaxActionBlockFlowRuntimeSeconds.HasValue)
         {
             defaultGroup.MaxClearScriptTotalRamBytes ??= WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes;
+            defaultGroup.MaxClearScriptBurstRamBytes ??= WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes;
             defaultGroup.MaxActionBlocksPerFlow ??= WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow;
             defaultGroup.MaxActionBlockFlowRuntimeSeconds ??= WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds;
             changed = true;

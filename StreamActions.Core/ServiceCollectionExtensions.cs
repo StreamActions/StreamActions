@@ -111,6 +111,7 @@ public static class ServiceCollectionExtensions
             services.TryAddEnumerable(ServiceDescriptor.Singleton(trigger));
         }
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IActionBlockPredicateProvider, CoreActionBlockPredicateProvider>());
         services.TryAddSingleton<IActionBlockCatalog, ActionBlockCatalog>();
         services.TryAddSingleton<IActionFlowRunner, ActionFlowRunner>();
         services.TryAddSingleton<ActionBlockTriggerDispatcher>();

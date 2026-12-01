@@ -106,6 +106,9 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
                         InstanceOAuthAppPolicy = "instance_default",
                         InstanceBotAccountPolicy = "instance_default",
                         StepUpSudoPolicy = StepUpSudoPolicy.Required,
+                        MaxGlobalClearScriptRamBytes = null,
+                        MaxGlobalClearScriptRamPercent = 25,
+                        ClearScriptMemoryPressureHighWatermarkPercent = 85,
                         UpdatedAtUtc = this._timeProvider.GetUtcNow(),
                     };
 
@@ -114,7 +117,7 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
                 }
                 else
                 {
-                    NormalizeBrandingDefaults(existing);
+                    NormalizeDefaults(existing);
                 }
 
                 this._cachedSettings = existing;
@@ -135,7 +138,7 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
         await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            NormalizeBrandingDefaults(settings);
+            NormalizeDefaults(settings);
             settings.UpdatedAtUtc = this._timeProvider.GetUtcNow();
 
             StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -175,12 +178,17 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     public void Dispose() => this._gate.Dispose();
 
     /// <summary>
-    /// Ensures <see cref="InstanceSettings.InstanceName"/> and <see cref="InstanceSettings.TotpIssuerName"/> are trimmed and non-blank.
+    /// Normalizes branding defaults and clamps ClearScript global memory caps/thresholds into valid ranges.
     /// </summary>
     /// <param name="settings">The instance settings entity to normalize.</param>
-    private static void NormalizeBrandingDefaults(InstanceSettings settings)
+    private static void NormalizeDefaults(InstanceSettings settings)
     {
         settings.InstanceName = AuthPolicyParser.ResolveInstanceName(settings);
         settings.TotpIssuerName = AuthPolicyParser.ResolveTotpIssuerName(settings);
+        settings.MaxGlobalClearScriptRamBytes = settings.MaxGlobalClearScriptRamBytes is > 0
+            ? settings.MaxGlobalClearScriptRamBytes
+            : null;
+        settings.MaxGlobalClearScriptRamPercent = Math.Clamp(settings.MaxGlobalClearScriptRamPercent, 1, 90);
+        settings.ClearScriptMemoryPressureHighWatermarkPercent = Math.Clamp(settings.ClearScriptMemoryPressureHighWatermarkPercent, 50, 95);
     }
 }

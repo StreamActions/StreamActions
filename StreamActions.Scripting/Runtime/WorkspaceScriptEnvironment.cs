@@ -20,8 +20,6 @@ using Microsoft.ClearScript;
 using Microsoft.ClearScript.V8;
 using Microsoft.Extensions.Logging;
 using StreamActions.Core.Actions;
-using StreamActions.Core.Http;
-using StreamActions.Core.Messaging;
 using StreamActions.Core.Scripting;
 using StreamActions.Scripting.Proxies;
 using StreamActions.Twitch.Api.Common;
@@ -59,7 +57,7 @@ internal sealed class DollarExportCallable(WorkspaceScriptEnvironment environmen
 /// Manages all isolated <see cref="ScriptIsolateInstance"/> runtimes, shared <c>$</c> namespace exports,
 /// <c>require()</c> VFS library loading, <c>$.bind</c>/<c>$.on</c> event bindings, and concurrency/memory limits for a single workspace.
 /// </summary>
-public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
+public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
 {
     /// <summary>
     /// Tracks active <c>require()</c> recursion stack per async flow to detect circular library dependencies.
@@ -85,12 +83,36 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
     private readonly AsyncLocal<TwitchSession?> _activeTwitchSession = new();
     private readonly Lock _bindingsLock = new();
 
+    /// <summary>
+    /// Synchronization lock serializing workspace V8 memory audits and evictions.
+    /// </summary>
+    private readonly Lock _memoryAuditLock = new();
+
     private long _workspaceRamQuotaBytes;
+
+    /// <summary>
+    /// Workspace transient burst V8 heap allowance in bytes.
+    /// </summary>
+    private long _workspaceBurstRamQuotaBytes;
+
     private TimeSpan _executionTimeout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WorkspaceScriptEnvironment"/> class.
     /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="scriptStore">The workspace VFS script store.</param>
+    /// <param name="keyValueStore">The workspace key-value store.</param>
+    /// <param name="executionTracker">The runtime execution tracker.</param>
+    /// <param name="workspaceRamQuotaBytes">Effective Tier 1 base V8 heap quota in bytes.</param>
+    /// <param name="executionTimeout">Per-invocation CPU execution timeout.</param>
+    /// <param name="maxConcurrency">Maximum concurrent executions per workspace.</param>
+    /// <param name="safeExternalHttpClient">Optional safe external HTTP client.</param>
+    /// <param name="outboundChatDispatcher">Optional outbound chat dispatcher.</param>
+    /// <param name="twitchSessionProvider">Optional Twitch session lease provider.</param>
+    /// <param name="timeProvider">Optional time provider.</param>
+    /// <param name="logger">Optional logger.</param>
+    /// <param name="burstRamQuotaBytes">Effective Tier 1 transient burst RAM allowance in bytes.</param>
     public WorkspaceScriptEnvironment(
         Guid workspaceId,
         IWorkspaceScriptStore scriptStore,
@@ -103,7 +125,8 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
         IOutboundChatDispatcher? outboundChatDispatcher = null,
         ITwitchSessionLeaseProvider? twitchSessionProvider = null,
         TimeProvider? timeProvider = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        long burstRamQuotaBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes)
     {
         ArgumentNullException.ThrowIfNull(scriptStore);
         ArgumentNullException.ThrowIfNull(keyValueStore);
@@ -114,6 +137,7 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
         this._keyValueStore = keyValueStore;
         this._executionTracker = executionTracker;
         this._workspaceRamQuotaBytes = Math.Max(1L, workspaceRamQuotaBytes);
+        this._workspaceBurstRamQuotaBytes = Math.Max(0L, burstRamQuotaBytes);
         this._executionTimeout = executionTimeout > TimeSpan.Zero ? executionTimeout : TimeSpan.FromSeconds(2);
         this._executionConcurrencyGate = new SemaphoreSlim(Math.Max(1, maxConcurrency), Math.Max(1, maxConcurrency));
         this._safeExternalHttpClient = safeExternalHttpClient;
@@ -123,18 +147,48 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
         this._logger = logger;
     }
 
+    /// <summary>Gets the workspace base V8 RAM quota in bytes.</summary>
+    internal long BaseRamQuotaBytes => Volatile.Read(ref this._workspaceRamQuotaBytes);
+
+    /// <summary>Gets the workspace transient burst V8 RAM allowance in bytes.</summary>
+    internal long BurstRamQuotaBytes => Volatile.Read(ref this._workspaceBurstRamQuotaBytes);
+
+    /// <summary>Gets a value indicating whether any loaded isolate in this workspace is currently executing.</summary>
+    internal bool HasActiveExecution => this._isolates.Values.Any(static i => !i.IsDisposed && i.IsExecuting);
+
     /// <summary>
-    /// Updates the workspace RAM quota and execution timeout resolved from Tier 1 groups and instance settings.
+    /// Updates the workspace RAM quotas and execution timeout resolved from Tier 1 groups and instance settings.
     /// </summary>
-    public void UpdateLimits(long workspaceRamQuotaBytes, TimeSpan executionTimeout)
+    /// <param name="workspaceRamQuotaBytes">Updated Tier 1 base RAM quota in bytes.</param>
+    /// <param name="executionTimeout">Updated per-invocation CPU timeout.</param>
+    /// <param name="burstRamQuotaBytes">Optional updated Tier 1 transient burst RAM allowance in bytes.</param>
+    public void UpdateLimits(long workspaceRamQuotaBytes, TimeSpan executionTimeout, long? burstRamQuotaBytes = null)
     {
-        this._workspaceRamQuotaBytes = Math.Max(1L, workspaceRamQuotaBytes);
+        Volatile.Write(ref this._workspaceRamQuotaBytes, Math.Max(1L, workspaceRamQuotaBytes));
+        if (burstRamQuotaBytes.HasValue)
+        {
+            Volatile.Write(ref this._workspaceBurstRamQuotaBytes, Math.Max(0L, burstRamQuotaBytes.Value));
+        }
+
         if (executionTimeout > TimeSpan.Zero)
         {
             this._executionTimeout = executionTimeout;
         }
 
-        WorkspaceV8MemoryGovernor.EnforceWorkspaceQuota(this._isolates.Values, this._workspaceRamQuotaBytes);
+        _ = this.AuditWorkspaceMemoryCore(offendingScriptId: null);
+    }
+
+    /// <summary>
+    /// Audits aggregate V8 heap usage across all loaded isolates in this workspace, running exhaustive garbage collection
+    /// and evicting retained over-quota isolates as required.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The number of isolates evicted during this audit.</returns>
+    public ValueTask<int> AuditWorkspaceMemoryAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        (_, int evictedCount) = this.AuditWorkspaceMemoryCore(offendingScriptId: null);
+        return ValueTask.FromResult(evictedCount);
     }
 
     /// <summary>
@@ -186,6 +240,7 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
         await this._executionConcurrencyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         ITwitchSessionLease? sessionLease = null;
         TwitchSession? prevSession = this._activeTwitchSession.Value;
+        Guid activeTargetScriptId = script.Id;
         try
         {
             if (this._twitchSessionProvider is not null)
@@ -206,6 +261,8 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
                 request.SetFlowVariable,
                 request.SendChatAsync);
 
+            this.ApplyActiveExecutionCeiling();
+
             object? returnValue = null;
             if (!string.IsNullOrWhiteSpace(request.EntryFunction))
             {
@@ -216,6 +273,7 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
                     && entry.RawValue is ScriptObject exportedFn
                     && this._isolates.TryGetValue(entry.OwnerScriptId, out ScriptIsolateInstance? ownerIsolate))
                 {
+                    activeTargetScriptId = ownerIsolate.ScriptId;
                     returnValue = await ownerIsolate
                         .InvokeScriptObjectAsync(exportedFn, [payload], this._executionTimeout, cancellationToken)
                         .ConfigureAwait(false);
@@ -232,24 +290,32 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
                 }
             }
 
-            WorkspaceV8MemoryGovernor.EnforceWorkspaceQuota(this._isolates.Values, this._workspaceRamQuotaBytes);
+            (bool offendingEvicted, _) = this.AuditWorkspaceMemoryCore(offendingScriptId: activeTargetScriptId);
+            if (offendingEvicted)
+            {
+                return new ScriptExecutionResult(
+                    false,
+                    ErrorMessage: $"Workspace ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this.BaseRamQuotaBytes} bytes) after garbage collection.");
+            }
+
             string? stringResult = returnValue is null or Undefined
                 ? null
                 : Convert.ToString(returnValue, CultureInfo.InvariantCulture);
 
             return new ScriptExecutionResult(true, stringResult);
         }
-        catch (Exception ex) when (ex is ScriptMemoryQuotaExceededException)
+        catch (Exception ex) when (IsMemoryOrHeapException(ex))
         {
-            await this.UnloadScriptAsync(script.Id).ConfigureAwait(false);
-            return new ScriptExecutionResult(false, ErrorMessage: ex.Message);
-        }
-        catch (ScriptEngineException ex) when (IsHeapQuotaV8Exception(ex))
-        {
-            await this.UnloadScriptAsync(script.Id).ConfigureAwait(false);
-            return new ScriptExecutionResult(
-                false,
-                ErrorMessage: $"Workspace ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this._workspaceRamQuotaBytes} bytes): {ex.Message}");
+            if (this._logger is not null)
+            {
+                LogMemoryFailureWarning(this._logger, this._workspaceId, activeTargetScriptId, script.Path, ex);
+            }
+
+            this.UnloadScriptCore(activeTargetScriptId);
+            string message = ex is ScriptMemoryQuotaExceededException
+                ? ex.Message
+                : $"Workspace ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this.BaseRamQuotaBytes} bytes): {ex.Message}";
+            return new ScriptExecutionResult(false, ErrorMessage: message);
         }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or ScriptEngineException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -312,10 +378,33 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
                     continue;
                 }
 
-                await this.InvokeBindingAsync(isolate, binding.Handler, request, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    this.ApplyActiveExecutionCeiling();
+                    await this.InvokeBindingAsync(isolate, binding.Handler, request, cancellationToken).ConfigureAwait(false);
 
-                WorkspaceV8MemoryGovernor.EnforceWorkspaceQuota(this._isolates.Values, this._workspaceRamQuotaBytes);
-                invoked++;
+                    (bool offendingEvicted, _) = this.AuditWorkspaceMemoryCore(offendingScriptId: binding.OwnerScriptId);
+                    if (!offendingEvicted)
+                    {
+                        invoked++;
+                    }
+                }
+                catch (Exception ex) when (IsMemoryOrHeapException(ex))
+                {
+                    if (this._logger is not null)
+                    {
+                        LogMemoryFailureWarning(this._logger, this._workspaceId, binding.OwnerScriptId, isolate.ScriptPath, ex);
+                    }
+
+                    this.UnloadScriptCore(binding.OwnerScriptId);
+                }
+                catch (Exception ex) when (ex is TimeoutException or ScriptEngineException or InvalidOperationException or UnauthorizedAccessException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+                {
+                    if (this._logger is not null)
+                    {
+                        LogEventHandlerFailureWarning(this._logger, this._workspaceId, binding.OwnerScriptId, request.EventName, ex);
+                    }
+                }
             }
         }
         finally
@@ -408,6 +497,10 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
     /// <summary>
     /// Marshals a cross-isolate call to an exported <c>$</c> function on the owning script's <see cref="ScriptIsolateInstance"/>.
     /// </summary>
+    /// <param name="ownerScriptId">The owning script identifier.</param>
+    /// <param name="function">The exported JavaScript function.</param>
+    /// <param name="args">Arguments marshaled into the owning isolate.</param>
+    /// <returns>The invocation return value.</returns>
     internal object? InvokeCrossIsolateExport(Guid ownerScriptId, ScriptObject function, object?[] args)
     {
         if (!this._isolates.TryGetValue(ownerScriptId, out ScriptIsolateInstance? ownerIsolate) || ownerIsolate.IsDisposed)
@@ -421,14 +514,47 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
             marshaledArgs[i] = MarshalValueForIsolate(args[i], ownerIsolate);
         }
 
-        Task<object?> task = ownerIsolate.InvokeScriptObjectAsync(function, marshaledArgs, this._executionTimeout, CancellationToken.None);
-        return task.GetAwaiter().GetResult();
+        try
+        {
+            this.ApplyActiveExecutionCeiling();
+            Task<object?> task = ownerIsolate.InvokeScriptObjectAsync(function, marshaledArgs, this._executionTimeout, CancellationToken.None);
+            return task.GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (IsMemoryOrHeapException(ex))
+        {
+            if (this._logger is not null)
+            {
+                LogMemoryFailureWarning(this._logger, this._workspaceId, ownerScriptId, ownerIsolate.ScriptPath, ex);
+            }
+
+            this.UnloadScriptCore(ownerScriptId);
+            if (ex is ScriptMemoryQuotaExceededException)
+            {
+                throw;
+            }
+
+            throw new ScriptMemoryQuotaExceededException(
+                $"Cross-isolate ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this.BaseRamQuotaBytes} bytes): {ex.Message}",
+                ex);
+        }
     }
 
     /// <summary>
     /// Unloads a specific script isolate, removing all <c>$</c> exports and <c>$.bind</c>/<c>$.on</c> handlers it owns.
     /// </summary>
+    /// <param name="scriptId">The script identifier to unload.</param>
+    /// <returns>A completed <see cref="ValueTask"/>.</returns>
     public ValueTask UnloadScriptAsync(Guid scriptId)
+    {
+        this.UnloadScriptCore(scriptId);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Synchronously unregisters, disposes, and detaches <c>$</c> exports and event bindings for <paramref name="scriptId"/>.
+    /// </summary>
+    /// <param name="scriptId">The script identifier to unload.</param>
+    private void UnloadScriptCore(Guid scriptId)
     {
         this._executionTracker.UnregisterScriptIsolate(this._workspaceId, scriptId);
 
@@ -453,8 +579,6 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
                 _ = list.RemoveAll(b => b.OwnerScriptId == scriptId);
             }
         }
-
-        return ValueTask.CompletedTask;
     }
 
     /// <summary>
@@ -490,7 +614,10 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
         ScriptLifecycleMode lifecycleMode,
         CancellationToken cancellationToken)
     {
-        nuint heapLimit = WorkspaceV8MemoryGovernor.ComputeNextIsolateHeapLimit(this._isolates.Values, this._workspaceRamQuotaBytes);
+        long baseQuota = this.BaseRamQuotaBytes;
+        long burstQuota = this.BurstRamQuotaBytes;
+        nuint baseRemaining = WorkspaceV8MemoryGovernor.ComputeNextIsolateHeapLimit(this._isolates.Values, baseQuota);
+        nuint initialMaxHeap = (nuint)(baseRemaining + (ulong)burstQuota);
 
         ScopedDollarProxy dollarProxy = new(this, script.Id);
         ScriptContextObject contextObject = new(
@@ -511,14 +638,16 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
             this._workspaceId,
             script,
             lifecycleMode,
-            this._workspaceRamQuotaBytes,
-            heapLimit,
+            baseQuota,
+            initialMaxHeap,
             dollarProxy,
             contextObject,
             twitchProxy,
             RequireSync,
             ImportAsync,
-            this._timeProvider);
+            this._timeProvider,
+            burstQuota,
+            onTimeout: occurredAtUtc => this._executionTracker.RecordScriptTimeout(this._workspaceId, script.Id, occurredAtUtc));
 
         this._isolates[script.Id] = isolate;
         this._scriptIdsByPath[script.Path] = script.Id;
@@ -533,16 +662,37 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
 
         try
         {
+            this.ApplyActiveExecutionCeiling();
             await isolate
                 .ExecuteInitialLoadAsync(script.Code, this._executionTimeout, cancellationToken)
                 .ConfigureAwait(false);
 
-            WorkspaceV8MemoryGovernor.EnforceWorkspaceQuota(this._isolates.Values, this._workspaceRamQuotaBytes);
-            return isolate;
+            (bool offendingEvicted, _) = this.AuditWorkspaceMemoryCore(offendingScriptId: script.Id);
+            return offendingEvicted || !this._isolates.ContainsKey(script.Id)
+                ? throw new ScriptMemoryQuotaExceededException(
+                    $"Workspace ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({baseQuota} bytes) after garbage collection.")
+                : isolate;
+        }
+        catch (Exception ex) when (IsMemoryOrHeapException(ex))
+        {
+            if (this._logger is not null)
+            {
+                LogMemoryFailureWarning(this._logger, this._workspaceId, script.Id, script.Path, ex);
+            }
+
+            this.UnloadScriptCore(script.Id);
+            if (ex is ScriptMemoryQuotaExceededException)
+            {
+                throw;
+            }
+
+            throw new ScriptMemoryQuotaExceededException(
+                $"Workspace ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({baseQuota} bytes): {ex.Message}",
+                ex);
         }
         catch
         {
-            await this.UnloadScriptAsync(script.Id).ConfigureAwait(false);
+            this.UnloadScriptCore(script.Id);
             throw;
         }
     }
@@ -655,10 +805,130 @@ public sealed class WorkspaceScriptEnvironment : IAsyncDisposable
         return string.Join('/', segments).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// Applies active execution heap ceiling (<c>base + burst</c>) across loaded isolates before running JavaScript.
+    /// </summary>
+    private void ApplyActiveExecutionCeiling() =>
+        WorkspaceV8MemoryGovernor.ClampIsolateHeapLimits(
+            this._isolates.Values,
+            this.BaseRamQuotaBytes,
+            this.BurstRamQuotaBytes,
+            hasActiveExecution: true);
+
+    /// <summary>
+    /// Synchronously audits workspace V8 memory, triggers exhaustive GC on over-base usage, records burst reclaim telemetry,
+    /// and unloads any isolates returned by <see cref="WorkspaceV8MemoryGovernor.AuditWorkspaceQuota"/>.
+    /// </summary>
+    /// <param name="offendingScriptId">Optional offending script identifier to prioritize if eviction is required.</param>
+    /// <returns>A tuple indicating whether <paramref name="offendingScriptId"/> was evicted and the total number of evicted isolates.</returns>
+    private (bool OffendingEvicted, int EvictedCount) AuditWorkspaceMemoryCore(Guid? offendingScriptId)
+    {
+        lock (this._memoryAuditLock)
+        {
+            bool hasActive = this.HasActiveExecution;
+            WorkspaceMemoryAuditResult audit = WorkspaceV8MemoryGovernor.AuditWorkspaceQuota(
+                this._isolates.Values,
+                this.BaseRamQuotaBytes,
+                this.BurstRamQuotaBytes,
+                hasActive,
+                offendingScriptId);
+
+            if (audit.BurstReclaimed)
+            {
+                ScriptIsolateInstance? target = offendingScriptId.HasValue
+                    && this._isolates.TryGetValue(offendingScriptId.Value, out ScriptIsolateInstance? offending)
+                    && !offending.IsDisposed
+                    ? offending
+                    : this._isolates.Values
+                        .Where(static i => !i.IsDisposed)
+                        .OrderByDescending(static i => i.GetUsedHeapBytes())
+                        .FirstOrDefault();
+                if (target is not null)
+                {
+                    target.RecordBurstReclaim();
+                    this._executionTracker.RecordScriptBurstReclaim(this._workspaceId, target.ScriptId);
+                }
+            }
+
+            if (audit.IsolatesToEvict.Count == 0)
+            {
+                return (false, 0);
+            }
+
+            bool offendingEvicted = false;
+            foreach (ScriptIsolateInstance candidate in audit.IsolatesToEvict)
+            {
+                if (offendingScriptId.HasValue && candidate.ScriptId == offendingScriptId.Value)
+                {
+                    offendingEvicted = true;
+                }
+
+                if (this._logger is not null)
+                {
+                    LogQuotaEvictionWarning(
+                        this._logger,
+                        this._workspaceId,
+                        candidate.ScriptId,
+                        candidate.ScriptPath,
+                        audit.TotalUsedHeapBytes,
+                        audit.EffectiveCeilingBytes);
+                }
+
+                this.UnloadScriptCore(candidate.ScriptId);
+            }
+
+            return (offendingEvicted, audit.IsolatesToEvict.Count);
+        }
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="ex"/> represents an out-of-memory or V8 heap-quota failure.
+    /// </summary>
+    /// <param name="ex">The caught exception.</param>
+    /// <returns><see langword="true"/> if <paramref name="ex"/> indicates a memory or V8 heap limit failure.</returns>
+    private static bool IsMemoryOrHeapException(Exception ex) =>
+        ex is ScriptMemoryQuotaExceededException or OutOfMemoryException
+        || (ex is ScriptEngineException scriptEx && IsHeapQuotaV8Exception(scriptEx));
+
+    /// <summary>
+    /// Determines whether a <see cref="ScriptEngineException"/> indicates V8 heap limit exhaustion.
+    /// </summary>
+    /// <param name="ex">The ClearScript exception.</param>
+    /// <returns><see langword="true"/> when the exception indicates V8 heap or memory exhaustion.</returns>
     private static bool IsHeapQuotaV8Exception(ScriptEngineException ex) =>
-        ex.Message.Contains("heap", StringComparison.OrdinalIgnoreCase)
-        || ex.Message.Contains("memory", StringComparison.OrdinalIgnoreCase)
-        || ex.Message.Contains("script exception is pending", StringComparison.OrdinalIgnoreCase);
+        ex.InnerException is OutOfMemoryException
+        || ContainsMemoryIndicator(ex.Message)
+        || ContainsMemoryIndicator(ex.ErrorDetails);
+
+    /// <summary>
+    /// Checks a diagnostic string for V8 heap/memory exhaustion indicators.
+    /// </summary>
+    /// <param name="text">Diagnostic message or error details.</param>
+    /// <returns><see langword="true"/> when memory/heap exhaustion markers are present.</returns>
+    private static bool ContainsMemoryIndicator(string? text) =>
+        !string.IsNullOrWhiteSpace(text)
+        && (text.Contains("heap", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("memory", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("allocation failed", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("script exception is pending", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Logs a warning when a script isolate is unloaded due to an OOM or V8 heap-quota violation.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Unloaded ClearScript isolate {ScriptId} ({ScriptPath}) in workspace {WorkspaceId} after V8 heap/memory failure.")]
+    private static partial void LogMemoryFailureWarning(ILogger logger, Guid workspaceId, Guid scriptId, string scriptPath, Exception exception);
+
+    /// <summary>
+    /// Logs a warning when a script isolate is evicted after retaining heap above the workspace quota post-GC.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Evicted ClearScript isolate {ScriptId} ({ScriptPath}) in workspace {WorkspaceId}: retained workspace heap ({UsedBytes} bytes) exceeded ceiling ({CeilingBytes} bytes) after exhaustive GC.")]
+    private static partial void LogQuotaEvictionWarning(ILogger logger, Guid workspaceId, Guid scriptId, string scriptPath, long usedBytes, long ceilingBytes);
+
+    /// <summary>
+    /// Logs a warning when an event handler execution fails in one isolate while remaining isolates continue.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ClearScript isolate {ScriptId} in workspace {WorkspaceId} failed handling event '{EventName}'.")]
+    private static partial void LogEventHandlerFailureWarning(ILogger logger, Guid workspaceId, Guid scriptId, string eventName, Exception exception);
 
     private static bool IsCallableScriptObject(ScriptObject scriptObj)
     {

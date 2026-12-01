@@ -30,15 +30,24 @@ namespace StreamActions.Abstractions.Permissions;
 /// <param name="MaxActionBlockFlowRuntimeSeconds">
 /// The maximum wall-clock execution time in seconds for a single root Action Block flow, or <see langword="null"/> when inheriting the baseline quota.
 /// </param>
+/// <param name="MaxClearScriptBurstRamBytes">
+/// The optional transient burst V8 heap allowance in bytes permitted above <see cref="MaxClearScriptTotalRamBytes"/> during active execution before post-run garbage collection, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
 public sealed record WorkspaceResourceQuotas(
     long? MaxClearScriptTotalRamBytes = null,
     int? MaxActionBlocksPerFlow = null,
-    int? MaxActionBlockFlowRuntimeSeconds = null)
+    int? MaxActionBlockFlowRuntimeSeconds = null,
+    long? MaxClearScriptBurstRamBytes = null)
 {
     /// <summary>
     /// Default ClearScript V8 total workspace RAM quota in bytes (16 MB).
     /// </summary>
     public const long DefaultMaxClearScriptTotalRamBytes = 16L * 1024L * 1024L;
+
+    /// <summary>
+    /// Default ClearScript V8 transient burst workspace RAM allowance in bytes (8 MB).
+    /// </summary>
+    public const long DefaultMaxClearScriptBurstRamBytes = 8L * 1024L * 1024L;
 
     /// <summary>
     /// Default maximum number of Action Blocks allowed per flow (25 blocks).
@@ -56,13 +65,20 @@ public sealed record WorkspaceResourceQuotas(
     public static WorkspaceResourceQuotas DefaultBaseline { get; } = new(
         MaxClearScriptTotalRamBytes: DefaultMaxClearScriptTotalRamBytes,
         MaxActionBlocksPerFlow: DefaultMaxActionBlocksPerFlow,
-        MaxActionBlockFlowRuntimeSeconds: DefaultMaxActionBlockFlowRuntimeSeconds);
+        MaxActionBlockFlowRuntimeSeconds: DefaultMaxActionBlockFlowRuntimeSeconds,
+        MaxClearScriptBurstRamBytes: DefaultMaxClearScriptBurstRamBytes);
 
     /// <summary>
     /// Gets the resolved ClearScript total RAM quota in bytes, falling back to <see cref="DefaultMaxClearScriptTotalRamBytes"/> when unset or non-positive.
     /// </summary>
     public long EffectiveMaxClearScriptTotalRamBytes =>
         this.MaxClearScriptTotalRamBytes is > 0 ? this.MaxClearScriptTotalRamBytes.Value : DefaultMaxClearScriptTotalRamBytes;
+
+    /// <summary>
+    /// Gets the resolved ClearScript transient burst RAM allowance in bytes, falling back to <see cref="DefaultMaxClearScriptBurstRamBytes"/> when unset or non-positive.
+    /// </summary>
+    public long EffectiveMaxClearScriptBurstRamBytes =>
+        this.MaxClearScriptBurstRamBytes is > 0 ? this.MaxClearScriptBurstRamBytes.Value : DefaultMaxClearScriptBurstRamBytes;
 
     /// <summary>
     /// Gets the resolved Action Blocks per flow quota, falling back to <see cref="DefaultMaxActionBlocksPerFlow"/> when unset or non-positive.
@@ -86,6 +102,7 @@ public sealed record WorkspaceResourceQuotas(
         ArgumentNullException.ThrowIfNull(quotas);
 
         long? maxRam = null;
+        long? maxBurstRam = null;
         int? maxBlocks = null;
         int? maxRuntimeSeconds = null;
 
@@ -101,6 +118,13 @@ public sealed record WorkspaceResourceQuotas(
                 maxRam = maxRam.HasValue
                     ? Math.Max(maxRam.Value, quota.MaxClearScriptTotalRamBytes.Value)
                     : quota.MaxClearScriptTotalRamBytes.Value;
+            }
+
+            if (quota.MaxClearScriptBurstRamBytes is > 0)
+            {
+                maxBurstRam = maxBurstRam.HasValue
+                    ? Math.Max(maxBurstRam.Value, quota.MaxClearScriptBurstRamBytes.Value)
+                    : quota.MaxClearScriptBurstRamBytes.Value;
             }
 
             if (quota.MaxActionBlocksPerFlow is > 0)
@@ -121,7 +145,8 @@ public sealed record WorkspaceResourceQuotas(
         return new WorkspaceResourceQuotas(
             MaxClearScriptTotalRamBytes: maxRam ?? DefaultMaxClearScriptTotalRamBytes,
             MaxActionBlocksPerFlow: maxBlocks ?? DefaultMaxActionBlocksPerFlow,
-            MaxActionBlockFlowRuntimeSeconds: maxRuntimeSeconds ?? DefaultMaxActionBlockFlowRuntimeSeconds);
+            MaxActionBlockFlowRuntimeSeconds: maxRuntimeSeconds ?? DefaultMaxActionBlockFlowRuntimeSeconds,
+            MaxClearScriptBurstRamBytes: maxBurstRam ?? DefaultMaxClearScriptBurstRamBytes);
     }
 }
 

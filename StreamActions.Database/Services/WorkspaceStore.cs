@@ -17,7 +17,7 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Auth;
+using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Platforms;
@@ -139,6 +139,7 @@ public sealed class WorkspaceStore : IWorkspaceStore
         }
 
         Guid workspaceId = workspace.Id == Guid.Empty ? Guid.CreateVersion7() : workspace.Id;
+        string normalizedTimeZoneId = NormalizeTimeZoneId(workspace.TimeZoneId);
         bool hasExplicitSlug = !string.IsNullOrWhiteSpace(workspace.Slug);
         string resolvedBaseSlug = hasExplicitSlug
             ? NormalizeExplicitSlug(workspace.Slug)
@@ -181,6 +182,7 @@ public sealed class WorkspaceStore : IWorkspaceStore
                 LoginMfaRequirement = workspace.LoginMfaRequirement,
                 StepUpSudoPolicy = workspace.StepUpSudoPolicy,
                 BotCulture = NormalizeBotCulture(workspace.BotCulture),
+                TimeZoneId = normalizedTimeZoneId,
                 CreatedAtUtc = workspace.CreatedAtUtc == default ? this._timeProvider.GetUtcNow() : workspace.CreatedAtUtc,
             };
 
@@ -217,6 +219,8 @@ public sealed class WorkspaceStore : IWorkspaceStore
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace.PrimaryPlatformId);
 
+        string normalizedTimeZoneId = NormalizeTimeZoneId(workspace.TimeZoneId);
+
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
@@ -239,6 +243,7 @@ public sealed class WorkspaceStore : IWorkspaceStore
             existing.LoginMfaRequirement = workspace.LoginMfaRequirement;
             existing.StepUpSudoPolicy = workspace.StepUpSudoPolicy;
             existing.BotCulture = NormalizeBotCulture(workspace.BotCulture);
+            existing.TimeZoneId = normalizedTimeZoneId;
 
             _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return existing;
@@ -485,6 +490,15 @@ public sealed class WorkspaceStore : IWorkspaceStore
         string trimmed = botCulture.Trim();
         return trimmed.Length > 32 ? trimmed[..32] : trimmed;
     }
+
+    /// <summary>
+    /// Normalizes and validates a workspace default timezone identifier, defaulting null or whitespace to <c>UTC</c>.
+    /// </summary>
+    /// <param name="timeZoneId">The raw timezone identifier.</param>
+    /// <returns>The validated, trimmed timezone identifier.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="timeZoneId"/> is not a recognized IANA or Windows timezone identifier.</exception>
+    private static string NormalizeTimeZoneId(string? timeZoneId) =>
+        ScheduleTimeZoneHelper.NormalizeOrThrow(timeZoneId, allowNullForInherit: false) ?? "UTC";
 
     /// <summary>
     /// Normalizes a platform identifier to trimmed lowercase invariant form.

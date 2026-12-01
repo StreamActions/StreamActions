@@ -16,7 +16,10 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Microsoft.Extensions.DependencyInjection;
+using StreamActions.Abstractions.Permissions;
 using StreamActions.Abstractions.Plugins;
+using StreamActions.Twitch.UI.Actions;
 using StreamActions.Twitch.UI.Platforms;
 
 namespace StreamActions.Twitch.UI.Plugins;
@@ -62,6 +65,12 @@ public sealed class TwitchPlatformPlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (context.Services.GetService<IPermissionRegistry>() is IPermissionRegistry permissionRegistry)
+        {
+            TwitchActionPermissions.RegisterPermissions(permissionRegistry);
+        }
+
         return ValueTask.CompletedTask;
     }
 
