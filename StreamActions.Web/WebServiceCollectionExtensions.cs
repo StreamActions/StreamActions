@@ -159,6 +159,7 @@ public static class WebServiceCollectionExtensions
         _ = services.AddSignalR();
         _ = services.AddHostedService<PermissionHubEventBridge>();
         _ = services.AddHostedService<CommandHubEventBridge>();
+        _ = services.AddHostedService<ModerationHubEventBridge>();
         _ = services.AddRateLimiter(static options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

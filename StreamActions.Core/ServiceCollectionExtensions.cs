@@ -29,6 +29,8 @@ using StreamActions.Core.Events;
 using StreamActions.Core.Http;
 using StreamActions.Core.Localization;
 using StreamActions.Core.Messaging;
+using StreamActions.Core.Moderation;
+using StreamActions.Core.Overlays;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Platforms;
 using StreamActions.Core.Plugins;
@@ -118,6 +120,31 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IActionBlockTriggerDispatcher>(static sp => sp.GetRequiredService<ActionBlockTriggerDispatcher>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ActionBlockTriggerDispatcher>(static sp => sp.GetRequiredService<ActionBlockTriggerDispatcher>()));
         services.TryAddSingleton<ActionBlockBindingService>();
+
+        services.TryAddSingleton<IModerationStore, InMemoryModerationStore>();
+        services.TryAddSingleton<IAnnouncementQueueService, InMemoryAnnouncementQueueService>();
+        services.TryAddSingleton<IPermitService, PermitService>();
+        services.TryAddSingleton<TldLinkFilter>(static _ => TldLinkFilter.Default);
+        services.TryAddSingleton<ModerationPolicyEvaluator>();
+        services.TryAddSingleton<ModerationEnforcementExecutor>();
+        services.TryAddSingleton<BlocklistSubscriptionService>();
+        services.TryAddSingleton<IBlocklistSubscriptionService>(static sp => sp.GetRequiredService<BlocklistSubscriptionService>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, BlocklistSubscriptionService>(static sp => sp.GetRequiredService<BlocklistSubscriptionService>()));
+        services.TryAddSingleton<ILockdownService, LockdownService>();
+        services.TryAddSingleton<IRaidBurstShieldService, RaidBurstShieldService>();
+        services.TryAddSingleton<IModerationService, ModerationService>();
+        services.TryAddSingleton<IChatMessagePipeline, ChatMessagePipeline>();
+        services.TryAddSingleton<ModerationEventSubscriptionHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ModerationEventSubscriptionHostedService>(static sp => sp.GetRequiredService<ModerationEventSubscriptionHostedService>()));
+        services.TryAddSingleton<PermitCommandHandler>();
+        services.TryAddSingleton<FilterCommandHandler>();
+        services.TryAddSingleton<ForgiveCommandHandler>();
+        services.TryAddSingleton<LockdownCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, PermitCommandHandler>(static sp => sp.GetRequiredService<PermitCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, FilterCommandHandler>(static sp => sp.GetRequiredService<FilterCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, ForgiveCommandHandler>(static sp => sp.GetRequiredService<ForgiveCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, LockdownCommandHandler>(static sp => sp.GetRequiredService<LockdownCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, ModerationPlugin>());
 
         return services;
     }

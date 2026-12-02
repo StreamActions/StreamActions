@@ -33,5 +33,11 @@ public sealed record ChatUser(
     string PlatformUserId,
     string Username,
     string DisplayName,
-    PlatformUserDesignations Designations = PlatformUserDesignations.None) : IChatUser;
+    PlatformUserDesignations Designations = PlatformUserDesignations.None) : IChatUser
+{
+    /// <summary>
+    /// Gets the UTC timestamp when the user's platform account was created, if known.
+    /// </summary>
+    public DateTimeOffset? AccountCreatedAtUtc { get; init; }
+}
 

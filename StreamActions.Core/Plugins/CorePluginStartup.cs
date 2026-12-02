@@ -19,11 +19,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Moderation;
 
 namespace StreamActions.Core.Plugins;
 
 /// <summary>
-/// First-party <see cref="IPluginStartup"/> registering built-in command management plugin services.
+/// First-party <see cref="IPluginStartup"/> registering built-in command management and moderation plugin services.
 /// </summary>
 public sealed class CorePluginStartup : IPluginStartup
 {
@@ -37,6 +38,20 @@ public sealed class CorePluginStartup : IPluginStartup
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, BotCommandSubCommandHandler>(
             static sp => sp.GetRequiredService<BotCommandSubCommandHandler>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, CommandsPlugin>());
+
+        services.TryAddSingleton<PermitCommandHandler>();
+        services.TryAddSingleton<FilterCommandHandler>();
+        services.TryAddSingleton<ForgiveCommandHandler>();
+        services.TryAddSingleton<LockdownCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, PermitCommandHandler>(
+            static sp => sp.GetRequiredService<PermitCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, FilterCommandHandler>(
+            static sp => sp.GetRequiredService<FilterCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, ForgiveCommandHandler>(
+            static sp => sp.GetRequiredService<ForgiveCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, LockdownCommandHandler>(
+            static sp => sp.GetRequiredService<LockdownCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, ModerationPlugin>());
     }
 }
 

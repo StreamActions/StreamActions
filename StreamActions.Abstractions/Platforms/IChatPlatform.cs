@@ -49,6 +49,11 @@ public interface IChatPlatform
     bool SupportsDuplicateMessagesAsNonModerator => false;
 
     /// <summary>
+    /// Gets a value indicating whether the platform natively supports issuing moderation warnings to users.
+    /// </summary>
+    bool SupportsNativeWarnings => false;
+
+    /// <summary>
     /// Connects the platform integration for the specified workspace.
     /// </summary>
     /// <param name="workspaceId">The workspace identifier.</param>
@@ -94,6 +99,65 @@ public interface IChatPlatform
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous whisper send operation.</returns>
     ValueTask SendWhisperAsync(Guid workspaceId, string targetPlatformUserId, string message, CancellationToken cancellationToken = default) =>
+        ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Issues a native moderation warning to a user in the specified channel, if supported by the platform.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="channelId">The target platform channel identifier.</param>
+    /// <param name="platformUserId">The target user's platform-specific identifier.</param>
+    /// <param name="reason">The warning reason shown to the user.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the platform delivered a native warning; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> WarnUserAsync(Guid workspaceId, string channelId, string platformUserId, string reason, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(false);
+
+    /// <summary>
+    /// Deletes a specific message from the specified channel.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="channelId">The target platform channel identifier.</param>
+    /// <param name="messageId">The platform-specific identifier of the message to delete.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous message deletion operation.</returns>
+    ValueTask DeleteMessageAsync(Guid workspaceId, string channelId, string messageId, CancellationToken cancellationToken = default) =>
+        ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Temporarily times out a user in the specified channel.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="channelId">The target platform channel identifier.</param>
+    /// <param name="platformUserId">The target user's platform-specific identifier.</param>
+    /// <param name="duration">The timeout duration.</param>
+    /// <param name="reason">An optional moderation reason for the timeout.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous timeout operation.</returns>
+    ValueTask TimeoutUserAsync(Guid workspaceId, string channelId, string platformUserId, TimeSpan duration, string? reason = null, CancellationToken cancellationToken = default) =>
+        ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Permanently bans a user from the specified channel.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="channelId">The target platform channel identifier.</param>
+    /// <param name="platformUserId">The target user's platform-specific identifier.</param>
+    /// <param name="reason">An optional moderation reason for the ban.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous ban operation.</returns>
+    ValueTask BanUserAsync(Guid workspaceId, string channelId, string platformUserId, string? reason = null, CancellationToken cancellationToken = default) =>
+        ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Enables or disables platform shield mode protection for the specified channel.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="channelId">The target platform channel identifier.</param>
+    /// <param name="isActive"><see langword="true"/> to activate shield mode; <see langword="false"/> to deactivate it.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous shield mode update operation.</returns>
+    ValueTask SetShieldModeAsync(Guid workspaceId, string channelId, bool isActive, CancellationToken cancellationToken = default) =>
         ValueTask.CompletedTask;
 }
 

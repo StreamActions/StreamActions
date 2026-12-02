@@ -39,6 +39,11 @@ public interface IChatMessage : IMessageEnvelope
     bool IsAction { get; }
 
     /// <summary>
+    /// Gets a value indicating whether this is the sender's first chat message in the channel.
+    /// </summary>
+    bool IsFirstMessage => false;
+
+    /// <summary>
     /// Gets platform-specific read-only metadata tags attached to the message.
     /// </summary>
     IReadOnlyDictionary<string, string> Metadata { get; }

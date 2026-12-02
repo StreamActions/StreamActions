@@ -53,5 +53,10 @@ public sealed record ChatMessage(
     /// Gets platform-specific read-only metadata tags attached to the message.
     /// </summary>
     public IReadOnlyDictionary<string, string> Metadata { get; init; } = Metadata ?? _emptyMetadata;
+
+    /// <summary>
+    /// Gets a value indicating whether this is the sender's first chat message in the channel.
+    /// </summary>
+    public bool IsFirstMessage { get; init; }
 }
 

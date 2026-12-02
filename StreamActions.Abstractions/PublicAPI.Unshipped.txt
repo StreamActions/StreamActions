@@ -667,10 +667,86 @@ StreamActions.Abstractions.Events.CounterUpdatedEvent.WorkspaceId.init -> void
 StreamActions.Abstractions.Events.IEventBus
 StreamActions.Abstractions.Events.IEventBus.PublishAsync<TEvent>(TEvent! eventData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Events.IEventBus.Subscribe<TEvent>(System.Func<TEvent!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! handler) -> System.IDisposable!
+StreamActions.Abstractions.Events.ModerationEvent
+StreamActions.Abstractions.Events.ModerationEvent.ActionType.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.ActionType.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.ChannelId.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.EventType.get -> string!
+StreamActions.Abstractions.Events.ModerationEvent.EventType.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.FilterCategory.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.FilterCategory.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.MatchedRuleId.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.MatchedRuleId.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.ModerationEvent(System.Guid WorkspaceId, string! EventType, string? PlatformId, string? ChannelId, string? PlatformUserId, string? Username, string? FilterCategory, string? MatchedRuleId, string? ActionType, string? WarningDeliveryMode, string? Reason, bool PermitConsumed, System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.ModerationEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.ModerationEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.PermitConsumed.get -> bool
+StreamActions.Abstractions.Events.ModerationEvent.PermitConsumed.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.PlatformId.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.PlatformUserId.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.PlatformUserId.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.Reason.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.Reason.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.Username.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.Username.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.WarningDeliveryMode.get -> string?
+StreamActions.Abstractions.Events.ModerationEvent.WarningDeliveryMode.init -> void
+StreamActions.Abstractions.Events.ModerationEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.ModerationEvent.WorkspaceId.init -> void
 StreamActions.Abstractions.Events.PermissionsInvalidatedEvent
 StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.PermissionsInvalidatedEvent(System.Guid? WorkspaceId) -> void
 StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.WorkspaceId.get -> System.Guid?
 StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.FollowedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.FollowedAtUtc.init -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.PlatformFollowReceivedEvent(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! PlatformUserId, string? Username, System.DateTimeOffset FollowedAtUtc) -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.PlatformUserId.get -> string!
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.PlatformUserId.init -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.Username.get -> string?
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.Username.init -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.BanEvasionEvaluation.get -> string?
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.BanEvasionEvaluation.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.LowTrustStatus.get -> string?
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.LowTrustStatus.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.MessageId.get -> string!
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.MessageId.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.PlatformSuspiciousUserMessageEvent(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! MessageId, StreamActions.Abstractions.Messaging.IChatUser! Sender, string! RawText, string? LowTrustStatus, string? BanEvasionEvaluation, System.DateTimeOffset ReceivedAtUtc) -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.RawText.get -> string!
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.RawText.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.ReceivedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.ReceivedAtUtc.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.Sender.get -> StreamActions.Abstractions.Messaging.IChatUser!
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.Sender.init -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.IsManualUnbanOrUntimeout.get -> bool
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.IsManualUnbanOrUntimeout.init -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.ModeratorUserId.get -> string?
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.ModeratorUserId.init -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.PlatformUserId.get -> string!
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.PlatformUserId.init -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.PlatformUserUnbannedEvent(System.Guid WorkspaceId, string! PlatformId, string! PlatformUserId, string? ModeratorUserId, bool IsManualUnbanOrUntimeout, System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.WorkspaceId.init -> void
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetAvailableCulturesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetCommandDefinitionsAsync(System.Guid workspaceId, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Localization.LocalizedCommandDefinition!>!>
@@ -738,6 +814,8 @@ StreamActions.Abstractions.Messaging.ChatMessage.Channel.init -> void
 StreamActions.Abstractions.Messaging.ChatMessage.ChatMessage(System.Guid WorkspaceId, string! PlatformId, string! MessageId, StreamActions.Abstractions.Messaging.IChatUser! Sender, StreamActions.Abstractions.Messaging.IChatChannel! Channel, string! RawText, System.DateTimeOffset ReceivedAtUtc, string? ReplyToMessageId = null, bool IsAction = false, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
 StreamActions.Abstractions.Messaging.ChatMessage.IsAction.get -> bool
 StreamActions.Abstractions.Messaging.ChatMessage.IsAction.init -> void
+StreamActions.Abstractions.Messaging.ChatMessage.IsFirstMessage.get -> bool
+StreamActions.Abstractions.Messaging.ChatMessage.IsFirstMessage.init -> void
 StreamActions.Abstractions.Messaging.ChatMessage.MessageId.get -> string!
 StreamActions.Abstractions.Messaging.ChatMessage.MessageId.init -> void
 StreamActions.Abstractions.Messaging.ChatMessage.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
@@ -755,6 +833,8 @@ StreamActions.Abstractions.Messaging.ChatMessage.Sender.init -> void
 StreamActions.Abstractions.Messaging.ChatMessage.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Messaging.ChatMessage.WorkspaceId.init -> void
 StreamActions.Abstractions.Messaging.ChatUser
+StreamActions.Abstractions.Messaging.ChatUser.AccountCreatedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Messaging.ChatUser.AccountCreatedAtUtc.init -> void
 StreamActions.Abstractions.Messaging.ChatUser.ChatUser(string! PlatformId, string! PlatformUserId, string! Username, string! DisplayName, StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None) -> void
 StreamActions.Abstractions.Messaging.ChatUser.Designations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
 StreamActions.Abstractions.Messaging.ChatUser.Designations.init -> void
@@ -806,9 +886,11 @@ StreamActions.Abstractions.Messaging.IChatCommand
 StreamActions.Abstractions.Messaging.IChatMessage
 StreamActions.Abstractions.Messaging.IChatMessage.Channel.get -> StreamActions.Abstractions.Messaging.IChatChannel!
 StreamActions.Abstractions.Messaging.IChatMessage.IsAction.get -> bool
+StreamActions.Abstractions.Messaging.IChatMessage.IsFirstMessage.get -> bool
 StreamActions.Abstractions.Messaging.IChatMessage.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 StreamActions.Abstractions.Messaging.IChatMessage.ReplyToMessageId.get -> string?
 StreamActions.Abstractions.Messaging.IChatUser
+StreamActions.Abstractions.Messaging.IChatUser.AccountCreatedAtUtc.get -> System.DateTimeOffset?
 StreamActions.Abstractions.Messaging.IChatUser.Designations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
 StreamActions.Abstractions.Messaging.IChatUser.DisplayName.get -> string!
 StreamActions.Abstractions.Messaging.IChatUser.PlatformId.get -> string!
@@ -915,6 +997,9 @@ StreamActions.Abstractions.Messaging.WhisperMessage.TargetPlatformUserId.init ->
 StreamActions.Abstractions.Messaging.WhisperMessage.WhisperMessage(System.Guid WorkspaceId, string! PlatformId, string! MessageId, StreamActions.Abstractions.Messaging.IChatUser! Sender, string! RawText, System.DateTimeOffset ReceivedAtUtc, string? TargetPlatformUserId = null) -> void
 StreamActions.Abstractions.Messaging.WhisperMessage.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Messaging.WhisperMessage.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementHoldScope
+StreamActions.Abstractions.Overlays.AnnouncementHoldScope.All = 0 -> StreamActions.Abstractions.Overlays.AnnouncementHoldScope
+StreamActions.Abstractions.Overlays.AnnouncementHoldScope.FollowAlerts = 1 -> StreamActions.Abstractions.Overlays.AnnouncementHoldScope
 StreamActions.Abstractions.Overlays.EmoteDescriptor
 StreamActions.Abstractions.Overlays.EmoteDescriptor.Code.get -> string!
 StreamActions.Abstractions.Overlays.EmoteDescriptor.Code.init -> void
@@ -929,6 +1014,10 @@ StreamActions.Abstractions.Overlays.EmoteDescriptor.PlatformId.get -> string!
 StreamActions.Abstractions.Overlays.EmoteDescriptor.PlatformId.init -> void
 StreamActions.Abstractions.Overlays.EmoteDescriptor.SetId.get -> string?
 StreamActions.Abstractions.Overlays.EmoteDescriptor.SetId.init -> void
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ClearHoldReasonAsync(System.Guid workspaceId, StreamActions.Abstractions.Overlays.QueuePauseReason reason, StreamActions.Abstractions.Overlays.AnnouncementHoldScope scope = StreamActions.Abstractions.Overlays.AnnouncementHoldScope.All, string? channelName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.GetActiveHoldReasonsAsync(System.Guid workspaceId, StreamActions.Abstractions.Overlays.AnnouncementHoldScope scope = StreamActions.Abstractions.Overlays.AnnouncementHoldScope.All, string? channelName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.QueuePauseReason>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.SetHoldReasonAsync(System.Guid workspaceId, StreamActions.Abstractions.Overlays.QueuePauseReason reason, StreamActions.Abstractions.Overlays.AnnouncementHoldScope scope = StreamActions.Abstractions.Overlays.AnnouncementHoldScope.All, string? channelName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Overlays.IEmoteProvider
 StreamActions.Abstractions.Overlays.IEmoteProvider.GetChannelEmotesAsync(System.Guid workspaceId, string! channelId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.EmoteDescriptor!>!>
 StreamActions.Abstractions.Overlays.IEmoteProvider.PlatformId.get -> string!
@@ -952,6 +1041,12 @@ StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.PlatformId.get ->
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.PlatformId.init -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RequiredPermissionKey.get -> string?
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RequiredPermissionKey.init -> void
+StreamActions.Abstractions.Overlays.QueuePauseReason
+StreamActions.Abstractions.Overlays.QueuePauseReason.BurstShield = 4 -> StreamActions.Abstractions.Overlays.QueuePauseReason
+StreamActions.Abstractions.Overlays.QueuePauseReason.Manual = 1 -> StreamActions.Abstractions.Overlays.QueuePauseReason
+StreamActions.Abstractions.Overlays.QueuePauseReason.None = 0 -> StreamActions.Abstractions.Overlays.QueuePauseReason
+StreamActions.Abstractions.Overlays.QueuePauseReason.NoVisibleRenderer = 2 -> StreamActions.Abstractions.Overlays.QueuePauseReason
+StreamActions.Abstractions.Overlays.QueuePauseReason.SceneRule = 8 -> StreamActions.Abstractions.Overlays.QueuePauseReason
 StreamActions.Abstractions.Permissions.BuiltInPermissionKeys
 StreamActions.Abstractions.Permissions.IPermissionRegistry
 StreamActions.Abstractions.Permissions.IPermissionRegistry.GetAll() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionDescriptor!>!
@@ -1088,8 +1183,10 @@ StreamActions.Abstractions.Platforms.CredentialStatus.Revoked = 3 -> StreamActio
 StreamActions.Abstractions.Platforms.IChannelChatterProvider
 StreamActions.Abstractions.Platforms.IChannelChatterProvider.GetActiveChattersAsync(System.Guid workspaceId, string! platformId, bool excludeLurking = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
 StreamActions.Abstractions.Platforms.IChatPlatform
+StreamActions.Abstractions.Platforms.IChatPlatform.BanUserAsync(System.Guid workspaceId, string! channelId, string! platformUserId, string? reason = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.IChatPlatform.Capabilities.get -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.IChatPlatform.ConnectWorkspaceAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IChatPlatform.DeleteMessageAsync(System.Guid workspaceId, string! channelId, string! messageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.IChatPlatform.DisconnectWorkspaceAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.IChatPlatform.DisplayName.get -> string!
 StreamActions.Abstractions.Platforms.IChatPlatform.IsBotModeratorOrVipAsync(System.Guid workspaceId, string! channelId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
@@ -1097,7 +1194,11 @@ StreamActions.Abstractions.Platforms.IChatPlatform.MaxMessageLength.get -> int
 StreamActions.Abstractions.Platforms.IChatPlatform.PlatformId.get -> string!
 StreamActions.Abstractions.Platforms.IChatPlatform.SendMessageAsync(System.Guid workspaceId, string! channelId, string! message, string? replyToMessageId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.IChatPlatform.SendWhisperAsync(System.Guid workspaceId, string! targetPlatformUserId, string! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IChatPlatform.SetShieldModeAsync(System.Guid workspaceId, string! channelId, bool isActive, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.IChatPlatform.SupportsDuplicateMessagesAsNonModerator.get -> bool
+StreamActions.Abstractions.Platforms.IChatPlatform.SupportsNativeWarnings.get -> bool
+StreamActions.Abstractions.Platforms.IChatPlatform.TimeoutUserAsync(System.Guid workspaceId, string! channelId, string! platformUserId, System.TimeSpan duration, string? reason = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Platforms.IChatPlatform.WarnUserAsync(System.Guid workspaceId, string! channelId, string! platformUserId, string! reason, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 StreamActions.Abstractions.Platforms.IPlatformOAuthProvider
 StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.BuildAuthorizationUri(string! clientId, System.Uri! redirectUri, System.Collections.Generic.IReadOnlyCollection<string!>? scopes, string! state, bool forceVerify = false, string? nonce = null, string? codeChallenge = null, string? codeChallengeMethod = null) -> System.Uri!
 StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.DefaultBotScopes.get -> System.Collections.Generic.IReadOnlyList<string!>!

@@ -1,0 +1,2563 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/moderation"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Moderation
+@using StreamActions.Core.Workspaces
+
+@inject IModerationStore ModerationStore
+@inject IModerationService ModerationService
+@inject ILockdownService LockdownService
+@inject IRaidBurstShieldService RaidBurstShieldService
+@inject IPermitService PermitService
+@inject IBlocklistSubscriptionService BlocklistSubscriptionService
+@inject IPermissionService PermissionService
+@inject IEventBus EventBus
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Moderation", _instanceName)</PageTitle>
+
+<h1>Moderation</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p role="status" data-moderation-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p role="alert" data-moderation-error="true">@_errorMessage</p>
+}
+
+@if (!_loaded)
+{
+    <p>Loading moderation settings…</p>
+}
+else if (_workspaceId is null)
+{
+    <p data-moderation-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_hasManagePermission)
+{
+    <div role="alert" data-moderation-unauthorized="true">
+        <h2>Unauthorized</h2>
+        <p>You do not have permission to manage moderation for this workspace (<code>@BuiltInPermissionKeys.UiModerationManage</code> is required).</p>
+    </div>
+}
+else
+{
+    <div class="sa-moderation-workspace-summary" data-moderation-workspace="@_workspaceId">
+        @if (_activeWorkspace is not null)
+        {
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+        }
+        else
+        {
+            <p>Active workspace ID: <code>@_workspaceId</code></p>
+        }
+    </div>
+
+    <div class="sa-moderation-grid" style="display: grid; gap: 1.5rem;">
+        @* 1. Settings & Safeguards *@
+        <section aria-labelledby="mod-settings-heading" data-moderation-settings-section="true">
+            <h2 id="mod-settings-heading">Settings &amp; Safeguards</h2>
+            <div style="display: grid; gap: 0.75rem; max-width: 48rem;">
+                <div>
+                    <label for="mod-is-enabled">
+                        <input id="mod-is-enabled"
+                               data-mod-is-enabled="true"
+                               type="checkbox"
+                               @bind="_isEnabled" />
+                        Enable automated chat moderation
+                    </label>
+                </div>
+                <div>
+                    <label for="mod-clear-strikes-unban">
+                        <input id="mod-clear-strikes-unban"
+                               data-mod-clear-strikes-on-unban="true"
+                               type="checkbox"
+                               @bind="_clearStrikesOnManualUnbanOrUntimeout" />
+                        Clear user moderation strikes on manual unban or untimeout
+                    </label>
+                </div>
+                <div>
+                    <label for="mod-default-warning-mode">Default Warning Delivery Mode:</label>
+                    <select id="mod-default-warning-mode"
+                            data-mod-default-warning-mode="true"
+                            @bind="_defaultWarningDeliveryMode">
+                        @foreach (WarningDeliveryMode mode in Enum.GetValues<WarningDeliveryMode>())
+                        {
+                            <option value="@mode">@mode</option>
+                        }
+                    </select>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
+                    <label for="mod-link-filter-enabled">
+                        <input id="mod-link-filter-enabled"
+                               data-mod-link-filter-enabled="true"
+                               type="checkbox"
+                               @bind="_linkFilterEnabled" />
+                        Enable link filter
+                    </label>
+                    <label for="mod-link-filter-mode">Link Filter Mode:</label>
+                    <select id="mod-link-filter-mode"
+                            data-mod-link-filter-mode="true"
+                            @bind="_linkFilterMode">
+                        <option value="@LinkFilterMode.Basic">Basic ([word].[word])</option>
+                        <option value="@LinkFilterMode.Moderate">Moderate (TLDs, no anti-workarounds)</option>
+                        <option value="@LinkFilterMode.Strict">Strict (TLDs + anti-workarounds)</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="mod-allowed-domains">Allowed Domains (comma or newline separated):</label>
+                    <textarea id="mod-allowed-domains"
+                              data-mod-allowed-domains="true"
+                              rows="3"
+                              @bind="_allowedDomainsText"
+                              placeholder="twitch.tv, clips.twitch.tv"></textarea>
+                </div>
+                <fieldset>
+                    <legend>Caps Filter</legend>
+                    <div>
+                        <label for="mod-caps-enabled">
+                            <input id="mod-caps-enabled"
+                                   data-mod-caps-enabled="true"
+                                   type="checkbox"
+                                   @bind="_capsFilterEnabled" />
+                            Enable excessive uppercase filtering
+                        </label>
+                    </div>
+                    <div>
+                        <label for="mod-caps-min-length">Minimum Letters:</label>
+                        <input id="mod-caps-min-length"
+                               data-mod-caps-min-length="true"
+                               type="number"
+                               min="1"
+                               @bind="_capsMinLength" />
+                        <label for="mod-caps-max-pct">Max Uppercase %:</label>
+                        <input id="mod-caps-max-pct"
+                               data-mod-caps-max-pct="true"
+                               type="number"
+                               min="1"
+                               max="100"
+                               @bind="_capsMaxPercentage" />
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Symbols Filter</legend>
+                    <div>
+                        <label for="mod-symbols-enabled">
+                            <input id="mod-symbols-enabled"
+                                   data-mod-symbols-enabled="true"
+                                   type="checkbox"
+                                   @bind="_symbolsFilterEnabled" />
+                            Enable excessive symbol filtering
+                        </label>
+                    </div>
+                    <div>
+                        <label for="mod-symbols-min-length">Minimum Length:</label>
+                        <input id="mod-symbols-min-length"
+                               data-mod-symbols-min-length="true"
+                               type="number"
+                               min="1"
+                               @bind="_symbolsMinLength" />
+                        <label for="mod-symbols-max-pct">Max Symbol %:</label>
+                        <input id="mod-symbols-max-pct"
+                               data-mod-symbols-max-pct="true"
+                               type="number"
+                               min="1"
+                               max="100"
+                               @bind="_symbolsMaxPercentage" />
+                    </div>
+                </fieldset>
+                <div>
+                    <label for="mod-screen-alert-caps-symbols">
+                        <input id="mod-screen-alert-caps-symbols"
+                               data-mod-screen-alert-caps-symbols="true"
+                               type="checkbox"
+                               @bind="_screenAlertPayloadsForCapsAndSymbols" />
+                        Screen alert payloads for caps and symbols
+                    </label>
+                </div>
+                <div>
+                    <button type="button"
+                            data-save-moderation-settings="true"
+                            @onclick="SaveSettingsAsync">
+                        Save Settings
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        @* 2. Emergency Lockdown *@
+        <section aria-labelledby="mod-lockdown-heading" data-lockdown-section="true">
+            <h2 id="mod-lockdown-heading">Emergency Lockdown</h2>
+            <p>
+                Status:
+                <strong data-lockdown-status-badge="true">@(_lockdownStatus.IsActive ? "Active" : "Inactive")</strong>
+                @if (_lockdownStatus.IsActive)
+                {
+                    <span> — Policy: <code>@_lockdownStatus.Policy</code></span>
+                    @if (_lockdownStatus.ExpiresAtUtc is DateTimeOffset expiresAt)
+                    {
+                        <span> (Expires: @expiresAt.UtcDateTime.ToString("u", CultureInfo.InvariantCulture))</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_lockdownStatus.Reason))
+                    {
+                        <span> — Reason: @_lockdownStatus.Reason</span>
+                    }
+                }
+            </p>
+            <div style="display: grid; gap: 0.5rem; max-width: 48rem;">
+                <div>
+                    <label for="lockdown-policy">Lockdown Policy:</label>
+                    <select id="lockdown-policy"
+                            data-lockdown-policy="true"
+                            @bind="_lockdownPolicy">
+                        @foreach (LockdownPolicy policy in Enum.GetValues<LockdownPolicy>())
+                        {
+                            <option value="@policy">@policy</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="lockdown-duration-seconds">Duration (seconds, optional):</label>
+                    <input id="lockdown-duration-seconds"
+                           data-lockdown-duration="true"
+                           type="number"
+                           min="1"
+                           @bind="_lockdownDurationSeconds"
+                           placeholder="Indefinite" />
+                </div>
+                <div>
+                    <label for="lockdown-timeout-seconds">Timeout Duration (seconds):</label>
+                    <input id="lockdown-timeout-seconds"
+                           data-lockdown-timeout="true"
+                           type="number"
+                           min="1"
+                           @bind="_lockdownTimeoutSeconds" />
+                </div>
+                <div>
+                    <label for="lockdown-reason">Reason (optional):</label>
+                    <input id="lockdown-reason"
+                           data-lockdown-reason="true"
+                           type="text"
+                           @bind="_lockdownReason"
+                           placeholder="Emergency chat lockdown" />
+                </div>
+                <div>
+                    <button type="button"
+                            data-lockdown-enable="true"
+                            @onclick="EnableLockdownAsync">
+                        Enable Lockdown
+                    </button>
+                    <button type="button"
+                            data-lockdown-disable="true"
+                            disabled="@(!_lockdownStatus.IsActive)"
+                            @onclick="DisableLockdownAsync">
+                        Disable Lockdown
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        @* 3. Raid & Follow-Bot Burst Shield *@
+        <section aria-labelledby="mod-burst-shield-heading" data-burst-shield-section="true">
+            <h2 id="mod-burst-shield-heading">Raid &amp; Follow-Bot Burst Shield</h2>
+            <p>
+                Live Status:
+                <strong data-burst-shield-status="true">@(_burstShieldStatus.IsActive ? "Active" : "Inactive")</strong>
+                | Recent Follows: <span data-burst-recent-follows="true">@_burstShieldStatus.RecentFollowCount</span>
+                | Recent New-Account Chats: <span data-burst-recent-chats="true">@_burstShieldStatus.RecentNewAccountChatCount</span>
+            </p>
+            @if (_burstShieldStatus.IsActive)
+            {
+                <div>
+                    <button type="button"
+                            data-clear-burst-shield="true"
+                            @onclick="ClearBurstShieldAsync">
+                        Clear Burst Shield
+                    </button>
+                </div>
+            }
+            <div style="display: grid; gap: 0.5rem; max-width: 48rem; margin-top: 0.5rem;">
+                <div>
+                    <label for="burst-enabled">
+                        <input id="burst-enabled"
+                               data-burst-enabled="true"
+                               type="checkbox"
+                               @bind="_burstShieldEnabled" />
+                        Enable automated raid &amp; burst shield
+                    </label>
+                </div>
+                <div>
+                    <label for="burst-follow-threshold">Follow Threshold:</label>
+                    <input id="burst-follow-threshold" type="number" min="1" @bind="_burstShieldFollowThreshold" />
+                    <label for="burst-follow-window">Follow Window (s):</label>
+                    <input id="burst-follow-window" type="number" min="1" @bind="_burstShieldFollowWindowSeconds" />
+                </div>
+                <div>
+                    <label for="burst-chat-threshold">New-Account Chat Threshold:</label>
+                    <input id="burst-chat-threshold" type="number" min="1" @bind="_burstShieldNewAccountChatThreshold" />
+                    <label for="burst-chat-window">Chat Window (s):</label>
+                    <input id="burst-chat-window" type="number" min="1" @bind="_burstShieldNewAccountChatWindowSeconds" />
+                    <label for="burst-max-age">New-Account Max Age (days):</label>
+                    <input id="burst-max-age" type="number" min="0" @bind="_burstShieldNewAccountMaxAgeDays" />
+                </div>
+                <div>
+                    <label for="burst-recovery-seconds">Quiet Recovery Window (s):</label>
+                    <input id="burst-recovery-seconds" type="number" min="5" @bind="_burstShieldQuietRecoverySeconds" />
+                </div>
+                <div>
+                    <label for="burst-activate-shield">
+                        <input id="burst-activate-shield" type="checkbox" @bind="_burstShieldActivateShieldMode" />
+                        Activate platform Shield Mode on trigger
+                    </label>
+                </div>
+                <div>
+                    <label for="burst-activate-lockdown">
+                        <input id="burst-activate-lockdown" type="checkbox" @bind="_burstShieldActivateLockdown" />
+                        Activate workspace lockdown on trigger
+                    </label>
+                </div>
+                <div>
+                    <label for="burst-auto-punish">
+                        <input id="burst-auto-punish" type="checkbox" @bind="_burstShieldAutoPunishAccounts" />
+                        Auto-punish accounts participating in a detected burst
+                    </label>
+                </div>
+                <div>
+                    <label for="burst-auto-action">Auto-Punish Action:</label>
+                    <select id="burst-auto-action" @bind="_burstShieldAutoPunishAction">
+                        @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
+                        {
+                            <option value="@action">@action</option>
+                        }
+                    </select>
+                    <label for="burst-auto-timeout">Auto-Punish Timeout (s):</label>
+                    <input id="burst-auto-timeout" type="number" min="1" @bind="_burstShieldAutoPunishTimeoutSeconds" />
+                </div>
+                <div>
+                    <button type="button"
+                            data-save-burst-settings="true"
+                            @onclick="SaveSettingsAsync">
+                        Save Burst Shield Settings
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        @* 4. Live "Test Filter" Dry-Run Sandbox *@
+        <section aria-labelledby="mod-test-filter-heading" data-test-filter-section="true">
+            <h2 id="mod-test-filter-heading">Test Filter (Dry-Run Sandbox)</h2>
+            <div style="display: grid; gap: 0.5rem; max-width: 48rem;">
+                <div>
+                    <label for="sim-sample-text">Sample Message Text:</label>
+                    <input id="sim-sample-text"
+                           data-sim-text="true"
+                           type="text"
+                           @bind="_simSampleText"
+                           placeholder="Enter sample chat text to test..." />
+                </div>
+                <div>
+                    <label for="sim-current-game">Current Game / Category (optional):</label>
+                    <input id="sim-current-game"
+                           data-sim-game="true"
+                           type="text"
+                           @bind="_simCurrentGame" />
+                    <label for="sim-current-title">Current Stream Title (optional):</label>
+                    <input id="sim-current-title"
+                           data-sim-title="true"
+                           type="text"
+                           @bind="_simCurrentTitle" />
+                </div>
+                <div>
+                    <label for="sim-first-time">
+                        <input id="sim-first-time"
+                               data-sim-first-time="true"
+                               type="checkbox"
+                               @bind="_simIsFirstMessage" />
+                        First-Time Chatter
+                    </label>
+                    <label for="sim-account-age">Account Age (days, optional):</label>
+                    <input id="sim-account-age"
+                           data-sim-account-age="true"
+                           type="number"
+                           min="0"
+                           @bind="_simAccountAgeDays" />
+                    <label for="sim-suspicious-user">
+                        <input id="sim-suspicious-user"
+                               data-sim-suspicious="true"
+                               type="checkbox"
+                               @bind="_simIsSuspiciousUser" />
+                        Suspicious User
+                    </label>
+                </div>
+                <div>
+                    <button type="button"
+                            data-test-filter-btn="true"
+                            @onclick="RunFilterSimulationAsync">
+                        Test Filter
+                    </button>
+                </div>
+
+                @if (_simResult is not null)
+                {
+                    <div class="sa-sim-result" data-sim-result="true" style="border: 1px solid #ccc; padding: 0.75rem;">
+                        <p>
+                            Verdict:
+                            <strong data-sim-verdict="true">@(_simResult.IsAllowed ? "Allowed" : "Blocked")</strong>
+                        </p>
+                        <p>Normalized Text: <code data-sim-normalized-text="true">@_simResult.NormalizedText</code></p>
+                        @if (!_simResult.IsAllowed)
+                        {
+                            <p>
+                                Matched Rule:
+                                <span data-sim-matched-rule="true">@(_simResult.MatchedRuleName ?? "Built-in Filter")</span>
+                                @if (_simResult.MatchedRuleId is Guid ruleId)
+                                {
+                                    <code> (@ruleId)</code>
+                                }
+                            </p>
+                            <p>Category: <span data-sim-category="true">@_simResult.FilterCategory</span></p>
+                            <p>Matched Text: <code data-sim-matched-text="true">@_simResult.MatchedText</code></p>
+                            <p>
+                                Projected Action:
+                                <strong data-sim-action="true">@_simResult.WouldApplyAction</strong>
+                                @if (_simResult.WouldApplyDurationSeconds is int simTimeout)
+                                {
+                                    <span data-sim-timeout="true"> (@simTimeout s)</span>
+                                }
+                                | Warning Delivery Mode:
+                                <span data-sim-delivery-mode="true">@_simResult.WouldDeliveryMode</span>
+                            </p>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_simResult.Reason))
+                        {
+                            <p>Reason: <span data-sim-reason="true">@_simResult.Reason</span></p>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+
+        @* 5. Filter Rules *@
+        <section aria-labelledby="mod-rules-heading" data-filter-rules-section="true">
+            <h2 id="mod-rules-heading">Filter Rules</h2>
+
+            <div data-filter-rule-form="true" style="display: grid; gap: 0.5rem; max-width: 56rem; margin-bottom: 1rem;">
+                <h3>@(_editingRuleId.HasValue ? "Edit Filter Rule" : "Add Filter Rule")</h3>
+
+                @if (!string.IsNullOrWhiteSpace(_ruleValidationError))
+                {
+                    <p role="alert" data-rule-validation-error="true">@_ruleValidationError</p>
+                }
+
+                <div>
+                    <label for="rule-name">Rule Name:</label>
+                    <input id="rule-name" data-rule-name="true" type="text" @bind="_ruleName" placeholder="Rule display name" />
+                    <label for="rule-category">Category:</label>
+                    <select id="rule-category" data-rule-category="true" @bind="_ruleCategory">
+                        @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                    <label for="rule-type">Rule Type:</label>
+                    <select id="rule-type" data-rule-type="true" @bind="_ruleType">
+                        @foreach (ModerationFilterRuleType ruleType in Enum.GetValues<ModerationFilterRuleType>())
+                        {
+                            <option value="@ruleType">@ruleType</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="rule-pattern">Pattern:</label>
+                    <input id="rule-pattern" data-rule-pattern="true" type="text" @bind="_rulePattern" placeholder="Phrase, domain, or non-backtracking regex" />
+                    <label for="rule-priority">Priority:</label>
+                    <input id="rule-priority" data-rule-priority="true" type="number" @bind="_rulePriority" />
+                    <label for="rule-enabled">
+                        <input id="rule-enabled" data-rule-enabled="true" type="checkbox" @bind="_ruleIsEnabled" />
+                        Enabled
+                    </label>
+                </div>
+                <div>
+                    <label for="rule-required-game">Required Game Pattern (optional):</label>
+                    <input id="rule-required-game" data-rule-required-game="true" type="text" @bind="_ruleRequiredGamePattern" />
+                    <label for="rule-required-title">Required Title Pattern (optional):</label>
+                    <input id="rule-required-title" data-rule-required-title="true" type="text" @bind="_ruleRequiredTitlePattern" />
+                </div>
+                <div>
+                    <label for="rule-exempt-game">Exempt Game Pattern (optional):</label>
+                    <input id="rule-exempt-game" data-rule-exempt-game="true" type="text" @bind="_ruleExemptGamePattern" />
+                    <label for="rule-exempt-title">Exempt Title Pattern (optional):</label>
+                    <input id="rule-exempt-title" data-rule-exempt-title="true" type="text" @bind="_ruleExemptTitlePattern" />
+                </div>
+                <div>
+                    <label for="rule-first-time-only">
+                        <input id="rule-first-time-only" data-rule-first-time-only="true" type="checkbox" @bind="_ruleApplyOnlyToFirstTimeChatters" />
+                        First-time chatters only
+                    </label>
+                    <label for="rule-min-account-age">Min Account Age (days, optional):</label>
+                    <input id="rule-min-account-age" data-rule-min-account-age="true" type="number" @bind="_ruleMinAccountAgeDays" />
+                    <label for="rule-suspicious-only">
+                        <input id="rule-suspicious-only" data-rule-suspicious-only="true" type="checkbox" @bind="_ruleApplyToSuspiciousUsersOnly" />
+                        Suspicious users only
+                    </label>
+                </div>
+                <div>
+                    <button type="button"
+                            data-save-filter-rule="true"
+                            @onclick="SaveFilterRuleAsync">
+                        @(_editingRuleId.HasValue ? "Update Rule" : "Add Rule")
+                    </button>
+                    @if (_editingRuleId.HasValue)
+                    {
+                        <button type="button"
+                                data-cancel-filter-rule="true"
+                                @onclick="ResetRuleEditor">
+                            Cancel Edit
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <DataTableGrid TItem="ModerationFilterRule"
+                           GridId="moderation-rules-grid"
+                           Items="@_filterRules"
+                           FilterPredicate="MatchesRuleSearch"
+                           SearchPlaceholder="Search filter rules...">
+                <EmptyContent>
+                    <p>No moderation filter rules configured for this workspace.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Name</th>
+                        <th>Category</th>
+                        <th>Type</th>
+                        <th>Pattern</th>
+                        <th>Priority</th>
+                        <th>Targeting</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="rule">
+                    <tr @key="rule.Id" data-filter-rule-row="@rule.Id">
+                        <td><strong>@rule.Name</strong></td>
+                        <td>@rule.Category</td>
+                        <td>@rule.RuleType</td>
+                        <td><code>@rule.Pattern</code></td>
+                        <td>@rule.Priority</td>
+                        <td>@FormatRuleTargeting(rule)</td>
+                        <td>@(rule.IsEnabled ? "Enabled" : "Disabled")</td>
+                        <td>
+                            <button type="button"
+                                    data-rule-toggle="@rule.Id"
+                                    @onclick="() => ToggleFilterRuleAsync(rule)">
+                                @(rule.IsEnabled ? "Disable" : "Enable")
+                            </button>
+                            <button type="button"
+                                    data-rule-edit="@rule.Id"
+                                    @onclick="() => BeginEditFilterRule(rule)">
+                                Edit
+                            </button>
+                            <button type="button"
+                                    data-rule-delete="@rule.Id"
+                                    @onclick="() => DeleteFilterRuleAsync(rule.Id)">
+                                Delete
+                            </button>
+                        </td>
+                    </tr>
+                </RowTemplate>
+            </DataTableGrid>
+        </section>
+
+        @* 6. Per-Category Punishment Policies *@
+        <section aria-labelledby="mod-policies-heading" data-category-policies-section="true">
+            <h2 id="mod-policies-heading">Per-Category Punishment Policies</h2>
+            <div style="display: grid; gap: 0.75rem; max-width: 56rem;">
+                <div>
+                    <label for="policy-category">Filter Category:</label>
+                    <select id="policy-category"
+                            data-policy-category="true"
+                            value="@_selectedPolicyCategory"
+                            @onchange="OnPolicyCategoryChanged">
+                        @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="policy-mode">Punishment Mode:</label>
+                    <select id="policy-mode"
+                            data-policy-mode="true"
+                            @bind="_policyMode">
+                        @foreach (PunishmentMode mode in Enum.GetValues<PunishmentMode>())
+                        {
+                            <option value="@mode">@mode</option>
+                        }
+                    </select>
+                    <label for="policy-decay-window">Strike Decay Window (seconds):</label>
+                    <input id="policy-decay-window"
+                           data-policy-decay="true"
+                           type="number"
+                           min="0"
+                           @bind="_policyDecayWindowSeconds" />
+                    <label for="policy-warning-mode">Warning Delivery Override:</label>
+                    <select id="policy-warning-mode"
+                            data-policy-warning-mode="true"
+                            value="@(_policyWarningDeliveryMode?.ToString() ?? string.Empty)"
+                            @onchange="OnPolicyWarningModeChanged">
+                        <option value="">Workspace Default</option>
+                        @foreach (WarningDeliveryMode mode in Enum.GetValues<WarningDeliveryMode>())
+                        {
+                            <option value="@mode">@mode</option>
+                        }
+                    </select>
+                </div>
+
+                @if (_policyMode == PunishmentMode.Static)
+                {
+                    <fieldset data-policy-static-step="true">
+                        <legend>Static Punishment Step</legend>
+                        <div>
+                            <label for="policy-static-action">Action:</label>
+                            <select id="policy-static-action" data-policy-static-action="true" @bind="_policyStaticActionType">
+                                @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
+                                {
+                                    <option value="@action">@action</option>
+                                }
+                            </select>
+                            <label for="policy-static-duration">Timeout Duration (s):</label>
+                            <input id="policy-static-duration" data-policy-static-duration="true" type="number" min="1" @bind="_policyStaticDurationSeconds" />
+                            <label for="policy-static-send-warning">
+                                <input id="policy-static-send-warning" data-policy-static-send-warning="true" type="checkbox" @bind="_policyStaticSendWarning" />
+                                Send Warning
+                            </label>
+                        </div>
+                        <div>
+                            <label for="policy-static-template">Warning Template (optional):</label>
+                            <input id="policy-static-template" data-policy-static-template="true" type="text" @bind="_policyStaticWarningTemplate" />
+                        </div>
+                    </fieldset>
+                }
+                else
+                {
+                    <fieldset data-policy-escalation-steps="true">
+                        <legend>Escalation Steps (Strike Ladder)</legend>
+                        @if (_policyEscalationSteps.Count == 0)
+                        {
+                            <p>No escalation steps configured yet. Add a strike step below.</p>
+                        }
+                        else
+                        {
+                            @for (int index = 0; index < _policyEscalationSteps.Count; index++)
+                            {
+                                int stepIndex = index;
+                                EditablePolicyStep step = _policyEscalationSteps[stepIndex];
+                                <div @key="stepIndex" data-escalation-step="@stepIndex" style="border: 1px solid #ddd; padding: 0.5rem; margin-bottom: 0.5rem;">
+                                    <strong>Strike @(stepIndex + 1):</strong>
+                                    <label>
+                                        Action:
+                                        <select @bind="step.ActionType">
+                                            @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
+                                            {
+                                                <option value="@action">@action</option>
+                                            }
+                                        </select>
+                                    </label>
+                                    <label>
+                                        Duration (s):
+                                        <input type="number" min="1" @bind="step.DurationSeconds" />
+                                    </label>
+                                    <label>
+                                        <input type="checkbox" @bind="step.SendWarning" />
+                                        Send Warning
+                                    </label>
+                                    <label>
+                                        Warning Template:
+                                        <input type="text" @bind="step.WarningTemplate" />
+                                    </label>
+                                    <button type="button"
+                                            data-remove-escalation-step="@stepIndex"
+                                            @onclick="() => RemoveEscalationStep(stepIndex)">
+                                        Remove
+                                    </button>
+                                </div>
+                            }
+                        }
+                        <button type="button"
+                                data-add-escalation-step="true"
+                                @onclick="AddEscalationStep">
+                            Add Escalation Step
+                        </button>
+                    </fieldset>
+                }
+
+                <div>
+                    <button type="button"
+                            data-save-category-policy="true"
+                            @onclick="SaveCategoryPolicyAsync">
+                        Save Category Policy
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        @* 7. Active Permits & User Strikes *@
+        <section aria-labelledby="mod-permits-strikes-heading" data-permits-strikes-section="true">
+            <h2 id="mod-permits-strikes-heading">Active Permits &amp; User Strikes</h2>
+
+            <h3>Active Permits</h3>
+            <div data-grant-permit-form="true" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin-bottom: 0.75rem;">
+                <div>
+                    <label for="permit-platform">Platform:</label>
+                    <input id="permit-platform" data-permit-platform="true" type="text" @bind="_permitPlatformId" />
+                </div>
+                <div>
+                    <label for="permit-user-id">Platform User ID:</label>
+                    <input id="permit-user-id" data-permit-user-id="true" type="text" @bind="_permitPlatformUserId" placeholder="User ID" />
+                </div>
+                <div>
+                    <label for="permit-username">Username (optional):</label>
+                    <input id="permit-username" data-permit-username="true" type="text" @bind="_permitUsername" placeholder="Username" />
+                </div>
+                <div>
+                    <label for="permit-category">Category:</label>
+                    <select id="permit-category" data-permit-category="true" @bind="_permitCategory">
+                        @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="permit-duration">Duration (s):</label>
+                    <input id="permit-duration" data-permit-duration="true" type="number" min="1" @bind="_permitDurationSeconds" />
+                </div>
+                <div>
+                    <label for="permit-uses">Uses:</label>
+                    <input id="permit-uses" data-permit-uses="true" type="number" min="1" @bind="_permitUses" />
+                </div>
+                <div>
+                    <button type="button" data-grant-permit="true" @onclick="GrantPermitAsync">Grant Permit</button>
+                </div>
+            </div>
+
+            @if (_activePermits.Count == 0)
+            {
+                <p>No active temporary permits.</p>
+            }
+            else
+            {
+                <table class="sa-datatable-table" data-active-permits-table="true">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>Platform</th>
+                            <th>Category</th>
+                            <th>Remaining Uses</th>
+                            <th>Expires (UTC)</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (ModerationPermit permit in _activePermits)
+                        {
+                            <tr @key="permit.Id" data-permit-row="@permit.Id">
+                                <td>@(string.IsNullOrWhiteSpace(permit.Username) ? permit.PlatformUserId : $"{permit.Username} ({permit.PlatformUserId})")</td>
+                                <td>@permit.PlatformId</td>
+                                <td>@permit.FilterCategory</td>
+                                <td>@permit.RemainingUses</td>
+                                <td>@permit.ExpiresAtUtc.UtcDateTime.ToString("u", CultureInfo.InvariantCulture)</td>
+                                <td>
+                                    <button type="button"
+                                            data-revoke-permit="@permit.Id"
+                                            @onclick="() => RevokePermitAsync(permit.Id)">
+                                        Revoke
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            <h3 style="margin-top: 1rem;">User Strikes</h3>
+            <DataTableGrid TItem="UserModerationRecord"
+                           GridId="moderation-strikes-grid"
+                           Items="@_strikeRecords"
+                           FilterPredicate="MatchesStrikeSearch"
+                           SearchPlaceholder="Search user strikes...">
+                <EmptyContent>
+                    <p>No user moderation strike records found.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>User</th>
+                        <th>Platform</th>
+                        <th>Category</th>
+                        <th>Strikes</th>
+                        <th>Last Action</th>
+                        <th>Last Offense (UTC)</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="record">
+                    <tr @key="record.Id" data-strike-row="@record.Id">
+                        <td>@(string.IsNullOrWhiteSpace(record.Username) ? record.PlatformUserId : $"{record.Username} ({record.PlatformUserId})")</td>
+                        <td>@record.PlatformId</td>
+                        <td>@record.FilterCategory</td>
+                        <td data-strike-count="@record.Id">@record.StrikeCount</td>
+                        <td>@record.LastActionType</td>
+                        <td>@(record.LastOffenseAtUtc?.UtcDateTime.ToString("u", CultureInfo.InvariantCulture) ?? "—")</td>
+                        <td>
+                            <button type="button"
+                                    data-clear-strikes="@record.Id"
+                                    data-clear-strikes-user="@record.PlatformUserId"
+                                    @onclick="() => ClearUserStrikesAsync(record)">
+                                Clear Strikes
+                            </button>
+                        </td>
+                    </tr>
+                </RowTemplate>
+            </DataTableGrid>
+        </section>
+
+        @* 8. Blocklist Subscriptions *@
+        <section aria-labelledby="mod-blocklist-heading" data-blocklist-subscriptions-section="true">
+            <h2 id="mod-blocklist-heading">Blocklist Subscriptions</h2>
+            <div data-add-subscription-form="true" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin-bottom: 0.75rem;">
+                <div>
+                    <label for="sub-name">Name:</label>
+                    <input id="sub-name" data-sub-name="true" type="text" @bind="_newSubscriptionName" placeholder="Community Blocklist" />
+                </div>
+                <div>
+                    <label for="sub-url">Source URL (HTTPS):</label>
+                    <input id="sub-url" data-sub-url="true" type="url" @bind="_newSubscriptionUrl" placeholder="https://example.org/blocklist.txt" />
+                </div>
+                <div>
+                    <label for="sub-interval">Refresh Interval (min):</label>
+                    <input id="sub-interval" data-sub-interval="true" type="number" min="5" @bind="_newSubscriptionIntervalMinutes" />
+                </div>
+                <div>
+                    <label for="sub-enabled">
+                        <input id="sub-enabled" data-sub-enabled="true" type="checkbox" @bind="_newSubscriptionEnabled" />
+                        Enabled
+                    </label>
+                </div>
+                <div>
+                    <button type="button" data-add-subscription="true" @onclick="AddBlocklistSubscriptionAsync">Add Subscription</button>
+                </div>
+            </div>
+
+            @if (_subscriptions.Count == 0)
+            {
+                <p>No blocklist subscriptions configured.</p>
+            }
+            else
+            {
+                <table class="sa-datatable-table" data-blocklist-subscriptions-table="true">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Source URL</th>
+                            <th>Entries</th>
+                            <th>ETag</th>
+                            <th>Last Fetched (UTC)</th>
+                            <th>Last Status</th>
+                            <th>Last Error</th>
+                            <th>Enabled</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (BlocklistSubscription sub in _subscriptions)
+                        {
+                            bool isWorkspaceOwned = sub.WorkspaceId == _workspaceId;
+                            <tr @key="sub.Id" data-subscription-row="@sub.Id">
+                                <td>
+                                    <strong>@sub.Name</strong>
+                                    @if (!isWorkspaceOwned)
+                                    {
+                                        <span> (Instance-wide)</span>
+                                    }
+                                </td>
+                                <td><code>@sub.SourceUrl</code></td>
+                                <td>@sub.EntryCount</td>
+                                <td>@(string.IsNullOrWhiteSpace(sub.ETag) ? "—" : sub.ETag)</td>
+                                <td>@(sub.LastFetchedAtUtc?.UtcDateTime.ToString("u", CultureInfo.InvariantCulture) ?? "Never")</td>
+                                <td>@(sub.LastStatusCode?.ToString(CultureInfo.InvariantCulture) ?? "—")</td>
+                                <td>@(string.IsNullOrWhiteSpace(sub.LastError) ? "—" : sub.LastError)</td>
+                                <td>@(sub.IsEnabled ? "Enabled" : "Disabled")</td>
+                                <td>
+                                    <button type="button"
+                                            data-sync-subscription="@sub.Id"
+                                            @onclick="() => SyncSubscriptionNowAsync(sub.Id)">
+                                        Sync Now
+                                    </button>
+                                    @if (isWorkspaceOwned)
+                                    {
+                                        <button type="button"
+                                                data-toggle-subscription="@sub.Id"
+                                                @onclick="() => ToggleSubscriptionAsync(sub)">
+                                            @(sub.IsEnabled ? "Disable" : "Enable")
+                                        </button>
+                                        <button type="button"
+                                                data-delete-subscription="@sub.Id"
+                                                @onclick="() => DeleteSubscriptionAsync(sub.Id)">
+                                            Delete
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Character delimiters supported when editing allowed domains in the UI textarea.
+    /// </summary>
+    private static readonly char[] _domainSeparators = [',', '\r', '\n', ';'];
+
+    /// <summary>
+    /// Cascading authentication state task used to evaluate <see cref="BuiltInPermissionKeys.UiModerationManage"/>.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>
+    /// Display name rendered in the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether this component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Indicates whether the current operator holds <see cref="BuiltInPermissionKeys.UiModerationManage"/> for the active workspace.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Active workspace identifier from <see cref="IWorkspaceSessionContext"/>.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace descriptor.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Operator identifier recorded when forgiving strikes or granting permits.
+    /// </summary>
+    private string? _currentOperatorId;
+
+    /// <summary>
+    /// Status feedback banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error feedback banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Event bus subscription handle for live <see cref="ModerationEvent"/> updates.
+    /// </summary>
+    private IDisposable? _eventSubscription;
+
+    /// <summary>
+    /// Current persisted moderation settings for the active workspace.
+    /// </summary>
+    private WorkspaceModerationSettings _settings = new();
+
+    /// <summary>
+    /// Current emergency lockdown status for the active workspace.
+    /// </summary>
+    private LockdownStatus _lockdownStatus = new(false, LockdownPolicy.DeleteAllNonExempt, 60, null, null, null);
+
+    /// <summary>
+    /// Current raid/follow burst-shield status for the active workspace.
+    /// </summary>
+    private BurstShieldStatus _burstShieldStatus = new(false, null, null, 0, 0);
+
+    /// <summary>
+    /// Workspace moderation filter rules.
+    /// </summary>
+    private IReadOnlyList<ModerationFilterRule> _filterRules = [];
+
+    /// <summary>
+    /// Active temporary user permits in the workspace.
+    /// </summary>
+    private IReadOnlyList<ModerationPermit> _activePermits = [];
+
+    /// <summary>
+    /// User moderation strike records in the workspace.
+    /// </summary>
+    private IReadOnlyList<UserModerationRecord> _strikeRecords = [];
+
+    /// <summary>
+    /// Workspace and instance-wide blocklist subscriptions visible to the workspace.
+    /// </summary>
+    private IReadOnlyList<BlocklistSubscription> _subscriptions = [];
+
+    /// <summary>
+    /// Editable map of per-category punishment policies.
+    /// </summary>
+    private Dictionary<ModerationFilterCategory, ModerationPunishmentPolicy> _categoryPolicies = [];
+
+    // --- Settings & Safeguards form fields ---
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.IsEnabled"/>.
+    /// </summary>
+    private bool _isEnabled = true;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.ClearStrikesOnManualUnbanOrUntimeout"/>.
+    /// </summary>
+    private bool _clearStrikesOnManualUnbanOrUntimeout = true;
+
+    /// <summary>
+    /// Editable selection for <see cref="WorkspaceModerationSettings.DefaultWarningDeliveryMode"/>.
+    /// </summary>
+    private WarningDeliveryMode _defaultWarningDeliveryMode = WarningDeliveryMode.PlatformNativeWarningWithChatFallback;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.LinkFilterEnabled"/>.
+    /// </summary>
+    private bool _linkFilterEnabled = true;
+
+    /// <summary>
+    /// Editable selection for <see cref="WorkspaceModerationSettings.LinkFilterMode"/>.
+    /// </summary>
+    private LinkFilterMode _linkFilterMode = LinkFilterMode.Strict;
+
+    /// <summary>
+    /// Editable comma/newline-separated allowed domain patterns.
+    /// </summary>
+    private string _allowedDomainsText = string.Empty;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.CapsFilterEnabled"/>.
+    /// </summary>
+    private bool _capsFilterEnabled;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.CapsMinLength"/>.
+    /// </summary>
+    private int _capsMinLength = 10;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.CapsMaxPercentage"/>.
+    /// </summary>
+    private int _capsMaxPercentage = 70;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.SymbolsFilterEnabled"/>.
+    /// </summary>
+    private bool _symbolsFilterEnabled;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.SymbolsMinLength"/>.
+    /// </summary>
+    private int _symbolsMinLength = 10;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.SymbolsMaxPercentage"/>.
+    /// </summary>
+    private int _symbolsMaxPercentage = 60;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.ScreenAlertPayloadsForCapsAndSymbols"/>.
+    /// </summary>
+    private bool _screenAlertPayloadsForCapsAndSymbols;
+
+    // --- Burst Shield config form fields ---
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.BurstShieldEnabled"/>.
+    /// </summary>
+    private bool _burstShieldEnabled = true;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.BurstShieldFollowThreshold"/>.
+    /// </summary>
+    private int _burstShieldFollowThreshold = 15;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.BurstShieldFollowWindowSeconds"/>.
+    /// </summary>
+    private int _burstShieldFollowWindowSeconds = 10;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.BurstShieldNewAccountChatThreshold"/>.
+    /// </summary>
+    private int _burstShieldNewAccountChatThreshold = 10;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.BurstShieldNewAccountChatWindowSeconds"/>.
+    /// </summary>
+    private int _burstShieldNewAccountChatWindowSeconds = 10;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.BurstShieldNewAccountMaxAgeDays"/>.
+    /// </summary>
+    private int _burstShieldNewAccountMaxAgeDays = 7;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.BurstShieldQuietRecoverySeconds"/>.
+    /// </summary>
+    private int _burstShieldQuietRecoverySeconds = 60;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.BurstShieldActivateShieldMode"/>.
+    /// </summary>
+    private bool _burstShieldActivateShieldMode = true;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.BurstShieldActivateLockdown"/>.
+    /// </summary>
+    private bool _burstShieldActivateLockdown = true;
+
+    /// <summary>
+    /// Editable flag for <see cref="WorkspaceModerationSettings.BurstShieldAutoPunishAccounts"/>.
+    /// </summary>
+    private bool _burstShieldAutoPunishAccounts;
+
+    /// <summary>
+    /// Editable selection for <see cref="WorkspaceModerationSettings.BurstShieldAutoPunishAction"/>.
+    /// </summary>
+    private ModerationActionType _burstShieldAutoPunishAction = ModerationActionType.Timeout;
+
+    /// <summary>
+    /// Editable value for <see cref="WorkspaceModerationSettings.BurstShieldAutoPunishTimeoutSeconds"/>.
+    /// </summary>
+    private int _burstShieldAutoPunishTimeoutSeconds = 600;
+
+    // --- Lockdown controls ---
+
+    /// <summary>
+    /// Selected lockdown policy.
+    /// </summary>
+    private LockdownPolicy _lockdownPolicy = LockdownPolicy.DeleteAllNonExempt;
+
+    /// <summary>
+    /// Optional lockdown auto-expiration duration in seconds.
+    /// </summary>
+    private int? _lockdownDurationSeconds;
+
+    /// <summary>
+    /// Timeout seconds applied for <see cref="LockdownPolicy.TimeoutAllNonExempt"/>.
+    /// </summary>
+    private int _lockdownTimeoutSeconds = 60;
+
+    /// <summary>
+    /// Optional lockdown reason text.
+    /// </summary>
+    private string _lockdownReason = string.Empty;
+
+    // --- Live Simulation controls ---
+
+    /// <summary>
+    /// Sample message text input for dry-run simulation.
+    /// </summary>
+    private string _simSampleText = string.Empty;
+
+    /// <summary>
+    /// Optional simulated current game or category.
+    /// </summary>
+    private string _simCurrentGame = string.Empty;
+
+    /// <summary>
+    /// Optional simulated stream title.
+    /// </summary>
+    private string _simCurrentTitle = string.Empty;
+
+    /// <summary>
+    /// Whether the dry-run simulation treats the sender as a first-time chatter.
+    /// </summary>
+    private bool _simIsFirstMessage;
+
+    /// <summary>
+    /// Optional simulated account age in days.
+    /// </summary>
+    private int? _simAccountAgeDays;
+
+    /// <summary>
+    /// Whether the dry-run simulation treats the sender as a platform-flagged suspicious user.
+    /// </summary>
+    private bool _simIsSuspiciousUser;
+
+    /// <summary>
+    /// Most recent dry-run simulation result.
+    /// </summary>
+    private ModerationSimulationResult? _simResult;
+
+    // --- Filter rule editor controls ---
+
+    /// <summary>
+    /// Identifier of the rule currently being edited, or <see langword="null"/> when creating a new rule.
+    /// </summary>
+    private Guid? _editingRuleId;
+
+    /// <summary>
+    /// Original creation timestamp of the rule being edited.
+    /// </summary>
+    private DateTimeOffset? _editingRuleCreatedAtUtc;
+
+    /// <summary>
+    /// Rule name input.
+    /// </summary>
+    private string _ruleName = string.Empty;
+
+    /// <summary>
+    /// Rule category selection.
+    /// </summary>
+    private ModerationFilterCategory _ruleCategory = ModerationFilterCategory.BannedPhrases;
+
+    /// <summary>
+    /// Rule pattern matching type selection.
+    /// </summary>
+    private ModerationFilterRuleType _ruleType = ModerationFilterRuleType.Phrase;
+
+    /// <summary>
+    /// Rule pattern input.
+    /// </summary>
+    private string _rulePattern = string.Empty;
+
+    /// <summary>
+    /// Rule priority input.
+    /// </summary>
+    private int _rulePriority;
+
+    /// <summary>
+    /// Whether the edited rule is enabled.
+    /// </summary>
+    private bool _ruleIsEnabled = true;
+
+    /// <summary>
+    /// Optional required game regex pattern input.
+    /// </summary>
+    private string _ruleRequiredGamePattern = string.Empty;
+
+    /// <summary>
+    /// Optional required title regex pattern input.
+    /// </summary>
+    private string _ruleRequiredTitlePattern = string.Empty;
+
+    /// <summary>
+    /// Optional exempt game regex pattern input.
+    /// </summary>
+    private string _ruleExemptGamePattern = string.Empty;
+
+    /// <summary>
+    /// Optional exempt title regex pattern input.
+    /// </summary>
+    private string _ruleExemptTitlePattern = string.Empty;
+
+    /// <summary>
+    /// Whether the rule applies only to first-time chatters.
+    /// </summary>
+    private bool _ruleApplyOnlyToFirstTimeChatters;
+
+    /// <summary>
+    /// Optional minimum account age in days required to bypass the rule.
+    /// </summary>
+    private int? _ruleMinAccountAgeDays;
+
+    /// <summary>
+    /// Whether the rule applies only to suspicious users.
+    /// </summary>
+    private bool _ruleApplyToSuspiciousUsersOnly;
+
+    /// <summary>
+    /// Inline validation error displayed when <see cref="IModerationService.ValidateFilterRule"/> rejects a rule.
+    /// </summary>
+    private string? _ruleValidationError;
+
+    // --- Category policy editor controls ---
+
+    /// <summary>
+    /// Currently selected filter category in the punishment policy editor.
+    /// </summary>
+    private ModerationFilterCategory _selectedPolicyCategory = ModerationFilterCategory.Links;
+
+    /// <summary>
+    /// Editable punishment mode for <see cref="_selectedPolicyCategory"/>.
+    /// </summary>
+    private PunishmentMode _policyMode = PunishmentMode.Static;
+
+    /// <summary>
+    /// Editable strike decay window in seconds for <see cref="_selectedPolicyCategory"/>.
+    /// </summary>
+    private int _policyDecayWindowSeconds = 86400;
+
+    /// <summary>
+    /// Optional policy-level warning delivery mode override.
+    /// </summary>
+    private WarningDeliveryMode? _policyWarningDeliveryMode;
+
+    /// <summary>
+    /// Editable action type for the static step.
+    /// </summary>
+    private ModerationActionType _policyStaticActionType = ModerationActionType.DeleteAndWarn;
+
+    /// <summary>
+    /// Editable timeout duration in seconds for the static step.
+    /// </summary>
+    private int? _policyStaticDurationSeconds;
+
+    /// <summary>
+    /// Editable warning toggle for the static step.
+    /// </summary>
+    private bool _policyStaticSendWarning = true;
+
+    /// <summary>
+    /// Editable warning template for the static step.
+    /// </summary>
+    private string _policyStaticWarningTemplate = string.Empty;
+
+    /// <summary>
+    /// Editable list of escalation steps for <see cref="_selectedPolicyCategory"/>.
+    /// </summary>
+    private List<EditablePolicyStep> _policyEscalationSteps = [];
+
+    // --- Permit grant controls ---
+
+    /// <summary>
+    /// Platform identifier for granting a temporary permit.
+    /// </summary>
+    private string _permitPlatformId = "twitch";
+
+    /// <summary>
+    /// Platform user identifier for granting a temporary permit.
+    /// </summary>
+    private string _permitPlatformUserId = string.Empty;
+
+    /// <summary>
+    /// Optional username for granting a temporary permit.
+    /// </summary>
+    private string _permitUsername = string.Empty;
+
+    /// <summary>
+    /// Filter category bypassed by the temporary permit.
+    /// </summary>
+    private ModerationFilterCategory _permitCategory = ModerationFilterCategory.Links;
+
+    /// <summary>
+    /// Permit validity duration in seconds.
+    /// </summary>
+    private int _permitDurationSeconds = 60;
+
+    /// <summary>
+    /// Number of permitted bypasses.
+    /// </summary>
+    private int _permitUses = 1;
+
+    // --- Blocklist subscription controls ---
+
+    /// <summary>
+    /// New blocklist subscription name input.
+    /// </summary>
+    private string _newSubscriptionName = string.Empty;
+
+    /// <summary>
+    /// New blocklist subscription HTTPS URL input.
+    /// </summary>
+    private string _newSubscriptionUrl = string.Empty;
+
+    /// <summary>
+    /// New blocklist subscription refresh interval in minutes.
+    /// </summary>
+    private int _newSubscriptionIntervalMinutes = 60;
+
+    /// <summary>
+    /// Whether a newly created blocklist subscription is initially enabled.
+    /// </summary>
+    private bool _newSubscriptionEnabled = true;
+
+    /// <summary>
+    /// Resolves the <see cref="TimeProvider"/> from DI or falls back to <see cref="TimeProvider.System"/>.
+    /// </summary>
+    private TimeProvider CurrentTimeProvider => ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings instanceSettings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(instanceSettings);
+        }
+
+        _eventSubscription = EventBus.Subscribe<ModerationEvent>(OnModerationEventAsync);
+        WorkspaceSession.WorkspaceChanged += OnActiveWorkspaceChanged;
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadActiveWorkspaceAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        WorkspaceSession.WorkspaceChanged -= OnActiveWorkspaceChanged;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+    }
+
+    /// <summary>
+    /// Handles active workspace selection changes in the current Blazor circuit.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnActiveWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _statusMessage = null;
+            _errorMessage = null;
+            _simResult = null;
+            ResetRuleEditor();
+            await LoadActiveWorkspaceAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Handles live <see cref="ModerationEvent"/> notifications for the active workspace.
+    /// </summary>
+    /// <param name="evt">The moderation event.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous refresh.</returns>
+    private async ValueTask OnModerationEventAsync(ModerationEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId || !_hasManagePermission)
+                {
+                    return;
+                }
+
+                await RefreshLiveStateAsync(evt.WorkspaceId);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently while dispatching UI update.
+        }
+    }
+
+    /// <summary>
+    /// Loads permissions and moderation data for the currently active workspace.
+    /// </summary>
+    private async Task LoadActiveWorkspaceAsync()
+    {
+        AccessibleWorkspace? activeWorkspace = WorkspaceSession.ActiveWorkspace;
+        Guid? workspaceId = WorkspaceSession.ActiveWorkspaceId;
+
+        if (workspaceId is null || workspaceId == Guid.Empty)
+        {
+            _activeWorkspace = null;
+            _workspaceId = null;
+            _hasManagePermission = false;
+            return;
+        }
+
+        (bool hasPermission, string? operatorId) = await CheckModerationPermissionAsync(workspaceId.Value, activeWorkspace);
+        if (!hasPermission)
+        {
+            _activeWorkspace = activeWorkspace;
+            _workspaceId = workspaceId;
+            _currentOperatorId = operatorId;
+            _hasManagePermission = false;
+            return;
+        }
+
+        WorkspaceModerationSettings settings = await ModerationStore.GetOrCreateSettingsAsync(workspaceId.Value);
+        LockdownStatus lockdownStatus = await LockdownService.GetStatusAsync(workspaceId.Value);
+        BurstShieldStatus burstShieldStatus = RaidBurstShieldService.GetStatus(workspaceId.Value);
+        IReadOnlyList<ModerationFilterRule> rules = await ModerationStore.GetFilterRulesAsync(workspaceId.Value);
+        IReadOnlyList<ModerationPermit> permits = await PermitService.GetActivePermitsAsync(workspaceId.Value);
+        IReadOnlyList<UserModerationRecord> strikes = await ModerationStore.GetUserRecordsAsync(workspaceId.Value);
+        IReadOnlyList<BlocklistSubscription> subscriptions = await ModerationStore.GetBlocklistSubscriptionsAsync(workspaceId.Value, includeInstanceWide: true);
+
+        _activeWorkspace = activeWorkspace;
+        _workspaceId = workspaceId;
+        _currentOperatorId = operatorId;
+        _hasManagePermission = true;
+        _settings = settings;
+        _lockdownStatus = lockdownStatus;
+        _burstShieldStatus = burstShieldStatus;
+        _filterRules = rules;
+        _activePermits = permits;
+        _strikeRecords = strikes;
+        _subscriptions = subscriptions;
+        _permitPlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+
+        PopulateSettingsForm(settings, lockdownStatus);
+        _categoryPolicies = ModerationPunishmentPolicy.DeserializeCategoryPolicies(settings.CategoryPoliciesJson);
+        LoadPolicyEditorForCategory(_selectedPolicyCategory);
+    }
+
+    /// <summary>
+    /// Refreshes live lockdown, burst-shield, permit, and strike state when a <see cref="ModerationEvent"/> arrives.
+    /// </summary>
+    /// <param name="workspaceId">The active workspace identifier.</param>
+    private async Task RefreshLiveStateAsync(Guid workspaceId)
+    {
+        LockdownStatus lockdownStatus = await LockdownService.GetStatusAsync(workspaceId);
+        BurstShieldStatus burstShieldStatus = RaidBurstShieldService.GetStatus(workspaceId);
+        IReadOnlyList<ModerationPermit> permits = await PermitService.GetActivePermitsAsync(workspaceId);
+        IReadOnlyList<UserModerationRecord> strikes = await ModerationStore.GetUserRecordsAsync(workspaceId);
+
+        _lockdownStatus = lockdownStatus;
+        _burstShieldStatus = burstShieldStatus;
+        _activePermits = permits;
+        _strikeRecords = strikes;
+    }
+
+    /// <summary>
+    /// Evaluates whether the signed-in operator is permitted to manage moderation in <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="activeWorkspace">The active accessible workspace metadata, if available.</param>
+    /// <returns>A tuple of authorization outcome and operator identifier.</returns>
+    private async Task<(bool IsAllowed, string? OperatorId)> CheckModerationPermissionAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        ClaimsPrincipal principal = AuthenticationStateTask is not null
+            ? (await AuthenticationStateTask).User
+            : new ClaimsPrincipal(new ClaimsIdentity());
+
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return (false, null);
+        }
+
+        bool isRoot = AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        bool isGlobalAdmin = AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+        Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
+        IReadOnlyList<string> oidcGroups = AuthClaims.GetOidcGroups(principal);
+        string username = principal.Identity?.Name ?? "panel-user";
+        string operatorId = panelUserId?.ToString("D") ?? username;
+
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IReadOnlyList<UserLoginIdentity> identities = panelUserStore is not null && panelUserId.HasValue
+            ? await panelUserStore.GetLoginIdentitiesAsync(panelUserId.Value)
+            : [];
+
+        List<PlatformUserIdentity> actors = new(Math.Max(1, identities.Count));
+        foreach (UserLoginIdentity identity in identities)
+        {
+            actors.Add(new PlatformUserIdentity(
+                identity.ProviderId,
+                identity.ProviderUserId,
+                identity.ProviderUsername,
+                PlatformUserDesignations.None,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        if (actors.Count == 0)
+        {
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string userId = panelUserId?.ToString("N")
+                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? username;
+            PlatformUserDesignations designations = activeWorkspace?.IsOwner == true
+                ? PlatformUserDesignations.Broadcaster
+                : PlatformUserDesignations.None;
+
+            actors.Add(new PlatformUserIdentity(
+                platformId,
+                userId,
+                username,
+                designations,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        bool anyAllow = false;
+        foreach (PlatformUserIdentity actor in actors)
+        {
+            PermissionEvaluationResult evalResult = await PermissionService
+                .EvaluateAsync(workspaceId, actor, BuiltInPermissionKeys.UiModerationManage);
+
+            if (evalResult.EffectiveState == PermissionState.Deny)
+            {
+                return (false, operatorId);
+            }
+
+            if (evalResult.IsAllowed)
+            {
+                anyAllow = true;
+            }
+        }
+
+        return (anyAllow, operatorId);
+    }
+
+    /// <summary>
+    /// Populates settings and burst-shield form fields from the persisted <see cref="WorkspaceModerationSettings"/>.
+    /// </summary>
+    /// <param name="settings">The loaded workspace moderation settings.</param>
+    /// <param name="lockdownStatus">The current lockdown status.</param>
+    private void PopulateSettingsForm(WorkspaceModerationSettings settings, LockdownStatus lockdownStatus)
+    {
+        _isEnabled = settings.IsEnabled;
+        _clearStrikesOnManualUnbanOrUntimeout = settings.ClearStrikesOnManualUnbanOrUntimeout;
+        _defaultWarningDeliveryMode = settings.DefaultWarningDeliveryMode;
+        _linkFilterEnabled = settings.LinkFilterEnabled;
+        _linkFilterMode = settings.LinkFilterMode;
+        _allowedDomainsText = string.Join(Environment.NewLine, DeserializeAllowedDomains(settings.AllowedDomainsJson));
+        _capsFilterEnabled = settings.CapsFilterEnabled;
+        _capsMinLength = settings.CapsMinLength;
+        _capsMaxPercentage = settings.CapsMaxPercentage;
+        _symbolsFilterEnabled = settings.SymbolsFilterEnabled;
+        _symbolsMinLength = settings.SymbolsMinLength;
+        _symbolsMaxPercentage = settings.SymbolsMaxPercentage;
+        _screenAlertPayloadsForCapsAndSymbols = settings.ScreenAlertPayloadsForCapsAndSymbols;
+
+        _burstShieldEnabled = settings.BurstShieldEnabled;
+        _burstShieldFollowThreshold = settings.BurstShieldFollowThreshold;
+        _burstShieldFollowWindowSeconds = settings.BurstShieldFollowWindowSeconds;
+        _burstShieldNewAccountChatThreshold = settings.BurstShieldNewAccountChatThreshold;
+        _burstShieldNewAccountChatWindowSeconds = settings.BurstShieldNewAccountChatWindowSeconds;
+        _burstShieldNewAccountMaxAgeDays = settings.BurstShieldNewAccountMaxAgeDays;
+        _burstShieldQuietRecoverySeconds = settings.BurstShieldQuietRecoverySeconds;
+        _burstShieldActivateShieldMode = settings.BurstShieldActivateShieldMode;
+        _burstShieldActivateLockdown = settings.BurstShieldActivateLockdown;
+        _burstShieldAutoPunishAccounts = settings.BurstShieldAutoPunishAccounts;
+        _burstShieldAutoPunishAction = settings.BurstShieldAutoPunishAction;
+        _burstShieldAutoPunishTimeoutSeconds = settings.BurstShieldAutoPunishTimeoutSeconds;
+
+        _lockdownPolicy = lockdownStatus.Policy;
+        _lockdownTimeoutSeconds = lockdownStatus.TimeoutSeconds > 0 ? lockdownStatus.TimeoutSeconds : settings.LockdownTimeoutSeconds;
+        _lockdownReason = lockdownStatus.Reason ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Persists workspace moderation settings and invalidates the workspace moderation cache.
+    /// </summary>
+    private async Task SaveSettingsAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        WorkspaceModerationSettings current = await ModerationStore.GetOrCreateSettingsAsync(workspaceId);
+        List<string> allowedDomains = ParseAllowedDomains(_allowedDomainsText);
+
+        WorkspaceModerationSettings updated = new()
+        {
+            WorkspaceId = workspaceId,
+            IsEnabled = _isEnabled,
+            ClearStrikesOnManualUnbanOrUntimeout = _clearStrikesOnManualUnbanOrUntimeout,
+            DefaultWarningDeliveryMode = _defaultWarningDeliveryMode,
+            LinkFilterEnabled = _linkFilterEnabled,
+            LinkFilterMode = _linkFilterMode,
+            AllowedDomainsJson = JsonSerializer.Serialize(allowedDomains),
+            CapsFilterEnabled = _capsFilterEnabled,
+            CapsMinLength = Math.Max(1, _capsMinLength),
+            CapsMaxPercentage = Math.Clamp(_capsMaxPercentage, 1, 100),
+            SymbolsFilterEnabled = _symbolsFilterEnabled,
+            SymbolsMinLength = Math.Max(1, _symbolsMinLength),
+            SymbolsMaxPercentage = Math.Clamp(_symbolsMaxPercentage, 1, 100),
+            ScreenAlertPayloadsForCapsAndSymbols = _screenAlertPayloadsForCapsAndSymbols,
+            LockdownActive = current.LockdownActive,
+            LockdownPolicy = current.LockdownPolicy,
+            LockdownTimeoutSeconds = current.LockdownTimeoutSeconds,
+            LockdownActivatedAtUtc = current.LockdownActivatedAtUtc,
+            LockdownExpiresAtUtc = current.LockdownExpiresAtUtc,
+            LockdownReason = current.LockdownReason,
+            LockdownActivateShieldMode = current.LockdownActivateShieldMode,
+            BurstShieldEnabled = _burstShieldEnabled,
+            BurstShieldFollowThreshold = Math.Max(1, _burstShieldFollowThreshold),
+            BurstShieldFollowWindowSeconds = Math.Max(1, _burstShieldFollowWindowSeconds),
+            BurstShieldNewAccountChatThreshold = Math.Max(1, _burstShieldNewAccountChatThreshold),
+            BurstShieldNewAccountChatWindowSeconds = Math.Max(1, _burstShieldNewAccountChatWindowSeconds),
+            BurstShieldNewAccountMaxAgeDays = Math.Max(0, _burstShieldNewAccountMaxAgeDays),
+            BurstShieldQuietRecoverySeconds = Math.Max(5, _burstShieldQuietRecoverySeconds),
+            BurstShieldActivateShieldMode = _burstShieldActivateShieldMode,
+            BurstShieldActivateLockdown = _burstShieldActivateLockdown,
+            BurstShieldAutoPunishAccounts = _burstShieldAutoPunishAccounts,
+            BurstShieldAutoPunishAction = _burstShieldAutoPunishAction,
+            BurstShieldAutoPunishTimeoutSeconds = Math.Max(1, _burstShieldAutoPunishTimeoutSeconds),
+            CategoryPoliciesJson = ModerationPunishmentPolicy.SerializeCategoryPolicies(_categoryPolicies),
+            UpdatedAtUtc = CurrentTimeProvider.GetUtcNow(),
+        };
+
+        WorkspaceModerationSettings saved = await ModerationStore.UpsertSettingsAsync(updated);
+        ModerationService.InvalidateWorkspaceCache(workspaceId);
+        _settings = saved;
+        _statusMessage = "Moderation settings saved.";
+    }
+
+    /// <summary>
+    /// Enables emergency chat lockdown using the configured policy, optional duration, timeout seconds, and reason.
+    /// </summary>
+    private async Task EnableLockdownAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        TimeSpan? duration = _lockdownDurationSeconds is > 0
+            ? TimeSpan.FromSeconds(_lockdownDurationSeconds.Value)
+            : null;
+        string? reason = string.IsNullOrWhiteSpace(_lockdownReason) ? null : _lockdownReason.Trim();
+        int? timeoutSeconds = _lockdownTimeoutSeconds > 0 ? _lockdownTimeoutSeconds : null;
+
+        LockdownStatus status = await LockdownService.EnableLockdownAsync(
+            workspaceId,
+            _lockdownPolicy,
+            duration,
+            reason,
+            timeoutSeconds);
+
+        _lockdownStatus = status;
+        _statusMessage = $"Emergency lockdown enabled ({status.Policy}).";
+    }
+
+    /// <summary>
+    /// Disables emergency chat lockdown for the active workspace.
+    /// </summary>
+    private async Task DisableLockdownAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        LockdownStatus status = await LockdownService.DisableLockdownAsync(workspaceId);
+        _lockdownStatus = status;
+        _statusMessage = "Emergency lockdown disabled.";
+    }
+
+    /// <summary>
+    /// Manually clears an active raid/follow burst shield for the active workspace.
+    /// </summary>
+    private async Task ClearBurstShieldAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        bool cleared = await RaidBurstShieldService.ClearBurstShieldAsync(workspaceId);
+        BurstShieldStatus status = RaidBurstShieldService.GetStatus(workspaceId);
+        LockdownStatus lockdownStatus = await LockdownService.GetStatusAsync(workspaceId);
+
+        _burstShieldStatus = status;
+        _lockdownStatus = lockdownStatus;
+        _statusMessage = cleared
+            ? "Burst shield cleared."
+            : "Burst shield is not currently active.";
+    }
+
+    /// <summary>
+    /// Executes a dry-run simulation of workspace moderation filters against the sandbox inputs.
+    /// </summary>
+    private async Task RunFilterSimulationAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        ModerationSimulationResult result = await ModerationService.SimulateAsync(
+            workspaceId,
+            _simSampleText,
+            string.IsNullOrWhiteSpace(_simCurrentGame) ? null : _simCurrentGame.Trim(),
+            string.IsNullOrWhiteSpace(_simCurrentTitle) ? null : _simCurrentTitle.Trim(),
+            _simIsFirstMessage,
+            _simAccountAgeDays,
+            _simIsSuspiciousUser);
+
+        _simResult = result;
+    }
+
+    /// <summary>
+    /// Validates and saves the current filter rule in the editor.
+    /// </summary>
+    private async Task SaveFilterRuleAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _ruleValidationError = null;
+
+        DateTimeOffset now = CurrentTimeProvider.GetUtcNow();
+        string trimmedPattern = _rulePattern.Trim();
+        string trimmedName = string.IsNullOrWhiteSpace(_ruleName) ? trimmedPattern : _ruleName.Trim();
+
+        ModerationFilterRule rule = new()
+        {
+            Id = _editingRuleId ?? Guid.NewGuid(),
+            WorkspaceId = workspaceId,
+            Name = trimmedName,
+            Category = _ruleCategory,
+            RuleType = _ruleType,
+            Pattern = trimmedPattern,
+            IsEnabled = _ruleIsEnabled,
+            Priority = _rulePriority,
+            RequiredGamePattern = NormalizeOptional(_ruleRequiredGamePattern),
+            RequiredTitlePattern = NormalizeOptional(_ruleRequiredTitlePattern),
+            ExemptGamePattern = NormalizeOptional(_ruleExemptGamePattern),
+            ExemptTitlePattern = NormalizeOptional(_ruleExemptTitlePattern),
+            ApplyOnlyToFirstTimeChatters = _ruleApplyOnlyToFirstTimeChatters,
+            MinAccountAgeDays = _ruleMinAccountAgeDays,
+            ApplyToSuspiciousUsersOnly = _ruleApplyToSuspiciousUsersOnly,
+            CreatedAtUtc = _editingRuleCreatedAtUtc ?? now,
+            UpdatedAtUtc = now,
+        };
+
+        FilterValidationResult validation = ModerationService.ValidateFilterRule(rule);
+        if (!validation.IsValid)
+        {
+            _ruleValidationError = validation.ErrorMessage ?? "Invalid moderation filter rule.";
+            return;
+        }
+
+        _ = await ModerationStore.UpsertFilterRuleAsync(rule);
+        ModerationService.InvalidateWorkspaceCache(workspaceId);
+
+        IReadOnlyList<ModerationFilterRule> updatedRules = await ModerationStore.GetFilterRulesAsync(workspaceId);
+        _filterRules = updatedRules;
+        _statusMessage = _editingRuleId.HasValue
+            ? $"Updated filter rule '{rule.Name}'."
+            : $"Added filter rule '{rule.Name}'.";
+        ResetRuleEditor();
+    }
+
+    /// <summary>
+    /// Toggles the enabled state of an existing filter rule.
+    /// </summary>
+    /// <param name="rule">The filter rule to toggle.</param>
+    private async Task ToggleFilterRuleAsync(ModerationFilterRule rule)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        ModerationFilterRule updated = new()
+        {
+            Id = rule.Id,
+            WorkspaceId = rule.WorkspaceId,
+            Name = rule.Name,
+            Category = rule.Category,
+            RuleType = rule.RuleType,
+            Pattern = rule.Pattern,
+            IsEnabled = !rule.IsEnabled,
+            Priority = rule.Priority,
+            RequiredGamePattern = rule.RequiredGamePattern,
+            RequiredTitlePattern = rule.RequiredTitlePattern,
+            ExemptGamePattern = rule.ExemptGamePattern,
+            ExemptTitlePattern = rule.ExemptTitlePattern,
+            ApplyOnlyToFirstTimeChatters = rule.ApplyOnlyToFirstTimeChatters,
+            MinAccountAgeDays = rule.MinAccountAgeDays,
+            ApplyToSuspiciousUsersOnly = rule.ApplyToSuspiciousUsersOnly,
+            PunishmentPolicyOverrideJson = rule.PunishmentPolicyOverrideJson,
+            CreatedAtUtc = rule.CreatedAtUtc,
+            UpdatedAtUtc = CurrentTimeProvider.GetUtcNow(),
+        };
+
+        _ = await ModerationStore.UpsertFilterRuleAsync(updated);
+        ModerationService.InvalidateWorkspaceCache(workspaceId);
+        _filterRules = await ModerationStore.GetFilterRulesAsync(workspaceId);
+        _statusMessage = $"Filter rule '{updated.Name}' {(updated.IsEnabled ? "enabled" : "disabled")}.";
+    }
+
+    /// <summary>
+    /// Loads an existing filter rule into the editor form.
+    /// </summary>
+    /// <param name="rule">The rule to edit.</param>
+    private void BeginEditFilterRule(ModerationFilterRule rule)
+    {
+        _ruleValidationError = null;
+        _editingRuleId = rule.Id;
+        _editingRuleCreatedAtUtc = rule.CreatedAtUtc;
+        _ruleName = rule.Name;
+        _ruleCategory = rule.Category;
+        _ruleType = rule.RuleType;
+        _rulePattern = rule.Pattern;
+        _rulePriority = rule.Priority;
+        _ruleIsEnabled = rule.IsEnabled;
+        _ruleRequiredGamePattern = rule.RequiredGamePattern ?? string.Empty;
+        _ruleRequiredTitlePattern = rule.RequiredTitlePattern ?? string.Empty;
+        _ruleExemptGamePattern = rule.ExemptGamePattern ?? string.Empty;
+        _ruleExemptTitlePattern = rule.ExemptTitlePattern ?? string.Empty;
+        _ruleApplyOnlyToFirstTimeChatters = rule.ApplyOnlyToFirstTimeChatters;
+        _ruleMinAccountAgeDays = rule.MinAccountAgeDays;
+        _ruleApplyToSuspiciousUsersOnly = rule.ApplyToSuspiciousUsersOnly;
+    }
+
+    /// <summary>
+    /// Deletes a filter rule and invalidates the workspace moderation cache.
+    /// </summary>
+    /// <param name="ruleId">The filter rule identifier.</param>
+    private async Task DeleteFilterRuleAsync(Guid ruleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        bool deleted = await ModerationStore.DeleteFilterRuleAsync(workspaceId, ruleId);
+        if (deleted)
+        {
+            ModerationService.InvalidateWorkspaceCache(workspaceId);
+            if (_editingRuleId == ruleId)
+            {
+                ResetRuleEditor();
+            }
+
+            _filterRules = await ModerationStore.GetFilterRulesAsync(workspaceId);
+            _statusMessage = "Filter rule deleted.";
+        }
+    }
+
+    /// <summary>
+    /// Resets the filter rule editor form back to create mode.
+    /// </summary>
+    private void ResetRuleEditor()
+    {
+        _editingRuleId = null;
+        _editingRuleCreatedAtUtc = null;
+        _ruleName = string.Empty;
+        _ruleCategory = ModerationFilterCategory.BannedPhrases;
+        _ruleType = ModerationFilterRuleType.Phrase;
+        _rulePattern = string.Empty;
+        _rulePriority = 0;
+        _ruleIsEnabled = true;
+        _ruleRequiredGamePattern = string.Empty;
+        _ruleRequiredTitlePattern = string.Empty;
+        _ruleExemptGamePattern = string.Empty;
+        _ruleExemptTitlePattern = string.Empty;
+        _ruleApplyOnlyToFirstTimeChatters = false;
+        _ruleMinAccountAgeDays = null;
+        _ruleApplyToSuspiciousUsersOnly = false;
+        _ruleValidationError = null;
+    }
+
+    /// <summary>
+    /// Switches the active category in the punishment policy editor.
+    /// </summary>
+    /// <param name="args">The select change event arguments.</param>
+    private void OnPolicyCategoryChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<ModerationFilterCategory>(args.Value?.ToString(), out ModerationFilterCategory category))
+        {
+            _selectedPolicyCategory = category;
+            LoadPolicyEditorForCategory(category);
+        }
+    }
+
+    /// <summary>
+    /// Updates the optional policy-level warning delivery mode override.
+    /// </summary>
+    /// <param name="args">The select change event arguments.</param>
+    private void OnPolicyWarningModeChanged(ChangeEventArgs args)
+    {
+        string? raw = args.Value?.ToString();
+        _policyWarningDeliveryMode = string.IsNullOrWhiteSpace(raw) || !Enum.TryParse<WarningDeliveryMode>(raw, out WarningDeliveryMode mode)
+            ? null
+            : mode;
+    }
+
+    /// <summary>
+    /// Loads punishment policy settings for <paramref name="category"/> into the editor fields.
+    /// </summary>
+    /// <param name="category">The moderation filter category.</param>
+    private void LoadPolicyEditorForCategory(ModerationFilterCategory category)
+    {
+        ModerationPunishmentPolicy policy = _categoryPolicies.TryGetValue(category, out ModerationPunishmentPolicy? existing)
+            ? existing
+            : ModerationPunishmentPolicy.CreateDefault();
+
+        _policyMode = policy.Mode;
+        _policyDecayWindowSeconds = policy.StrikeDecayWindowSeconds;
+        _policyWarningDeliveryMode = policy.WarningDeliveryMode;
+        _policyStaticActionType = policy.StaticStep.ActionType;
+        _policyStaticDurationSeconds = policy.StaticStep.DurationSeconds;
+        _policyStaticSendWarning = policy.StaticStep.SendWarning;
+        _policyStaticWarningTemplate = policy.StaticStep.WarningTemplate ?? string.Empty;
+
+        _policyEscalationSteps =
+        [
+            .. policy.EscalationSteps.Select(static step => new EditablePolicyStep
+            {
+                ActionType = step.ActionType,
+                DurationSeconds = step.DurationSeconds,
+                SendWarning = step.SendWarning,
+                WarningTemplate = step.WarningTemplate ?? string.Empty,
+                WarningDeliveryModeOverride = step.WarningDeliveryModeOverride,
+            })
+        ];
+    }
+
+    /// <summary>
+    /// Appends a new escalation step to the strike ladder editor.
+    /// </summary>
+    private void AddEscalationStep()
+    {
+        _policyEscalationSteps.Add(new EditablePolicyStep
+        {
+            ActionType = ModerationActionType.Timeout,
+            DurationSeconds = 60,
+            SendWarning = true,
+        });
+    }
+
+    /// <summary>
+    /// Removes an escalation step at <paramref name="index"/> from the strike ladder editor.
+    /// </summary>
+    /// <param name="index">The zero-based step index.</param>
+    private void RemoveEscalationStep(int index)
+    {
+        if (index >= 0 && index < _policyEscalationSteps.Count)
+        {
+            _policyEscalationSteps.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Saves the currently edited per-category punishment policy to <see cref="WorkspaceModerationSettings.CategoryPoliciesJson"/>.
+    /// </summary>
+    private async Task SaveCategoryPolicyAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        ModerationPunishmentStep staticStep = new()
+        {
+            ActionType = _policyStaticActionType,
+            DurationSeconds = _policyStaticActionType == ModerationActionType.Timeout
+                ? Math.Max(1, _policyStaticDurationSeconds ?? 60)
+                : _policyStaticDurationSeconds,
+            SendWarning = _policyStaticSendWarning,
+            WarningTemplate = NormalizeOptional(_policyStaticWarningTemplate),
+        };
+
+        List<ModerationPunishmentStep> escalationSteps =
+        [
+            .. _policyEscalationSteps.Select(static step => new ModerationPunishmentStep
+            {
+                ActionType = step.ActionType,
+                DurationSeconds = step.ActionType == ModerationActionType.Timeout
+                    ? Math.Max(1, step.DurationSeconds ?? 60)
+                    : step.DurationSeconds,
+                SendWarning = step.SendWarning,
+                WarningTemplate = NormalizeOptional(step.WarningTemplate),
+                WarningDeliveryModeOverride = step.WarningDeliveryModeOverride,
+            })
+        ];
+
+        ModerationPunishmentPolicy policy = _policyMode == PunishmentMode.Escalating
+            ? ModerationPunishmentPolicy.CreateEscalating(
+                escalationSteps,
+                Math.Max(0, _policyDecayWindowSeconds),
+                _policyWarningDeliveryMode)
+            : new ModerationPunishmentPolicy
+            {
+                Mode = PunishmentMode.Static,
+                StrikeDecayWindowSeconds = Math.Max(0, _policyDecayWindowSeconds),
+                WarningDeliveryMode = _policyWarningDeliveryMode,
+                StaticStep = staticStep,
+                EscalationSteps = escalationSteps,
+            };
+
+        _categoryPolicies[_selectedPolicyCategory] = policy;
+
+        WorkspaceModerationSettings current = await ModerationStore.GetOrCreateSettingsAsync(workspaceId);
+        WorkspaceModerationSettings updated = new()
+        {
+            WorkspaceId = workspaceId,
+            IsEnabled = current.IsEnabled,
+            ClearStrikesOnManualUnbanOrUntimeout = current.ClearStrikesOnManualUnbanOrUntimeout,
+            DefaultWarningDeliveryMode = current.DefaultWarningDeliveryMode,
+            LinkFilterEnabled = current.LinkFilterEnabled,
+            LinkFilterMode = current.LinkFilterMode,
+            AllowedDomainsJson = current.AllowedDomainsJson,
+            CapsFilterEnabled = current.CapsFilterEnabled,
+            CapsMinLength = current.CapsMinLength,
+            CapsMaxPercentage = current.CapsMaxPercentage,
+            SymbolsFilterEnabled = current.SymbolsFilterEnabled,
+            SymbolsMinLength = current.SymbolsMinLength,
+            SymbolsMaxPercentage = current.SymbolsMaxPercentage,
+            ScreenAlertPayloadsForCapsAndSymbols = current.ScreenAlertPayloadsForCapsAndSymbols,
+            LockdownActive = current.LockdownActive,
+            LockdownPolicy = current.LockdownPolicy,
+            LockdownTimeoutSeconds = current.LockdownTimeoutSeconds,
+            LockdownActivatedAtUtc = current.LockdownActivatedAtUtc,
+            LockdownExpiresAtUtc = current.LockdownExpiresAtUtc,
+            LockdownReason = current.LockdownReason,
+            LockdownActivateShieldMode = current.LockdownActivateShieldMode,
+            BurstShieldEnabled = current.BurstShieldEnabled,
+            BurstShieldFollowThreshold = current.BurstShieldFollowThreshold,
+            BurstShieldFollowWindowSeconds = current.BurstShieldFollowWindowSeconds,
+            BurstShieldNewAccountChatThreshold = current.BurstShieldNewAccountChatThreshold,
+            BurstShieldNewAccountChatWindowSeconds = current.BurstShieldNewAccountChatWindowSeconds,
+            BurstShieldNewAccountMaxAgeDays = current.BurstShieldNewAccountMaxAgeDays,
+            BurstShieldQuietRecoverySeconds = current.BurstShieldQuietRecoverySeconds,
+            BurstShieldActivateShieldMode = current.BurstShieldActivateShieldMode,
+            BurstShieldActivateLockdown = current.BurstShieldActivateLockdown,
+            BurstShieldAutoPunishAccounts = current.BurstShieldAutoPunishAccounts,
+            BurstShieldAutoPunishAction = current.BurstShieldAutoPunishAction,
+            BurstShieldAutoPunishTimeoutSeconds = current.BurstShieldAutoPunishTimeoutSeconds,
+            CategoryPoliciesJson = ModerationPunishmentPolicy.SerializeCategoryPolicies(_categoryPolicies),
+            UpdatedAtUtc = CurrentTimeProvider.GetUtcNow(),
+        };
+
+        _settings = await ModerationStore.UpsertSettingsAsync(updated);
+        ModerationService.InvalidateWorkspaceCache(workspaceId);
+        _statusMessage = $"Saved punishment policy for {_selectedPolicyCategory} ({policy.Mode}).";
+    }
+
+    /// <summary>
+    /// Grants a temporary moderation permit for a user.
+    /// </summary>
+    private async Task GrantPermitAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        if (string.IsNullOrWhiteSpace(_permitPlatformId) || string.IsNullOrWhiteSpace(_permitPlatformUserId))
+        {
+            _errorMessage = "Platform ID and Platform User ID are required to grant a permit.";
+            return;
+        }
+
+        _ = await PermitService.GrantPermitAsync(
+            workspaceId,
+            _permitPlatformId.Trim(),
+            _permitPlatformUserId.Trim(),
+            NormalizeOptional(_permitUsername),
+            _permitCategory,
+            TimeSpan.FromSeconds(Math.Max(1, _permitDurationSeconds)),
+            Math.Max(1, _permitUses),
+            _currentOperatorId);
+
+        _activePermits = await PermitService.GetActivePermitsAsync(workspaceId);
+        _permitPlatformUserId = string.Empty;
+        _permitUsername = string.Empty;
+        _statusMessage = "Temporary moderation permit granted.";
+    }
+
+    /// <summary>
+    /// Revokes an active moderation permit.
+    /// </summary>
+    /// <param name="permitId">The permit identifier.</param>
+    private async Task RevokePermitAsync(Guid permitId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        bool revoked = await PermitService.RevokePermitAsync(workspaceId, permitId);
+        _activePermits = await PermitService.GetActivePermitsAsync(workspaceId);
+        _statusMessage = revoked ? "Permit revoked." : "Permit was already expired or revoked.";
+    }
+
+    /// <summary>
+    /// Resets accumulated strikes for a user's moderation strike record.
+    /// </summary>
+    /// <param name="record">The strike record to forgive.</param>
+    private async Task ClearUserStrikesAsync(UserModerationRecord record)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        int resetCount = await ModerationService.ResetUserStrikesAsync(
+            workspaceId,
+            record.PlatformId,
+            record.PlatformUserId,
+            record.FilterCategory,
+            _currentOperatorId);
+
+        _strikeRecords = await ModerationStore.GetUserRecordsAsync(workspaceId);
+        string targetDisplay = string.IsNullOrWhiteSpace(record.Username) ? record.PlatformUserId : record.Username;
+        _statusMessage = $"Cleared {record.FilterCategory} strikes for {targetDisplay} ({resetCount} record(s) reset).";
+    }
+
+    /// <summary>
+    /// Adds a new workspace-scoped blocklist subscription.
+    /// </summary>
+    private async Task AddBlocklistSubscriptionAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        if (string.IsNullOrWhiteSpace(_newSubscriptionName))
+        {
+            _errorMessage = "Subscription name is required.";
+            return;
+        }
+
+        if (!Uri.TryCreate(_newSubscriptionUrl.Trim(), UriKind.Absolute, out Uri? parsedUri)
+            || !string.Equals(parsedUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            _errorMessage = "Subscription source URL must be a valid HTTPS URL.";
+            return;
+        }
+
+        DateTimeOffset now = CurrentTimeProvider.GetUtcNow();
+        BlocklistSubscription subscription = new()
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspaceId,
+            Name = _newSubscriptionName.Trim(),
+            SourceUrl = parsedUri.ToString(),
+            IsEnabled = _newSubscriptionEnabled,
+            RefreshIntervalMinutes = Math.Max(5, _newSubscriptionIntervalMinutes),
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        };
+
+        _ = await ModerationStore.UpsertBlocklistSubscriptionAsync(subscription);
+        _subscriptions = await ModerationStore.GetBlocklistSubscriptionsAsync(workspaceId, includeInstanceWide: true);
+        _newSubscriptionName = string.Empty;
+        _newSubscriptionUrl = string.Empty;
+        _statusMessage = $"Added blocklist subscription '{subscription.Name}'.";
+    }
+
+    /// <summary>
+    /// Synchronizes a blocklist subscription immediately via <see cref="IBlocklistSubscriptionService.SyncSubscriptionAsync"/>.
+    /// </summary>
+    /// <param name="subscriptionId">The subscription identifier.</param>
+    private async Task SyncSubscriptionNowAsync(Guid subscriptionId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        BlocklistSyncResult result = await BlocklistSubscriptionService.SyncSubscriptionAsync(subscriptionId);
+        _subscriptions = await ModerationStore.GetBlocklistSubscriptionsAsync(workspaceId, includeInstanceWide: true);
+
+        if (result.Succeeded)
+        {
+            _statusMessage = result.NotModified
+                ? $"Blocklist subscription is up to date (304 Not Modified, {result.EntryCount} entries)."
+                : $"Synced blocklist subscription ({result.EntryCount} entries).";
+        }
+        else
+        {
+            _errorMessage = result.ErrorMessage ?? "Blocklist synchronization failed.";
+        }
+    }
+
+    /// <summary>
+    /// Toggles the enabled flag of a workspace-owned blocklist subscription.
+    /// </summary>
+    /// <param name="subscription">The subscription to toggle.</param>
+    private async Task ToggleSubscriptionAsync(BlocklistSubscription subscription)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission || subscription.WorkspaceId != workspaceId)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        BlocklistSubscription updated = new()
+        {
+            Id = subscription.Id,
+            WorkspaceId = subscription.WorkspaceId,
+            Name = subscription.Name,
+            SourceUrl = subscription.SourceUrl,
+            IsEnabled = !subscription.IsEnabled,
+            RefreshIntervalMinutes = subscription.RefreshIntervalMinutes,
+            ETag = subscription.ETag,
+            LastFetchedAtUtc = subscription.LastFetchedAtUtc,
+            LastStatusCode = subscription.LastStatusCode,
+            LastError = subscription.LastError,
+            EntryCount = subscription.EntryCount,
+            CachedEntriesJson = subscription.CachedEntriesJson,
+            CreatedAtUtc = subscription.CreatedAtUtc,
+            UpdatedAtUtc = CurrentTimeProvider.GetUtcNow(),
+        };
+
+        _ = await ModerationStore.UpsertBlocklistSubscriptionAsync(updated);
+        _subscriptions = await ModerationStore.GetBlocklistSubscriptionsAsync(workspaceId, includeInstanceWide: true);
+        _statusMessage = $"Blocklist subscription '{updated.Name}' {(updated.IsEnabled ? "enabled" : "disabled")}.";
+    }
+
+    /// <summary>
+    /// Deletes a workspace-owned blocklist subscription.
+    /// </summary>
+    /// <param name="subscriptionId">The subscription identifier.</param>
+    private async Task DeleteSubscriptionAsync(Guid subscriptionId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        bool deleted = await ModerationStore.DeleteBlocklistSubscriptionAsync(subscriptionId);
+        if (deleted)
+        {
+            _subscriptions = await ModerationStore.GetBlocklistSubscriptionsAsync(workspaceId, includeInstanceWide: true);
+            _statusMessage = "Blocklist subscription deleted.";
+        }
+    }
+
+    /// <summary>
+    /// Search filter predicate for the filter rules <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    /// <param name="rule">The filter rule.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesRuleSearch(ModerationFilterRule rule, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || rule.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || rule.Pattern.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || rule.Category.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)
+        || rule.RuleType.ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Search filter predicate for the user strikes <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    /// <param name="record">The strike record.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesStrikeSearch(UserModerationRecord record, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || record.Username.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || record.PlatformUserId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || record.PlatformId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || record.FilterCategory.ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Formats a compact targeting summary string for a <see cref="ModerationFilterRule"/> row.
+    /// </summary>
+    /// <param name="rule">The filter rule.</param>
+    /// <returns>A human-readable targeting summary.</returns>
+    private static string FormatRuleTargeting(ModerationFilterRule rule)
+    {
+        List<string> tags = [];
+        if (rule.ApplyOnlyToFirstTimeChatters)
+        {
+            tags.Add("First-Time");
+        }
+
+        if (rule.MinAccountAgeDays is int minDays)
+        {
+            tags.Add($"Age<{minDays}d");
+        }
+
+        if (rule.ApplyToSuspiciousUsersOnly)
+        {
+            tags.Add("Suspicious");
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.RequiredGamePattern))
+        {
+            tags.Add($"Game:{rule.RequiredGamePattern}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.RequiredTitlePattern))
+        {
+            tags.Add($"Title:{rule.RequiredTitlePattern}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.ExemptGamePattern))
+        {
+            tags.Add($"!Game:{rule.ExemptGamePattern}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.ExemptTitlePattern))
+        {
+            tags.Add($"!Title:{rule.ExemptTitlePattern}");
+        }
+
+        return tags.Count == 0 ? "All" : string.Join(", ", tags);
+    }
+
+    /// <summary>
+    /// Deserializes <see cref="WorkspaceModerationSettings.AllowedDomainsJson"/> safely.
+    /// </summary>
+    /// <param name="json">The serialized JSON string.</param>
+    /// <returns>The list of allowed domains.</returns>
+    private static List<string> DeserializeAllowedDomains(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Parses comma, semicolon, or newline-delimited domain entries into a deduplicated list.
+    /// </summary>
+    /// <param name="rawText">The raw textarea input.</param>
+    /// <returns>A deduplicated list of trimmed domain strings.</returns>
+    private static List<string> ParseAllowedDomains(string? rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return [];
+        }
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> domains = [];
+
+        foreach (string entry in rawText.Split(_domainSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (seen.Add(entry))
+            {
+                domains.Add(entry);
+            }
+        }
+
+        return domains;
+    }
+
+    /// <summary>
+    /// Trims an optional input string, returning <see langword="null"/> when blank.
+    /// </summary>
+    /// <param name="value">The raw input string.</param>
+    /// <returns>The trimmed string or <see langword="null"/>.</returns>
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Mutable UI binding model representing a single escalation step in the category policy editor.
+    /// </summary>
+    private sealed class EditablePolicyStep
+    {
+        /// <summary>
+        /// Gets or sets the moderation action type for this step.
+        /// </summary>
+        public ModerationActionType ActionType { get; set; } = ModerationActionType.DeleteAndWarn;
+
+        /// <summary>
+        /// Gets or sets the optional timeout duration in seconds.
+        /// </summary>
+        public int? DurationSeconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether to send a warning.
+        /// </summary>
+        public bool SendWarning { get; set; } = true;
+
+        /// <summary>
+        /// Gets or sets the optional warning template.
+        /// </summary>
+        public string WarningTemplate { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the optional per-step warning delivery mode override.
+        /// </summary>
+        public WarningDeliveryMode? WarningDeliveryModeOverride { get; set; }
+    }
+}

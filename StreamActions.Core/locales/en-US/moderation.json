@@ -9,7 +9,20 @@
     "permitGranted": "{sender}, {1} has been temporarily permitted to post links.",
     "lockdownEnabled": "{sender}, emergency chat lockdown is now enabled.",
     "lockdownDisabled": "{sender}, emergency chat lockdown has been lifted.",
-    "filterUpdated": "{sender}, moderation filter {1} has been updated."
+    "filterUpdated": "{sender}, moderation filter {1} has been updated.",
+    "filterTestAllowed": "{sender}, sample text passed all moderation filters: {1}",
+    "filterTestMatched": "{sender}, sample text matched {1} ({2}): {3}",
+    "linkFilterModeStatus": "{sender}, link filter mode is currently {1}.",
+    "linkFilterModeUpdated": "{sender}, link filter mode has been set to {1}.",
+    "forgiveSuccess": "{sender}, cleared {2} moderation strike record(s) for {1}.",
+    "forgiveNoneFound": "{sender}, no moderation strike records were found for {1}.",
+    "lockdownStatusActive": "{sender}, emergency chat lockdown is active (policy: {1}, expires: {2}).",
+    "lockdownStatusInactive": "{sender}, emergency chat lockdown is currently inactive.",
+    "defaultWarning": "{sender}, your message was removed by automated moderation ({1}).",
+    "usagePermit": "{sender}, usage: !bot permit <user> [duration] [uses] [category]",
+    "usageFilter": "{sender}, usage: !bot filter test <sample text> | !bot filter linkmode [basic|moderate|strict]",
+    "usageForgive": "{sender}, usage: !bot forgive <user> [category]",
+    "usageLockdown": "{sender}, usage: !bot lockdown <on|off|status> [policy] [duration]"
   },
   "commands": {
     "bot.permit": {
@@ -24,6 +37,12 @@
         "filters"
       ],
       "description": "Configures automated chat moderation filters."
+    },
+    "bot.forgive": {
+      "triggers": [
+        "forgive"
+      ],
+      "description": "Clears accumulated moderation strikes for a user."
     },
     "bot.lockdown": {
       "triggers": [

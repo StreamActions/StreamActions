@@ -48,6 +48,7 @@ public sealed class TwitchPluginStartup : IPluginStartup
             static sp => sp.GetRequiredService<TwitchPlatformOAuthProvider>()));
 
         services.TryAddScoped<ITwitchWorkspaceSessionProvider, TwitchWorkspaceSessionProvider>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IChatPlatform, TwitchChatPlatform>());
         services.TryAddSingleton<ITwitchStreamHistoryProvider, KeyValueTwitchStreamHistoryProvider>();
 
         foreach (ICommandTagHandler handler in TwitchTagRegistryFactory.CreateDefaultHandlers())

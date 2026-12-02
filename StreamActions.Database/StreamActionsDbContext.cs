@@ -17,7 +17,6 @@
  */
 
 using Microsoft.EntityFrameworkCore;
-using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Auth;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Entities.Features;
@@ -190,6 +189,31 @@ public class StreamActionsDbContext : DbContext
     /// Gets the Workspace VFS ClearScript scripts table.
     /// </summary>
     public DbSet<WorkspaceScript> WorkspaceScripts => this.Set<WorkspaceScript>();
+
+    /// <summary>
+    /// Gets the workspace moderation settings table.
+    /// </summary>
+    public DbSet<WorkspaceModerationSettings> WorkspaceModerationSettings => this.Set<WorkspaceModerationSettings>();
+
+    /// <summary>
+    /// Gets the moderation filter rules table.
+    /// </summary>
+    public DbSet<ModerationFilterRule> ModerationFilterRules => this.Set<ModerationFilterRule>();
+
+    /// <summary>
+    /// Gets the user moderation strike records table.
+    /// </summary>
+    public DbSet<UserModerationRecord> UserModerationRecords => this.Set<UserModerationRecord>();
+
+    /// <summary>
+    /// Gets the temporary moderation permits table.
+    /// </summary>
+    public DbSet<ModerationPermit> ModerationPermits => this.Set<ModerationPermit>();
+
+    /// <summary>
+    /// Gets the moderation blocklist subscriptions table.
+    /// </summary>
+    public DbSet<BlocklistSubscription> BlocklistSubscriptions => this.Set<BlocklistSubscription>();
 
     /// <summary>
     /// Applies the shared StreamActions EF Core defaults (<see cref="QueryTrackingBehavior.NoTracking"/> and snake_case naming)

@@ -51,6 +51,11 @@ public interface IChatUser
     PlatformUserDesignations Designations { get; }
 
     /// <summary>
+    /// Gets the UTC timestamp when the user's platform account was created, if known.
+    /// </summary>
+    DateTimeOffset? AccountCreatedAtUtc => null;
+
+    /// <summary>
     /// Converts this chat user to a <see cref="PlatformUserIdentity"/> for permission evaluation.
     /// </summary>
     /// <returns>A <see cref="PlatformUserIdentity"/> representing this chat user.</returns>

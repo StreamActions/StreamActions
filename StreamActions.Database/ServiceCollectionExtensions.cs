@@ -25,6 +25,7 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
+using StreamActions.Core.Moderation;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Workspaces;
@@ -133,6 +134,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IWorkspaceScriptStore, WorkspaceScriptStore>();
         services.TryAddSingleton<ICounterStore, CounterStore>();
         services.TryAddSingleton<IViewerLoyaltyStore, ViewerLoyaltyStore>();
+        _ = services.Replace(ServiceDescriptor.Singleton<IModerationStore, ModerationStore>());
         services.TryAddSingleton<DatabaseMigrationService>();
         services.TryAddSingleton<IInstanceSettingsService, InstanceSettingsService>();
         services.TryAddSingleton<IInstanceOAuthConfigService, InstanceOAuthConfigService>();
