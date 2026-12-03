@@ -17,6 +17,7 @@
  */
 
 using StreamActions.Core.Commands;
+using StreamActions.Core.Events;
 using StreamActions.Core.Http;
 
 namespace StreamActions.Core.Templates;
@@ -107,6 +108,16 @@ public sealed record TagEvaluationDependencies
     public IDelayedCommandScheduler? DelayedCommandScheduler { get; init; }
 
     /// <summary>
+    /// Gets the stream session tracker used for lurk filtering in <c>{random_chatter}</c>.
+    /// </summary>
+    public IStreamSessionTracker? StreamSessionTracker { get; init; }
+
+    /// <summary>
+    /// Gets the workspace event settings store used for lurk preferences in <c>{random_chatter}</c>.
+    /// </summary>
+    public IWorkspaceEventSettingsStore? WorkspaceEventSettingsStore { get; init; }
+
+    /// <summary>
     /// Gets the time provider used by time/countdown/countup tags and evaluation timeouts.
     /// </summary>
     public TimeProvider? TimeProvider { get; init; }
@@ -133,6 +144,8 @@ public sealed record TagEvaluationDependencies
         : typeof(T) == typeof(IOverlayAlertDispatcher) ? this.OverlayAlertDispatcher as T
         : typeof(T) == typeof(ICrossPlatformMessageDispatcher) ? this.CrossPlatformMessageDispatcher as T
         : typeof(T) == typeof(IDelayedCommandScheduler) ? this.DelayedCommandScheduler as T
+        : typeof(T) == typeof(IStreamSessionTracker) ? this.StreamSessionTracker as T
+        : typeof(T) == typeof(IWorkspaceEventSettingsStore) ? this.WorkspaceEventSettingsStore as T
         : typeof(T) == typeof(TimeProvider) ? this.TimeProvider as T
         : null;
 }

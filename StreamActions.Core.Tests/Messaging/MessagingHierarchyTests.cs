@@ -21,6 +21,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Events;
 using StreamActions.Core.Messaging;
 using StreamActions.Core.Platforms;
 using Xunit;
@@ -261,11 +262,15 @@ public sealed class MessagingHierarchyTests
 
         using ServiceProvider provider = services.BuildServiceProvider();
         IStreamStatusProvider statusProvider = provider.GetRequiredService<IStreamStatusProvider>();
+        IStreamSessionTracker sessionTracker = provider.GetRequiredService<IStreamSessionTracker>();
+        DefaultStreamStatusProvider fallbackStatusProvider = provider.GetRequiredService<DefaultStreamStatusProvider>();
         IOutboundChatDispatcher dispatcherInterface = provider.GetRequiredService<IOutboundChatDispatcher>();
         OutboundChatDispatcher dispatcherConcrete = provider.GetRequiredService<OutboundChatDispatcher>();
         IEnumerable<IHostedService> hostedServices = provider.GetServices<IHostedService>();
 
-        _ = statusProvider.Should().BeOfType<DefaultStreamStatusProvider>();
+        _ = statusProvider.Should().BeOfType<StreamSessionTracker>();
+        _ = statusProvider.Should().BeSameAs(sessionTracker);
+        _ = fallbackStatusProvider.Should().NotBeNull();
         _ = dispatcherInterface.Should().BeSameAs(dispatcherConcrete);
         _ = hostedServices.Should().ContainSingle(static s => s is OutboundChatDispatcher)
             .Which.Should().BeSameAs(dispatcherConcrete);

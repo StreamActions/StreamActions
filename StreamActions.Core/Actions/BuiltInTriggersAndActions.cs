@@ -36,7 +36,10 @@ public static class BuiltInTriggerIds
     public const string ChatKeyword = "core.chat.keyword";
 
     /// <summary>Fires on a viewer's first chat message of a stream session.</summary>
-    public const string FirstChatOfStream = "core.chat.first_of_stream";
+    public const string FirstChatOfStream = "core.chat.first_message";
+
+    /// <summary>Fires when a lurking viewer returns to chat or runs <c>!unlurk</c>.</summary>
+    public const string ViewerReturnFromLurk = "core.chat.return_from_lurk";
 
     /// <summary>Fires when a viewer follows the channel.</summary>
     public const string Follow = "core.stream.follow";
@@ -417,6 +420,21 @@ public static class CoreActionBlockCatalogFactory
             [
                 new("senderLogin", "Sender Login", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "senderLogin"),
                 new("senderDisplayName", "Sender Display Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "senderDisplayName"),
+                new("platformId", "Platform ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "platformId"),
+                new("message", "Message Text", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "message"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.ViewerReturnFromLurk,
+            "core",
+            ["Chat"],
+            "On Return From Lurk",
+            "Fires when a lurking viewer speaks in chat or executes !unlurk.",
+            [
+                new("senderLogin", "Sender Login", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "senderLogin"),
+                new("senderDisplayName", "Sender Display Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "senderDisplayName"),
+                new("platformId", "Platform ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "platformId"),
+                new("lurkDurationSeconds", "Lurk Duration (Seconds)", ActionInputKind.Integer, PopulatedFromTriggerKey: "lurkDurationSeconds"),
+                new("lurkDuration", "Lurk Duration (Formatted)", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "lurkDuration"),
             ]),
         new BuiltInTriggerDescriptor(
             BuiltInTriggerIds.Follow,

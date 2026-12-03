@@ -22,12 +22,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Events;
 using StreamActions.Core.Http;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Templates.Handlers;
 using StreamActions.Core.Workspaces;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -36,7 +38,7 @@ namespace StreamActions.Core.Commands;
 /// <summary>
 /// Unified command execution middleware pipeline handling built-in <c>!bot</c> / <c>!&lt;botname&gt;</c> sub-commands, top-level built-in commands with <c>AllowCustomOverride</c>, and workspace custom commands across both chat and whispers.
 /// </summary>
-public sealed partial class CommandDispatcher : ICommandDispatcher
+public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
 {
     /// <summary>
     /// Tracks active nested command chain depth and active call-stack triggers across async <c>{botcmd}</c> invocations.
@@ -140,6 +142,31 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
     private readonly ISafeExternalHttpClient? _safeExternalHttpClient;
 
     /// <summary>
+    /// Optional command group repository for group inheritance and active-game gating.
+    /// </summary>
+    private readonly ICommandGroupRepository? _commandGroupRepository;
+
+    /// <summary>
+    /// Cached workspace command group lookups keyed by <c>(WorkspaceId, GroupId)</c>.
+    /// </summary>
+    private readonly ConcurrentDictionary<CommandGroupCacheKey, CachedCommandGroupEntry> _groupCache = new();
+
+    /// <summary>
+    /// Monotonic invalidation epoch used to prevent stale command group cache writes after invalidation.
+    /// </summary>
+    private long _groupCacheEpoch;
+
+    /// <summary>
+    /// Optional event bus subscription for <see cref="CommandsInvalidatedEvent"/>.
+    /// </summary>
+    private readonly IDisposable? _eventSubscription;
+
+    /// <summary>
+    /// Disposal state flag (<c>0</c> active, <c>1</c> disposed).
+    /// </summary>
+    private int _disposed;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="CommandDispatcher"/> class for dependency injection.
     /// </summary>
     /// <param name="builtInRegistry">The built-in command registry.</param>
@@ -159,6 +186,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
     /// <param name="outboundDispatcher">Optional outbound chat dispatcher.</param>
     /// <param name="localizer">Optional localizer.</param>
     /// <param name="safeExternalHttpClient">Optional safe external HTTP client.</param>
+    /// <param name="commandGroupRepository">Optional command group repository.</param>
+    /// <param name="eventBus">Optional event bus for command group cache invalidation.</param>
     [ActivatorUtilitiesConstructor]
     public CommandDispatcher(
         IBuiltInCommandRegistry builtInRegistry,
@@ -177,7 +206,9 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
         IStreamStatusProvider? streamStatusProvider = null,
         IOutboundChatDispatcher? outboundDispatcher = null,
         IStreamActionsLocalizer? localizer = null,
-        ISafeExternalHttpClient? safeExternalHttpClient = null)
+        ISafeExternalHttpClient? safeExternalHttpClient = null,
+        ICommandGroupRepository? commandGroupRepository = null,
+        IEventBus? eventBus = null)
     {
         ArgumentNullException.ThrowIfNull(builtInRegistry);
         ArgumentNullException.ThrowIfNull(astCache);
@@ -201,6 +232,9 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
         this._outboundDispatcher = outboundDispatcher;
         this._localizer = localizer;
         this._safeExternalHttpClient = safeExternalHttpClient;
+        this._commandGroupRepository = commandGroupRepository;
+        this._astCache.Invalidated += this.OnAstCacheInvalidated;
+        this._eventSubscription = eventBus?.Subscribe<CommandsInvalidatedEvent>(this.OnCommandsInvalidatedEventAsync);
     }
 
     /// <summary>
@@ -223,6 +257,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
     /// <param name="localizer">Optional localizer.</param>
     /// <param name="safeExternalHttpClient">Optional safe external HTTP client.</param>
     /// <param name="serviceProvider">Optional service provider.</param>
+    /// <param name="commandGroupRepository">Optional command group repository.</param>
+    /// <param name="eventBus">Optional event bus for command group cache invalidation.</param>
     internal CommandDispatcher(
         IBuiltInCommandRegistry builtInRegistry,
         CommandAstCache astCache,
@@ -240,7 +276,9 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
         IOutboundChatDispatcher? outboundDispatcher = null,
         IStreamActionsLocalizer? localizer = null,
         ISafeExternalHttpClient? safeExternalHttpClient = null,
-        IServiceProvider? serviceProvider = null)
+        IServiceProvider? serviceProvider = null,
+        ICommandGroupRepository? commandGroupRepository = null,
+        IEventBus? eventBus = null)
         : this(
             builtInRegistry,
             astCache,
@@ -258,7 +296,9 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             streamStatusProvider,
             outboundDispatcher,
             localizer,
-            safeExternalHttpClient) => this._permissionService = permissionService;
+            safeExternalHttpClient,
+            commandGroupRepository,
+            eventBus) => this._permissionService = permissionService;
 
     /// <inheritdoc/>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Command execution exceptions must be isolated, trigger loyalty/cooldown rollback, be logged, and return CommandDispatchStatus.Failed.")]
@@ -566,6 +606,38 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             return CommandDispatchResult.Rejected(CommandDispatchStatus.Disabled, primaryTrigger, "Command is disabled.");
         }
 
+        WorkspaceCommandGroup? commandGroup = command.CommandGroupId is Guid groupId && groupId != Guid.Empty
+            ? await this.GetCachedCommandGroupAsync(invocation.WorkspaceId, groupId, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        if (commandGroup is not null)
+        {
+            if (!commandGroup.IsEnabled)
+            {
+                return CommandDispatchResult.Rejected(
+                    CommandDispatchStatus.Disabled,
+                    primaryTrigger,
+                    $"Command group '{commandGroup.Name}' is disabled.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(commandGroup.GameRestriction))
+            {
+                string? activeGame = await this.ResolveCurrentGameCategoryAsync(
+                    invocation.WorkspaceId,
+                    invocation.PlatformId,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (string.IsNullOrWhiteSpace(activeGame)
+                    || !string.Equals(activeGame.Trim(), commandGroup.GameRestriction.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return CommandDispatchResult.Rejected(
+                        CommandDispatchStatus.Disabled,
+                        primaryTrigger,
+                        $"Command group '{commandGroup.Name}' is inactive for the current game.");
+                }
+            }
+        }
+
         if (command.Metadata?.AllowedPlatforms is { Count: > 0 } allowedPlatforms
             && !allowedPlatforms.Contains(invocation.PlatformId, StringComparer.OrdinalIgnoreCase))
         {
@@ -599,7 +671,7 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             }
         }
 
-        // Stage 2: Permission Check ("command.{trigger}" with Inherit fallback to BuiltInPermissionKeys.ActionRunCommand).
+        // Stage 2: Permission Check ("command.{trigger}" with Inherit fallback to group DefaultPermissionKey, then BuiltInPermissionKeys.ActionRunCommand).
         if (permissionService is not null)
         {
             PermissionEvaluationResult commandPerm = await permissionService
@@ -611,6 +683,17 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
                 if (!commandPerm.IsAllowed)
                 {
                     return CommandDispatchResult.Rejected(CommandDispatchStatus.PermissionDenied, primaryTrigger, commandPerm.Reason);
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(commandGroup?.DefaultPermissionKey))
+            {
+                PermissionEvaluationResult groupPerm = await permissionService
+                    .EvaluateAsync(invocation.WorkspaceId, actorIdentity, commandGroup.DefaultPermissionKey.Trim(), cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!groupPerm.IsAllowed)
+                {
+                    return CommandDispatchResult.Rejected(CommandDispatchStatus.PermissionDenied, primaryTrigger, groupPerm.Reason);
                 }
             }
             else
@@ -626,7 +709,14 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             }
         }
 
-        // Stage 3: Cooldown Check (shared bucket across primary trigger and all aliases, works for both chat and whispers).
+        // Stage 3: Cooldown Check (shared bucket across primary trigger and all aliases, inheriting group defaults when 0).
+        int effectiveGlobalCooldownSeconds = command.GlobalCooldownSeconds > 0
+            ? command.GlobalCooldownSeconds
+            : Math.Max(0, commandGroup?.DefaultGlobalCooldownSeconds ?? 0);
+        int effectiveUserCooldownSeconds = command.UserCooldownSeconds > 0
+            ? command.UserCooldownSeconds
+            : Math.Max(0, commandGroup?.DefaultUserCooldownSeconds ?? 0);
+
         string bucketKey = command.Id != Guid.Empty
             ? $"custom:{command.Id:N}"
             : $"custom:trigger:{primaryTrigger}";
@@ -636,8 +726,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             bucketKey,
             invocation.PlatformId,
             invocation.Sender.PlatformUserId,
-            command.GlobalCooldownSeconds,
-            command.UserCooldownSeconds);
+            effectiveGlobalCooldownSeconds,
+            effectiveUserCooldownSeconds);
 
         if (!cooldownCheck.IsAllowed)
         {
@@ -647,8 +737,10 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             return CommandDispatchResult.Rejected(status, primaryTrigger, $"Cooldown active ({Math.Ceiling(cooldownCheck.Remaining.TotalSeconds)}s remaining).");
         }
 
-        // Stage 4: Cost / Loyalty Check (spend before execution; refund on exception or {cancel}).
-        long costPoints = Math.Max(0L, command.CostPoints);
+        // Stage 4: Cost / Loyalty Check (spend before execution; refund on exception or {cancel}; inherit group default when 0).
+        long costPoints = command.CostPoints > 0
+            ? command.CostPoints
+            : Math.Max(0L, commandGroup?.DefaultCostPoints ?? 0L);
         bool pointsSpent = false;
 
         if (costPoints > 0)
@@ -681,8 +773,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
             bucketKey,
             invocation.PlatformId,
             invocation.Sender.PlatformUserId,
-            command.GlobalCooldownSeconds,
-            command.UserCooldownSeconds);
+            effectiveGlobalCooldownSeconds,
+            effectiveUserCooldownSeconds);
 
         bool completedWithoutCancelOrError = false;
         CommandChainFrame? previousChainFrame = _activeChainFrame.Value;
@@ -726,6 +818,9 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
                 CommandDispatcher = this,
                 CommandRepository = this._commandRepository,
                 ViewerLoyaltyStore = this._loyaltyStore,
+                StreamSessionTracker = this._streamStatusProvider as IStreamSessionTracker
+                    ?? (this._serviceProvider?.GetService(typeof(IStreamSessionTracker)) as IStreamSessionTracker),
+                WorkspaceEventSettingsStore = this._serviceProvider?.GetService(typeof(IWorkspaceEventSettingsStore)) as IWorkspaceEventSettingsStore,
                 TimeProvider = this._timeProvider,
             };
 
@@ -1428,10 +1523,114 @@ public sealed partial class CommandDispatcher : ICommandDispatcher
     [LoggerMessage(Level = LogLevel.Error, Message = "Custom command {Trigger} failed in workspace {WorkspaceId}.")]
     private static partial void LogCustomCommandExecutionFailed(ILogger logger, string trigger, Guid workspaceId, Exception exception);
 
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref this._disposed, 1) != 0)
+        {
+            return;
+        }
+
+        this._astCache.Invalidated -= this.OnAstCacheInvalidated;
+        this._eventSubscription?.Dispose();
+        this._groupCache.Clear();
+    }
+
+    /// <summary>
+    /// Loads a <see cref="WorkspaceCommandGroup"/> from the in-memory cache or <see cref="ICommandGroupRepository"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="groupId">The command group identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The cached or loaded <see cref="WorkspaceCommandGroup"/>, or <see langword="null"/> if unavailable.</returns>
+    private async ValueTask<WorkspaceCommandGroup?> GetCachedCommandGroupAsync(
+        Guid workspaceId,
+        Guid groupId,
+        CancellationToken cancellationToken)
+    {
+        ICommandGroupRepository? repository = this._commandGroupRepository
+            ?? (this._serviceProvider?.GetService(typeof(ICommandGroupRepository)) as ICommandGroupRepository);
+        if (repository is null)
+        {
+            return null;
+        }
+
+        CommandGroupCacheKey cacheKey = new(workspaceId, groupId);
+        if (this._groupCache.TryGetValue(cacheKey, out CachedCommandGroupEntry? cached))
+        {
+            return cached.Group;
+        }
+
+        long epochBeforeLoad = Interlocked.Read(ref this._groupCacheEpoch);
+        WorkspaceCommandGroup? loaded = await repository.GetByIdAsync(workspaceId, groupId, cancellationToken).ConfigureAwait(false);
+        if (Interlocked.Read(ref this._groupCacheEpoch) == epochBeforeLoad)
+        {
+            this._groupCache[cacheKey] = new CachedCommandGroupEntry(loaded);
+        }
+
+        return loaded;
+    }
+
+    /// <summary>
+    /// Evicts cached command group metadata when <see cref="CommandAstCache.Invalidated"/> is raised.
+    /// </summary>
+    /// <param name="workspaceId">The invalidated workspace identifier, or <see langword="null"/> for global invalidation.</param>
+    private void OnAstCacheInvalidated(Guid? workspaceId) =>
+        this.InvalidateGroupCache(workspaceId);
+
+    /// <summary>
+    /// Evicts cached command group metadata when <see cref="CommandsInvalidatedEvent"/> is published on <see cref="IEventBus"/>.
+    /// </summary>
+    /// <param name="evt">The invalidation event payload.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A completed <see cref="ValueTask"/>.</returns>
+    private ValueTask OnCommandsInvalidatedEventAsync(CommandsInvalidatedEvent evt, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        this.InvalidateGroupCache(evt.WorkspaceId);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Evicts cached <see cref="WorkspaceCommandGroup"/> entries for <paramref name="workspaceId"/> or all workspaces when <see langword="null"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier, or <see langword="null"/> for global eviction.</param>
+    private void InvalidateGroupCache(Guid? workspaceId)
+    {
+        _ = Interlocked.Increment(ref this._groupCacheEpoch);
+        if (workspaceId is Guid targetWorkspaceId)
+        {
+            foreach (CommandGroupCacheKey key in this._groupCache.Keys)
+            {
+                if (key.WorkspaceId == targetWorkspaceId)
+                {
+                    _ = this._groupCache.TryRemove(key, out _);
+                }
+            }
+        }
+        else
+        {
+            this._groupCache.Clear();
+        }
+    }
+
     /// <summary>
     /// Captures the active <c>{botcmd}</c> chain depth and call-stack triggers in <see cref="_activeChainFrame"/>.
     /// </summary>
     /// <param name="Depth">The current 0-based chain depth.</param>
     /// <param name="ActiveStack">The set of normalized triggers currently executing on the call stack.</param>
     private sealed record CommandChainFrame(int Depth, HashSet<string> ActiveStack);
+
+    /// <summary>
+    /// Composite cache key identifying a cached <see cref="WorkspaceCommandGroup"/> lookup.
+    /// </summary>
+    /// <param name="WorkspaceId">The workspace identifier.</param>
+    /// <param name="GroupId">The command group identifier.</param>
+    private readonly record struct CommandGroupCacheKey(Guid WorkspaceId, Guid GroupId);
+
+    /// <summary>
+    /// Cached wrapper distinguishing missing groups from unloaded entries.
+    /// </summary>
+    /// <param name="Group">The cached group entity, or <see langword="null"/> when absent.</param>
+    private sealed record CachedCommandGroupEntry(WorkspaceCommandGroup? Group);
 }

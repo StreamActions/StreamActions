@@ -18,6 +18,7 @@
 
 using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Events;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -373,17 +374,54 @@ public sealed class RandomChatterTagHandler : ICommandTagHandler
             return TagResult.Incomplete;
         }
 
+        IWorkspaceEventSettingsStore? settingsStore = context.GetService<IWorkspaceEventSettingsStore>();
+        WorkspaceEventSettings? settings = settingsStore is not null
+            ? await settingsStore.GetAsync(context.WorkspaceId, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        bool excludeLurking = settings?.LurkExcludeFromRandomChatter ?? true;
+        bool suppressMentions = settings?.LurkSuppressMentions ?? true;
+
         IReadOnlyList<string> chatters = await chatterProvider.GetActiveChattersAsync(
             context.WorkspaceId,
             context.PlatformId,
-            excludeLurking: true,
+            excludeLurking: excludeLurking,
             cancellationToken).ConfigureAwait(false);
         if (chatters.Count == 0)
         {
             return TagResult.Incomplete;
         }
 
-        string selected = chatters[RandomNumberGenerator.GetInt32(chatters.Count)];
+        IStreamSessionTracker? sessionTracker = context.GetService<IStreamSessionTracker>();
+        IReadOnlyList<string> candidates = chatters;
+        if (excludeLurking && sessionTracker is not null)
+        {
+            List<string> filtered = new(chatters.Count);
+            foreach (string chatter in chatters)
+            {
+                if (!string.IsNullOrWhiteSpace(chatter)
+                    && !sessionTracker.IsLurkingByIdOrUsername(context.WorkspaceId, context.PlatformId, chatter))
+                {
+                    filtered.Add(chatter);
+                }
+            }
+
+            candidates = filtered;
+        }
+
+        if (candidates.Count == 0)
+        {
+            return TagResult.Incomplete;
+        }
+
+        string selected = candidates[RandomNumberGenerator.GetInt32(candidates.Count)];
+        if (suppressMentions
+            && sessionTracker is not null
+            && sessionTracker.IsLurkingByIdOrUsername(context.WorkspaceId, context.PlatformId, selected))
+        {
+            selected = selected.TrimStart('@');
+        }
+
         return TagResult.FromNonEmpty(selected);
     }
 }

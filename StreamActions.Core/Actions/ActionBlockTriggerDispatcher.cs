@@ -22,6 +22,7 @@ using Microsoft.Extensions.Logging;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Events;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
@@ -812,6 +813,8 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
             OverlayAlertDispatcher = scopedServices?.GetService<IOverlayAlertDispatcher>(),
             CrossPlatformMessageDispatcher = scopedServices?.GetService<ICrossPlatformMessageDispatcher>(),
             DelayedCommandScheduler = scopedServices?.GetService<IDelayedCommandScheduler>(),
+            StreamSessionTracker = scopedServices?.GetService<IStreamSessionTracker>(),
+            WorkspaceEventSettingsStore = scopedServices?.GetService<IWorkspaceEventSettingsStore>(),
             TimeProvider = this._timeProvider,
         };
 

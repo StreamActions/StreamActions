@@ -1679,3 +1679,353 @@ StreamActions.Abstractions.Templates.TemplateParseResult.IsValid.get -> bool
 StreamActions.Abstractions.Templates.TemplateParseResult.Root.get -> StreamActions.Abstractions.Templates.TemplateNode!
 StreamActions.Abstractions.Templates.TemplateParseResult.Root.init -> void
 StreamActions.Abstractions.Templates.TemplateParseResult.TemplateParseResult(StreamActions.Abstractions.Templates.TemplateNode! Root, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateDiagnostic!>! Diagnostics) -> void
+
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.ChannelPointRedemptionRequestedEvent(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! RedemptionId, string! RewardId, string! RewardTitle, long RewardCost, string? RewardPrompt, string! UserId, string! UserLogin, string! UserDisplayName, string? UserInput, System.DateTimeOffset RedeemedAtUtc) -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RedeemedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RedeemedAtUtc.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RedemptionId.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RedemptionId.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardCost.get -> long
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardCost.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardId.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardId.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardPrompt.get -> string?
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardPrompt.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardTitle.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.RewardTitle.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserDisplayName.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserDisplayName.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserId.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserId.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserInput.get -> string?
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserInput.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserLogin.get -> string!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.UserLogin.init -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.GiftSubAnnouncementMode
+StreamActions.Abstractions.Events.GiftSubAnnouncementMode.Combined = 2 -> StreamActions.Abstractions.Events.GiftSubAnnouncementMode
+StreamActions.Abstractions.Events.GiftSubAnnouncementMode.Disabled = 3 -> StreamActions.Abstractions.Events.GiftSubAnnouncementMode
+StreamActions.Abstractions.Events.GiftSubAnnouncementMode.Individual = 0 -> StreamActions.Abstractions.Events.GiftSubAnnouncementMode
+StreamActions.Abstractions.Events.GiftSubAnnouncementMode.SingleOnly = 1 -> StreamActions.Abstractions.Events.GiftSubAnnouncementMode
+StreamActions.Abstractions.Events.IPlatformEventCoordinator
+StreamActions.Abstractions.Events.IPlatformEventCoordinator.ProcessEventAsync(StreamActions.Abstractions.Events.NormalizedPlatformEvent! platformEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Events.PlatformEventProcessingResult!>
+StreamActions.Abstractions.Events.NormalizedPlatformEvent
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ActorDisplayName.get -> string?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ActorDisplayName.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ActorLogin.get -> string?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ActorLogin.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ActorUserId.get -> string?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ActorUserId.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ChannelLogin.get -> string!
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ChannelLogin.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.EventType.get -> string!
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.EventType.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.MessageId.get -> string!
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.MessageId.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.Metadata.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.NormalizedPlatformEvent(System.Guid WorkspaceId, string! PlatformId, StreamActions.Abstractions.Events.PlatformEventOrigin PlatformOrigin, string! ChannelId, string! ChannelLogin, string! MessageId, string! EventType, string? ActorUserId = null, string? ActorLogin = null, string? ActorDisplayName = null, string? TargetUserId = null, string? TargetLogin = null, string? TargetDisplayName = null, string? ViewerMessageText = null, System.DateTimeOffset OccurredAtUtc = default(System.DateTimeOffset), System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.PlatformOrigin.get -> StreamActions.Abstractions.Events.PlatformEventOrigin
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.PlatformOrigin.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.TargetDisplayName.get -> string?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.TargetDisplayName.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.TargetLogin.get -> string?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.TargetLogin.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.TargetUserId.get -> string?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.TargetUserId.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ViewerMessageText.get -> string?
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.ViewerMessageText.init -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipDurationSeconds.get -> double
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipDurationSeconds.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipEmbedUrl.get -> System.Uri?
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipEmbedUrl.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipId.get -> string!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipId.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipTitle.get -> string!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipTitle.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipUrl.get -> System.Uri!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ClipUrl.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.OverlayClipTriggerEvent(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! TargetBroadcasterId, string! TargetBroadcasterLogin, string! TargetBroadcasterDisplayName, string! ClipId, System.Uri! ClipUrl, System.Uri? ClipEmbedUrl, string! ClipTitle, double ClipDurationSeconds, System.DateTimeOffset TriggeredAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TargetBroadcasterDisplayName.get -> string!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TargetBroadcasterDisplayName.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TargetBroadcasterId.get -> string!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TargetBroadcasterId.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TargetBroadcasterLogin.get -> string!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TargetBroadcasterLogin.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TriggeredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.TriggeredAtUtc.init -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.PlatformEventOrigin
+StreamActions.Abstractions.Events.PlatformEventOrigin.Addon = 2 -> StreamActions.Abstractions.Events.PlatformEventOrigin
+StreamActions.Abstractions.Events.PlatformEventOrigin.Primary = 0 -> StreamActions.Abstractions.Events.PlatformEventOrigin
+StreamActions.Abstractions.Events.PlatformEventOrigin.SimulcastPeer = 1 -> StreamActions.Abstractions.Events.PlatformEventOrigin
+StreamActions.Abstractions.Events.PlatformEventProcessingResult
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.Accepted.get -> bool
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.Accepted.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.AnnouncementItemId.get -> System.Guid?
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.AnnouncementItemId.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.AnnouncementStatus.get -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus?
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.AnnouncementStatus.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.IsDuplicateReplay.get -> bool
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.IsDuplicateReplay.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.PlatformEventProcessingResult(bool Accepted, bool IsDuplicateReplay = false, bool WasBlockedByPermission = false, bool WasHeldForModeration = false, bool WasDropped = false, bool WasDebounced = false, System.Guid? AnnouncementItemId = null, StreamActions.Abstractions.Overlays.AnnouncementItemStatus? AnnouncementStatus = null, string? Reason = null) -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.Reason.get -> string?
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.Reason.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasBlockedByPermission.get -> bool
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasBlockedByPermission.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasDebounced.get -> bool
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasDebounced.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasDropped.get -> bool
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasDropped.init -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasHeldForModeration.get -> bool
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.WasHeldForModeration.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.CategoryId.get -> string?
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.CategoryId.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.CategoryName.get -> string?
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.CategoryName.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.IsOnline.get -> bool
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.IsOnline.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.PlatformOrigin.get -> StreamActions.Abstractions.Events.PlatformEventOrigin
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.PlatformOrigin.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.StreamId.get -> string?
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.StreamId.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.StreamLifecycleChangedEvent(System.Guid WorkspaceId, string! PlatformId, StreamActions.Abstractions.Events.PlatformEventOrigin PlatformOrigin, string! ChannelId, bool IsOnline, string? StreamId = null, string? Title = null, string? CategoryId = null, string? CategoryName = null, System.DateTimeOffset OccurredAtUtc = default(System.DateTimeOffset)) -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.Title.get -> string?
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.Title.init -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode
+StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode.Coupled = 0 -> StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode
+StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode.Independent = 2 -> StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode
+StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode.OverlayOnly = 1 -> StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorDisplayName.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorDisplayName.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorUserId.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorUserId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.AnnouncementEnqueueRequest(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! EventCategory, string? ChannelName = null, string? ActorUserId = null, string? ActorDisplayName = null, string? ViewerMessageText = null, string? OverlayMessage = null, string? OverlayFile = null, double OverlayDurationSeconds = 5, double OverlayVolume = 1, string? OverlayCss = null, string? ChatMessageText = null, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode? ChatSyncMode = null, string? IndependentChatChannelId = null, bool IsModerationHeld = false, string? ModerationHoldReason = null, string? MatchedModerationRule = null, bool KeepAcrossStreams = false, System.DateTimeOffset? OccurredAtUtc = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChannelId.get -> string!
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChannelId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChannelName.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChannelName.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChatMessageText.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChatMessageText.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChatSyncMode.get -> StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChatSyncMode.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.EventCategory.get -> string!
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.EventCategory.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.IndependentChatChannelId.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.IndependentChatChannelId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.IsModerationHeld.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.IsModerationHeld.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.KeepAcrossStreams.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.KeepAcrossStreams.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.MatchedModerationRule.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.MatchedModerationRule.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Metadata.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ModerationHoldReason.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ModerationHoldReason.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OccurredAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayCss.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayCss.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayDurationSeconds.get -> double
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayDurationSeconds.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayFile.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayFile.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayMessage.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayMessage.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayVolume.get -> double
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.OverlayVolume.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.PlatformId.get -> string!
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.PlatformId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ViewerMessageText.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ViewerMessageText.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.AnnouncementEnqueueResult(System.Guid ItemId, StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, bool WasDropped, bool DispatchedImmediately, string? DropReason = null, StreamActions.Abstractions.Overlays.AnnouncementQueueItem? Item = null) -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.DispatchedImmediately.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.DispatchedImmediately.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.DropReason.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.DropReason.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Item.get -> StreamActions.Abstractions.Overlays.AnnouncementQueueItem?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Item.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.ItemId.get -> System.Guid
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.ItemId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Status.get -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Status.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.WasDropped.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.WasDropped.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.Completed = 4 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.Dropped = 7 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.Expired = 5 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.HeldForModeration = 2 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.PendingReview = 1 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.Playing = 3 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.Queued = 0 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementItemStatus.Rejected = 6 -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorDisplayName.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorDisplayName.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorUserId.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorUserId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.AnnouncementQueueItem(System.Guid ItemId, System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string? ChannelName, string! EventCategory, StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode ChatSyncMode, string? IndependentChatChannelId, string? ActorUserId, string? ActorDisplayName, string? ViewerMessageText, string? OverlayMessage, string? OverlayFile, double OverlayDurationSeconds, double OverlayVolume, string? OverlayCss, string? ChatMessageText, bool IsModerationHeld, string? ModerationHoldReason, string? MatchedModerationRule, bool KeepAcrossStreams, System.DateTimeOffset EnqueuedAtUtc, System.DateTimeOffset? ReviewExpiresAtUtc = null, System.DateTimeOffset? ModerationExpiresAtUtc = null, System.DateTimeOffset? OfflineGraceExpiresAtUtc = null, System.DateTimeOffset? DispatchedAtUtc = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChannelId.get -> string!
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChannelId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChannelName.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChannelName.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChatMessageText.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChatMessageText.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChatSyncMode.get -> StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChatSyncMode.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.DispatchedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.DispatchedAtUtc.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.EnqueuedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.EnqueuedAtUtc.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.EventCategory.get -> string!
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.EventCategory.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.IndependentChatChannelId.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.IndependentChatChannelId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.IsModerationHeld.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.IsModerationHeld.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ItemId.get -> System.Guid
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ItemId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.KeepAcrossStreams.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.KeepAcrossStreams.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.MatchedModerationRule.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.MatchedModerationRule.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Metadata.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModerationExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModerationExpiresAtUtc.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModerationHoldReason.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModerationHoldReason.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OfflineGraceExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OfflineGraceExpiresAtUtc.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayCss.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayCss.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayDurationSeconds.get -> double
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayDurationSeconds.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayFile.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayFile.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayMessage.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayMessage.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayVolume.get -> double
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.OverlayVolume.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.PlatformId.get -> string!
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.PlatformId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ReviewExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ReviewExpiresAtUtc.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Status.get -> StreamActions.Abstractions.Overlays.AnnouncementItemStatus
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Status.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ViewerMessageText.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ViewerMessageText.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.AnnouncementQueuePolicy(System.Guid WorkspaceId, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode DefaultChatSyncMode = StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode.Coupled, StreamActions.Abstractions.Overlays.StreamOfflinePolicy StreamOfflinePolicy = StreamActions.Abstractions.Overlays.StreamOfflinePolicy.ExpireAfterPostStreamGrace, bool PreAirReviewEnabled = false, int PreAirReviewDelaySeconds = 0, System.Collections.Generic.IReadOnlyList<string!>? PreAirReviewCategories = null, int ModerationHoldTtlSeconds = 1800, int MaxQueuedItemsPerWorkspace = 250, int MaxModerationHeldItemsPerWorkspace = 100) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.DefaultChatSyncMode.get -> StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.DefaultChatSyncMode.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.MaxModerationHeldItemsPerWorkspace.get -> int
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.MaxModerationHeldItemsPerWorkspace.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.MaxQueuedItemsPerWorkspace.get -> int
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.MaxQueuedItemsPerWorkspace.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.ModerationHoldTtlSeconds.get -> int
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.ModerationHoldTtlSeconds.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PreAirReviewCategories.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PreAirReviewCategories.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PreAirReviewDelaySeconds.get -> int
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PreAirReviewDelaySeconds.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PreAirReviewEnabled.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PreAirReviewEnabled.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.StreamOfflinePolicy.get -> StreamActions.Abstractions.Overlays.StreamOfflinePolicy
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.StreamOfflinePolicy.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ApproveItemAsync(System.Guid workspaceId, System.Guid itemId, bool stripViewerMessage = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ConfigureWorkspacePolicyAsync(StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.EnqueueAsync(StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult!>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.GetItemsAsync(System.Guid workspaceId, StreamActions.Abstractions.Overlays.AnnouncementItemStatus? status = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.AnnouncementQueueItem!>!>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.GetWorkspacePolicyAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy!>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.NotifyStreamOfflineAsync(System.Guid workspaceId, int postStreamGracePeriodMinutes = 30, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.NotifyStreamOnlineAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ProcessDueItemsAsync(System.Guid? workspaceId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.RejectItemAsync(System.Guid workspaceId, System.Guid itemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.StreamOfflinePolicy
+StreamActions.Abstractions.Overlays.StreamOfflinePolicy.AutoDiscardImmediately = 2 -> StreamActions.Abstractions.Overlays.StreamOfflinePolicy
+StreamActions.Abstractions.Overlays.StreamOfflinePolicy.ExpireAfterPostStreamGrace = 0 -> StreamActions.Abstractions.Overlays.StreamOfflinePolicy
+StreamActions.Abstractions.Overlays.StreamOfflinePolicy.KeepAcrossStreams = 1 -> StreamActions.Abstractions.Overlays.StreamOfflinePolicy
+StreamActions.Abstractions.Platforms.IChannelPointRedemptionUpdater
+StreamActions.Abstractions.Platforms.IChannelPointRedemptionUpdater.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.IChannelPointRedemptionUpdater.UpdateRedemptionStatusAsync(System.Guid workspaceId, string! channelId, System.Guid rewardId, System.Guid redemptionId, bool fulfill, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Platforms.IRaidShoutoutPlatformProvider
+StreamActions.Abstractions.Platforms.IRaidShoutoutPlatformProvider.GetChannelSummaryAsync(System.Guid workspaceId, string! broadcasterLoginOrId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformChannelSummary?>
+StreamActions.Abstractions.Platforms.IRaidShoutoutPlatformProvider.GetRandomRecentClipAsync(System.Guid workspaceId, string! broadcasterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformClipInfo?>
+StreamActions.Abstractions.Platforms.IRaidShoutoutPlatformProvider.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.IRaidShoutoutPlatformProvider.SendNativeShoutoutAsync(System.Guid workspaceId, string! fromBroadcasterId, string! toBroadcasterId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.ShoutoutSendResult!>
+StreamActions.Abstractions.Platforms.PlatformChannelSummary
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.BroadcasterDisplayName.get -> string!
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.BroadcasterDisplayName.init -> void
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.BroadcasterId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.BroadcasterId.init -> void
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.BroadcasterLogin.get -> string!
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.BroadcasterLogin.init -> void
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.GameName.get -> string?
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.GameName.init -> void
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.PlatformChannelSummary(string! BroadcasterId, string! BroadcasterLogin, string! BroadcasterDisplayName, string? GameName = null, string? Title = null) -> void
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.Title.get -> string?
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.Title.init -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo
+StreamActions.Abstractions.Platforms.PlatformClipInfo.ClipId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformClipInfo.ClipId.init -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo.CreatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Platforms.PlatformClipInfo.CreatedAtUtc.init -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo.DurationSeconds.get -> double
+StreamActions.Abstractions.Platforms.PlatformClipInfo.DurationSeconds.init -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo.EmbedUrl.get -> System.Uri?
+StreamActions.Abstractions.Platforms.PlatformClipInfo.EmbedUrl.init -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo.PlatformClipInfo(string! ClipId, System.Uri! Url, System.Uri? EmbedUrl, string! Title, double DurationSeconds, System.DateTimeOffset CreatedAtUtc) -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo.Title.get -> string!
+StreamActions.Abstractions.Platforms.PlatformClipInfo.Title.init -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo.Url.get -> System.Uri!
+StreamActions.Abstractions.Platforms.PlatformClipInfo.Url.init -> void
+StreamActions.Abstractions.Platforms.ShoutoutSendResult
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.ErrorMessage.get -> string?
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.ErrorMessage.init -> void
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.IsRateLimited.get -> bool
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.IsRateLimited.init -> void
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.RetryAfterSeconds.get -> int?
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.RetryAfterSeconds.init -> void
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.ShoutoutSendResult(bool Succeeded, bool IsRateLimited = false, int? RetryAfterSeconds = null, string? ErrorMessage = null) -> void
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.Succeeded.get -> bool
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.Succeeded.init -> void

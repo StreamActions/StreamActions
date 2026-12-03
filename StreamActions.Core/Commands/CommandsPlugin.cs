@@ -18,18 +18,49 @@
 namespace StreamActions.Core.Commands;
 
 /// <summary>
-/// Built-in core plugin (<c>core.commands</c>) providing custom command management via <c>!bot command</c>.
+/// Built-in core plugin (<c>core.commands</c>) providing custom command management (<c>!bot command</c>), group command listing (<c>!bot groupcmd</c>), lurk tracking (<c>!lurk</c>/<c>!unlurk</c>), and channel shoutouts (<c>!so</c>/<c>!shoutout</c>).
 /// </summary>
 /// <remarks>
+/// <para>
 /// Initializes a new instance of the <see cref="CommandsPlugin"/> class.
+/// </para>
 /// </remarks>
 /// <param name="commandHandler">Optional <see cref="BotCommandSubCommandHandler"/> resolved from DI.</param>
-public sealed class CommandsPlugin(BotCommandSubCommandHandler? commandHandler = null) : IPlugin
+/// <param name="groupCmdHandler">Optional <see cref="GroupCmdCommandHandler"/> resolved from DI.</param>
+/// <param name="lurkHandler">Optional <see cref="LurkCommandHandler"/> resolved from DI.</param>
+/// <param name="unlurkHandler">Optional <see cref="UnlurkCommandHandler"/> resolved from DI.</param>
+/// <param name="shoutoutHandler">Optional <see cref="ShoutoutCommandHandler"/> resolved from DI.</param>
+public sealed class CommandsPlugin(
+    BotCommandSubCommandHandler? commandHandler = null,
+    GroupCmdCommandHandler? groupCmdHandler = null,
+    LurkCommandHandler? lurkHandler = null,
+    UnlurkCommandHandler? unlurkHandler = null,
+    ShoutoutCommandHandler? shoutoutHandler = null) : IPlugin
 {
     /// <summary>
     /// Optional explicit command management sub-command handler instance.
     /// </summary>
     private readonly BotCommandSubCommandHandler? _commandHandler = commandHandler;
+
+    /// <summary>
+    /// Optional explicit group command listing handler instance.
+    /// </summary>
+    private readonly GroupCmdCommandHandler? _groupCmdHandler = groupCmdHandler;
+
+    /// <summary>
+    /// Optional explicit lurk command handler instance.
+    /// </summary>
+    private readonly LurkCommandHandler? _lurkHandler = lurkHandler;
+
+    /// <summary>
+    /// Optional explicit unlurk command handler instance.
+    /// </summary>
+    private readonly UnlurkCommandHandler? _unlurkHandler = unlurkHandler;
+
+    /// <summary>
+    /// Optional explicit shoutout command handler instance.
+    /// </summary>
+    private readonly ShoutoutCommandHandler? _shoutoutHandler = shoutoutHandler;
 
     /// <inheritdoc/>
     public string Id => "core.commands";
@@ -48,13 +79,11 @@ public sealed class CommandsPlugin(BotCommandSubCommandHandler? commandHandler =
 
         if (context.Services.GetService(typeof(IBuiltInCommandRegistry)) is IBuiltInCommandRegistry registry)
         {
-            BotCommandSubCommandHandler? handler = this._commandHandler
-                ?? context.Services.GetService(typeof(BotCommandSubCommandHandler)) as BotCommandSubCommandHandler;
-
-            if (handler is not null && registry.ResolveByCommandId(handler.CommandId) is null)
-            {
-                registry.Register(handler);
-            }
+            RegisterIfPresent(registry, this._commandHandler ?? context.Services.GetService(typeof(BotCommandSubCommandHandler)) as BotCommandSubCommandHandler);
+            RegisterIfPresent(registry, this._groupCmdHandler ?? context.Services.GetService(typeof(GroupCmdCommandHandler)) as GroupCmdCommandHandler);
+            RegisterIfPresent(registry, this._lurkHandler ?? context.Services.GetService(typeof(LurkCommandHandler)) as LurkCommandHandler);
+            RegisterIfPresent(registry, this._unlurkHandler ?? context.Services.GetService(typeof(UnlurkCommandHandler)) as UnlurkCommandHandler);
+            RegisterIfPresent(registry, this._shoutoutHandler ?? context.Services.GetService(typeof(ShoutoutCommandHandler)) as ShoutoutCommandHandler);
         }
 
         return ValueTask.CompletedTask;
@@ -63,4 +92,17 @@ public sealed class CommandsPlugin(BotCommandSubCommandHandler? commandHandler =
     /// <inheritdoc/>
     public ValueTask ShutdownAsync(CancellationToken cancellationToken = default) =>
         ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Registers a built-in command handler when non-null and not already present in <paramref name="registry"/>.
+    /// </summary>
+    /// <param name="registry">The target built-in command registry.</param>
+    /// <param name="handler">The handler to register, if available.</param>
+    private static void RegisterIfPresent(IBuiltInCommandRegistry registry, IBuiltInCommandHandler? handler)
+    {
+        if (handler is not null && registry.ResolveByCommandId(handler.CommandId) is null)
+        {
+            registry.Register(handler);
+        }
+    }
 }

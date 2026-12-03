@@ -16,13 +16,19 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Microsoft.Extensions.DependencyInjection;
+using StreamActions.Core.Actions;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Events;
 using StreamActions.Core.Moderation;
+using StreamActions.Core.Timers;
 
 namespace StreamActions.Core.Messaging;
 
 /// <summary>
-/// Processes inbound chat messages through <see cref="IModerationService"/> before parsing or dispatching chat commands.
+/// Processes inbound chat messages through <see cref="IModerationService"/> before updating timer/session tracking,
+/// auto-ending lurk state, evaluating keyword listeners, or parsing and dispatching chat commands.
 /// </summary>
 public sealed class ChatMessagePipeline : IChatMessagePipeline
 {
@@ -37,17 +43,90 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
     private readonly ICommandDispatcher? _commandDispatcher;
 
     /// <summary>
+    /// Optional keyword listener service evaluated for allowed non-command chat messages.
+    /// </summary>
+    private readonly IKeywordListenerService? _keywordListenerService;
+
+    /// <summary>
+    /// Optional smart timer service tracking allowed chat lines per workspace.
+    /// </summary>
+    private readonly ISmartTimerService? _smartTimerService;
+
+    /// <summary>
+    /// Optional stream session tracker used for first-chat walk-on detection and lurk tracking.
+    /// </summary>
+    private readonly IStreamSessionTracker? _sessionTracker;
+
+    /// <summary>
+    /// Optional Action Block trigger dispatcher for <see cref="BuiltInTriggerIds.FirstChatOfStream"/> and <see cref="BuiltInTriggerIds.ViewerReturnFromLurk"/>.
+    /// </summary>
+    private readonly IActionBlockTriggerDispatcher? _triggerDispatcher;
+
+    /// <summary>
+    /// Optional outbound chat dispatcher for sending welcome-back messages when lurk automatically ends.
+    /// </summary>
+    private readonly IOutboundChatDispatcher? _outboundDispatcher;
+
+    /// <summary>
+    /// Optional workspace event settings store for lurk templates and mention suppression.
+    /// </summary>
+    private readonly IWorkspaceEventSettingsStore? _eventSettingsStore;
+
+    /// <summary>
+    /// Optional localizer for localized welcome-back responses.
+    /// </summary>
+    private readonly IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Optional tag registry for evaluating custom welcome-back templates.
+    /// </summary>
+    private readonly ITagRegistry? _tagRegistry;
+
+    /// <summary>
+    /// Time provider used during welcome-back template evaluation.
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ChatMessagePipeline"/> class.
     /// </summary>
     /// <param name="moderationService">The moderation service.</param>
     /// <param name="commandDispatcher">Optional command dispatcher.</param>
+    /// <param name="keywordListenerService">Optional keyword listener service.</param>
+    /// <param name="smartTimerService">Optional smart timer service.</param>
+    /// <param name="sessionTracker">Optional stream session tracker.</param>
+    /// <param name="triggerDispatcher">Optional Action Block trigger dispatcher.</param>
+    /// <param name="outboundDispatcher">Optional outbound chat dispatcher.</param>
+    /// <param name="eventSettingsStore">Optional workspace event settings store.</param>
+    /// <param name="localizer">Optional localizer.</param>
+    /// <param name="tagRegistry">Optional tag registry.</param>
+    /// <param name="timeProvider">Optional time provider.</param>
+    [ActivatorUtilitiesConstructor]
     public ChatMessagePipeline(
         IModerationService moderationService,
-        ICommandDispatcher? commandDispatcher = null)
+        ICommandDispatcher? commandDispatcher = null,
+        IKeywordListenerService? keywordListenerService = null,
+        ISmartTimerService? smartTimerService = null,
+        IStreamSessionTracker? sessionTracker = null,
+        IActionBlockTriggerDispatcher? triggerDispatcher = null,
+        IOutboundChatDispatcher? outboundDispatcher = null,
+        IWorkspaceEventSettingsStore? eventSettingsStore = null,
+        IStreamActionsLocalizer? localizer = null,
+        ITagRegistry? tagRegistry = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(moderationService);
         this._moderationService = moderationService;
         this._commandDispatcher = commandDispatcher;
+        this._keywordListenerService = keywordListenerService;
+        this._smartTimerService = smartTimerService;
+        this._sessionTracker = sessionTracker;
+        this._triggerDispatcher = triggerDispatcher;
+        this._outboundDispatcher = outboundDispatcher;
+        this._eventSettingsStore = eventSettingsStore;
+        this._localizer = localizer;
+        this._tagRegistry = tagRegistry;
+        this._timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -73,16 +152,155 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
             return new ChatMessagePipelineResult(moderation, CommandDispatch: null);
         }
 
-        if (this._commandDispatcher is not null
-            && CommandMessageParser.TryParseChatCommand(message, out IChatCommand? command))
-        {
-            CommandDispatchResult dispatchResult = await this._commandDispatcher
-                .DispatchAsync(command, cancellationToken)
-                .ConfigureAwait(false);
+        this._smartTimerService?.RecordChatLine(message.WorkspaceId);
 
-            return new ChatMessagePipelineResult(moderation, dispatchResult);
+        bool isCommand = CommandMessageParser.TryParseChatCommand(message, out IChatCommand? command);
+        string userId = !string.IsNullOrWhiteSpace(message.Sender.PlatformUserId)
+            ? message.Sender.PlatformUserId
+            : message.Sender.Username;
+
+        bool triggeredFirstChat = await this.TryDispatchFirstChatOfStreamAsync(message, userId, cancellationToken)
+            .ConfigureAwait(false);
+
+        bool skipAutoUnlurk = isCommand
+            && command is not null
+            && (LurkResponseHelper.IsLurkCommand(command)
+                || (this._commandDispatcher is not null && LurkResponseHelper.IsUnlurkCommand(command)));
+
+        bool autoEndedLurk = false;
+        if (!skipAutoUnlurk)
+        {
+            autoEndedLurk = await this.TryAutoEndLurkAsync(message, userId, cancellationToken).ConfigureAwait(false);
         }
 
-        return new ChatMessagePipelineResult(moderation, CommandDispatch: null);
+        if (isCommand && command is not null)
+        {
+            CommandDispatchResult? dispatchResult = this._commandDispatcher is not null
+                ? await this._commandDispatcher.DispatchAsync(command, cancellationToken).ConfigureAwait(false)
+                : null;
+
+            return new ChatMessagePipelineResult(
+                moderation,
+                dispatchResult,
+                KeywordEvaluation: null,
+                TriggeredFirstChatOfStream: triggeredFirstChat,
+                AutoEndedLurk: autoEndedLurk);
+        }
+
+        KeywordEvaluationResult? keywordEvaluation = this._keywordListenerService is not null
+            ? await this._keywordListenerService
+                .EvaluateMessageAsync(message, currentGame, cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+
+        return new ChatMessagePipelineResult(
+            moderation,
+            CommandDispatch: null,
+            KeywordEvaluation: keywordEvaluation,
+            TriggeredFirstChatOfStream: triggeredFirstChat,
+            AutoEndedLurk: autoEndedLurk);
+    }
+
+    /// <summary>
+    /// Records the viewer's chat message for walk-on tracking and fires <see cref="BuiltInTriggerIds.FirstChatOfStream"/> on their first message of the live stream.
+    /// </summary>
+    /// <param name="message">The allowed inbound chat message.</param>
+    /// <param name="userId">The resolved platform user identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if this message was the viewer's first chat of the active live stream; otherwise, <see langword="false"/>.</returns>
+    private async ValueTask<bool> TryDispatchFirstChatOfStreamAsync(
+        IChatMessage message,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        if (this._sessionTracker is null
+            || !this._sessionTracker.TryRecordFirstChatOfStream(message.WorkspaceId, message.PlatformId, userId))
+        {
+            return false;
+        }
+
+        if (this._triggerDispatcher is not null)
+        {
+            Dictionary<string, string> payload = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["senderLogin"] = message.Sender.Username,
+                ["senderDisplayName"] = message.Sender.DisplayName,
+                ["platformId"] = message.PlatformId,
+                ["message"] = message.RawText,
+            };
+
+            ActionBlockTriggerEvent triggerEvent = new(
+                message.WorkspaceId,
+                BuiltInTriggerIds.FirstChatOfStream,
+                message.PlatformId,
+                message.Channel.ChannelId,
+                message.Channel.ChannelName,
+                message.Sender.ToIdentity(),
+                message,
+                payload,
+                MessageText: message.RawText);
+
+            _ = await this._triggerDispatcher.DispatchEventTriggerAsync(triggerEvent, cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Automatically ends an active lurk state when a lurking viewer sends a non-<c>!lurk</c> chat message,
+    /// dispatching <see cref="BuiltInTriggerIds.ViewerReturnFromLurk"/> and a welcome-back chat reply.
+    /// </summary>
+    /// <param name="message">The allowed inbound chat message.</param>
+    /// <param name="userId">The resolved platform user identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if an active lurk state was ended; otherwise, <see langword="false"/>.</returns>
+    private async ValueTask<bool> TryAutoEndLurkAsync(
+        IChatMessage message,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        if (this._sessionTracker is null
+            || !this._sessionTracker.TryEndLurk(message.WorkspaceId, message.PlatformId, userId, out TimeSpan lurkDuration))
+        {
+            return false;
+        }
+
+        await LurkResponseHelper.DispatchReturnFromLurkTriggerAsync(
+            this._triggerDispatcher,
+            message,
+            lurkDuration,
+            cancellationToken).ConfigureAwait(false);
+
+        if (this._outboundDispatcher is not null)
+        {
+            WorkspaceEventSettings? settings = await LurkResponseHelper
+                .GetSettingsAsync(this._eventSettingsStore, message.WorkspaceId, cancellationToken)
+                .ConfigureAwait(false);
+
+            string welcomeBack = await LurkResponseHelper.FormatUnlurkMessageAsync(
+                message,
+                lurkDuration,
+                settings,
+                this._localizer,
+                this._tagRegistry,
+                this._timeProvider,
+                cancellationToken).ConfigureAwait(false);
+
+            if (!string.IsNullOrWhiteSpace(welcomeBack))
+            {
+                OutboundChatMessage outbound = new(
+                    message.WorkspaceId,
+                    message.PlatformId,
+                    message.Channel.ChannelId,
+                    welcomeBack,
+                    OutboundChatPriority.EventAnnouncement,
+                    OutboundTargetScope.OriginPlatform,
+                    DuplicateMessagePolicy.PlatformDefault);
+
+                await this._outboundDispatcher.EnqueueAsync(outbound, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return true;
     }
 }

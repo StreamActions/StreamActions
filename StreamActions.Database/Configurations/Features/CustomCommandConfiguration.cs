@@ -20,7 +20,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
-using StreamActions.Database.Configurations;
 
 namespace StreamActions.Database.Configurations.Features;
 
@@ -52,6 +51,12 @@ internal sealed class CustomCommandConfiguration : IEntityTypeConfiguration<Cust
             .HasForeignKey(static x => x.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        _ = builder.HasOne<WorkspaceCommandGroup>()
+            .WithMany()
+            .HasForeignKey(static x => x.CommandGroupId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         _ = builder.HasIndex(static x => new { x.WorkspaceId, x.Trigger }).IsUnique();
+        _ = builder.HasIndex(static x => new { x.WorkspaceId, x.CommandGroupId });
     }
 }

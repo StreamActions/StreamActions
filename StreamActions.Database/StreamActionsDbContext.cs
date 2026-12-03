@@ -76,9 +76,29 @@ public class StreamActionsDbContext : DbContext
     public DbSet<CustomCommand> CustomCommands => this.Set<CustomCommand>();
 
     /// <summary>
+    /// Gets the workspace command groups table.
+    /// </summary>
+    public DbSet<WorkspaceCommandGroup> WorkspaceCommandGroups => this.Set<WorkspaceCommandGroup>();
+
+    /// <summary>
+    /// Gets the workspace chat keywords table.
+    /// </summary>
+    public DbSet<WorkspaceKeyword> WorkspaceKeywords => this.Set<WorkspaceKeyword>();
+
+    /// <summary>
     /// Gets the workspace timers table.
     /// </summary>
     public DbSet<WorkspaceTimer> WorkspaceTimers => this.Set<WorkspaceTimer>();
+
+    /// <summary>
+    /// Gets the workspace event pipeline settings table.
+    /// </summary>
+    public DbSet<WorkspaceEventSettings> WorkspaceEventSettings => this.Set<WorkspaceEventSettings>();
+
+    /// <summary>
+    /// Gets the processed platform events table used for replay deduplication.
+    /// </summary>
+    public DbSet<ProcessedPlatformEvent> ProcessedPlatformEvents => this.Set<ProcessedPlatformEvent>();
 
     /// <summary>
     /// Gets the workspace counters table.

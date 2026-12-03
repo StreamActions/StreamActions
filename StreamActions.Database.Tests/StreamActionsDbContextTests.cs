@@ -55,7 +55,7 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
-        _ = designTimeModel.GetEntityTypes().Should().HaveCount(33);
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(37);
     }
 
     [Theory]
@@ -77,7 +77,7 @@ public sealed class StreamActionsDbContextTests
         _ = validate.Should().NotThrow();
 
         Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
-        _ = mappedClrTypes.Should().HaveCount(33);
+        _ = mappedClrTypes.Should().HaveCount(37);
 
         Type[] expectedEntityTypes =
         [
@@ -101,8 +101,12 @@ public sealed class StreamActionsDbContextTests
             typeof(PlatformCredential),
             typeof(PluginState),
             typeof(CustomCommand),
+            typeof(WorkspaceCommandGroup),
+            typeof(WorkspaceKeyword),
             typeof(WorkspaceCounter),
             typeof(WorkspaceTimer),
+            typeof(WorkspaceEventSettings),
+            typeof(ProcessedPlatformEvent),
             typeof(WorkspaceViewerProfile),
             typeof(WorkspaceLoyaltyStoreItem),
             typeof(InstanceSettings),
@@ -117,6 +121,25 @@ public sealed class StreamActionsDbContextTests
         ];
 
         _ = mappedClrTypes.Should().BeEquivalentTo(expectedEntityTypes);
+
+        IEntityType commandGroupType = designTimeModel.FindEntityType(typeof(WorkspaceCommandGroup))!;
+        _ = commandGroupType.FindProperty(nameof(WorkspaceCommandGroup.DefaultPermissionKey)).Should().NotBeNull();
+        _ = commandGroupType.FindProperty(nameof(WorkspaceCommandGroup.DefaultGlobalCooldownSeconds)).Should().NotBeNull();
+        _ = commandGroupType.FindProperty(nameof(WorkspaceCommandGroup.DefaultUserCooldownSeconds)).Should().NotBeNull();
+        _ = commandGroupType.FindProperty(nameof(WorkspaceCommandGroup.DefaultCostPoints)).Should().NotBeNull();
+        _ = commandGroupType.FindProperty(nameof(WorkspaceCommandGroup.GameRestriction)).Should().NotBeNull();
+
+        IEntityType keywordType = designTimeModel.FindEntityType(typeof(WorkspaceKeyword))!;
+        _ = keywordType.FindProperty(nameof(WorkspaceKeyword.IgnoreUserMentions)).Should().NotBeNull();
+        _ = keywordType.FindProperty(nameof(WorkspaceKeyword.GameRestriction)).Should().NotBeNull();
+        _ = keywordType.FindProperty(nameof(WorkspaceKeyword.RequiredPermissionKey)).Should().NotBeNull();
+
+        IEntityType eventSettingsType = designTimeModel.FindEntityType(typeof(WorkspaceEventSettings))!;
+        _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.LurkSuppressMentions)).Should().NotBeNull();
+        _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.LurkExcludeFromRandomChatter)).Should().NotBeNull();
+        _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.LurkMessageTemplate)).Should().NotBeNull();
+        _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.UnlurkMessageTemplate)).Should().NotBeNull();
+        _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.TriggerClipOnRaidShoutout)).Should().NotBeNull();
     }
 
     [Fact]

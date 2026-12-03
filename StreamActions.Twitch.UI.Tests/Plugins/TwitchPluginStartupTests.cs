@@ -27,6 +27,7 @@ using StreamActions.Core.Events;
 using StreamActions.Core.Plugins;
 using StreamActions.Twitch.UI.Abstractions;
 using StreamActions.Twitch.UI.Actions;
+using StreamActions.Twitch.UI.EventSub;
 using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Twitch.UI.Plugins;
 using StreamActions.Twitch.UI.Services;
@@ -45,6 +46,7 @@ public sealed class TwitchPluginStartupTests
         ServiceCollection services = new();
         IConfiguration configuration = new ConfigurationBuilder().Build();
         _ = services.AddLogging();
+        _ = services.AddSingleton<IPlatformEventCoordinator>(static _ => new StubPlatformEventCoordinator());
         _ = services.AddScoped<IPlatformSessionCredentialProvider>(static _ => new StubPlatformSessionCredentialProvider());
         _ = services.AddStreamActionsCore(configuration);
 
@@ -79,6 +81,11 @@ public sealed class TwitchPluginStartupTests
             using IServiceScope scope = provider.CreateScope();
             _ = scope.ServiceProvider.GetRequiredService<ITwitchWorkspaceSessionProvider>().Should().BeOfType<TwitchWorkspaceSessionProvider>();
             _ = provider.GetRequiredService<ITwitchStreamHistoryProvider>().Should().BeOfType<KeyValueTwitchStreamHistoryProvider>();
+            _ = provider.GetRequiredService<TwitchEventSubNotificationDispatcher>().Should().NotBeNull();
+            _ = provider.GetRequiredService<EventSubConnectionPool>().Should().NotBeNull();
+            _ = provider.GetServices<IPluginEndpointMapper>().OfType<TwitchEventSubWebhookEndpointMapper>().Should().ContainSingle();
+            _ = provider.GetServices<IChannelPointRedemptionUpdater>().OfType<TwitchChannelPointRedemptionUpdater>().Should().ContainSingle();
+            _ = provider.GetServices<IRaidShoutoutPlatformProvider>().OfType<TwitchRaidShoutoutPlatformProvider>().Should().ContainSingle();
 
             IReadOnlyList<ICommandTagHandler> twitchTags =
             [
@@ -234,6 +241,14 @@ public sealed class TwitchPluginStartupTests
     }
 
     #endregion
+
+    private sealed class StubPlatformEventCoordinator : IPlatformEventCoordinator
+    {
+        public ValueTask<PlatformEventProcessingResult> ProcessEventAsync(
+            NormalizedPlatformEvent platformEvent,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new PlatformEventProcessingResult(Accepted: true));
+    }
 
     private sealed class StubPlatformSessionCredentialProvider : IPlatformSessionCredentialProvider
     {

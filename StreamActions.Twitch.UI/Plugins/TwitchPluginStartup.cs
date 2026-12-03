@@ -24,6 +24,7 @@ using StreamActions.Abstractions.Plugins;
 using StreamActions.Abstractions.Templates;
 using StreamActions.Twitch.UI.Abstractions;
 using StreamActions.Twitch.UI.Actions;
+using StreamActions.Twitch.UI.EventSub;
 using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Twitch.UI.Services;
 using StreamActions.Twitch.UI.Templates;
@@ -32,7 +33,7 @@ using StreamActions.Web.Abstractions;
 namespace StreamActions.Twitch.UI.Plugins;
 
 /// <summary>
-/// First-party <see cref="IPluginStartup"/> registering Twitch OAuth, session, stream history, tag, action, plugin, and UI module services.
+/// First-party <see cref="IPluginStartup"/> registering Twitch OAuth, session, EventSub, stream history, tag, action, platform provider, plugin, and UI module services.
 /// </summary>
 public sealed class TwitchPluginStartup : IPluginStartup
 {
@@ -43,13 +44,24 @@ public sealed class TwitchPluginStartup : IPluginStartup
         ArgumentNullException.ThrowIfNull(environment);
 
         _ = services.AddOptions<TwitchOAuthEndpointOptions>();
+        _ = services.AddOptions<EventSubConnectionPoolOptions>();
+        _ = services.AddOptions<TwitchEventSubWebhookOptions>();
+
         services.TryAddSingleton<TwitchPlatformOAuthProvider>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformOAuthProvider, TwitchPlatformOAuthProvider>(
             static sp => sp.GetRequiredService<TwitchPlatformOAuthProvider>()));
 
         services.TryAddScoped<ITwitchWorkspaceSessionProvider, TwitchWorkspaceSessionProvider>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChatPlatform, TwitchChatPlatform>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelPointRedemptionUpdater, TwitchChannelPointRedemptionUpdater>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRaidShoutoutPlatformProvider, TwitchRaidShoutoutPlatformProvider>());
         services.TryAddSingleton<ITwitchStreamHistoryProvider, KeyValueTwitchStreamHistoryProvider>();
+
+        services.TryAddSingleton<TwitchEventSubNotificationDispatcher>();
+        services.TryAddSingleton<EventSubConnectionPool>();
+        services.TryAddSingleton<TwitchEventSubWebhookEndpointMapper>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPluginEndpointMapper, TwitchEventSubWebhookEndpointMapper>(
+            static sp => sp.GetRequiredService<TwitchEventSubWebhookEndpointMapper>()));
 
         foreach (ICommandTagHandler handler in TwitchTagRegistryFactory.CreateDefaultHandlers())
         {

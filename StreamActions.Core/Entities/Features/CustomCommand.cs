@@ -37,6 +37,11 @@ public sealed class CustomCommand
     public Guid WorkspaceId { get; set; }
 
     /// <summary>
+    /// Gets or sets the optional <see cref="WorkspaceCommandGroup"/> identifier organizing this command.
+    /// </summary>
+    public Guid? CommandGroupId { get; set; }
+
+    /// <summary>
     /// Gets or sets the primary command trigger.
     /// </summary>
     public string Trigger { get; set; } = string.Empty;

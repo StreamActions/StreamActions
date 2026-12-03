@@ -27,6 +27,129 @@ namespace StreamActions.Core.Tests.Messaging;
 /// </summary>
 public sealed class CommandMessageParserTests
 {
+    #region IsCommand
+
+    [Theory]
+    [InlineData("!ping", true)]
+    [InlineData("  !SO @Streamer  ", true)]
+    [InlineData("\t!uptime\r\n", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("!", false)]
+    [InlineData("  !  ", false)]
+    [InlineData("! hello", false)]
+    [InlineData("!   ping", false)]
+    [InlineData("hello world", false)]
+    [InlineData("?ping", false)]
+    [Trait("Member", "IsCommand")]
+    public void IsCommandWhenDefaultPrefixUsedReturnsExpectedResult(string? rawText, bool expected)
+    {
+        bool result = CommandMessageParser.IsCommand(rawText);
+
+        _ = result.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("?ping", "?", true)]
+    [InlineData("  ??help arg1  ", "??", true)]
+    [InlineData("?", "?", false)]
+    [InlineData("? hello", "?", false)]
+    [InlineData("!ping", "?", false)]
+    [InlineData("hello", "?", false)]
+    [InlineData("!ping", "", false)]
+    [InlineData("!ping", "   ", false)]
+    [InlineData(null, "?", false)]
+    [InlineData("   ", "?", false)]
+    [Trait("Member", "IsCommand")]
+    public void IsCommandWhenSinglePrefixUsedReturnsExpectedResult(string? rawText, string prefix, bool expected)
+    {
+        bool result = CommandMessageParser.IsCommand(rawText, prefix);
+
+        _ = result.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("!!mod user1", new[] { "!", "!!", "?" }, true)]
+    [InlineData("  ?uptime  ", new[] { "!", "!!", "?" }, true)]
+    [InlineData("!ping", null, true)]
+    [InlineData("!ping", new string[0], true)]
+    [InlineData("!!", new[] { "!", "!!" }, false)]
+    [InlineData("!! mod", new[] { "!", "!!" }, false)]
+    [InlineData("!ping", new[] { "   ", "" }, false)]
+    [InlineData("hello", new[] { "!", "?" }, false)]
+    [Trait("Member", "IsCommand")]
+    public void IsCommandWhenMultiplePrefixesUsedMatchesLongestValidPrefix(
+        string? rawText,
+        string[]? prefixes,
+        bool expected)
+    {
+        bool result = CommandMessageParser.IsCommand(rawText, prefixes);
+
+        _ = result.Should().Be(expected);
+    }
+
+    #endregion
+
+    #region IsChatCommand
+
+    [Fact]
+    [Trait("Member", "IsChatCommand")]
+    public void IsChatCommandWhenMessageIsNullThrowsArgumentNullException()
+    {
+        Action action = () => _ = CommandMessageParser.IsChatCommand(null!);
+
+        _ = action.Should().Throw<ArgumentNullException>().WithParameterName("message");
+    }
+
+    [Fact]
+    [Trait("Member", "IsChatCommand")]
+    public void IsChatCommandWhenMessageIsNullWithCustomPrefixesThrowsArgumentNullException()
+    {
+        Action action = () => _ = CommandMessageParser.IsChatCommand(null!, ["?"]);
+
+        _ = action.Should().Throw<ArgumentNullException>().WithParameterName("message");
+    }
+
+    [Theory]
+    [InlineData("!ping", true)]
+    [InlineData("  !help me  ", true)]
+    [InlineData("!", false)]
+    [InlineData("! hello", false)]
+    [InlineData("hello world", false)]
+    [InlineData("   ", false)]
+    [Trait("Member", "IsChatCommand")]
+    public void IsChatCommandWhenDefaultPrefixUsedReturnsExpectedResult(string rawText, bool expected)
+    {
+        ChatMessage message = CreateChatMessage(rawText);
+
+        bool result = CommandMessageParser.IsChatCommand(message);
+
+        _ = result.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("?uptime", new[] { "?", "!!" }, true)]
+    [InlineData("  !!ban user  ", new[] { "?", "!!" }, true)]
+    [InlineData("!ping", new[] { "?", "!!" }, false)]
+    [InlineData("? hello", new[] { "?", "!!" }, false)]
+    [InlineData("?ping", null, false)]
+    [InlineData("!ping", null, true)]
+    [Trait("Member", "IsChatCommand")]
+    public void IsChatCommandWhenCustomPrefixesUsedReturnsExpectedResult(
+        string rawText,
+        string[]? prefixes,
+        bool expected)
+    {
+        ChatMessage message = CreateChatMessage(rawText);
+
+        bool result = CommandMessageParser.IsChatCommand(message, prefixes);
+
+        _ = result.Should().Be(expected);
+    }
+
+    #endregion
+
     #region TryParse
 
     [Theory]
@@ -153,4 +276,25 @@ public sealed class CommandMessageParserTests
     }
 
     #endregion
+
+    /// <summary>
+    /// Creates a sample <see cref="ChatMessage"/> with the specified <paramref name="rawText"/>.
+    /// </summary>
+    /// <param name="rawText">The raw message text.</param>
+    /// <returns>A constructed <see cref="ChatMessage"/> instance.</returns>
+    private static ChatMessage CreateChatMessage(string rawText)
+    {
+        Guid workspaceId = Guid.NewGuid();
+        ChatUser sender = new("twitch", "42", "viewer", "Viewer", PlatformUserDesignations.None);
+        ChatChannel channel = new(workspaceId, "twitch", "chan-42", "streamer");
+        return new ChatMessage(
+            workspaceId,
+            "twitch",
+            "msg-1",
+            sender,
+            channel,
+            rawText,
+            new DateTimeOffset(2026, 11, 21, 15, 0, 0, TimeSpan.Zero));
+    }
 }
+

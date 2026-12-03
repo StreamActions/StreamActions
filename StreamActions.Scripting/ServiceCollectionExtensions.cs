@@ -41,6 +41,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ClearScriptRuntimeService>();
         services.TryAddSingleton<IRunJsActionExecutor>(static sp => sp.GetRequiredService<ClearScriptRuntimeService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ClearScriptRuntimeService>(static sp => sp.GetRequiredService<ClearScriptRuntimeService>()));
+        services.TryAddSingleton<ClearScriptEventBusBridgeHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ClearScriptEventBusBridgeHostedService>(static sp => sp.GetRequiredService<ClearScriptEventBusBridgeHostedService>()));
 
         return services;
     }

@@ -19,7 +19,6 @@
 using Microsoft.EntityFrameworkCore;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Features;
-using StreamActions.Core.Scripting;
 using System.Text.Json;
 
 namespace StreamActions.Database.Services;
@@ -185,6 +184,7 @@ public sealed class CommandRepository : ICommandRepository
             else
             {
                 command.Id = existing.Id;
+                existing.CommandGroupId = command.CommandGroupId;
                 existing.Trigger = normalizedTrigger;
                 existing.AliasesJson = normalizedAliasesJson;
                 existing.GlobalCooldownSeconds = command.GlobalCooldownSeconds;

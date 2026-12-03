@@ -36,6 +36,7 @@ using StreamActions.Core.Platforms;
 using StreamActions.Core.Plugins;
 using StreamActions.Core.Security;
 using StreamActions.Core.Templates;
+using StreamActions.Core.Timers;
 using StreamActions.Core.Workspaces;
 
 namespace StreamActions.Core;
@@ -65,6 +66,13 @@ public static class ServiceCollectionExtensions
             .Bind(configuration.GetSection(LocalizationOptions.SectionName));
         services.TryAddSingleton<ISecretRedactor, SecretRedactor>();
         services.TryAddSingleton<IEventBus, InMemoryEventBus>();
+        services.TryAddSingleton<IEventReplayDeduplicationService, EventReplayDeduplicationService>();
+        services.TryAddSingleton<IGiftSubDebounceAggregator, GiftSubDebounceAggregator>();
+        services.TryAddSingleton<IChannelPointRedemptionLifecycleService, ChannelPointRedemptionLifecycleService>();
+        services.TryAddSingleton<IRaidShoutoutService, RaidShoutoutService>();
+        services.TryAddSingleton<IPlatformEventCoordinator, PlatformEventCoordinator>();
+        services.TryAddSingleton<StreamLifecycleCoordinatorHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StreamLifecycleCoordinatorHostedService>(static sp => sp.GetRequiredService<StreamLifecycleCoordinatorHostedService>()));
         services.TryAddSingleton<INodeTopology, DefaultNodeTopology>();
         services.TryAddSingleton<IWorkspaceShardRouter, DefaultWorkspaceShardRouter>();
         services.TryAddSingleton<IPluginManager, PluginManager>();
@@ -81,7 +89,10 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IStreamActionsLocalizer, StreamActionsLocalizer>();
         services.TryAddSingleton<IStringLocalizer>(static sp => sp.GetRequiredService<IStreamActionsLocalizer>());
         services.TryAddSingleton<ISafeExternalHttpClient, SafeExternalHttpClient>();
-        services.TryAddSingleton<IStreamStatusProvider, DefaultStreamStatusProvider>();
+        services.TryAddSingleton<DefaultStreamStatusProvider>();
+        services.TryAddSingleton<StreamSessionTracker>();
+        services.TryAddSingleton<IStreamSessionTracker>(static sp => sp.GetRequiredService<StreamSessionTracker>());
+        services.TryAddSingleton<IStreamStatusProvider>(static sp => sp.GetRequiredService<StreamSessionTracker>());
         _ = services.AddOptions<OutboundChatDispatcherOptions>();
         services.TryAddSingleton<OutboundChatDispatcher>();
         services.TryAddSingleton<IOutboundChatDispatcher>(static sp => sp.GetRequiredService<OutboundChatDispatcher>());
@@ -96,10 +107,22 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ITagRegistry, TagRegistry>();
         services.TryAddSingleton<BotCommandSubCommandHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, BotCommandSubCommandHandler>(static sp => sp.GetRequiredService<BotCommandSubCommandHandler>()));
+        services.TryAddSingleton<GroupCmdCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, GroupCmdCommandHandler>(static sp => sp.GetRequiredService<GroupCmdCommandHandler>()));
+        services.TryAddSingleton<LurkCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, LurkCommandHandler>(static sp => sp.GetRequiredService<LurkCommandHandler>()));
+        services.TryAddSingleton<UnlurkCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, UnlurkCommandHandler>(static sp => sp.GetRequiredService<UnlurkCommandHandler>()));
+        services.TryAddSingleton<ShoutoutCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, ShoutoutCommandHandler>(static sp => sp.GetRequiredService<ShoutoutCommandHandler>()));
         services.TryAddSingleton<IBuiltInCommandRegistry, BuiltInCommandRegistry>();
         services.TryAddSingleton<CommandAstCache>();
         services.TryAddSingleton<CommandCooldownTracker>();
         services.TryAddSingleton<ICommandDispatcher, CommandDispatcher>();
+        services.TryAddSingleton<IKeywordListenerService, KeywordListenerService>();
+        services.TryAddSingleton<ISmartTimerService, SmartTimerService>();
+        services.TryAddSingleton<SmartTimerHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SmartTimerHostedService>(static sp => sp.GetRequiredService<SmartTimerHostedService>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, CommandsPlugin>());
 
         services.TryAddSingleton<IRuntimeExecutionTracker, RuntimeExecutionTracker>();
