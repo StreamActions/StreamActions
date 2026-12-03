@@ -337,6 +337,21 @@ public sealed class PortableViewerProfileDto
     public long ChatXp { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the viewer has ever followed the channel in this workspace.
+    /// </summary>
+    public bool HasEverFollowed { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp of the viewer's first recorded follow, if any.
+    /// </summary>
+    public DateTimeOffset? FirstFollowedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp of the viewer's last observed watch or chat activity, if any.
+    /// </summary>
+    public DateTimeOffset? LastActivityAtUtc { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when the profile was last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }

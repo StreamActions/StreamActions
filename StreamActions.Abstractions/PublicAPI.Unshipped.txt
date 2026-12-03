@@ -545,6 +545,12 @@ StreamActions.Abstractions.Commands.CommandAttribute.GlobalCooldownSeconds.set -
 StreamActions.Abstractions.Commands.CommandAttribute.Trigger.get -> string!
 StreamActions.Abstractions.Commands.CommandAttribute.UserCooldownSeconds.get -> int
 StreamActions.Abstractions.Commands.CommandAttribute.UserCooldownSeconds.set -> void
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.Accepted.get -> bool
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.Accepted.init -> void
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.CountdownTimerIncreaseResult(bool Accepted, string? RejectionReason = null) -> void
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.RejectionReason.get -> string?
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.RejectionReason.init -> void
 StreamActions.Abstractions.Commands.CounterScopeMode
 StreamActions.Abstractions.Commands.CounterScopeMode.Global = 0 -> StreamActions.Abstractions.Commands.CounterScopeMode
 StreamActions.Abstractions.Commands.CounterScopeMode.PerGame = 1 -> StreamActions.Abstractions.Commands.CounterScopeMode
@@ -583,6 +589,8 @@ StreamActions.Abstractions.Commands.ILoyaltyRankProvider
 StreamActions.Abstractions.Commands.ILoyaltyRankProvider.GetRankTitleAsync(System.Guid workspaceId, string! platformId, string! platformUserIdOrLogin, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
 StreamActions.Abstractions.Commands.ILoyaltySettingsProvider
 StreamActions.Abstractions.Commands.ILoyaltySettingsProvider.GetCurrencyNameAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<(string! Singular, string! Plural)>
+StreamActions.Abstractions.Commands.ILoyaltyStoreCountdownTimerHandler
+StreamActions.Abstractions.Commands.ILoyaltyStoreCountdownTimerHandler.TryIncreaseTimerAsync(System.Guid workspaceId, string! timerSlug, System.TimeSpan increaseDuration, string! platformId, string! platformUserId, string! displayName, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult!>
 StreamActions.Abstractions.Commands.ITipProvider
 StreamActions.Abstractions.Commands.ITipProvider.GetLastTipSummaryAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
 StreamActions.Abstractions.Commands.IViewerLoyaltyStore
@@ -609,8 +617,14 @@ StreamActions.Abstractions.Commands.ScriptCommandRegistration.UserCooldownSecond
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ChatXp.get -> long
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ChatXp.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.FirstFollowedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.FirstFollowedAtUtc.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.HasEverFollowed.get -> bool
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.HasEverFollowed.init -> void
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Id.get -> System.Guid
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Id.init -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastActivityAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastActivityAtUtc.init -> void
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastKnownDisplayName.get -> string!
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastKnownDisplayName.init -> void
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.LastKnownLogin.get -> string!
@@ -623,7 +637,7 @@ StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Points.get -> long
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Points.init -> void
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.UpdatedAtUtc.get -> System.DateTimeOffset
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.UpdatedAtUtc.init -> void
-StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ViewerLoyaltyProfile(System.Guid Id, System.Guid WorkspaceId, string! PlatformId, string! PlatformUserId, string! LastKnownLogin, string! LastKnownDisplayName, long Points, long WatchTimeSeconds, long ChatXp, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ViewerLoyaltyProfile(System.Guid Id, System.Guid WorkspaceId, string! PlatformId, string! PlatformUserId, string! LastKnownLogin, string! LastKnownDisplayName, long Points, long WatchTimeSeconds, long ChatXp, System.DateTimeOffset UpdatedAtUtc, bool HasEverFollowed = false, System.DateTimeOffset? FirstFollowedAtUtc = null, System.DateTimeOffset? LastActivityAtUtc = null) -> void
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.WatchTimeSeconds.get -> long
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.WatchTimeSeconds.init -> void
 StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.WorkspaceId.get -> System.Guid
@@ -747,6 +761,28 @@ StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.PlatformUserId.init 
 StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.PlatformUserUnbannedEvent(System.Guid WorkspaceId, string! PlatformId, string! PlatformUserId, string? ModeratorUserId, bool IsManualUnbanOrUntimeout, System.DateTimeOffset OccurredAtUtc) -> void
 StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.DisplayName.get -> string!
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.DisplayName.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.GrantedGroupId.get -> System.Guid?
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.GrantedGroupId.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.NewLevel.get -> int
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.NewLevel.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.NewRankTitle.get -> string?
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.NewRankTitle.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.PlatformUserId.get -> string!
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.PlatformUserId.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.PreviousLevel.get -> int
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.PreviousLevel.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.TotalChatXp.get -> long
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.TotalChatXp.init -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.ViewerLevelUpEvent(System.Guid WorkspaceId, string! PlatformId, string! PlatformUserId, string! DisplayName, int PreviousLevel, int NewLevel, long TotalChatXp, string? NewRankTitle, System.Guid? GrantedGroupId, System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.WorkspaceId.init -> void
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetAvailableCulturesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetCommandDefinitionsAsync(System.Guid workspaceId, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Localization.LocalizedCommandDefinition!>!>

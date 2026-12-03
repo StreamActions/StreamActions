@@ -45,5 +45,6 @@ internal sealed class WorkspaceViewerProfileConfiguration : IEntityTypeConfigura
             .OnDelete(DeleteBehavior.Cascade);
 
         _ = builder.HasIndex(static x => new { x.WorkspaceId, x.PlatformId, x.PlatformUserId }).IsUnique();
+        _ = builder.HasIndex(static x => new { x.WorkspaceId, x.LastActivityAtUtc });
     }
 }

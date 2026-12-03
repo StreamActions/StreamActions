@@ -116,6 +116,16 @@ public class StreamActionsDbContext : DbContext
     public DbSet<WorkspaceLoyaltyStoreItem> WorkspaceLoyaltyStoreItems => this.Set<WorkspaceLoyaltyStoreItem>();
 
     /// <summary>
+    /// Gets the workspace loyalty settings table.
+    /// </summary>
+    public DbSet<WorkspaceLoyaltySettings> WorkspaceLoyaltySettings => this.Set<WorkspaceLoyaltySettings>();
+
+    /// <summary>
+    /// Gets the workspace loyalty store redemptions table.
+    /// </summary>
+    public DbSet<WorkspaceLoyaltyRedemption> WorkspaceLoyaltyRedemptions => this.Set<WorkspaceLoyaltyRedemption>();
+
+    /// <summary>
     /// Gets the workspace key-value entries table.
     /// </summary>
     public DbSet<WorkspaceKeyValueEntry> WorkspaceKeyValueEntries => this.Set<WorkspaceKeyValueEntry>();

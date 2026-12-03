@@ -19,12 +19,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Loyalty;
 using StreamActions.Core.Moderation;
 
 namespace StreamActions.Core.Plugins;
 
 /// <summary>
-/// First-party <see cref="IPluginStartup"/> registering built-in command management and moderation plugin services.
+/// First-party <see cref="IPluginStartup"/> registering built-in command management, moderation, and loyalty plugin services.
 /// </summary>
 public sealed class CorePluginStartup : IPluginStartup
 {
@@ -52,6 +53,17 @@ public sealed class CorePluginStartup : IPluginStartup
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, LockdownCommandHandler>(
             static sp => sp.GetRequiredService<LockdownCommandHandler>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, ModerationPlugin>());
+
+        services.TryAddSingleton<PointsCommandHandler>();
+        services.TryAddSingleton<RedeemCommandHandler>();
+        services.TryAddSingleton<UserManagementCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, PointsCommandHandler>(
+            static sp => sp.GetRequiredService<PointsCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, RedeemCommandHandler>(
+            static sp => sp.GetRequiredService<RedeemCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, UserManagementCommandHandler>(
+            static sp => sp.GetRequiredService<UserManagementCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, LoyaltyPlugin>());
     }
 }
 

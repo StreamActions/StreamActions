@@ -37,6 +37,7 @@ internal sealed class CustomCommandConfiguration : IEntityTypeConfiguration<Cust
         _ = builder.Property(static x => x.Trigger).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.AliasesJson).IsRequired();
         _ = builder.Property(static x => x.BoundCounterName).HasMaxLength(128);
+        _ = builder.Property(static x => x.BoundCounterScopeMode).HasConversion<int?>();
         _ = builder.Property(static x => x.RoutineJson).IsRequired();
 
         _ = builder.ComplexProperty(static x => x.Metadata, static b =>

@@ -36,7 +36,12 @@ internal sealed class WorkspaceLoyaltyStoreItemConfiguration : IEntityTypeConfig
         _ = builder.HasKey(static x => x.Id);
         _ = builder.Property(static x => x.Slug).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.Title).HasMaxLength(200).IsRequired();
+        _ = builder.Property(static x => x.Description).HasMaxLength(1000).IsRequired();
+        _ = builder.Property(static x => x.ItemType).HasConversion<int>();
         _ = builder.Property(static x => x.RoutineJson).IsRequired();
+        _ = builder.Property(static x => x.SoundAssetKey).HasMaxLength(256);
+        _ = builder.Property(static x => x.AlertTemplateText).HasMaxLength(1000);
+        _ = builder.Property(static x => x.CountdownTimerSlug).HasMaxLength(128);
 
         _ = builder.HasOne<Workspace>()
             .WithMany()

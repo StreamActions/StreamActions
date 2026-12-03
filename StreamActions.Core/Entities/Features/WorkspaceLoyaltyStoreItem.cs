@@ -17,6 +17,7 @@
  */
 
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Loyalty;
 
 namespace StreamActions.Core.Entities.Features;
 
@@ -46,6 +47,16 @@ public sealed class WorkspaceLoyaltyStoreItem
     public string Title { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the optional description of the store item.
+    /// </summary>
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the execution behavior type of the store item.
+    /// </summary>
+    public LoyaltyStoreItemType ItemType { get; set; } = LoyaltyStoreItemType.CustomRoutine;
+
+    /// <summary>
     /// Gets or sets the loyalty points cost to redeem this item.
     /// </summary>
     public long CostPoints { get; set; }
@@ -71,7 +82,47 @@ public sealed class WorkspaceLoyaltyStoreItem
     public string RoutineJson { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the optional Action Block task identifier invoked for <see cref="LoyaltyStoreItemType.ActionBlockTask"/> items.
+    /// </summary>
+    public Guid? ActionTaskId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional sound asset key played for <see cref="LoyaltyStoreItemType.SoundboardAlert"/> items.
+    /// </summary>
+    public string? SoundAssetKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional overlay alert template text displayed for <see cref="LoyaltyStoreItemType.SoundboardAlert"/> items.
+    /// </summary>
+    public string? AlertTemplateText { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional countdown timer slug extended for <see cref="LoyaltyStoreItemType.CountdownTimerIncrease"/> items.
+    /// </summary>
+    public string? CountdownTimerSlug { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional duration in seconds added to the countdown timer for <see cref="LoyaltyStoreItemType.CountdownTimerIncrease"/> items.
+    /// </summary>
+    public int? CountdownTimerIncreaseSeconds { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the stream must be live to redeem this item.
+    /// </summary>
+    public bool RequireStreamLive { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the store item is enabled.
     /// </summary>
     public bool IsEnabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp when the store item was created.
+    /// </summary>
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp when the store item was last updated.
+    /// </summary>
+    public DateTimeOffset UpdatedAtUtc { get; set; }
 }

@@ -55,7 +55,7 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
-        _ = designTimeModel.GetEntityTypes().Should().HaveCount(37);
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(39);
     }
 
     [Theory]
@@ -77,7 +77,7 @@ public sealed class StreamActionsDbContextTests
         _ = validate.Should().NotThrow();
 
         Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
-        _ = mappedClrTypes.Should().HaveCount(37);
+        _ = mappedClrTypes.Should().HaveCount(39);
 
         Type[] expectedEntityTypes =
         [
@@ -109,6 +109,8 @@ public sealed class StreamActionsDbContextTests
             typeof(ProcessedPlatformEvent),
             typeof(WorkspaceViewerProfile),
             typeof(WorkspaceLoyaltyStoreItem),
+            typeof(WorkspaceLoyaltySettings),
+            typeof(WorkspaceLoyaltyRedemption),
             typeof(InstanceSettings),
             typeof(WorkspaceActionBlockTask),
             typeof(WorkspaceActionBlockProfile),

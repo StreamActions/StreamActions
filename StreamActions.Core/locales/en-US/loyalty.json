@@ -1,0 +1,66 @@
+{
+  "ui": {
+    "title": "Loyalty & Store",
+    "storeTitle": "Loyalty Store",
+    "redemptionsTitle": "Redemption Queue",
+    "leaderboardTitle": "Leaderboard"
+  },
+  "responses": {
+    "pointsUsage": "{sender}, usage: !points [user | top [count] | transfer <user> <amount> | add <user> <amount> | take <user> <amount> | set <user> <amount> | all <amount>]",
+    "pointsUnavailable": "{sender}, loyalty points are currently unavailable.",
+    "pointsSelfBalance": "{sender}, you have {1} {2}.",
+    "pointsUserBalance": "{sender}, {1} has {2} {3}.",
+    "pointsTopEmpty": "{sender}, no loyalty leaderboard entries yet.",
+    "pointsTopList": "{sender}, top {1}: {2}",
+    "pointsTransferSuccess": "{sender}, transferred {1} {2} to {3}.",
+    "pointsTransferFailed": "{sender}, transfer failed: {1}",
+    "pointsAddSuccess": "{sender}, added {1} {2} to {3} (balance: {4}).",
+    "pointsTakeSuccess": "{sender}, removed {1} {2} from {3} (balance: {4}).",
+    "pointsSetSuccess": "{sender}, set {1}'s balance to {2} {3}.",
+    "pointsAllSuccess": "{sender}, awarded {1} {2} to {3} active viewer(s).",
+    "userManageUsage": "{sender}, usage: !bot user <merge <sourceUser> <targetUser> | erase <user>>",
+    "userManageUnavailable": "{sender}, viewer profile management is currently unavailable.",
+    "userMergeSameTarget": "{sender}, source and target viewer identities must differ.",
+    "userMergeSuccess": "{sender}, merged {1} into {2} (sourceExisted: {3}, transferredGroups: {4}).",
+    "userEraseSuccess": "{sender}, erased {1} record(s) for {2} (profilesDeleted: {3}).",
+    "redeemUnavailable": "{sender}, the loyalty store is currently unavailable.",
+    "redeemEmpty": "{sender}, there are no loyalty store rewards currently available.",
+    "redeemList": "{sender}, available rewards: {1}",
+    "redeemSuccess": "{sender}, redeemed {1} for {2} {3}.",
+    "redeemPendingModeration": "{sender}, your redemption of {1} is awaiting moderator review.",
+    "redeemItemNotFound": "{sender}, store reward '{1}' was not found.",
+    "redeemItemDisabled": "{sender}, store reward '{1}' is currently disabled.",
+    "redeemStreamOffline": "{sender}, '{1}' can only be redeemed while the stream is live.",
+    "redeemOutOfStock": "{sender}, '{1}' has reached its maximum redemptions for this stream.",
+    "redeemCooldownActive": "{sender}, '{1}' is on cooldown. Try again in {2}s.",
+    "redeemInsufficientPoints": "{sender}, you need {1} {2} to redeem '{3}'.",
+    "redeemTimerRejectedRefunded": "{sender}, '{1}' could not extend the timer ({2}). Your {3} {4} were refunded.",
+    "redeemTimerRejected": "{sender}, '{1}' could not extend the timer ({2}).",
+    "redeemCanceledRefunded": "{sender}, '{1}' was canceled ({2}). Your {3} {4} were refunded.",
+    "redeemCanceled": "{sender}, '{1}' was canceled ({2}).",
+    "redeemModerationBlockedRefunded": "{sender}, '{1}' was blocked by moderation ({2}). Your {3} {4} were refunded.",
+    "redeemModerationBlocked": "{sender}, '{1}' was blocked by moderation ({2}).",
+    "redeemFailedRefunded": "{sender}, '{1}' could not be completed ({2}). Your {3} {4} were refunded.",
+    "redeemFailed": "{sender}, '{1}' could not be completed ({2})."
+  },
+  "commands": {
+    "bot.points": {
+      "triggers": [
+        "points"
+      ],
+      "description": "View, transfer, or manage viewer loyalty points."
+    },
+    "bot.redeem": {
+      "triggers": [
+        "redeem"
+      ],
+      "description": "Redeem a loyalty store reward."
+    },
+    "bot.user": {
+      "triggers": [
+        "user"
+      ],
+      "description": "Merge cross-platform viewer profiles or erase viewer data."
+    }
+  }
+}

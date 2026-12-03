@@ -31,6 +31,9 @@ namespace StreamActions.Abstractions.Commands;
 /// <param name="WatchTimeSeconds">The viewer's accumulated watch time in seconds.</param>
 /// <param name="ChatXp">The viewer's accumulated chat XP.</param>
 /// <param name="UpdatedAtUtc">The UTC timestamp when the profile was last updated.</param>
+/// <param name="HasEverFollowed">Whether the viewer has ever followed the channel in this workspace.</param>
+/// <param name="FirstFollowedAtUtc">The UTC timestamp of the viewer's first recorded follow, if any.</param>
+/// <param name="LastActivityAtUtc">The UTC timestamp of the viewer's last observed watch or chat activity, if any.</param>
 public sealed record ViewerLoyaltyProfile(
     Guid Id,
     Guid WorkspaceId,
@@ -41,5 +44,8 @@ public sealed record ViewerLoyaltyProfile(
     long Points,
     long WatchTimeSeconds,
     long ChatXp,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    bool HasEverFollowed = false,
+    DateTimeOffset? FirstFollowedAtUtc = null,
+    DateTimeOffset? LastActivityAtUtc = null);
 

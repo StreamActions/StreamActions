@@ -25,9 +25,11 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
+using StreamActions.Core.Counters;
 using StreamActions.Core.Events;
 using StreamActions.Core.Http;
 using StreamActions.Core.Localization;
+using StreamActions.Core.Loyalty;
 using StreamActions.Core.Messaging;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Overlays;
@@ -168,6 +170,25 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, ForgiveCommandHandler>(static sp => sp.GetRequiredService<ForgiveCommandHandler>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, LockdownCommandHandler>(static sp => sp.GetRequiredService<LockdownCommandHandler>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, ModerationPlugin>());
+
+        services.TryAddSingleton<ViewerProfileService>();
+        services.TryAddSingleton<IViewerProfileService>(static sp => sp.GetRequiredService<ViewerProfileService>());
+        services.TryAddSingleton<ViewerProfileFlushHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ViewerProfileFlushHostedService>(static sp => sp.GetRequiredService<ViewerProfileFlushHostedService>()));
+        services.TryAddSingleton<ILoyaltyRankProvider, LoyaltyRankProvider>();
+        services.TryAddSingleton<ILoyaltySettingsProvider, LoyaltySettingsProvider>();
+        services.TryAddSingleton<ILoyaltyPointsService, LoyaltyPointsService>();
+        services.TryAddSingleton<ILoyaltyStoreService, LoyaltyStoreService>();
+        services.TryAddSingleton<ICounterService, CounterService>();
+        services.TryAddSingleton<LoyaltyEconomyHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, LoyaltyEconomyHostedService>(static sp => sp.GetRequiredService<LoyaltyEconomyHostedService>()));
+        services.TryAddSingleton<PointsCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, PointsCommandHandler>(static sp => sp.GetRequiredService<PointsCommandHandler>()));
+        services.TryAddSingleton<RedeemCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, RedeemCommandHandler>(static sp => sp.GetRequiredService<RedeemCommandHandler>()));
+        services.TryAddSingleton<UserManagementCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, UserManagementCommandHandler>(static sp => sp.GetRequiredService<UserManagementCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, LoyaltyPlugin>());
 
         return services;
     }

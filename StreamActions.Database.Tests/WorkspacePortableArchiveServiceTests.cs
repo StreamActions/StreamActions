@@ -94,6 +94,25 @@ public sealed class WorkspacePortableArchiveServiceTests
                 UpdatedAtUtc = DateTimeOffset.UtcNow,
             });
 
+            DateTimeOffset followAt = new(2026, 1, 15, 8, 0, 0, TimeSpan.Zero);
+            DateTimeOffset activityAt = new(2026, 1, 30, 18, 0, 0, TimeSpan.Zero);
+            _ = db.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = sourceWorkspaceId,
+                PlatformId = "twitch",
+                PlatformUserId = "viewer-1",
+                LastKnownLogin = "viewerone",
+                LastKnownDisplayName = "ViewerOne",
+                Points = 500,
+                WatchTimeSeconds = 3600,
+                ChatXp = 120,
+                HasEverFollowed = true,
+                FirstFollowedAtUtc = followAt,
+                LastActivityAtUtc = activityAt,
+                UpdatedAtUtc = activityAt,
+            });
+
             _ = await db.SaveChangesAsync(ct);
         }
 
@@ -129,6 +148,13 @@ public sealed class WorkspacePortableArchiveServiceTests
         _ = importedGrant!.PermissionKey.Should().Be("command.lurk");
         _ = (await verifyDb.WorkspaceSecrets.CountAsync(x => x.WorkspaceId == targetWorkspaceId, ct)).Should().Be(0);
         _ = (await verifyDb.PlatformCredentials.CountAsync(x => x.WorkspaceId == targetWorkspaceId, ct)).Should().Be(0);
+
+        WorkspaceViewerProfile? importedProfile = await verifyDb.WorkspaceViewerProfiles
+            .FirstOrDefaultAsync(x => (x.WorkspaceId == targetWorkspaceId) && (x.PlatformUserId == "viewer-1"), ct);
+        _ = importedProfile.Should().NotBeNull();
+        _ = importedProfile!.HasEverFollowed.Should().BeTrue();
+        _ = importedProfile.FirstFollowedAtUtc.Should().Be(new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero));
+        _ = importedProfile.LastActivityAtUtc.Should().Be(new DateTimeOffset(2026, 1, 30, 18, 0, 0, TimeSpan.Zero));
     }
     #endregion
 }

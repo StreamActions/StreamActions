@@ -16,6 +16,7 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Core.Counters;
 using System.Globalization;
 
 namespace StreamActions.Core.Templates.Handlers;
@@ -338,25 +339,12 @@ public sealed class CountTagHandler : ICommandTagHandler
                     }
 
                     string arg0 = context.Arguments[0].Trim();
-                    if (string.Equals(arg0, "+", StringComparison.Ordinal))
-                    {
-                        return await AdjustResolvedCounterAsync(
-                            context,
-                            counterStore,
-                            counterName,
-                            1,
-                            scopeMode,
-                            gameCategory,
-                            includePrefix: !noPrefix,
-                            cancellationToken).ConfigureAwait(false);
-                    }
-
-                    return string.Equals(arg0, "-", StringComparison.Ordinal)
+                    return CounterService.TryParseParameterizedDelta(arg0, out long delta)
                         ? await AdjustResolvedCounterAsync(
                             context,
                             counterStore,
                             counterName,
-                            -1,
+                            delta,
                             scopeMode,
                             gameCategory,
                             includePrefix: !noPrefix,

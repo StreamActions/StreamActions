@@ -115,6 +115,103 @@ public sealed class CounterAndCommandTagTests
         _ = noPrefixResult.Value.Should().Be("43");
     }
 
+    /// <summary>
+    /// Verifies that <c>{count}</c> handles signed <c>+N</c> and <c>-N</c> arguments in parameterized mode with and without <c>-noprefix</c>.
+    /// </summary>
+    /// <param name="template">The template text to evaluate.</param>
+    /// <param name="arg">The command argument passed to the counter.</param>
+    /// <param name="expectedValue">The expected resulting counter value.</param>
+    /// <param name="expectedKind">The expected counter mutation kind.</param>
+    /// <param name="expectedOutput">The expected rendered tag output.</param>
+    [Theory]
+    [InlineData("{count}", "+2", 12L, CounterMutationKind.Incremented, "[Increased] 12")]
+    [InlineData("{count -noprefix}", "+15", 25L, CounterMutationKind.Incremented, "25")]
+    [InlineData("{count}", "-3", 7L, CounterMutationKind.Decremented, "[Decreased] 7")]
+    [InlineData("{count -noprefix}", "-5", 5L, CounterMutationKind.Decremented, "5")]
+    [Trait("Member", "CountTag")]
+    public async Task CountTagWhenParameterizedSignedDeltaGivenAdjustsCounterAndFormatsOutput(
+        string template,
+        string arg,
+        long expectedValue,
+        CounterMutationKind expectedKind,
+        string expectedOutput)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        TemplateTestHarness.InMemoryCounterStore counterStore = new();
+        Guid workspaceId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        _ = await counterStore.SetAsync(workspaceId, "deaths", 10, CounterScopeMode.Global, string.Empty, ct);
+
+        TagEvaluationDependencies deps = new()
+        {
+            CounterStore = counterStore,
+            Localizer = CreateRealEnUsLocalizer(),
+        };
+        TemplateNode ast = TemplateParser.Parse(template).Root;
+        TagEvaluationContext ctx = TemplateTestHarness.CreateContext(
+            TemplateTestHarness.CreateChatCommand("deaths", [arg], workspaceId: workspaceId),
+            dependencies: deps,
+            boundCounterName: "deaths",
+            counterUsageBehavior: CounterUsageBehavior.Parameterized,
+            canMutateBoundCounter: true);
+
+        TagResult result = await TemplateEvaluator.EvaluateAsync(ast, ctx, cancellationToken: ct);
+
+        _ = result.Value.Should().Be(expectedOutput);
+        _ = ctx.LastCounterMutation!.Mutated.Should().BeTrue();
+        _ = ctx.LastCounterMutation.Kind.Should().Be(expectedKind);
+        _ = ctx.LastCounterMutation.NewValue.Should().Be(expectedValue);
+        _ = (await counterStore.GetAsync(workspaceId, "deaths", CounterScopeMode.Global, string.Empty, ct))!
+            .CurrentValue.Should().Be(expectedValue);
+    }
+
+    /// <summary>
+    /// Verifies that <c>{count}</c> reads without mutating when the caller is unprivileged or passes an invalid/zero delta argument.
+    /// </summary>
+    /// <param name="arg">The command argument passed to the counter.</param>
+    /// <param name="canMutate">Whether the caller is permitted to mutate the bound counter.</param>
+    [Theory]
+    [InlineData("+2", false)]
+    [InlineData("-3", false)]
+    [InlineData("+0", true)]
+    [InlineData("-0", true)]
+    [InlineData("++2", true)]
+    [InlineData("+-2", true)]
+    [InlineData("+abc", true)]
+    [InlineData("-abc", true)]
+    [InlineData("+ 2", true)]
+    [InlineData("--2", true)]
+    [Trait("Member", "CountTag")]
+    public async Task CountTagWhenParameterizedDeltaUnprivilegedOrInvalidReadsWithoutMutating(
+        string arg,
+        bool canMutate)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        TemplateTestHarness.InMemoryCounterStore counterStore = new();
+        Guid workspaceId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        _ = await counterStore.SetAsync(workspaceId, "deaths", 10, CounterScopeMode.Global, string.Empty, ct);
+
+        TagEvaluationDependencies deps = new()
+        {
+            CounterStore = counterStore,
+            Localizer = CreateRealEnUsLocalizer(),
+        };
+        TemplateNode ast = TemplateParser.Parse("{count}").Root;
+        TagEvaluationContext ctx = TemplateTestHarness.CreateContext(
+            TemplateTestHarness.CreateChatCommand("deaths", [arg], workspaceId: workspaceId),
+            dependencies: deps,
+            boundCounterName: "deaths",
+            counterUsageBehavior: CounterUsageBehavior.Parameterized,
+            canMutateBoundCounter: canMutate);
+
+        TagResult result = await TemplateEvaluator.EvaluateAsync(ast, ctx, cancellationToken: ct);
+
+        _ = result.Value.Should().Be("10");
+        _ = ctx.LastCounterMutation!.Mutated.Should().BeFalse();
+        _ = ctx.LastCounterMutation.Kind.Should().Be(CounterMutationKind.Read);
+        _ = (await counterStore.GetAsync(workspaceId, "deaths", CounterScopeMode.Global, string.Empty, ct))!
+            .CurrentValue.Should().Be(10L);
+    }
+
     [Theory]
     [InlineData(CounterUsageBehavior.IncrementOnUse, new string[0], "6")]
     [InlineData(CounterUsageBehavior.DecrementOnUse, new string[0], "4")]

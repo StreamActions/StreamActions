@@ -77,6 +77,11 @@ public sealed class CustomCommand
     public string? BoundCounterName { get; set; }
 
     /// <summary>
+    /// Gets or sets the optional explicit counter scope mode when <see cref="BoundCounterName"/> is configured.
+    /// </summary>
+    public CounterScopeMode? BoundCounterScopeMode { get; set; }
+
+    /// <summary>
     /// Gets or sets how the bound counter is affected when the command is used.
     /// </summary>
     public CounterUsageBehavior CounterUsageBehavior { get; set; }

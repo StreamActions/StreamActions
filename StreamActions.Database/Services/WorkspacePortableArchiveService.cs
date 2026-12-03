@@ -198,6 +198,9 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     Points = v.Points,
                     WatchTimeSeconds = v.WatchTimeSeconds,
                     ChatXp = v.ChatXp,
+                    HasEverFollowed = v.HasEverFollowed,
+                    FirstFollowedAtUtc = v.FirstFollowedAtUtc,
+                    LastActivityAtUtc = v.LastActivityAtUtc,
                     UpdatedAtUtc = v.UpdatedAtUtc,
                 })],
                 KeyValueEntries = [.. kvEntries.Select(static k => new PortableKeyValueEntryDto
@@ -335,6 +338,9 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     Points = profileDto.Points,
                     WatchTimeSeconds = profileDto.WatchTimeSeconds,
                     ChatXp = profileDto.ChatXp,
+                    HasEverFollowed = profileDto.HasEverFollowed,
+                    FirstFollowedAtUtc = profileDto.FirstFollowedAtUtc,
+                    LastActivityAtUtc = profileDto.LastActivityAtUtc,
                     UpdatedAtUtc = profileDto.UpdatedAtUtc,
                 });
             }

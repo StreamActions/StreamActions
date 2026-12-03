@@ -23,8 +23,6 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
-using StreamActions.Core.Http;
-using StreamActions.Core.Permissions;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Templates.Handlers;
@@ -818,6 +816,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
                 CommandDispatcher = this,
                 CommandRepository = this._commandRepository,
                 ViewerLoyaltyStore = this._loyaltyStore,
+                LoyaltySettingsProvider = this._serviceProvider?.GetService(typeof(ILoyaltySettingsProvider)) as ILoyaltySettingsProvider,
+                LoyaltyRankProvider = this._serviceProvider?.GetService(typeof(ILoyaltyRankProvider)) as ILoyaltyRankProvider,
                 StreamSessionTracker = this._streamStatusProvider as IStreamSessionTracker
                     ?? (this._serviceProvider?.GetService(typeof(IStreamSessionTracker)) as IStreamSessionTracker),
                 WorkspaceEventSettingsStore = this._serviceProvider?.GetService(typeof(IWorkspaceEventSettingsStore)) as IWorkspaceEventSettingsStore,
@@ -831,6 +831,7 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
                 actorIdentity: actorIdentity,
                 boundCounterName: command.BoundCounterName,
                 counterUsageBehavior: command.CounterUsageBehavior,
+                boundCounterScopeMode: command.BoundCounterScopeMode,
                 canMutateBoundCounter: canMutateBoundCounter,
                 serviceProvider: this._serviceProvider,
                 dependencies: dependencies,

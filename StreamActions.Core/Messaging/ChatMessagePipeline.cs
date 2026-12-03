@@ -21,6 +21,7 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Events;
+using StreamActions.Core.Loyalty;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Timers;
 
@@ -88,6 +89,11 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
+    /// Optional viewer profile service observing chat activity and accruing chat XP.
+    /// </summary>
+    private readonly IViewerProfileService? _viewerProfileService;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ChatMessagePipeline"/> class.
     /// </summary>
     /// <param name="moderationService">The moderation service.</param>
@@ -101,6 +107,7 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
     /// <param name="localizer">Optional localizer.</param>
     /// <param name="tagRegistry">Optional tag registry.</param>
     /// <param name="timeProvider">Optional time provider.</param>
+    /// <param name="viewerProfileService">Optional viewer profile service.</param>
     [ActivatorUtilitiesConstructor]
     public ChatMessagePipeline(
         IModerationService moderationService,
@@ -113,7 +120,8 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         IWorkspaceEventSettingsStore? eventSettingsStore = null,
         IStreamActionsLocalizer? localizer = null,
         ITagRegistry? tagRegistry = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IViewerProfileService? viewerProfileService = null)
     {
         ArgumentNullException.ThrowIfNull(moderationService);
         this._moderationService = moderationService;
@@ -127,6 +135,7 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         this._localizer = localizer;
         this._tagRegistry = tagRegistry;
         this._timeProvider = timeProvider ?? TimeProvider.System;
+        this._viewerProfileService = viewerProfileService;
     }
 
     /// <inheritdoc />
@@ -150,6 +159,19 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         if (!moderation.IsAllowed)
         {
             return new ChatMessagePipelineResult(moderation, CommandDispatch: null);
+        }
+
+        if (this._viewerProfileService is not null && !string.IsNullOrWhiteSpace(message.Sender.PlatformUserId))
+        {
+            await this._viewerProfileService
+                .ObserveChatMessageAsync(
+                    message.WorkspaceId,
+                    message.PlatformId,
+                    message.Sender.PlatformUserId,
+                    message.Sender.Username,
+                    message.Sender.DisplayName,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
 
         this._smartTimerService?.RecordChatLine(message.WorkspaceId);

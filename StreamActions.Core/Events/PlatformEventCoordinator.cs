@@ -20,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Loyalty;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Workspaces;
 using System.Diagnostics.CodeAnalysis;
@@ -131,6 +132,16 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     private readonly IRaidShoutoutService? _raidShoutoutService;
 
     /// <summary>
+    /// Optional viewer profile service updated immediately on actor identity and follow events.
+    /// </summary>
+    private readonly IViewerProfileService? _viewerProfileService;
+
+    /// <summary>
+    /// Optional loyalty points service awarding immediate subscription and gift-sub bonuses.
+    /// </summary>
+    private readonly ILoyaltyPointsService? _loyaltyPointsService;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="PlatformEventCoordinator"/> class for dependency injection.
     /// </summary>
     /// <param name="replayDeduplicationService">The replay deduplication service.</param>
@@ -146,6 +157,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="streamSessionTracker">Optional stream session tracker.</param>
     /// <param name="raidShoutoutService">Optional raid shoutout service.</param>
+    /// <param name="viewerProfileService">Optional viewer profile service.</param>
+    /// <param name="loyaltyPointsService">Optional loyalty points service.</param>
     [ActivatorUtilitiesConstructor]
     public PlatformEventCoordinator(
         IEventReplayDeduplicationService replayDeduplicationService,
@@ -160,7 +173,9 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
         IStreamSessionTracker? streamSessionTracker = null,
-        IRaidShoutoutService? raidShoutoutService = null)
+        IRaidShoutoutService? raidShoutoutService = null,
+        IViewerProfileService? viewerProfileService = null,
+        ILoyaltyPointsService? loyaltyPointsService = null)
         : this(
             replayDeduplicationService,
             announcementQueueService,
@@ -175,7 +190,9 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             scopeFactory,
             timeProvider,
             streamSessionTracker,
-            raidShoutoutService)
+            raidShoutoutService,
+            viewerProfileService,
+            loyaltyPointsService)
     {
     }
 
@@ -196,6 +213,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="streamSessionTracker">Optional stream session tracker.</param>
     /// <param name="raidShoutoutService">Optional raid shoutout service.</param>
+    /// <param name="viewerProfileService">Optional viewer profile service.</param>
+    /// <param name="loyaltyPointsService">Optional loyalty points service.</param>
     internal PlatformEventCoordinator(
         IEventReplayDeduplicationService replayDeduplicationService,
         IAnnouncementQueueService announcementQueueService,
@@ -210,7 +229,9 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
         IStreamSessionTracker? streamSessionTracker = null,
-        IRaidShoutoutService? raidShoutoutService = null)
+        IRaidShoutoutService? raidShoutoutService = null,
+        IViewerProfileService? viewerProfileService = null,
+        ILoyaltyPointsService? loyaltyPointsService = null)
     {
         ArgumentNullException.ThrowIfNull(replayDeduplicationService);
         ArgumentNullException.ThrowIfNull(announcementQueueService);
@@ -230,6 +251,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._streamSessionTracker = streamSessionTracker;
         this._raidShoutoutService = raidShoutoutService;
+        this._viewerProfileService = viewerProfileService;
+        this._loyaltyPointsService = loyaltyPointsService;
     }
 
     /// <inheritdoc />
@@ -279,12 +302,41 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             await this._eventBus.PublishAsync(platformEvent, cancellationToken).ConfigureAwait(false);
         }
 
+        if (this._viewerProfileService is not null
+            && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId)
+            && (!string.IsNullOrWhiteSpace(platformEvent.ActorLogin) || !string.IsNullOrWhiteSpace(platformEvent.ActorDisplayName)))
+        {
+            await this._viewerProfileService
+                .ObserveIdentityAsync(
+                    platformEvent.WorkspaceId,
+                    platformEvent.PlatformId,
+                    platformEvent.ActorUserId,
+                    platformEvent.ActorLogin ?? string.Empty,
+                    platformEvent.ActorDisplayName ?? platformEvent.ActorLogin ?? string.Empty,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         if (string.Equals(category, "follow", StringComparison.OrdinalIgnoreCase))
         {
             string followerId = !string.IsNullOrWhiteSpace(platformEvent.ActorUserId)
                 ? platformEvent.ActorUserId
                 : platformEvent.ActorLogin ?? string.Empty;
             string? followerName = platformEvent.ActorDisplayName ?? platformEvent.ActorLogin;
+
+            if (this._viewerProfileService is not null && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
+            {
+                _ = await this._viewerProfileService
+                    .RecordFollowAsync(
+                        platformEvent.WorkspaceId,
+                        platformEvent.PlatformId,
+                        platformEvent.ActorUserId,
+                        platformEvent.ActorLogin,
+                        platformEvent.ActorDisplayName,
+                        occurredAt,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
             if (this._burstShieldService is not null)
             {
@@ -386,6 +438,61 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                 title);
 
             return new PlatformEventProcessingResult(Accepted: true);
+        }
+        else if ((string.Equals(category, "subscribe", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(category, "resub", StringComparison.OrdinalIgnoreCase))
+            && this._loyaltyPointsService is not null
+            && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
+        {
+            string? rawTier = GetMetadata(platformEvent.Metadata, "tier")
+                ?? GetMetadata(platformEvent.Metadata, "sub_tier");
+            SubscriptionTier tier = this._loyaltyPointsService.ParseSubscriptionTier(rawTier);
+            bool isResub = string.Equals(category, "resub", StringComparison.OrdinalIgnoreCase);
+
+            _ = await this._loyaltyPointsService
+                .AwardSubscriptionBonusAsync(
+                    platformEvent.WorkspaceId,
+                    platformEvent.PlatformId,
+                    platformEvent.ActorUserId,
+                    tier,
+                    isResub,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else if (string.Equals(category, "gift_sub", StringComparison.OrdinalIgnoreCase)
+            && this._loyaltyPointsService is not null
+            && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
+        {
+            string? rawTier = GetMetadata(platformEvent.Metadata, "tier")
+                ?? GetMetadata(platformEvent.Metadata, "sub_tier");
+            SubscriptionTier tier = this._loyaltyPointsService.ParseSubscriptionTier(rawTier);
+
+            int giftCount = 1;
+            string? rawGiftCount = GetMetadata(platformEvent.Metadata, "total")
+                ?? GetMetadata(platformEvent.Metadata, "gift_count")
+                ?? GetMetadata(platformEvent.Metadata, "giftCount")
+                ?? GetMetadata(platformEvent.Metadata, "count");
+            if (!string.IsNullOrWhiteSpace(rawGiftCount)
+                && int.TryParse(rawGiftCount.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedCount)
+                && parsedCount > 0)
+            {
+                giftCount = parsedCount;
+            }
+
+            IReadOnlyList<string>? recipients = !string.IsNullOrWhiteSpace(platformEvent.TargetUserId)
+                ? [platformEvent.TargetUserId]
+                : null;
+
+            _ = await this._loyaltyPointsService
+                .AwardGiftSubBonusAsync(
+                    platformEvent.WorkspaceId,
+                    platformEvent.PlatformId,
+                    platformEvent.ActorUserId,
+                    giftCount,
+                    tier,
+                    recipients,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
         else if (string.Equals(category, "redemption", StringComparison.OrdinalIgnoreCase) && this._eventBus is not null)
         {
