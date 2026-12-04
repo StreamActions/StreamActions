@@ -29,7 +29,7 @@ Last synced: 2026-11-23 from operator-provided list.
 | `command(Get-Process -Name dotnet*, MSBuild*, VBCSCompiler*)` | Exact string only |
 | `command(regex:dotnet (sln list\|build\|format\|list\|test\|run\|--info\|--version).*)` | `dotnet build StreamActions.Twitch/StreamActions.Twitch.csproj -v q -nologo`, `dotnet test ... --filter ...`, `dotnet format ... --include ...`, `dotnet list StreamActions.Twitch/StreamActions.Twitch.csproj package --vulnerable --include-transitive` |
 | `command(regex:git (status\|log\|show\|grep\|ls-files\|diff).*)` | `git grep -n "RequireUserToken" -- "*.cs"`, `git log -1 --format=%H`, `git diff --stat` |
-| `command(regex:uv (run\|sync).*)` | `uv run --project Diff Diff/DocParserFinder.py --folder .`, `uv sync --locked --project Diff` |
+| `command(regex:uv (run\|sync).*)` | `uv run --project DocParser DocParser/DocParserFinder.py --folder .`, `uv sync --locked --project DocParser` |
 
 Pre-approved URLs: `https://dev.twitch.tv`, `https://twitch.tv`, `https://github.com`
 <!-- END SYNCED ALLOWLIST -->

@@ -11,8 +11,8 @@
     </SearchPath>
     <WorkingDirectory>.</WorkingDirectory>
     <OutputPath>.</OutputPath>
-    <Name>Diff</Name>
-    <RootNamespace>Diff</RootNamespace>
+    <Name>DocParser</Name>
+    <RootNamespace>DocParser</RootNamespace>
     <InterpreterId>
     </InterpreterId>
     <SuppressPackageInstallationPrompt>True</SuppressPackageInstallationPrompt>

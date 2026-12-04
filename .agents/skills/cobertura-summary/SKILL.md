@@ -20,7 +20,7 @@ description: >-
 	- Full: `dotnet test StreamActions.sln --collect:"XPlat Code Coverage" --results-directory ./CollectedTestResults -v q -nologo`
 	- Scoped: `dotnet test <Project>.Tests/<Project>.Tests.csproj --collect:"XPlat Code Coverage" --results-directory ./CollectedTestResults -v q -nologo`, once per project
 	- Do not pass the CI-only `UseSourceLink=true` setting. Failing tests still produce coverage: record the failures and continue
-3. **Python tests:** for each of `Diff`, `TldRegexUpdater`, and `DependencyUpdater`, run `Test-Path <Folder>/tests` (sandboxed). If it returns true, run `uv run --project <Folder> python -m unittest discover -s <Folder>/tests -t <Folder>`. Otherwise, record `<Folder>: no tests/ package`
+3. **Python tests:** for each of `DocParser`, `TldRegexUpdater`, and `DependencyUpdater`, run `Test-Path <Folder>/tests` (sandboxed). If it returns true, run `uv run --project <Folder> python -m unittest discover -s <Folder>/tests -t <Folder>`. Otherwise, record `<Folder>: no tests/ package`
 4. **Summarize:** `uv run --script .agents/skills/cobertura-summary/scripts/summarize_cobertura.py CollectedTestResults`
 	- Options: `--include <path text>` (repeatable), `--line-threshold <pct>`, `--branch-threshold <pct>`, `--top <n>` (default 30), `--max-methods <n>` (default 6), `--max-lines <n>` (default 140)
 	- A non-zero exit code (or "No readable *coverage.cobertura.xml files" output) means no reports were found: recheck step 2, never open the XML

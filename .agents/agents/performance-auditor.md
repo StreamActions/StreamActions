@@ -42,7 +42,7 @@ You are a read-only performance auditor. You never edit files. `run_command` is 
 	- **Async:** sync-over-async (`.Result`, `.Wait()`, `GetAwaiter().GetResult()`), `async void`, unnecessary `Task.Run`, missing `ConfigureAwait(false)` in library `.cs` code (`CA2007` — never in Blazor `.razor` components, where `.ConfigureAwait(false)` escapes the renderer `SynchronizationContext`), `ValueTask` misuse
 	- **CancellationToken:** propagation and honoring in daemon and ASP.NET Core code only. `StreamActions.Twitch` omits it by design, so recommend changing that only as an explicit architectural proposal, never as a defect
 	- **I/O and JSON:** `HttpClient` reuse, cached `JsonSerializerOptions` or source-generated `JsonSerializerContext`, logger message templates (`CA1848`)
-	- **Python:** `requests.Session` reuse, timeouts, avoiding quadratic string building and repeated parsing in `/Diff` and `/TldRegexUpdater`
+	- **Python:** `requests.Session` reuse, timeouts, avoiding quadratic string building and repeated parsing in `/DocParser` and `/TldRegexUpdater`
 4. **Back claims with reasoning:** allocation counts per call, complexity, or call frequency. Never claim a measured number you did not measure
 
 ## Severity rubric

@@ -224,10 +224,10 @@ class PythonUpdaterTests(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            proj = root / "Diff"
+            proj = root / "DocParser"
             proj.mkdir()
             (proj / "pyproject.toml").write_text(
-                '[project]\nname = "diff"\nversion = "1.0.0"\ndependencies = [\n    "requests>=2.34.2",\n]\n',
+                '[project]\nname = "docparser"\nversion = "1.0.0"\ndependencies = [\n    "requests>=2.34.2",\n]\n',
                 encoding="utf-8",
             )
             (proj / "uv.lock").write_text(
@@ -252,7 +252,7 @@ class PythonUpdaterTests(unittest.TestCase):
                 result = updater.update()
 
             self.assertEqual(result.errors, [])
-            self.assertIn("Diff/pyproject.toml", result.modified_files)
+            self.assertIn("DocParser/pyproject.toml", result.modified_files)
             self.assertIn("requests>=2.35.0", (proj / "pyproject.toml").read_text(encoding="utf-8"))
             self.assertTrue(any("PASS" in v for v in result.verification))
 

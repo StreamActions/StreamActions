@@ -1,5 +1,5 @@
 [project]
-name = "diff"
+name = "docparser"
 version = "1.0.0"
 description = "Performs diff operations on documentation in support of GitHub Actions workflows"
 license = "AGPL-3.0-or-later"

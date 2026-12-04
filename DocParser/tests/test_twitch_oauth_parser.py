@@ -248,7 +248,7 @@ class TwitchOAuthParserTests(unittest.TestCase):
 
         mock_get.assert_called_once_with(
             "https://dev.twitch.tv/docs/authentication/getting-tokens-oauth.md",
-            headers={"User-Agent": "streamactions.diff.parser/1"},
+            headers={"User-Agent": "streamactions.doc.parser/1"},
         )
         self.assertIn("Client Credentials Grant Flow", result["endpoints"])
         self.assertIn("Get the user to authorize your app (PKCE)", result["endpoints"])

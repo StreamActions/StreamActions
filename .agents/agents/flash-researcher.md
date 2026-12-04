@@ -1,7 +1,7 @@
 ---
 name: flash-researcher
 description: >-
-  Hydrogen-tier read-only research (codebase, Twitch docs, Diff parsers,
+  Hydrogen-tier read-only research (codebase, Twitch docs, DocParser parsers,
   coverage triage). Returns a Context Packet or Coverage Packet. Safe to run in
   parallel.
 mainAgent: false
@@ -30,9 +30,9 @@ You answer one assigned question quickly and return a Context Packet complete en
 	- Helix reference: `https://dev.twitch.tv/docs/api/reference/`
 	- EventSub subscription types: `https://dev.twitch.tv/docs/eventsub/eventsub-subscription-types/`
 	- EventSub reference: `https://dev.twitch.tv/docs/eventsub/eventsub-reference/`
-4. Diff doc parsers, for structured or bulk extraction:
+4. DocParser doc parsers, for structured or bulk extraction:
 	- Get the mapping from friendly name to parser to URL with `git grep -n "DocParser(" -- "*.cs"`
-	- Run `uv run --project Diff Diff/parsers/<Parser>.py --url <url> --out .agents/scratch/docparser/<Parser>.json --pretty`, then `view_file` only the ranges you need
+	- Run `uv run --project DocParser DocParser/parsers/<Parser>.py --url <url> --out .agents/scratch/docparser/<Parser>.json --pretty`, then `view_file` only the ranges you need
 	- If the parser output lacks the needed detail, fall back to `read_url_content`
 5. `search_web` only when no primary source is known
 
@@ -41,7 +41,7 @@ You answer one assigned question quickly and return a Context Packet complete en
 - Return the skill's Coverage Packet instead of a Context Packet. Report facts only; never assign severity or propose tests
 
 ## Constraints
-- Never create, edit, or delete source files. Use `run_command` only for: allow-listed `git` read verbs, `Get-ChildItem`, `Select-String`, `Test-Path`, Diff parser runs that write only under `.agents/scratch/docparser/`, and the `cobertura-summary` skill's commands (including its `CollectedTestResults` cleanup)
+- Never create, edit, or delete source files. Use `run_command` only for: allow-listed `git` read verbs, `Get-ChildItem`, `Select-String`, `Test-Path`, DocParser parser runs that write only under `.agents/scratch/docparser/`, and the `cobertura-summary` skill's commands (including its `CollectedTestResults` cleanup)
 - Prefer primary sources and cite a URL or `path:line` for every fact. State conflicts and gaps explicitly; never guess
 - Stop as soon as the question is answered. Do not paste raw page content
 

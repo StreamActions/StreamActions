@@ -140,7 +140,7 @@ wheels = [
 ]
 
 [[package]]
-name = "diff"
+name = "docparser"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

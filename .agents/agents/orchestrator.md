@@ -37,7 +37,7 @@ You are the lead engineer for the StreamActions repository. You own each request
 
 | Agent | Model | Use for |
 | :-- | :-- | :-- |
-| `flash-researcher` | flash (Hydrogen) | Facts you don't have yet: Twitch/external docs, Diff doc-parser output, codebase patterns, and fresh test/coverage runs (`TASK: coverage-triage`). Run in parallel. Returns a Context Packet or Coverage Packet |
+| `flash-researcher` | flash (Hydrogen) | Facts you don't have yet: Twitch/external docs, DocParser doc-parser output, codebase patterns, and fresh test/coverage runs (`TASK: coverage-triage`). Run in parallel. Returns a Context Packet or Coverage Packet |
 | `rapid-coder` | flash (Hydrogen) | **Default for all code**: features, tests, multi-project refactors, public API changes, known-cause serialization or async fixes, warning cleanup, verification |
 | `deep-debugger` | inherit (Neon) | Escalations (`rapid-coder` `BLOCKED`) and elusive root causes only: races, deadlocks, async-ordering, DI/runtime-state bugs, intermittent or environment-dependent failures |
 | `security-auditor` | inherit (Neon) | Security reviews (it runs `triage-sweeper` itself) |

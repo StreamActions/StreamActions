@@ -18,5 +18,5 @@
 #
 
 """
-Unit test suite for the StreamActions Diff documentation parsers.
+Unit test suite for the StreamActions DocParser documentation parsers.
 """

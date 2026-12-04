@@ -38,7 +38,7 @@ updates:
           - "Microsoft.Extensions.Logging.*"
   - package-ecosystem: "uv"
     directories:
-      - "/Diff"
+      - "/DocParser"
       - "/TldRegexUpdater"
       - "/DependencyUpdater"
     schedule:

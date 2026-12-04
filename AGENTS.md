@@ -39,7 +39,7 @@ This file contains instructions for Generative AI Agents
 
 ## Python tooling (uv)
 - Each Python folder is an independent `uv` project with its own `pyproject.toml` and `uv.lock` (Python >= 3.13)
-- `/Diff`: Platform documentation parsers (`BaseParser.py` is 100% website-agnostic; platform parsers live in `Diff/parsers/<platform>/`, e.g., `Diff/parsers/twitch/`). `DocParserFinder.py` discovers `[DocParser(...)]` attributes in `.cs` files, and `.github/workflows/update-issues.yml` runs the matching parser in `Diff/parsers/` to keep tracking issues up to date
+- `/DocParser`: Platform documentation parsers (`BaseParser.py` is 100% website-agnostic; platform parsers live in `DocParser/parsers/<platform>/`, e.g., `DocParser/parsers/twitch/`). `DocParserFinder.py` discovers `[DocParser(...)]` attributes in `.cs` files, and `.github/workflows/update-issues.yml` runs the matching parser in `DocParser/parsers/` to keep tracking issues up to date
 - `/TldRegexUpdater`: generates the TLD portion of the chat link-detection regex from the IANA TLD list
 - `/DependencyUpdater`: per-ecosystem dependency updater modules (`.NET`, `Python/uv`, `Docker`, `GitHub Actions`) used by `.github/workflows/update-dependencies.yml`
 

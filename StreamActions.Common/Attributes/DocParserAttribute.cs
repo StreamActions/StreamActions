@@ -24,7 +24,7 @@ namespace StreamActions.Common.Attributes;
 /// <param name="friendlyName">The friendly name of the documentation, to be used when updating issues programmatically.</param>
 /// <param name="issueId">The GitHub issue number for tracking the API.</param>
 /// <param name="uri">The URI of the source documentation for this component.</param>
-/// <param name="parser">The parser to use. See <c>Diff/parsers</c>.</param>
+/// <param name="parser">The parser to use. See <c>DocParser/parsers</c>.</param>
 ///
 ///
 ///

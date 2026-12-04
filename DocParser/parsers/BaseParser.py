@@ -51,7 +51,7 @@ class BaseParser:
         """
         Fetch the contents of the specified URL and return the printable text
 
-        The user agent is sent as: streamactions.diff.parser/1
+        The user agent is sent as: streamactions.doc.parser/1
 
         If the HTTP status code is not 200, the script exits with status 1 and writes the error to a file as defined by the `out` argument passed to `parseFromUrl` (or `stderr.txt` if not set). If writing the file fails, the error is printed to stderr, along with the exception encountered while trying to write the file
 
@@ -61,7 +61,7 @@ class BaseParser:
         Returns:
             str: The printable response text
         """
-        resp = requests.get(url, headers = { "User-Agent": "streamactions.diff.parser/1" })
+        resp = requests.get(url, headers = { "User-Agent": "streamactions.doc.parser/1" })
         if resp.status_code != 200:
             errorstr = "Encountered an error while fetching the URL"
             out = getattr(self, "_out", None)
