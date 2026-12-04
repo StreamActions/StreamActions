@@ -348,6 +348,28 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
     }
 
     /// <summary>
+    /// Returns the current V8 total committed heap size in bytes.
+    /// </summary>
+    /// <returns>The current V8 <c>TotalHeapSize</c> in bytes, or <c>0</c> if the isolate has been disposed.</returns>
+    public long GetTotalHeapBytes()
+    {
+        if (this.IsDisposed)
+        {
+            return 0;
+        }
+
+        try
+        {
+            V8RuntimeHeapInfo heap = this._engine.GetRuntimeHeapInfo();
+            return unchecked((long)heap.TotalHeapSize);
+        }
+        catch (ObjectDisposedException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
     /// Builds a Task Manager metrics snapshot for this isolate.
     /// </summary>
     /// <param name="exports">Names of properties and functions exported onto <c>$</c> by this script.</param>

@@ -250,14 +250,14 @@ public sealed class ScriptLifecycleAndTaskManagerTests
                 let retained = [];
                 function transientBurst() {
                     const temp = [];
-                    for (let i = 0; i < 12; i++) {
-                        temp.push(new Array(200000).fill('t'));
+                    for (let i = 0; i < 6; i++) {
+                        temp.push(new Array(100000).fill('t'));
                     }
                     return temp.length;
                 }
                 function retainBeyondBase() {
-                    for (let i = 0; i < 16; i++) {
-                        retained.push(new Array(200000).fill('r'));
+                    for (let i = 0; i < 8; i++) {
+                        retained.push(new Array(100000).fill('r'));
                     }
                     return retained.length;
                 }
@@ -278,7 +278,7 @@ public sealed class ScriptLifecycleAndTaskManagerTests
             new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = burstScript.Id, EntryFunction = "transientBurst" },
             TestContext.Current.CancellationToken);
         _ = burstRes.Succeeded.Should().BeTrue(burstRes.ErrorMessage);
-        _ = burstRes.ReturnValue.Should().Be("12");
+        _ = burstRes.ReturnValue.Should().Be("6");
 
         LoadedScriptInstanceInfo afterBurst = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle().Subject;
         _ = afterBurst.BurstReclaimCount.Should().BeGreaterThanOrEqualTo(1);
@@ -313,6 +313,184 @@ public sealed class ScriptLifecycleAndTaskManagerTests
         _ = retainedRes.Succeeded.Should().BeFalse();
         _ = retainedRes.ErrorMessage.Should().Contain("MaxClearScriptTotalRamBytes");
         _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Verifies that an isolate holding less than <c>BaseRamQuotaBytes</c> of live <c>UsedHeapSize</c>
+    /// while V8's committed <c>TotalHeapSize</c> exceeds <c>BaseRamQuotaBytes</c> is not falsely terminated
+    /// when execution exceeds ClearScript's <c>75 ms</c> heap sample interval.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "AuditWorkspaceMemoryAsync")]
+    public async Task ExecuteScriptAsync_WhenUsedHeapWithinBaseQuotaAndTotalHeapExceedsBaseOver100Ms_Succeeds()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(
+            rig.WorkspaceId,
+            ramQuotaBytes: 4L * 1024L * 1024L,
+            burstRamQuotaBytes: 0L);
+
+        WorkspaceScript script = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/under-used-over-committed.js",
+            Code = """
+                function runSlowUnderBaseQuota() {
+                    const live = [];
+                    for (let i = 0; i < 4; i++) {
+                        live.push(new Array(100000).fill('a'));
+                    }
+                    const end = Date.now() + 110;
+                    while (Date.now() < end) {
+                    }
+                    return live.length;
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        ScriptExecutionResult res = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = script.Id, EntryFunction = "runSlowUnderBaseQuota" },
+            TestContext.Current.CancellationToken);
+
+        _ = res.Succeeded.Should().BeTrue(res.ErrorMessage);
+        _ = res.ReturnValue.Should().Be("4");
+
+        LoadedScriptInstanceInfo loaded = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle().Subject;
+        _ = loaded.UsedHeapBytes.Should().BeLessThan(4L * 1024L * 1024L);
+    }
+
+    /// <summary>
+    /// Verifies that a transient burst held past ClearScript's <c>75 ms</c> sample interval succeeds,
+    /// triggers burst reclaim post-run, and allows a subsequent zero-allocation call lasting <c>&gt; 100 ms</c>
+    /// to succeed despite sticky V8 committed heap pages.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "AuditWorkspaceMemoryAsync")]
+    public async Task ExecuteScriptAsync_WhenTransientBurstAndStickyPostGcCallsExceed100Ms_BothSucceed()
+    {
+        using ScriptingTestRig rig = new();
+        PermissionGroup group = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Slow Burst Sticky Total Plan",
+            MaxClearScriptTotalRamBytes = 4L * 1024L * 1024L,
+            MaxClearScriptBurstRamBytes = 12L * 1024L * 1024L,
+        };
+        rig.PermissionStore.SeedGlobalGroup(
+            group,
+            new PermissionGrant
+            {
+                Id = Guid.CreateVersion7(),
+                GroupId = group.Id,
+                PermissionKey = StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureScriptingClearScript,
+                State = StreamActions.Abstractions.Permissions.PermissionState.Allow,
+            });
+        rig.PermissionStore.AssignGlobalGroup(rig.WorkspaceId, group.Id);
+
+        WorkspaceScript script = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/slow-burst-sticky.js",
+            Code = """
+                function slowTransientBurst() {
+                    const temp = [];
+                    for (let i = 0; i < 6; i++) {
+                        temp.push(new Array(100000).fill('t'));
+                    }
+                    const end = Date.now() + 110;
+                    while (Date.now() < end) {
+                    }
+                    return temp.length;
+                }
+                function slowZeroAlloc() {
+                    const end = Date.now() + 110;
+                    while (Date.now() < end) {
+                    }
+                    return 'ok';
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        ScriptExecutionResult burstRes = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = script.Id, EntryFunction = "slowTransientBurst" },
+            TestContext.Current.CancellationToken);
+
+        _ = burstRes.Succeeded.Should().BeTrue(burstRes.ErrorMessage);
+        _ = burstRes.ReturnValue.Should().Be("6");
+
+        LoadedScriptInstanceInfo afterBurst = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle().Subject;
+        _ = afterBurst.BurstReclaimCount.Should().BeGreaterThanOrEqualTo(1);
+
+        // Clamp burst down to zero so the subsequent >100 ms call runs strictly under the 4 MiB base ceiling with sticky TotalHeapSize.
+        group.MaxClearScriptBurstRamBytes = 0L;
+        await rig.PermissionService.InvalidateWorkspaceAsync(rig.WorkspaceId, TestContext.Current.CancellationToken);
+
+        ScriptExecutionResult zeroAllocRes = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = script.Id, EntryFunction = "slowZeroAlloc" },
+            TestContext.Current.CancellationToken);
+
+        _ = zeroAllocRes.Succeeded.Should().BeTrue(zeroAllocRes.ErrorMessage);
+        _ = zeroAllocRes.ReturnValue.Should().Be("ok");
+    }
+
+    #endregion
+
+    #region ComputeClearScriptMaxRuntimeHeapBytes
+
+    /// <summary>
+    /// Verifies ClearScript <c>MaxRuntimeHeapSize</c> scaling, sticky <c>TotalHeapSize</c> flooring,
+    /// and overflow-safe saturating arithmetic in <see cref="WorkspaceV8MemoryGovernor"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ComputeClearScriptMaxRuntimeHeapBytes")]
+    public void ComputeClearScriptMaxRuntimeHeapBytes_ScalesLogicalCeilingAppliesStickyFloorAndSaturates()
+    {
+        const long fourMiB = 4L * 1024L * 1024L;
+        const long oneMiB = 1024L * 1024L;
+
+        // 1. Initial load / non-sticky path scales logical ceiling by 3x.
+        _ = WorkspaceV8MemoryGovernor
+            .ComputeClearScriptMaxRuntimeHeapBytes(fourMiB, currentTotalHeapBytes: 0L, isolateWithinLogicalCeiling: false)
+            .Should().Be(3L * fourMiB);
+
+        // 2. When within logical ceiling and TotalHeapSize exceeds 3x, sticky floor grants currentTotal + 1 MiB.
+        const long stickyTotal = 15L * oneMiB;
+        _ = WorkspaceV8MemoryGovernor
+            .ComputeClearScriptMaxRuntimeHeapBytes(fourMiB, stickyTotal, isolateWithinLogicalCeiling: true)
+            .Should().Be(stickyTotal + oneMiB);
+
+        // 3. Sticky margin is capped at the logical ceiling when logical ceiling < 1 MiB.
+        const long smallLogical = 256L * 1024L;
+        _ = WorkspaceV8MemoryGovernor
+            .ComputeClearScriptMaxRuntimeHeapBytes(smallLogical, currentTotalHeapBytes: 5L * oneMiB, isolateWithinLogicalCeiling: true)
+            .Should().Be((5L * oneMiB) + smallLogical);
+
+        // 4. When outside logical ceiling, sticky floor is NOT applied.
+        _ = WorkspaceV8MemoryGovernor
+            .ComputeClearScriptMaxRuntimeHeapBytes(fourMiB, stickyTotal, isolateWithinLogicalCeiling: false)
+            .Should().Be(3L * fourMiB);
+
+        // 5. Overflow-safe saturating arithmetic near long.MaxValue.
+        _ = WorkspaceV8MemoryGovernor
+            .ComputeClearScriptMaxRuntimeHeapBytes(long.MaxValue, currentTotalHeapBytes: 0L, isolateWithinLogicalCeiling: false)
+            .Should().Be(long.MaxValue);
+        _ = WorkspaceV8MemoryGovernor
+            .ComputeClearScriptMaxRuntimeHeapBytes(long.MaxValue / 2L, currentTotalHeapBytes: 0L, isolateWithinLogicalCeiling: false)
+            .Should().Be(long.MaxValue);
+        _ = WorkspaceV8MemoryGovernor
+            .ComputeClearScriptMaxRuntimeHeapBytes(oneMiB, currentTotalHeapBytes: long.MaxValue - 100L, isolateWithinLogicalCeiling: true)
+            .Should().Be(long.MaxValue);
+
+        WorkspaceMemoryAuditResult saturatedAudit = WorkspaceV8MemoryGovernor.AuditWorkspaceQuota(
+            [],
+            baseQuotaBytes: long.MaxValue - 100L,
+            burstQuotaBytes: oneMiB,
+            hasActiveExecution: true);
+        _ = saturatedAudit.EffectiveCeilingBytes.Should().Be(long.MaxValue);
     }
 
     #endregion

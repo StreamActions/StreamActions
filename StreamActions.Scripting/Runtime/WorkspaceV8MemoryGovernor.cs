@@ -73,6 +73,61 @@ internal sealed record WorkspaceMemoryAuditResult(
 internal sealed class WorkspaceV8MemoryGovernor
 {
     /// <summary>
+    /// Multiplier applied to an isolate's logical <c>UsedHeapSize</c> ceiling when computing ClearScript's
+    /// <c>TotalHeapSize</c>-based <c>MaxRuntimeHeapSize</c> runaway guard.
+    /// </summary>
+    public const long CommittedHeapHeadroomMultiplier = 3L;
+
+    /// <summary>
+    /// Additional committed-heap margin floored onto sticky post-GC <c>TotalHeapSize</c> pages for isolates within logical quota.
+    /// </summary>
+    public const long StickyCommittedHeapMarginBytes = 1024L * 1024L;
+
+    /// <summary>
+    /// Adds two byte counts with saturation at <see cref="long.MaxValue"/>.
+    /// </summary>
+    /// <param name="left">The first operand in bytes.</param>
+    /// <param name="right">The second operand in bytes.</param>
+    /// <returns>The saturated sum, capped at <see cref="long.MaxValue"/>.</returns>
+    internal static long SaturatingAdd(long left, long right) => right <= 0 ? left : left > long.MaxValue - right ? long.MaxValue : left + right;
+
+    /// <summary>
+    /// Multiplies a non-negative byte count by a positive multiplier with saturation at <see cref="long.MaxValue"/>.
+    /// </summary>
+    /// <param name="value">The non-negative value to scale.</param>
+    /// <param name="multiplier">The positive multiplier.</param>
+    /// <returns>The saturated product, capped at <see cref="long.MaxValue"/>.</returns>
+    private static long SaturatingMultiply(long value, long multiplier) => value <= 0 || multiplier <= 0 ? 0 : value > long.MaxValue / multiplier ? long.MaxValue : value * multiplier;
+
+    /// <summary>
+    /// Translates an isolate's logical <c>UsedHeapSize</c> ceiling into ClearScript's <c>TotalHeapSize</c>-based
+    /// <c>MaxRuntimeHeapSize</c> runaway guard using overflow-safe saturating arithmetic.
+    /// </summary>
+    /// <param name="logicalIsolateCeilingBytes">The isolate's logical <c>UsedHeapSize</c> ceiling in bytes.</param>
+    /// <param name="currentTotalHeapBytes">The isolate's current V8 <c>TotalHeapSize</c> in bytes, or <c>0</c> before creation.</param>
+    /// <param name="isolateWithinLogicalCeiling">Whether the isolate's live <c>UsedHeapSize</c> is currently within <paramref name="logicalIsolateCeilingBytes"/>.</param>
+    /// <returns>The ClearScript <c>MaxRuntimeHeapSize</c> limit in bytes, saturated to <see cref="long.MaxValue"/>.</returns>
+    public static long ComputeClearScriptMaxRuntimeHeapBytes(
+        long logicalIsolateCeilingBytes,
+        long currentTotalHeapBytes,
+        bool isolateWithinLogicalCeiling)
+    {
+        long safeLogicalCeiling = Math.Max(0L, logicalIsolateCeilingBytes);
+        long scaledLimit = SaturatingMultiply(safeLogicalCeiling, CommittedHeapHeadroomMultiplier);
+
+        if (isolateWithinLogicalCeiling && currentTotalHeapBytes > 0)
+        {
+            long stickyMargin = Math.Min(StickyCommittedHeapMarginBytes, safeLogicalCeiling);
+            long stickyFloor = SaturatingAdd(currentTotalHeapBytes, stickyMargin);
+            if (stickyFloor > scaledLimit)
+            {
+                return stickyFloor;
+            }
+        }
+
+        return scaledLimit;
+    }
+    /// <summary>
     /// Computes the combined V8 used heap bytes across all loaded isolates in the workspace.
     /// </summary>
     /// <param name="isolates">Currently loaded script isolates.</param>
@@ -133,12 +188,13 @@ internal sealed class WorkspaceV8MemoryGovernor
             return;
         }
 
+        long safeBurst = Math.Max(0L, burstQuotaBytes);
         long effectiveCeiling = hasActiveExecution
-            ? baseQuotaBytes + Math.Max(0L, burstQuotaBytes)
+            ? SaturatingAdd(baseQuotaBytes, safeBurst)
             : baseQuotaBytes;
 
         long totalUsed = GetTotalUsedHeapBytes(snapshot);
-        ClampLimitsCore(snapshot, totalUsed, baseQuotaBytes, burstQuotaBytes, effectiveCeiling);
+        ClampLimitsCore(snapshot, totalUsed, baseQuotaBytes, safeBurst, effectiveCeiling);
     }
 
     /// <summary>
@@ -163,7 +219,7 @@ internal sealed class WorkspaceV8MemoryGovernor
         List<ScriptIsolateInstance> snapshot = [.. isolates.Where(static i => !i.IsDisposed)];
         long safeBurst = Math.Max(0L, burstQuotaBytes);
         long effectiveCeiling = hasActiveExecution
-            ? baseQuotaBytes + safeBurst
+            ? SaturatingAdd(baseQuotaBytes, safeBurst)
             : baseQuotaBytes;
 
         if (snapshot.Count == 0)
@@ -254,9 +310,15 @@ internal sealed class WorkspaceV8MemoryGovernor
         foreach (ScriptIsolateInstance isolate in isolates)
         {
             long isolateUsed = isolate.GetUsedHeapBytes();
+            long isolateTotal = isolate.GetTotalHeapBytes();
             long otherUsed = Math.Max(0L, totalUsed - isolateUsed);
-            long maxForIsolate = Math.Max(isolateUsed, Math.Max(1L, effectiveCeiling - otherUsed));
-            isolate.UpdateMaxRuntimeHeapSize((nuint)maxForIsolate, baseQuotaBytes, burstQuotaBytes);
+            long logicalIsolateCeiling = Math.Max(1L, effectiveCeiling - otherUsed);
+            bool withinLogicalCeiling = isolateUsed <= logicalIsolateCeiling;
+            long clearScriptMaxHeapBytes = ComputeClearScriptMaxRuntimeHeapBytes(
+                logicalIsolateCeiling,
+                isolateTotal,
+                withinLogicalCeiling);
+            isolate.UpdateMaxRuntimeHeapSize((nuint)Math.Max(1L, clearScriptMaxHeapBytes), baseQuotaBytes, burstQuotaBytes);
         }
     }
 }

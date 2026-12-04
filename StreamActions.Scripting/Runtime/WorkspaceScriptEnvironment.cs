@@ -88,6 +88,11 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
     /// </summary>
     private readonly Lock _memoryAuditLock = new();
 
+    /// <summary>
+    /// Number of in-flight execution reservations spanning ceiling application through JavaScript execution completion.
+    /// </summary>
+    private int _activeExecutionReservations;
+
     private long _workspaceRamQuotaBytes;
 
     /// <summary>
@@ -153,8 +158,10 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
     /// <summary>Gets the workspace transient burst V8 RAM allowance in bytes.</summary>
     internal long BurstRamQuotaBytes => Volatile.Read(ref this._workspaceBurstRamQuotaBytes);
 
-    /// <summary>Gets a value indicating whether any loaded isolate in this workspace is currently executing.</summary>
-    internal bool HasActiveExecution => this._isolates.Values.Any(static i => !i.IsDisposed && i.IsExecuting);
+    /// <summary>Gets a value indicating whether any loaded isolate in this workspace is currently executing or reserved for execution.</summary>
+    internal bool HasActiveExecution =>
+        Volatile.Read(ref this._activeExecutionReservations) > 0
+        || this._isolates.Values.Any(static i => !i.IsDisposed && i.IsExecuting);
 
     /// <summary>
     /// Updates the workspace RAM quotas and execution timeout resolved from Tier 1 groups and instance settings.
@@ -261,33 +268,41 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
                 request.SetFlowVariable,
                 request.SendChatAsync);
 
-            this.ApplyActiveExecutionCeiling();
-
             object? returnValue = null;
-            if (!string.IsNullOrWhiteSpace(request.EntryFunction))
+            _ = Interlocked.Increment(ref this._activeExecutionReservations);
+            try
             {
-                string fnName = request.EntryFunction.Trim();
-                object payload = isolate.ToScriptValue(request.Arguments ?? new Dictionary<string, string>());
+                this.ApplyActiveExecutionCeiling();
 
-                if (this._dollarExports.TryGetValue(fnName, out DollarRegistryEntry? entry)
-                    && entry.RawValue is ScriptObject exportedFn
-                    && this._isolates.TryGetValue(entry.OwnerScriptId, out ScriptIsolateInstance? ownerIsolate))
+                if (!string.IsNullOrWhiteSpace(request.EntryFunction))
                 {
-                    activeTargetScriptId = ownerIsolate.ScriptId;
-                    returnValue = await ownerIsolate
-                        .InvokeScriptObjectAsync(exportedFn, [payload], this._executionTimeout, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                else
-                {
-                    (bool found, object? localResult) = await isolate
-                        .TryInvokeLocalEntryAsync(fnName, payload, this._executionTimeout, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (found)
+                    string fnName = request.EntryFunction.Trim();
+                    object payload = isolate.ToScriptValue(request.Arguments ?? new Dictionary<string, string>());
+
+                    if (this._dollarExports.TryGetValue(fnName, out DollarRegistryEntry? entry)
+                        && entry.RawValue is ScriptObject exportedFn
+                        && this._isolates.TryGetValue(entry.OwnerScriptId, out ScriptIsolateInstance? ownerIsolate))
                     {
-                        returnValue = localResult;
+                        activeTargetScriptId = ownerIsolate.ScriptId;
+                        returnValue = await ownerIsolate
+                            .InvokeScriptObjectAsync(exportedFn, [payload], this._executionTimeout, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        (bool found, object? localResult) = await isolate
+                            .TryInvokeLocalEntryAsync(fnName, payload, this._executionTimeout, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (found)
+                        {
+                            returnValue = localResult;
+                        }
                     }
                 }
+            }
+            finally
+            {
+                _ = Interlocked.Decrement(ref this._activeExecutionReservations);
             }
 
             (bool offendingEvicted, _) = this.AuditWorkspaceMemoryCore(offendingScriptId: activeTargetScriptId);
@@ -380,8 +395,16 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
 
                 try
                 {
-                    this.ApplyActiveExecutionCeiling();
-                    await this.InvokeBindingAsync(isolate, binding.Handler, request, cancellationToken).ConfigureAwait(false);
+                    _ = Interlocked.Increment(ref this._activeExecutionReservations);
+                    try
+                    {
+                        this.ApplyActiveExecutionCeiling();
+                        await this.InvokeBindingAsync(isolate, binding.Handler, request, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+                    }
 
                     (bool offendingEvicted, _) = this.AuditWorkspaceMemoryCore(offendingScriptId: binding.OwnerScriptId);
                     if (!offendingEvicted)
@@ -516,9 +539,17 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
 
         try
         {
-            this.ApplyActiveExecutionCeiling();
-            Task<object?> task = ownerIsolate.InvokeScriptObjectAsync(function, marshaledArgs, this._executionTimeout, CancellationToken.None);
-            return task.GetAwaiter().GetResult();
+            _ = Interlocked.Increment(ref this._activeExecutionReservations);
+            try
+            {
+                this.ApplyActiveExecutionCeiling();
+                Task<object?> task = ownerIsolate.InvokeScriptObjectAsync(function, marshaledArgs, this._executionTimeout, CancellationToken.None);
+                return task.GetAwaiter().GetResult();
+            }
+            finally
+            {
+                _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+            }
         }
         catch (Exception ex) when (IsMemoryOrHeapException(ex))
         {
@@ -615,9 +646,14 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         long baseQuota = this.BaseRamQuotaBytes;
-        long burstQuota = this.BurstRamQuotaBytes;
+        long burstQuota = Math.Max(0L, this.BurstRamQuotaBytes);
         nuint baseRemaining = WorkspaceV8MemoryGovernor.ComputeNextIsolateHeapLimit(this._isolates.Values, baseQuota);
-        nuint initialMaxHeap = (nuint)(baseRemaining + (ulong)burstQuota);
+        long logicalInitialCeiling = WorkspaceV8MemoryGovernor.SaturatingAdd((long)baseRemaining, burstQuota);
+        long clearScriptInitialMaxHeap = WorkspaceV8MemoryGovernor.ComputeClearScriptMaxRuntimeHeapBytes(
+            logicalInitialCeiling,
+            currentTotalHeapBytes: 0L,
+            isolateWithinLogicalCeiling: false);
+        nuint initialMaxHeap = (nuint)Math.Max(1L, clearScriptInitialMaxHeap);
 
         ScopedDollarProxy dollarProxy = new(this, script.Id);
         ScriptContextObject contextObject = new(
@@ -662,10 +698,18 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
 
         try
         {
-            this.ApplyActiveExecutionCeiling();
-            await isolate
-                .ExecuteInitialLoadAsync(script.Code, this._executionTimeout, cancellationToken)
-                .ConfigureAwait(false);
+            _ = Interlocked.Increment(ref this._activeExecutionReservations);
+            try
+            {
+                this.ApplyActiveExecutionCeiling();
+                await isolate
+                    .ExecuteInitialLoadAsync(script.Code, this._executionTimeout, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+            }
 
             (bool offendingEvicted, _) = this.AuditWorkspaceMemoryCore(offendingScriptId: script.Id);
             return offendingEvicted || !this._isolates.ContainsKey(script.Id)
@@ -808,12 +852,17 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
     /// <summary>
     /// Applies active execution heap ceiling (<c>base + burst</c>) across loaded isolates before running JavaScript.
     /// </summary>
-    private void ApplyActiveExecutionCeiling() =>
-        WorkspaceV8MemoryGovernor.ClampIsolateHeapLimits(
-            this._isolates.Values,
-            this.BaseRamQuotaBytes,
-            this.BurstRamQuotaBytes,
-            hasActiveExecution: true);
+    private void ApplyActiveExecutionCeiling()
+    {
+        lock (this._memoryAuditLock)
+        {
+            WorkspaceV8MemoryGovernor.ClampIsolateHeapLimits(
+                this._isolates.Values,
+                this.BaseRamQuotaBytes,
+                this.BurstRamQuotaBytes,
+                hasActiveExecution: true);
+        }
+    }
 
     /// <summary>
     /// Synchronously audits workspace V8 memory, triggers exhaustive GC on over-base usage, records burst reclaim telemetry,
