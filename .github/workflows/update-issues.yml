@@ -633,6 +633,7 @@ jobs:
                                       repo: context.repo.repo,
                                       issue_number: docparser.issue,
                                       state: 'open',
+                                      status: 'In progress',
                                       state_reason: 'reopened',
                                       body: newBody.join('\n')
                                   });
