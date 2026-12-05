@@ -1,7 +1,7 @@
 name: Update DocParser Issues
 on:
   schedule:
-    - cron: '11 4 * * 0,2,4'
+    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
         mode:
