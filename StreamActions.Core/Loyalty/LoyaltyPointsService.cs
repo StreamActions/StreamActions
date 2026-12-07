@@ -73,6 +73,16 @@ public sealed class LoyaltyPointsService(
     /// </summary>
     private readonly ConcurrentDictionary<ViewerIdentityKey, SemaphoreSlim> _takeLocks = new();
 
+    /// <summary>
+    /// Per-sender semaphores serializing point transfer cooldown checks and executions.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _transferCooldownLocks = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Last successful point transfer timestamps keyed by canonical profile or normalized sender key.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastTransferAtUtc = new(StringComparer.Ordinal);
+
     /// <inheritdoc/>
     public async ValueTask<long> GetBalanceAsync(
         Guid workspaceId,
@@ -240,22 +250,149 @@ public sealed class LoyaltyPointsService(
     }
 
     /// <inheritdoc/>
-    public async ValueTask<PointTransferResult> TransferPointsAsync(
+    public ValueTask<PointTransferResult> TransferPointsAsync(
         Guid workspaceId,
         string platformId,
         string fromPlatformUserId,
         string toPlatformUserId,
         long amount,
+        CancellationToken cancellationToken = default) =>
+        this.TransferPointsAsync(
+            workspaceId,
+            platformId,
+            fromPlatformUserId,
+            platformId,
+            toPlatformUserId,
+            amount,
+            isPortalTransfer: false,
+            cancellationToken);
+
+    /// <inheritdoc/>
+    public ValueTask<PointTransferResult> TransferPointsAsync(
+        Guid workspaceId,
+        string platformId,
+        string fromPlatformUserId,
+        string toPlatformUserId,
+        long amount,
+        bool isPortalTransfer,
+        CancellationToken cancellationToken = default) =>
+        this.TransferPointsAsync(
+            workspaceId,
+            platformId,
+            fromPlatformUserId,
+            platformId,
+            toPlatformUserId,
+            amount,
+            isPortalTransfer,
+            cancellationToken);
+
+    /// <inheritdoc/>
+    public async ValueTask<PointTransferResult> TransferPointsAsync(
+        Guid workspaceId,
+        string fromPlatformId,
+        string fromPlatformUserId,
+        string toPlatformId,
+        string toPlatformUserId,
+        long amount,
+        bool isPortalTransfer = false,
         CancellationToken cancellationToken = default)
     {
-        (string normalizedPlatform, string normalizedFrom) = NormalizeIdentity(platformId, fromPlatformUserId);
-        (_, string normalizedTo) = NormalizeIdentity(platformId, toPlatformUserId);
+        (string normalizedFromPlatform, string normalizedFromUser) = NormalizeIdentity(fromPlatformId, fromPlatformUserId);
+        (string normalizedToPlatform, string normalizedToUser) = NormalizeIdentity(toPlatformId, toPlatformUserId);
 
-        return this._profileStore is null
-            ? new PointTransferResult(false, "No viewer profile store is configured.")
-            : await this._profileStore
-                .TryTransferPointsAsync(workspaceId, normalizedPlatform, normalizedFrom, normalizedTo, amount, cancellationToken)
-                .ConfigureAwait(false);
+        if (this._profileStore is null)
+        {
+            return new PointTransferResult(false, "No viewer profile store is configured.");
+        }
+
+        WorkspaceLoyaltySettings settings = await this.GetSettingsOrDefaultAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        if (!settings.AllowPointTransfers)
+        {
+            return new PointTransferResult(false, "Point transfers are disabled for this workspace.");
+        }
+
+        if (isPortalTransfer && !settings.AllowPortalPointTransfers)
+        {
+            return new PointTransferResult(false, "Portal point transfers are disabled for this workspace.");
+        }
+
+        if (amount <= 0L)
+        {
+            return new PointTransferResult(false, "Transfer amount must be positive.");
+        }
+
+        if (settings.MinPointTransferAmount > 0L && amount < settings.MinPointTransferAmount)
+        {
+            return new PointTransferResult(false, $"Transfer amount must be at least {settings.MinPointTransferAmount}.");
+        }
+
+        if (settings.MaxPointTransferAmount > 0L && amount > settings.MaxPointTransferAmount)
+        {
+            return new PointTransferResult(false, $"Transfer amount cannot exceed {settings.MaxPointTransferAmount}.");
+        }
+
+        if (string.Equals(normalizedFromPlatform, normalizedToPlatform, StringComparison.Ordinal)
+            && string.Equals(normalizedFromUser, normalizedToUser, StringComparison.Ordinal))
+        {
+            return new PointTransferResult(false, "Cannot transfer points to the same viewer.");
+        }
+
+        Guid? fromProfileId = await this._profileStore
+            .ResolveProfileIdAsync(workspaceId, normalizedFromPlatform, normalizedFromUser, cancellationToken)
+            .ConfigureAwait(false);
+        Guid? toProfileId = await this._profileStore
+            .ResolveProfileIdAsync(workspaceId, normalizedToPlatform, normalizedToUser, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (fromProfileId.HasValue && toProfileId.HasValue && fromProfileId.Value == toProfileId.Value)
+        {
+            return new PointTransferResult(false, "Cannot transfer points between your own linked identities.");
+        }
+
+        string cooldownKey = fromProfileId.HasValue
+            ? $"{workspaceId:N}:profile:{fromProfileId.Value:N}"
+            : $"{workspaceId:N}:identity:{normalizedFromPlatform}:{normalizedFromUser}";
+
+        SemaphoreSlim gate = this._transferCooldownLocks.GetOrAdd(cooldownKey, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            DateTimeOffset now = this._timeProvider.GetUtcNow();
+            if (settings.PointTransferCooldownSeconds > 0
+                && this._lastTransferAtUtc.TryGetValue(cooldownKey, out DateTimeOffset lastTransferAt))
+            {
+                TimeSpan cooldown = TimeSpan.FromSeconds(settings.PointTransferCooldownSeconds);
+                TimeSpan elapsed = now - lastTransferAt;
+                if (elapsed < cooldown)
+                {
+                    int remainingSeconds = Math.Max(1, (int)Math.Ceiling((cooldown - elapsed).TotalSeconds));
+                    return new PointTransferResult(false, $"Point transfer cooldown is active. Try again in {remainingSeconds}s.");
+                }
+            }
+
+            PointTransferResult result = string.Equals(normalizedFromPlatform, normalizedToPlatform, StringComparison.Ordinal)
+                ? await this._profileStore
+                    .TryTransferPointsAsync(workspaceId, normalizedFromPlatform, normalizedFromUser, normalizedToUser, amount, cancellationToken)
+                    .ConfigureAwait(false)
+                : await this._profileStore
+                    .TryTransferPointsAsync(workspaceId, normalizedFromPlatform, normalizedFromUser, normalizedToPlatform, normalizedToUser, amount, cancellationToken)
+                    .ConfigureAwait(false);
+
+            if (result.Succeeded && settings.PointTransferCooldownSeconds > 0)
+            {
+                string effectiveKey = result.FromProfile is not null
+                    ? $"{workspaceId:N}:profile:{result.FromProfile.Id:N}"
+                    : cooldownKey;
+                this._lastTransferAtUtc[effectiveKey] = now;
+                this._lastTransferAtUtc[cooldownKey] = now;
+            }
+
+            return result;
+        }
+        finally
+        {
+            _ = gate.Release();
+        }
     }
 
     /// <inheritdoc/>

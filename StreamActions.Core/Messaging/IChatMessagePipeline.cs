@@ -29,12 +29,14 @@ namespace StreamActions.Core.Messaging;
 /// <param name="KeywordEvaluation">The keyword evaluation result when the message was allowed and not parsed as a command; otherwise, <see langword="null"/>.</param>
 /// <param name="TriggeredFirstChatOfStream"><see langword="true"/> when this message triggered a viewer's first-chat-of-stream walk-on for the active live session.</param>
 /// <param name="AutoEndedLurk"><see langword="true"/> when this message automatically ended an active lurk state for the sender.</param>
+/// <param name="ConsumedByInterceptor"><see langword="true"/> when an <see cref="IBareChatMessageInterceptor"/> consumed the message.</param>
 public sealed record ChatMessagePipelineResult(
     ModerationResult Moderation,
     CommandDispatchResult? CommandDispatch = null,
     KeywordEvaluationResult? KeywordEvaluation = null,
     bool TriggeredFirstChatOfStream = false,
-    bool AutoEndedLurk = false);
+    bool AutoEndedLurk = false,
+    bool ConsumedByInterceptor = false);
 
 /// <summary>
 /// Unified inbound chat message ingress pipeline ensuring moderation runs prior to session tracking, keyword matching, and command parsing/execution.

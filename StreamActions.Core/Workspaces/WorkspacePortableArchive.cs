@@ -81,6 +81,11 @@ public sealed class WorkspacePortableArchive
     public IReadOnlyList<PortableViewerProfileDto> ViewerProfiles { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets the exported linked viewer identities associated with <see cref="ViewerProfiles"/>.
+    /// </summary>
+    public IReadOnlyList<PortableViewerIdentityDto> ViewerIdentities { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets the exported workspace key-value entries.
     /// </summary>
     public IReadOnlyList<PortableKeyValueEntryDto> KeyValueEntries { get; set; } = [];
@@ -297,17 +302,22 @@ public sealed class PortableCounterDto
 }
 
 /// <summary>
-/// Portable representation of a viewer profile in a <see cref="WorkspacePortableArchive"/>.
+/// Portable representation of a canonical viewer profile in a <see cref="WorkspacePortableArchive"/>.
 /// </summary>
 public sealed class PortableViewerProfileDto
 {
     /// <summary>
-    /// Gets or sets the platform identifier.
+    /// Gets or sets the original canonical viewer profile identifier for mapping <see cref="PortableViewerIdentityDto"/> rows during import.
+    /// </summary>
+    public Guid OriginalProfileId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the legacy or primary platform identifier for backward compatibility with archives lacking <see cref="WorkspacePortableArchive.ViewerIdentities"/>.
     /// </summary>
     public string PlatformId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the platform-specific user identifier.
+    /// Gets or sets the legacy or primary platform-specific user identifier for backward compatibility with archives lacking <see cref="WorkspacePortableArchive.ViewerIdentities"/>.
     /// </summary>
     public string PlatformUserId { get; set; } = string.Empty;
 
@@ -352,9 +362,60 @@ public sealed class PortableViewerProfileDto
     public DateTimeOffset? LastActivityAtUtc { get; set; }
 
     /// <summary>
+    /// Gets or sets the UTC timestamp when an identity was last unlinked from this canonical profile, if ever.
+    /// </summary>
+    public DateTimeOffset? LastIdentityUnlinkedAtUtc { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when the profile was last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+/// <summary>
+/// Portable representation of a linked viewer platform identity in a <see cref="WorkspacePortableArchive"/>.
+/// </summary>
+public sealed class PortableViewerIdentityDto
+{
+    /// <summary>
+    /// Gets or sets the original canonical viewer profile identifier referenced by <see cref="PortableViewerProfileDto.OriginalProfileId"/>.
+    /// </summary>
+    public Guid OriginalProfileId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the normalized platform identifier.
+    /// </summary>
+    public string PlatformId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the normalized platform-specific user identifier.
+    /// </summary>
+    public string PlatformUserId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the normalized lowercase login handle.
+    /// </summary>
+    public string NormalizedLogin { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the last known display name.
+    /// </summary>
+    public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this identity is the primary identity on the canonical profile.
+    /// </summary>
+    public bool IsPrimary { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp when this identity was linked to its canonical profile.
+    /// </summary>
+    public DateTimeOffset LinkedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp when this identity was last unlinked from a multi-identity profile, if ever.
+    /// </summary>
+    public DateTimeOffset? LastUnlinkedAtUtc { get; set; }
 }
 
 /// <summary>

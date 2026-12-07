@@ -1,0 +1,98 @@
+{
+  "ui": {
+    "title": "Chat Minigames",
+    "enabled": "Minigames Enabled"
+  },
+  "responses": {
+    "minigamesUnavailable": "{sender}, minigames are currently unavailable.",
+    "minigamesDisabled": "{sender}, minigames are currently disabled.",
+    "cooldownActive": "{sender}, please wait {1}s before playing again.",
+    "insufficientPoints": "{sender}, you do not have enough loyalty points for that.",
+    "minigameFailed": "{sender}, could not run minigame: {1}.",
+    "rollResult": "{sender} rolled {1} and {2} (Total: {3}).",
+    "rollDoubles": "{sender} rolled {1} and {2} (Total: {3}) — DOUBLES! Won {4} bonus points!",
+    "slotJackpot": "{sender} spun [ {1} ] — JACKPOT! Won {2} points!",
+    "slotPair": "{sender} spun [ {1} ] — Pair! Won {2} points!",
+    "slotMiss": "{sender} spun [ {1} ] — Better luck next time!",
+    "rouletteEliminated": "BANG! {sender} was eliminated by roulette!",
+    "rouletteSurvived": "*click* {sender} survived roulette and earned {1} points!",
+    "eightBallUsage": "{sender}, usage: !8ball <question>",
+    "eightBallReply": "{sender}, Magic 8-Ball says: {1}",
+    "eightBall": {
+      "1": "It is certain.",
+      "2": "It is decidedly so.",
+      "3": "Without a doubt.",
+      "4": "Yes definitely.",
+      "5": "You may rely on it.",
+      "6": "As I see it, yes.",
+      "7": "Most likely.",
+      "8": "Outlook good.",
+      "9": "Yes.",
+      "10": "Signs point to yes.",
+      "11": "Reply hazy, try again.",
+      "12": "Ask again later.",
+      "13": "Better not tell you now.",
+      "14": "Cannot predict now.",
+      "15": "Concentrate and ask again.",
+      "16": "Don't count on it.",
+      "17": "My reply is no.",
+      "18": "My sources say no.",
+      "19": "Outlook not so good.",
+      "20": "Very doubtful."
+    },
+    "adventureUsage": "{sender}, usage: !adventure <points>",
+    "adventureStarted": "{sender} started a multiplayer adventure with {1} points! Type !adventure <points> to join ({2} adventurer(s) ready).",
+    "adventureJoined": "{sender} joined the adventure with {1} points ({2} adventurer(s) in party)!",
+    "adventureAlreadyJoined": "{sender}, you have already joined the current adventure.",
+    "adventureBetTooLow": "{sender}, your adventure wager is below the minimum.",
+    "adventureBetTooHigh": "{sender}, your adventure wager exceeds the maximum.",
+    "adventure": {
+      "win": {
+        "1": "The party ({1}) stormed the Dragon's Vault and escaped with {2} points in treasure across {3} adventurer(s)!",
+        "2": "Brave heroes ({1}) defeated the Shadow Guardian and claimed {2} points across {3} adventurer(s)!",
+        "3": "Victory! {1} discovered a hidden chest containing {2} points shared among {3} adventurer(s)!"
+      },
+      "lose": {
+        "1": "Ambush! The party ({1}) fled empty-handed, losing {2} wagered points across {3} adventurer(s).",
+        "2": "A collapsed bridge forced {1} to retreat, costing {2} points across {3} adventurer(s).",
+        "3": "The dungeon claimed the loot! {1} lost {2} wagered points across {3} adventurer(s)."
+      }
+    }
+  },
+  "commands": {
+    "bot.roll": {
+      "triggers": [
+        "roll"
+      ],
+      "description": "Roll two dice for a chance at a doubles bonus."
+    },
+    "bot.slot": {
+      "triggers": [
+        "slot",
+        "slots"
+      ],
+      "description": "Spin the 3-reel slot machine for pair and jackpot payouts."
+    },
+    "bot.roulette": {
+      "triggers": [
+        "roulette"
+      ],
+      "description": "Test your luck in roulette for survival points."
+    },
+    "bot.8ball": {
+      "triggers": [
+        "8ball",
+        "eightball"
+      ],
+      "description": "Ask the Magic 8-Ball a yes/no question."
+    },
+    "bot.adventure": {
+      "triggers": [
+        "adventure",
+        "heist"
+      ],
+      "description": "Start or join a multiplayer chat adventure by wagering loyalty points."
+    }
+  }
+}
+

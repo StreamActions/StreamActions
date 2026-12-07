@@ -162,6 +162,20 @@ public sealed class ViewerProfileCacheEntry
     }
 
     /// <summary>
+    /// Gets the canonical viewer profile identifier associated with this cache entry.
+    /// </summary>
+    public Guid ProfileId
+    {
+        get
+        {
+            lock (this._lock)
+            {
+                return this._profileId;
+            }
+        }
+    }
+
+    /// <summary>
     /// Gets the workspace identifier.
     /// </summary>
     public Guid WorkspaceId { get; }
@@ -630,18 +644,121 @@ public sealed class ViewerProfileCacheEntry
     }
 
     /// <summary>
+    /// Updates the canonical <see cref="ProfileId"/> associated with this cache entry.
+    /// </summary>
+    /// <param name="profileId">The canonical profile identifier.</param>
+    public void UpdateProfileId(Guid profileId)
+    {
+        if (profileId == Guid.Empty)
+        {
+            return;
+        }
+
+        lock (this._lock)
+        {
+            this._profileId = profileId;
+        }
+    }
+
+    /// <summary>
+    /// Updates the cached last XP award timestamp so sibling linked identities respect canonical cooldowns.
+    /// </summary>
+    /// <param name="awardedAtUtc">The UTC timestamp when XP was last awarded.</param>
+    public void SyncLastXpAwardedAtUtc(DateTimeOffset awardedAtUtc)
+    {
+        lock (this._lock)
+        {
+            if (!this._lastXpAwardedAtUtc.HasValue || awardedAtUtc > this._lastXpAwardedAtUtc.Value)
+            {
+                this._lastXpAwardedAtUtc = awardedAtUtc;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records telemetry flushed by a sibling linked identity sharing the same canonical <see cref="ProfileId"/>.
+    /// </summary>
+    /// <param name="watchTimeSecondsFlushed">The watch-time seconds flushed by the sibling identity.</param>
+    /// <param name="chatXpFlushed">The chat XP flushed by the sibling identity.</param>
+    /// <param name="lastActivityAtUtc">The optional latest activity timestamp flushed by the sibling identity.</param>
+    public void ApplySiblingFlushedTelemetry(
+        long watchTimeSecondsFlushed,
+        long chatXpFlushed,
+        DateTimeOffset? lastActivityAtUtc)
+    {
+        lock (this._lock)
+        {
+            this._flushedWatchTimeSeconds += watchTimeSecondsFlushed;
+            this._flushedChatXp += chatXpFlushed;
+            if (lastActivityAtUtc.HasValue && (!this._lastActivityAtUtc.HasValue || lastActivityAtUtc.Value > this._lastActivityAtUtc.Value))
+            {
+                this._lastActivityAtUtc = lastActivityAtUtc.Value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns a snapshot of this entry's un-flushed (in-flight + buffered) telemetry deltas and follow state for canonical aggregation.
+    /// </summary>
+    /// <returns>A tuple of un-flushed watch-time seconds, un-flushed chat XP, total effective chat XP, latest activity timestamp, follow flag, and first follow timestamp.</returns>
+    public (
+        long PendingWatchTimeSeconds,
+        long PendingChatXp,
+        long EntryTotalChatXp,
+        DateTimeOffset? LastActivityAtUtc,
+        bool HasEverFollowed,
+        DateTimeOffset? FirstFollowedAtUtc) GetPendingTelemetrySnapshot()
+    {
+        lock (this._lock)
+        {
+            return (
+                this._inFlightWatchTimeSeconds + this._watchTimeSecondsDelta,
+                this._inFlightChatXp + this._chatXpDelta,
+                this._seededChatXp + this._flushedChatXp + this._inFlightChatXp + this._chatXpDelta,
+                this._lastActivityAtUtc,
+                this._hasEverFollowed,
+                this._firstFollowedAtUtc);
+        }
+    }
+
+    /// <summary>
     /// Builds an effective <see cref="ViewerLoyaltyProfile"/> combining persisted state (when supplied) with un-flushed buffered deltas.
     /// </summary>
     /// <param name="persisted">The persisted profile snapshot, or <see langword="null"/> if not yet persisted.</param>
     /// <param name="fallbackNowUtc">Fallback UTC timestamp if no update timestamp is recorded.</param>
     /// <returns>The effective <see cref="ViewerLoyaltyProfile"/> snapshot.</returns>
-    public ViewerLoyaltyProfile ToEffectiveProfile(ViewerLoyaltyProfile? persisted, DateTimeOffset fallbackNowUtc)
+    public ViewerLoyaltyProfile ToEffectiveProfile(ViewerLoyaltyProfile? persisted, DateTimeOffset fallbackNowUtc) =>
+        this.ToEffectiveProfile(persisted, fallbackNowUtc, 0L, 0L, null, false, null);
+
+    /// <summary>
+    /// Builds an effective <see cref="ViewerLoyaltyProfile"/> combining persisted state with un-flushed buffered deltas
+    /// from this identity and any linked sibling identities sharing the same canonical profile.
+    /// </summary>
+    /// <param name="persisted">The persisted profile snapshot, or <see langword="null"/> if not yet persisted.</param>
+    /// <param name="fallbackNowUtc">Fallback UTC timestamp if no update timestamp is recorded.</param>
+    /// <param name="siblingPendingWatchTimeSeconds">Un-flushed watch-time seconds buffered on sibling linked identities.</param>
+    /// <param name="siblingPendingChatXp">Un-flushed chat XP buffered on sibling linked identities.</param>
+    /// <param name="siblingLastActivityAtUtc">Latest activity timestamp observed on sibling linked identities.</param>
+    /// <param name="siblingHasEverFollowed">Whether any sibling linked identity observed a follow.</param>
+    /// <param name="siblingFirstFollowedAtUtc">First follow timestamp observed on sibling linked identities.</param>
+    /// <returns>The effective <see cref="ViewerLoyaltyProfile"/> snapshot.</returns>
+    public ViewerLoyaltyProfile ToEffectiveProfile(
+        ViewerLoyaltyProfile? persisted,
+        DateTimeOffset fallbackNowUtc,
+        long siblingPendingWatchTimeSeconds,
+        long siblingPendingChatXp,
+        DateTimeOffset? siblingLastActivityAtUtc,
+        bool siblingHasEverFollowed,
+        DateTimeOffset? siblingFirstFollowedAtUtc)
     {
         lock (this._lock)
         {
+            DateTimeOffset? combinedLocalActivity = Latest(this._lastActivityAtUtc, siblingLastActivityAtUtc);
+            DateTimeOffset? combinedFirstFollow = Earliest(this._firstFollowedAtUtc, siblingFirstFollowedAtUtc);
+
             if (persisted is not null)
             {
-                DateTimeOffset? effectiveActivity = Latest(persisted.LastActivityAtUtc, this._lastActivityAtUtc);
+                DateTimeOffset? effectiveActivity = Latest(persisted.LastActivityAtUtc, combinedLocalActivity);
                 string effectiveLogin = this._isIdentityDirty && !string.IsNullOrWhiteSpace(this._lastKnownLogin)
                     ? this._lastKnownLogin
                     : persisted.LastKnownLogin;
@@ -653,10 +770,10 @@ public sealed class ViewerProfileCacheEntry
                 {
                     LastKnownLogin = effectiveLogin,
                     LastKnownDisplayName = effectiveDisplayName,
-                    WatchTimeSeconds = persisted.WatchTimeSeconds + this._inFlightWatchTimeSeconds + this._watchTimeSecondsDelta,
-                    ChatXp = persisted.ChatXp + this._inFlightChatXp + this._chatXpDelta,
-                    HasEverFollowed = persisted.HasEverFollowed || this._hasEverFollowed,
-                    FirstFollowedAtUtc = persisted.FirstFollowedAtUtc ?? this._firstFollowedAtUtc,
+                    WatchTimeSeconds = persisted.WatchTimeSeconds + this._inFlightWatchTimeSeconds + this._watchTimeSecondsDelta + siblingPendingWatchTimeSeconds,
+                    ChatXp = persisted.ChatXp + this._inFlightChatXp + this._chatXpDelta + siblingPendingChatXp,
+                    HasEverFollowed = persisted.HasEverFollowed || this._hasEverFollowed || siblingHasEverFollowed,
+                    FirstFollowedAtUtc = Earliest(persisted.FirstFollowedAtUtc, combinedFirstFollow),
                     LastActivityAtUtc = effectiveActivity,
                 };
             }
@@ -669,12 +786,12 @@ public sealed class ViewerProfileCacheEntry
                 this._lastKnownLogin,
                 this._lastKnownDisplayName,
                 this._seededPoints,
-                this._seededWatchTimeSeconds + this._flushedWatchTimeSeconds + this._inFlightWatchTimeSeconds + this._watchTimeSecondsDelta,
-                this._seededChatXp + this._flushedChatXp + this._inFlightChatXp + this._chatXpDelta,
+                this._seededWatchTimeSeconds + this._flushedWatchTimeSeconds + this._inFlightWatchTimeSeconds + this._watchTimeSecondsDelta + siblingPendingWatchTimeSeconds,
+                this._seededChatXp + this._flushedChatXp + this._inFlightChatXp + this._chatXpDelta + siblingPendingChatXp,
                 this._updatedAtUtc == default ? fallbackNowUtc : this._updatedAtUtc,
-                this._hasEverFollowed,
-                this._firstFollowedAtUtc,
-                this._lastActivityAtUtc);
+                this._hasEverFollowed || siblingHasEverFollowed,
+                combinedFirstFollow,
+                combinedLocalActivity);
         }
     }
 
@@ -691,6 +808,18 @@ public sealed class ViewerProfileCacheEntry
             this._chatXpDelta = 0L;
         }
     }
+
+    /// <summary>
+    /// Returns the earlier of two optional UTC timestamps.
+    /// </summary>
+    private static DateTimeOffset? Earliest(DateTimeOffset? a, DateTimeOffset? b) =>
+        (a, b) switch
+        {
+            (null, null) => null,
+            (not null, null) => a,
+            (null, not null) => b,
+            (not null, not null) => a.Value <= b.Value ? a.Value : b.Value,
+        };
 
     /// <summary>
     /// Returns the later of two optional UTC timestamps.

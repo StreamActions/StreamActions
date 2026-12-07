@@ -1,0 +1,45 @@
+{
+  "ui": {
+    "title": "Viewer Queues",
+    "createDraft": "Create Draft",
+    "open": "Open",
+    "lock": "Lock",
+    "unlock": "Unlock",
+    "close": "Close",
+    "clone": "Clone",
+    "clear": "Clear",
+    "pickNext": "Pick Next"
+  },
+  "responses": {
+    "queueUnavailable": "{sender}, viewer queues are currently unavailable.",
+    "queueNoPrimary": "{sender}, there is no active primary queue right now.",
+    "queueNotFound": "{sender}, queue '{1}' was not found.",
+    "queueStatus": "{sender}, queue '{1}' ({2}) is {3} with {4} waiting.",
+    "queueOpened": "{sender}, queue '{1}' ({2}) is now open.",
+    "queueLocked": "{sender}, queue '{1}' ({2}) is now locked.",
+    "queueUnlocked": "{sender}, queue '{1}' ({2}) is now unlocked and open.",
+    "queueClosed": "{sender}, queue '{1}' ({2}) is now closed.",
+    "queueJoined": "{sender}, you joined queue '{1}' at position #{2}.",
+    "queueJoinFailed": "{sender}, could not join queue '{1}': {2}.",
+    "queueLeft": "{sender}, you left queue '{1}'.",
+    "queueLeftRefunded": "{sender}, you left queue '{1}' and were refunded {2} points.",
+    "queueNotWaiting": "{sender}, you are not currently waiting in queue '{1}'.",
+    "queueListEmpty": "{sender}, queue '{1}' currently has no waiting viewers.",
+    "queueList": "{sender}, queue '{1}' ({2} waiting): {3}",
+    "queuePosition": "{sender}, you are #{1} of {2} waiting in queue '{3}'.",
+    "queuePicked": "{sender}, picked from '{1}': {2}",
+    "queuePickEmpty": "{sender}, there are no waiting viewers to pick in queue '{1}'.",
+    "queueCleared": "{sender}, cleared {1} waiting viewer(s) from queue '{2}' (refunded {3} points).",
+    "queueUsage": "{sender}, usage: !queue [slug] <open|lock|unlock|close|join|leave|list|position|pick [count]|next [count]|clear>",
+    "queueActionFailed": "{sender}, {1}"
+  },
+  "commands": {
+    "bot.queue": {
+      "triggers": [
+        "queue",
+        "queues"
+      ],
+      "description": "Join, view, or manage multi-instance viewer queues."
+    }
+  }
+}

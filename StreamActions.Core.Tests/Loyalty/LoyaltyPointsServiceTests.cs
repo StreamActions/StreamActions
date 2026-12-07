@@ -158,6 +158,70 @@ public sealed class LoyaltyPointsServiceTests
         _ = selfTransfer.Succeeded.Should().BeFalse();
     }
 
+    [Fact]
+    [Trait("Member", "TransferPointsAsync")]
+    public async Task TransferPointsAsyncEnforcesPolicyFlagsBoundsLinkedSelfTransferAndCooldownAcrossLinkedIdentities()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.CreateVersion7();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero));
+        InMemoryViewerProfileStore store = new(timeProvider);
+        InMemoryLoyaltySettingsStore settingsStore = new();
+        LoyaltyPointsService service = new(store, settingsStore, timeProvider: timeProvider);
+
+        ViewerLoyaltyProfile aliceTwitch = await service.SetPointsAsync(workspaceId, "twitch", "alice-tw", 500, ct);
+        store.LinkIdentity(workspaceId, aliceTwitch.Id, "discord", "alice-dc", "alice_dc", "AliceDC");
+        _ = await service.SetPointsAsync(workspaceId, "discord", "bob-dc", 100, ct);
+
+        // Self-transfer across linked identities (twitch -> discord) rejected
+        PointTransferResult linkedSelf = await service.TransferPointsAsync(
+            workspaceId, "twitch", "alice-tw", "discord", "alice-dc", 50, isPortalTransfer: false, ct);
+        _ = linkedSelf.Succeeded.Should().BeFalse();
+
+        // Transfer disabled globally
+        _ = await settingsStore.UpsertAsync(new WorkspaceLoyaltySettings
+        {
+            WorkspaceId = workspaceId,
+            AllowPointTransfers = false,
+            AllowPortalPointTransfers = true,
+            MinPointTransferAmount = 10,
+            MaxPointTransferAmount = 100,
+            PointTransferCooldownSeconds = 60,
+        }, ct);
+        _ = (await service.TransferPointsAsync(workspaceId, "twitch", "alice-tw", "discord", "bob-dc", 25, isPortalTransfer: false, ct)).Succeeded.Should().BeFalse();
+
+        // Portal transfer disabled while chat transfer allowed
+        _ = await settingsStore.UpsertAsync(new WorkspaceLoyaltySettings
+        {
+            WorkspaceId = workspaceId,
+            AllowPointTransfers = true,
+            AllowPortalPointTransfers = false,
+            MinPointTransferAmount = 10,
+            MaxPointTransferAmount = 100,
+            PointTransferCooldownSeconds = 60,
+        }, ct);
+        _ = (await service.TransferPointsAsync(workspaceId, "twitch", "alice-tw", "discord", "bob-dc", 25, isPortalTransfer: true, ct)).Succeeded.Should().BeFalse();
+
+        // Min / Max bounds
+        _ = (await service.TransferPointsAsync(workspaceId, "twitch", "alice-tw", "discord", "bob-dc", 5, isPortalTransfer: false, ct)).Succeeded.Should().BeFalse();
+        _ = (await service.TransferPointsAsync(workspaceId, "twitch", "alice-tw", "discord", "bob-dc", 150, isPortalTransfer: false, ct)).Succeeded.Should().BeFalse();
+
+        // Cross-platform transfer succeeds (failed attempts did NOT consume cooldown)
+        PointTransferResult crossPlatform = await service.TransferPointsAsync(workspaceId, "twitch", "alice-tw", "discord", "bob-dc", 50, isPortalTransfer: false, ct);
+        _ = crossPlatform.Succeeded.Should().BeTrue();
+        _ = (await service.GetBalanceAsync(workspaceId, "twitch", "alice-tw", ct)).Should().Be(450L);
+        _ = (await service.GetBalanceAsync(workspaceId, "discord", "alice-dc", ct)).Should().Be(450L);
+        _ = (await service.GetBalanceAsync(workspaceId, "discord", "bob-dc", ct)).Should().Be(150L);
+
+        // Cooldown applies across linked identities (alice-dc cannot bypass cooldown triggered by alice-tw)
+        _ = (await service.TransferPointsAsync(workspaceId, "discord", "alice-dc", "discord", "bob-dc", 20, isPortalTransfer: false, ct)).Succeeded.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromSeconds(60));
+        _ = (await service.TransferPointsAsync(workspaceId, "discord", "alice-dc", "discord", "bob-dc", 20, isPortalTransfer: false, ct)).Succeeded.Should().BeTrue();
+        _ = (await service.GetBalanceAsync(workspaceId, "twitch", "alice-tw", ct)).Should().Be(430L);
+        _ = (await service.GetBalanceAsync(workspaceId, "discord", "bob-dc", ct)).Should().Be(170L);
+    }
+
     #endregion
 
     #region GiveAllActiveAsync
@@ -555,6 +619,11 @@ public sealed class LoyaltyPointsServiceTests
         private readonly ConcurrentDictionary<(Guid WorkspaceId, string PlatformId, string PlatformUserId), ViewerLoyaltyProfile> _profiles = new();
 
         /// <summary>
+        /// Maps normalized identity keys to canonical profile identifiers when identities are linked.
+        /// </summary>
+        private readonly ConcurrentDictionary<(Guid WorkspaceId, string PlatformId, string PlatformUserId), Guid> _identityToProfile = new();
+
+        /// <summary>
         /// Optional callback invoked after <see cref="AdjustPointsAsync"/> updates a profile.
         /// </summary>
         public Action<string, long>? OnPointsAdjusted { get; set; }
@@ -568,12 +637,39 @@ public sealed class LoyaltyPointsServiceTests
         /// Seeds an initial <see cref="ViewerLoyaltyProfile"/> directly into memory.
         /// </summary>
         [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Test store normalizes keys to lowercase invariant.")]
-        public void SeedProfile(ViewerLoyaltyProfile profile) =>
-            this._profiles[(profile.WorkspaceId, profile.PlatformId.Trim().ToLowerInvariant(), profile.PlatformUserId.Trim().ToLowerInvariant())] = profile;
+        public void SeedProfile(ViewerLoyaltyProfile profile)
+        {
+            (Guid, string, string) key = (profile.WorkspaceId, profile.PlatformId.Trim().ToLowerInvariant(), profile.PlatformUserId.Trim().ToLowerInvariant());
+            this._profiles[key] = profile;
+            this._identityToProfile[key] = profile.Id;
+        }
+
+        /// <summary>
+        /// Links an alternate identity onto an existing canonical profile identifier in memory.
+        /// </summary>
+        public void LinkIdentity(Guid workspaceId, Guid targetProfileId, string platformId, string platformUserId, string login, string displayName)
+        {
+            (Guid, string, string) key = NormalizeKey(workspaceId, platformId, platformUserId);
+            this._identityToProfile[key] = targetProfileId;
+            ViewerLoyaltyProfile? canonical = this._profiles.Values.FirstOrDefault(p => p.WorkspaceId == workspaceId && p.Id == targetProfileId);
+            if (canonical is not null)
+            {
+                this._profiles[key] = canonical with { PlatformId = key.Item2, PlatformUserId = key.Item3, LastKnownLogin = login, LastKnownDisplayName = displayName };
+            }
+        }
 
         /// <inheritdoc/>
-        public ValueTask<ViewerLoyaltyProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(this._profiles.GetValueOrDefault(NormalizeKey(workspaceId, platformId, platformUserId)));
+        public ValueTask<ViewerLoyaltyProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default)
+        {
+            (Guid, string, string) key = NormalizeKey(workspaceId, platformId, platformUserId);
+            if (!this._identityToProfile.TryGetValue(key, out Guid profileId))
+            {
+                return ValueTask.FromResult(this._profiles.GetValueOrDefault(key));
+            }
+
+            ViewerLoyaltyProfile? canonical = this._profiles.Values.FirstOrDefault(p => p.WorkspaceId == workspaceId && p.Id == profileId);
+            return ValueTask.FromResult(canonical is null ? null : canonical with { PlatformId = key.Item2, PlatformUserId = key.Item3 });
+        }
 
         /// <inheritdoc/>
         public ValueTask<ViewerLoyaltyProfile?> GetProfileByLoginAsync(Guid workspaceId, string platformId, string login, CancellationToken cancellationToken = default)
@@ -670,14 +766,19 @@ public sealed class LoyaltyPointsServiceTests
                 key,
                 _ => new ViewerLoyaltyProfile(Guid.CreateVersion7(), workspaceId, key.Item2, key.Item3, string.Empty, string.Empty, points, 0, 0, timeProvider.GetUtcNow()),
                 (_, existing) => existing with { Points = points, UpdatedAtUtc = timeProvider.GetUtcNow() });
+            this._identityToProfile[key] = updated.Id;
             return ValueTask.FromResult(updated);
         }
 
         /// <inheritdoc/>
-        public ValueTask<PointTransferResult> TryTransferPointsAsync(Guid workspaceId, string platformId, string fromPlatformUserId, string toPlatformUserId, long amount, CancellationToken cancellationToken = default)
+        public ValueTask<PointTransferResult> TryTransferPointsAsync(Guid workspaceId, string platformId, string fromPlatformUserId, string toPlatformUserId, long amount, CancellationToken cancellationToken = default) =>
+            this.TryTransferPointsAsync(workspaceId, platformId, fromPlatformUserId, platformId, toPlatformUserId, amount, cancellationToken);
+
+        /// <inheritdoc/>
+        public ValueTask<PointTransferResult> TryTransferPointsAsync(Guid workspaceId, string fromPlatformId, string fromPlatformUserId, string toPlatformId, string toPlatformUserId, long amount, CancellationToken cancellationToken = default)
         {
-            (Guid, string, string) fromKey = NormalizeKey(workspaceId, platformId, fromPlatformUserId);
-            (Guid, string, string) toKey = NormalizeKey(workspaceId, platformId, toPlatformUserId);
+            (Guid, string, string) fromKey = NormalizeKey(workspaceId, fromPlatformId, fromPlatformUserId);
+            (Guid, string, string) toKey = NormalizeKey(workspaceId, toPlatformId, toPlatformUserId);
             if (amount <= 0L)
             {
                 return ValueTask.FromResult(new PointTransferResult(false, "Transfer amount must be positive."));
@@ -688,19 +789,78 @@ public sealed class LoyaltyPointsServiceTests
                 return ValueTask.FromResult(new PointTransferResult(false, "Cannot transfer points to the same viewer."));
             }
 
-            if (!this._profiles.TryGetValue(fromKey, out ViewerLoyaltyProfile? fromProfile) || fromProfile.Points < amount)
+            Guid? fromProfileId = this._identityToProfile.TryGetValue(fromKey, out Guid fpId) ? fpId : null;
+            Guid? toProfileId = this._identityToProfile.TryGetValue(toKey, out Guid tpId) ? tpId : null;
+            if (fromProfileId.HasValue && toProfileId.HasValue && fromProfileId.Value == toProfileId.Value)
+            {
+                return ValueTask.FromResult(new PointTransferResult(false, "Cannot transfer points between your own linked identities."));
+            }
+
+            ViewerLoyaltyProfile? fromProfile = fromProfileId.HasValue
+                ? this._profiles.Values.FirstOrDefault(p => p.WorkspaceId == workspaceId && p.Id == fromProfileId.Value)
+                : this._profiles.GetValueOrDefault(fromKey);
+            if (fromProfile is null || fromProfile.Points < amount)
             {
                 return ValueTask.FromResult(new PointTransferResult(false, "Insufficient points."));
             }
 
             ViewerLoyaltyProfile updatedFrom = fromProfile with { Points = fromProfile.Points - amount, UpdatedAtUtc = timeProvider.GetUtcNow() };
-            this._profiles[fromKey] = updatedFrom;
-            ViewerLoyaltyProfile updatedTo = this._profiles.AddOrUpdate(
-                toKey,
-                _ => new ViewerLoyaltyProfile(Guid.CreateVersion7(), workspaceId, toKey.Item2, toKey.Item3, string.Empty, string.Empty, amount, 0, 0, timeProvider.GetUtcNow()),
-                (_, existing) => existing with { Points = existing.Points + amount, UpdatedAtUtc = timeProvider.GetUtcNow() });
+            this.UpdateCanonicalProfile(workspaceId, updatedFrom.Id, updatedFrom);
 
-            return ValueTask.FromResult(new PointTransferResult(true, null, updatedFrom, updatedTo));
+            ViewerLoyaltyProfile? existingTo = toProfileId.HasValue
+                ? this._profiles.Values.FirstOrDefault(p => p.WorkspaceId == workspaceId && p.Id == toProfileId.Value)
+                : this._profiles.GetValueOrDefault(toKey);
+            ViewerLoyaltyProfile updatedTo;
+            if (existingTo is null)
+            {
+                updatedTo = new ViewerLoyaltyProfile(Guid.CreateVersion7(), workspaceId, toKey.Item2, toKey.Item3, string.Empty, string.Empty, amount, 0, 0, timeProvider.GetUtcNow());
+                this._profiles[toKey] = updatedTo;
+                this._identityToProfile[toKey] = updatedTo.Id;
+            }
+            else
+            {
+                updatedTo = existingTo with { Points = existingTo.Points + amount, UpdatedAtUtc = timeProvider.GetUtcNow() };
+                this.UpdateCanonicalProfile(workspaceId, updatedTo.Id, updatedTo);
+            }
+
+            return ValueTask.FromResult(new PointTransferResult(true, null, updatedFrom with { PlatformId = fromKey.Item2, PlatformUserId = fromKey.Item3 }, updatedTo with { PlatformId = toKey.Item2, PlatformUserId = toKey.Item3 }));
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<Guid?> ResolveProfileIdAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default)
+        {
+            (Guid, string, string) key = NormalizeKey(workspaceId, platformId, platformUserId);
+            return ValueTask.FromResult(this._identityToProfile.TryGetValue(key, out Guid profileId) ? (Guid?)profileId : null);
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspaceViewerIdentity>> GetIdentitiesAsync(Guid workspaceId, Guid viewerProfileId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceViewerIdentity>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceViewerProfile?> GetCanonicalProfileAsync(Guid workspaceId, Guid viewerProfileId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceViewerProfile?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<ViewerIdentityLinkResult> ConnectIdentityAsync(Guid workspaceId, Guid targetProfileId, string platformId, string platformUserId, string? login, string? displayName, DateTimeOffset linkedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public ValueTask<ViewerIdentityUnlinkResult> DisconnectIdentityAsync(Guid workspaceId, Guid viewerProfileId, string platformId, string platformUserId, DateTimeOffset unlinkedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        /// <summary>
+        /// Updates all stored entries mapped to the specified canonical profile identifier.
+        /// </summary>
+        private void UpdateCanonicalProfile(Guid workspaceId, Guid profileId, ViewerLoyaltyProfile updated)
+        {
+            foreach (KeyValuePair<(Guid WorkspaceId, string PlatformId, string PlatformUserId), Guid> pair in this._identityToProfile)
+            {
+                if (pair.Key.WorkspaceId == workspaceId && pair.Value == profileId)
+                {
+                    this._profiles[pair.Key] = updated with { PlatformId = pair.Key.PlatformId, PlatformUserId = pair.Key.PlatformUserId };
+                }
+            }
         }
 
         /// <inheritdoc/>

@@ -1,0 +1,920 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/betting"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Betting
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Workspaces
+
+@inject IBettingService BettingService
+@inject IPermissionService PermissionService
+@inject IEventBus EventBus
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Betting Pools", _instanceName)</PageTitle>
+
+<h1>Betting Pools</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p role="status" data-betting-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p role="alert" data-betting-error="true">@_errorMessage</p>
+}
+
+@if (!_loaded)
+{
+    <p>Loading betting pools…</p>
+}
+else if (_workspaceId is null)
+{
+    <p data-betting-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div role="alert" data-betting-unauthorized="true">
+        <h2>Unauthorized</h2>
+        <p>You do not have permission to view betting pools for this workspace (<code>@BettingPlugin.UiBettingViewPermissionKey</code> or <code>@BettingPlugin.UiBettingManagePermissionKey</code> is required).</p>
+    </div>
+}
+else
+{
+    <div class="sa-betting-workspace-summary" data-betting-workspace="@_workspaceId">
+        @if (_activeWorkspace is not null)
+        {
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+        }
+    </div>
+
+    @if (_hasManagePermission)
+    {
+        <section aria-labelledby="betting-open-heading" data-betting-open-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+            <h2 id="betting-open-heading">Open Betting Pool</h2>
+
+            <div style="display: grid; gap: 0.75rem; max-width: 64rem;">
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="betting-title">Title:</label>
+                        <input id="betting-title"
+                               data-betting-title="true"
+                               type="text"
+                               maxlength="200"
+                               @bind="_newTitle"
+                               placeholder="Who wins this match?" />
+                    </div>
+                    <div>
+                        <label for="betting-slug">Slug (optional):</label>
+                        <input id="betting-slug"
+                               data-betting-slug="true"
+                               type="text"
+                               maxlength="64"
+                               @bind="_newSlug"
+                               placeholder="match-winner" />
+                    </div>
+                    <div>
+                        <label for="betting-payout-mode">Payout Mode:</label>
+                        <select id="betting-payout-mode" data-betting-payout-mode="true" @bind="_newPayoutMode">
+                            <option value="@BettingPayoutMode.Parimutuel">Parimutuel (Pool Split)</option>
+                            <option value="@BettingPayoutMode.FixedOdds">Fixed Odds</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="betting-min-bet">Min Bet (Points):</label>
+                        <input id="betting-min-bet" data-betting-min-bet="true" type="number" min="0" @bind="_newMinBetPoints" />
+                    </div>
+                    <div>
+                        <label for="betting-max-bet">Max Bet (0 = Unlimited):</label>
+                        <input id="betting-max-bet" data-betting-max-bet="true" type="number" min="0" @bind="_newMaxBetPoints" />
+                    </div>
+                    <div>
+                        <label for="betting-lock-seconds">Auto-Lock Timer (s, optional):</label>
+                        <input id="betting-lock-seconds" data-betting-lock-seconds="true" type="number" min="1" @bind="_newLockDurationSeconds" />
+                    </div>
+                </div>
+
+                <fieldset style="border: 1px solid #d0d7de; border-radius: 4px; padding: 0.75rem;" data-betting-options-editor="true">
+                    <legend>Betting Options</legend>
+                    <div style="display: grid; gap: 0.5rem;">
+                        @for (int index = 0; index < _newOptions.Count; index++)
+                        {
+                            int capturedIndex = index;
+                            OptionDraftRow row = _newOptions[capturedIndex];
+                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;" data-betting-option-row="@capturedIndex">
+                                <label for="@($"bet-opt-label-{capturedIndex}")">Option #@(capturedIndex + 1):</label>
+                                <input id="@($"bet-opt-label-{capturedIndex}")"
+                                       data-betting-option-label="@capturedIndex"
+                                       type="text"
+                                       maxlength="160"
+                                       @bind="row.Label"
+                                       placeholder="Team / Outcome" />
+                                @if (_newPayoutMode == BettingPayoutMode.FixedOdds)
+                                {
+                                    <label for="@($"bet-opt-mult-{capturedIndex}")">Odds Multiplier:</label>
+                                    <input id="@($"bet-opt-mult-{capturedIndex}")"
+                                           data-betting-option-mult="@capturedIndex"
+                                           type="number"
+                                           min="1.01"
+                                           step="0.1"
+                                           @bind="row.FixedOddsMultiplier" />
+                                }
+                                @if (_newOptions.Count > 2)
+                                {
+                                    <button type="button"
+                                            data-betting-remove-option="@capturedIndex"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => RemoveOptionRow(capturedIndex)">
+                                        Remove
+                                    </button>
+                                }
+                            </div>
+                        }
+                        <div>
+                            <button type="button"
+                                    data-betting-add-option="true"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="AddOptionRow">
+                                Add Option
+                            </button>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                    <button type="button"
+                            data-betting-open-submit="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="OpenPoolAsync">
+                        Open Pool
+                    </button>
+                    <button type="button"
+                            data-betting-open-reset="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="ResetOpenForm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section aria-labelledby="betting-pools-heading" data-betting-pools-section="true" style="margin-bottom: 1.5rem;">
+        <h2 id="betting-pools-heading">Workspace Betting Pools</h2>
+        <DataTableGrid TItem="WorkspaceBettingPool"
+                       GridId="workspace-betting-pools-grid"
+                       Items="@_pools"
+                       FilterPredicate="MatchesPoolSearch"
+                       SearchPlaceholder="Search betting pools by title or slug...">
+            <EmptyContent>
+                <p>No betting pools created yet.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Title / Slug</th>
+                    <th>Status</th>
+                    <th>Mode &amp; Limits</th>
+                    <th>Total Pool</th>
+                    <th>Options &amp; Payout Ratios</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="pool">
+                @{
+                    BettingPoolSummary summary = SummarizePool(pool);
+                }
+                <tr @key="pool.Id" data-betting-pool-row="@pool.Id">
+                    <td>
+                        <strong>@pool.Title</strong>
+                        <br />
+                        <code>@pool.Slug</code>
+                    </td>
+                    <td data-betting-pool-status="@pool.Id">@pool.Status</td>
+                    <td>
+                        @pool.PayoutMode
+                        <br />
+                        <small>Min @pool.MinBetPoints / @(pool.MaxBetPoints > 0 ? $"Max {pool.MaxBetPoints}" : "Unlimited")</small>
+                    </td>
+                    <td data-betting-pool-total="@pool.Id">@summary.TotalPoolPoints pts (@summary.TotalWagers bets)</td>
+                    <td data-betting-pool-ratios="@pool.Id">
+                        <ul style="margin: 0; padding-left: 1.1rem;">
+                            @foreach (BettingOptionSummary opt in summary.Options)
+                            {
+                                <li data-betting-option-ratio="@opt.OptionId">
+                                    <strong>#@opt.OptionNumber @opt.Label</strong>:
+                                    <span>@FormatRatio(opt.WinToBetRatio)</span>
+                                    (@opt.TotalBetPoints pts, @opt.WagerCount bets)
+                                    @if (pool.WinningOptionId == opt.OptionId)
+                                    {
+                                        <span data-betting-winner-badge="@opt.OptionId"> [Winner]</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    </td>
+                    <td>
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                            <button type="button"
+                                    data-betting-select="@pool.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => SelectPool(pool.Id)">
+                                Wagers
+                            </button>
+                            @if (_hasManagePermission)
+                            {
+                                @if (pool.Status == BettingPoolStatus.Open)
+                                {
+                                    <button type="button"
+                                            data-betting-lock="@pool.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => LockPoolAsync(pool.Id)">
+                                        Lock
+                                    </button>
+                                }
+                                @if (pool.Status is BettingPoolStatus.Open or BettingPoolStatus.Locked)
+                                {
+                                    @foreach (WorkspaceBettingOption option in pool.Options.OrderBy(static o => o.OptionNumber))
+                                    {
+                                        <button type="button"
+                                                data-betting-resolve="@($"{pool.Id}:{option.Id}")"
+                                                style="min-width: 44px; min-height: 44px;"
+                                                @onclick="() => ResolvePoolAsync(pool.Id, option.Id)">
+                                            Resolve Winner: #@option.OptionNumber @option.Label
+                                        </button>
+                                    }
+                                    <button type="button"
+                                            data-betting-cancel-refund="@pool.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => CancelAndRefundPoolAsync(pool.Id)">
+                                        Cancel &amp; Auto-Refund All Bets
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="pool">
+                @{
+                    BettingPoolSummary mobileSummary = SummarizePool(pool);
+                }
+                <article data-mobile-betting-pool-card="@pool.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
+                    <header>
+                        <strong>@pool.Title</strong>
+                        <div><code>@pool.Slug</code> — <span>@pool.Status</span> (@pool.PayoutMode, @mobileSummary.TotalPoolPoints pts, @mobileSummary.TotalWagers bets)</div>
+                    </header>
+                    <ul style="margin: 0.5rem 0; padding-left: 1.1rem;">
+                        @foreach (BettingOptionSummary opt in mobileSummary.Options)
+                        {
+                            <li>
+                                <strong>#@opt.OptionNumber @opt.Label</strong> — @FormatRatio(opt.WinToBetRatio) (@opt.TotalBetPoints pts)
+                                @if (pool.WinningOptionId == opt.OptionId)
+                                {
+                                    <span> [Winner]</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                        <button type="button"
+                                data-mobile-betting-select="@pool.Id"
+                                style="min-width: 44px; min-height: 44px;"
+                                @onclick="() => SelectPool(pool.Id)">
+                            Wagers
+                        </button>
+                        @if (_hasManagePermission)
+                        {
+                            @if (pool.Status == BettingPoolStatus.Open)
+                            {
+                                <button type="button"
+                                        data-mobile-betting-lock="@pool.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => LockPoolAsync(pool.Id)">
+                                    Lock
+                                </button>
+                            }
+                            @if (pool.Status is BettingPoolStatus.Open or BettingPoolStatus.Locked)
+                            {
+                                @foreach (WorkspaceBettingOption option in pool.Options.OrderBy(static o => o.OptionNumber))
+                                {
+                                    <button type="button"
+                                            data-mobile-betting-resolve="@($"{pool.Id}:{option.Id}")"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => ResolvePoolAsync(pool.Id, option.Id)">
+                                        Win #@option.OptionNumber
+                                    </button>
+                                }
+                                <button type="button"
+                                        data-mobile-betting-cancel-refund="@pool.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => CancelAndRefundPoolAsync(pool.Id)">
+                                    Cancel &amp; Auto-Refund All Bets
+                                </button>
+                            }
+                        }
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    @if (SelectedPool is WorkspaceBettingPool selected)
+    {
+        <section aria-labelledby="betting-wagers-heading" data-betting-wagers-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+            <h2 id="betting-wagers-heading">Wagers: @selected.Title (<code>@selected.Status</code>)</h2>
+
+            <DataTableGrid TItem="WorkspaceBettingWager"
+                           GridId="betting-wagers-grid"
+                           Items="@selected.Wagers.OrderByDescending(static w => w.AmountPoints).ThenBy(static w => w.PlacedAtUtc).ToList()"
+                           FilterPredicate="MatchesWagerSearch"
+                           SearchPlaceholder="Filter wagers by viewer or platform...">
+                <EmptyContent>
+                    <p>No wagers placed in this pool yet.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Viewer</th>
+                        <th>Platform</th>
+                        <th>Option</th>
+                        <th>Wagered</th>
+                        <th>Payout</th>
+                        <th>Status</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="wager">
+                    @{
+                        WorkspaceBettingOption? option = selected.Options.FirstOrDefault(o => o.Id == wager.OptionId);
+                        string optionLabel = option is not null ? $"#{option.OptionNumber} {option.Label}" : wager.OptionId.ToString();
+                    }
+                    <tr @key="wager.Id" data-betting-wager-row="@wager.Id">
+                        <td>@wager.DisplayName</td>
+                        <td><code>@wager.PlatformId</code></td>
+                        <td>@optionLabel</td>
+                        <td>@wager.AmountPoints</td>
+                        <td>@wager.PayoutPoints</td>
+                        <td>@(wager.IsRefunded ? "Refunded" : wager.PayoutPoints > 0 ? "Paid" : "Active")</td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="wager">
+                    @{
+                        WorkspaceBettingOption? mobileOption = selected.Options.FirstOrDefault(o => o.Id == wager.OptionId);
+                        string mobileOptionLabel = mobileOption is not null ? $"#{mobileOption.OptionNumber} {mobileOption.Label}" : wager.OptionId.ToString();
+                    }
+                    <article data-mobile-betting-wager-card="@wager.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
+                        <div><strong>@wager.DisplayName</strong> (<code>@wager.PlatformId</code>)</div>
+                        <div>Option: @mobileOptionLabel</div>
+                        <div>Wager: @wager.AmountPoints pts — Payout: @wager.PayoutPoints pts (@(wager.IsRefunded ? "Refunded" : wager.PayoutPoints > 0 ? "Paid" : "Active"))</div>
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Current authentication state provided by Blazor's cascading authentication provider.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>
+    /// Instance display name shown in the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Tracks whether initial load has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Tracks whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace summary.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the current user holds <c>ui.betting.view</c>.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the current user holds <c>ui.betting.manage</c>.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Loaded workspace betting pools.
+    /// </summary>
+    private IReadOnlyList<WorkspaceBettingPool> _pools = [];
+
+    /// <summary>
+    /// Selected betting pool identifier for inspecting wagers.
+    /// </summary>
+    private Guid? _selectedPoolId;
+
+    /// <summary>
+    /// Gets the currently selected betting pool, if any.
+    /// </summary>
+    private WorkspaceBettingPool? SelectedPool =>
+        _selectedPoolId.HasValue
+            ? _pools.FirstOrDefault(p => p.Id == _selectedPoolId.Value)
+            : _pools.FirstOrDefault();
+
+    /// <summary>
+    /// New pool form title.
+    /// </summary>
+    private string _newTitle = string.Empty;
+
+    /// <summary>
+    /// New pool form slug.
+    /// </summary>
+    private string _newSlug = string.Empty;
+
+    /// <summary>
+    /// New pool payout mode.
+    /// </summary>
+    private BettingPayoutMode _newPayoutMode = BettingPayoutMode.Parimutuel;
+
+    /// <summary>
+    /// New pool minimum bet points.
+    /// </summary>
+    private long _newMinBetPoints = 10;
+
+    /// <summary>
+    /// New pool maximum bet points (<c>0</c> = unlimited).
+    /// </summary>
+    private long _newMaxBetPoints;
+
+    /// <summary>
+    /// Optional auto-lock duration in seconds.
+    /// </summary>
+    private int? _newLockDurationSeconds;
+
+    /// <summary>
+    /// Dynamic option rows for the open pool form.
+    /// </summary>
+    private List<OptionDraftRow> _newOptions =
+    [
+        new(),
+        new(),
+    ];
+
+    /// <summary>
+    /// Status banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Active subscription handle for <see cref="BettingPoolUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _bettingUpdatedSubscription;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        IInstanceSettingsService? instanceSettingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string resolvedInstanceName = _instanceName;
+        if (instanceSettingsService is not null)
+        {
+            InstanceSettings settings = await instanceSettingsService.GetAsync();
+            resolvedInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        _instanceName = resolvedInstanceName;
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        _bettingUpdatedSubscription = EventBus.Subscribe<BettingPoolUpdatedEvent>(OnBettingPoolUpdatedAsync);
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadActiveWorkspaceAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        _bettingUpdatedSubscription?.Dispose();
+        _bettingUpdatedSubscription = null;
+    }
+
+    /// <summary>
+    /// Reloads workspace betting pools when the active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadActiveWorkspaceAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Handles live <see cref="BettingPoolUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    private async ValueTask OnBettingPoolUpdatedAsync(BettingPoolUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshPoolsAsync(evt.WorkspaceId);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Loads permissions and betting pools for the active workspace.
+    /// </summary>
+    private async Task LoadActiveWorkspaceAsync()
+    {
+        AccessibleWorkspace? activeWorkspace = WorkspaceSession.ActiveWorkspace;
+        Guid? workspaceId = WorkspaceSession.ActiveWorkspaceId;
+
+        if (workspaceId is null || workspaceId == Guid.Empty)
+        {
+            _activeWorkspace = null;
+            _workspaceId = null;
+            _hasViewPermission = false;
+            _hasManagePermission = false;
+            _pools = [];
+            _selectedPoolId = null;
+            return;
+        }
+
+        (bool canView, bool canManage) = await CheckBettingPermissionsAsync(workspaceId.Value, activeWorkspace);
+        _activeWorkspace = activeWorkspace;
+        _workspaceId = workspaceId;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+
+        if (!canView && !canManage)
+        {
+            _pools = [];
+            _selectedPoolId = null;
+            return;
+        }
+
+        await RefreshPoolsAsync(workspaceId.Value);
+    }
+
+    /// <summary>
+    /// Buffers loaded pools before mutating component fields.
+    /// </summary>
+    private async Task RefreshPoolsAsync(Guid workspaceId)
+    {
+        IReadOnlyList<WorkspaceBettingPool> loadedPools = await BettingService.ListPoolsAsync(workspaceId);
+        Guid? nextSelectedId = _selectedPoolId;
+        if (!nextSelectedId.HasValue || !loadedPools.Any(p => p.Id == nextSelectedId.Value))
+        {
+            nextSelectedId = (loadedPools.FirstOrDefault(static p => p.Status is BettingPoolStatus.Open or BettingPoolStatus.Locked)
+                ?? loadedPools.FirstOrDefault())?.Id;
+        }
+
+        _pools = loadedPools;
+        _selectedPoolId = nextSelectedId;
+    }
+
+    /// <summary>
+    /// Evaluates <see cref="BettingPlugin.UiBettingViewPermissionKey"/> and <see cref="BettingPlugin.UiBettingManagePermissionKey"/>.
+    /// </summary>
+    private async Task<(bool CanView, bool CanManage)> CheckBettingPermissionsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        ClaimsPrincipal principal = AuthenticationStateTask is not null
+            ? (await AuthenticationStateTask).User
+            : new ClaimsPrincipal(new ClaimsIdentity());
+
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return (false, false);
+        }
+
+        bool isRoot = AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        bool isGlobalAdmin = AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+        Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
+        IReadOnlyList<string> oidcGroups = AuthClaims.GetOidcGroups(principal);
+        string username = principal.Identity?.Name ?? "panel-user";
+
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IReadOnlyList<UserLoginIdentity> identities = panelUserStore is not null && panelUserId.HasValue
+            ? await panelUserStore.GetLoginIdentitiesAsync(panelUserId.Value)
+            : [];
+
+        List<PlatformUserIdentity> actors = new(Math.Max(1, identities.Count));
+        foreach (UserLoginIdentity identity in identities)
+        {
+            actors.Add(new PlatformUserIdentity(
+                identity.ProviderId,
+                identity.ProviderUserId,
+                identity.ProviderUsername,
+                PlatformUserDesignations.None,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        if (actors.Count == 0)
+        {
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string userId = panelUserId?.ToString("N")
+                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? username;
+            PlatformUserDesignations designations = activeWorkspace?.IsOwner == true
+                ? PlatformUserDesignations.Broadcaster
+                : PlatformUserDesignations.None;
+
+            actors.Add(new PlatformUserIdentity(
+                platformId,
+                userId,
+                username,
+                designations,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        bool canManage = await EvaluateAnyActorAllowedAsync(workspaceId, actors, BettingPlugin.UiBettingManagePermissionKey);
+        bool canView = canManage || await EvaluateAnyActorAllowedAsync(workspaceId, actors, BettingPlugin.UiBettingViewPermissionKey);
+        return (canView, canManage);
+    }
+
+    /// <summary>
+    /// Evaluates whether any actor in <paramref name="actors"/> is allowed <paramref name="permissionKey"/> without an explicit deny.
+    /// </summary>
+    private async Task<bool> EvaluateAnyActorAllowedAsync(
+        Guid workspaceId,
+        IReadOnlyList<PlatformUserIdentity> actors,
+        string permissionKey)
+    {
+        bool anyAllow = false;
+        foreach (PlatformUserIdentity actor in actors)
+        {
+            PermissionEvaluationResult evalResult = await PermissionService
+                .EvaluateAsync(workspaceId, actor, permissionKey);
+
+            if (evalResult.EffectiveState == PermissionState.Deny)
+            {
+                return false;
+            }
+
+            if (evalResult.IsAllowed)
+            {
+                anyAllow = true;
+            }
+        }
+
+        return anyAllow;
+    }
+
+    /// <summary>
+    /// Selects a betting pool to inspect its wagers.
+    /// </summary>
+    private void SelectPool(Guid poolId) => _selectedPoolId = poolId;
+
+    /// <summary>
+    /// Opens a new betting pool from the form inputs.
+    /// </summary>
+    private async Task OpenPoolAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            List<BettingOptionDraft> options = [.. _newOptions
+                .Where(static r => !string.IsNullOrWhiteSpace(r.Label))
+                .Select(static r => new BettingOptionDraft(r.Label.Trim(), Math.Max(1.01m, r.FixedOddsMultiplier)))];
+
+            WorkspaceBettingPool created = await BettingService.OpenPoolAsync(new BettingPoolCreateRequest(
+                WorkspaceId: workspaceId,
+                Title: _newTitle.Trim(),
+                Options: options,
+                Slug: _newSlug.Trim(),
+                PayoutMode: _newPayoutMode,
+                MinBetPoints: Math.Max(0L, _newMinBetPoints),
+                MaxBetPoints: Math.Max(0L, _newMaxBetPoints),
+                LockDurationSeconds: _newLockDurationSeconds));
+
+            _selectedPoolId = created.Id;
+            ResetOpenForm();
+            await RefreshPoolsAsync(workspaceId);
+            _statusMessage = $"Opened betting pool '{created.Title}' ({created.Slug}).";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Locks an open betting pool.
+    /// </summary>
+    private async Task LockPoolAsync(Guid poolId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceBettingPool locked = await BettingService.LockPoolAsync(workspaceId, poolId);
+            await RefreshPoolsAsync(workspaceId);
+            _statusMessage = $"Locked betting pool '{locked.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a betting pool with <paramref name="winningOptionId"/> as the winner.
+    /// </summary>
+    private async Task ResolvePoolAsync(Guid poolId, Guid winningOptionId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        BettingResolveResult result = await BettingService.ResolvePoolAsync(workspaceId, poolId, winningOptionId);
+        if (!result.Succeeded)
+        {
+            _errorMessage = result.FailureReason ?? "Could not resolve betting pool.";
+            return;
+        }
+
+        await RefreshPoolsAsync(workspaceId);
+        _statusMessage = $"Resolved '{result.Pool?.Title}' — Winner: #{result.WinningOption?.OptionNumber} {result.WinningOption?.Label} ({result.TotalPaidOutPoints} pts paid to {result.WinnerCount} winner(s)).";
+    }
+
+    /// <summary>
+    /// Cancels a betting pool and refunds all unrefunded wagers in one click.
+    /// </summary>
+    private async Task CancelAndRefundPoolAsync(Guid poolId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            BettingCancelResult cancelResult = await BettingService.CancelAndRefundPoolAsync(workspaceId, poolId);
+            await RefreshPoolsAsync(workspaceId);
+            _statusMessage = $"Canceled '{cancelResult.Pool.Title}' and auto-refunded {cancelResult.TotalPointsRefunded} points across {cancelResult.RefundedCount} bet(s).";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Adds a blank option row to the open pool form.
+    /// </summary>
+    private void AddOptionRow() => _newOptions.Add(new OptionDraftRow());
+
+    /// <summary>
+    /// Removes an option row at <paramref name="index"/> when more than two rows exist.
+    /// </summary>
+    private void RemoveOptionRow(int index)
+    {
+        if (_newOptions.Count > 2 && index >= 0 && index < _newOptions.Count)
+        {
+            _newOptions.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Resets the open betting pool form to blank defaults.
+    /// </summary>
+    private void ResetOpenForm()
+    {
+        _newTitle = string.Empty;
+        _newSlug = string.Empty;
+        _newPayoutMode = BettingPayoutMode.Parimutuel;
+        _newMinBetPoints = 10;
+        _newMaxBetPoints = 0;
+        _newLockDurationSeconds = null;
+        _newOptions = [new(), new()];
+    }
+
+    /// <summary>
+    /// Computes per-option payout ratios and totals for <paramref name="pool"/>.
+    /// </summary>
+    private static BettingPoolSummary SummarizePool(WorkspaceBettingPool pool) =>
+        StreamActions.Core.Betting.BettingService.BuildPoolSummary(pool);
+
+    /// <summary>
+    /// Formats a decimal win-to-bet payout ratio for display.
+    /// </summary>
+    private static string FormatRatio(decimal ratio) =>
+        string.Create(CultureInfo.InvariantCulture, $"{ratio:0.##}x");
+
+    /// <summary>
+    /// Search filter predicate for the betting pools grid.
+    /// </summary>
+    private static bool MatchesPoolSearch(WorkspaceBettingPool pool, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || pool.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || pool.Slug.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Search filter predicate for the wagers grid.
+    /// </summary>
+    private static bool MatchesWagerSearch(WorkspaceBettingWager wager, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || wager.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || wager.PlatformId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || wager.PlatformUserId.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Mutable option draft row for the Open Betting Pool form.
+    /// </summary>
+    private sealed class OptionDraftRow
+    {
+        /// <summary>
+        /// Gets or sets the option label.
+        /// </summary>
+        public string Label { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the fixed-odds payout multiplier.
+        /// </summary>
+        public decimal FixedOddsMultiplier { get; set; } = 2.0m;
+    }
+}
+

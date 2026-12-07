@@ -55,7 +55,7 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
-        _ = designTimeModel.GetEntityTypes().Should().HaveCount(39);
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(58);
     }
 
     [Theory]
@@ -77,7 +77,7 @@ public sealed class StreamActionsDbContextTests
         _ = validate.Should().NotThrow();
 
         Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
-        _ = mappedClrTypes.Should().HaveCount(39);
+        _ = mappedClrTypes.Should().HaveCount(58);
 
         Type[] expectedEntityTypes =
         [
@@ -108,9 +108,28 @@ public sealed class StreamActionsDbContextTests
             typeof(WorkspaceEventSettings),
             typeof(ProcessedPlatformEvent),
             typeof(WorkspaceViewerProfile),
+            typeof(WorkspaceViewerIdentity),
             typeof(WorkspaceLoyaltyStoreItem),
             typeof(WorkspaceLoyaltySettings),
             typeof(WorkspaceLoyaltyRedemption),
+            typeof(WorkspaceEngagementSettings),
+            typeof(WorkspaceQuote),
+            typeof(WorkspaceViewerQueue),
+            typeof(WorkspaceViewerQueueEntry),
+            typeof(WorkspacePoll),
+            typeof(WorkspacePollOption),
+            typeof(WorkspacePollVote),
+            typeof(WorkspaceRaffle),
+            typeof(WorkspaceRaffleEntry),
+            typeof(WorkspaceRaffleWinner),
+            typeof(WorkspaceSongRequestSettings),
+            typeof(WorkspaceSongQueueItem),
+            typeof(WorkspaceSongBackupItem),
+            typeof(WorkspaceSongBlocklistEntry),
+            typeof(WorkspaceBettingPool),
+            typeof(WorkspaceBettingOption),
+            typeof(WorkspaceBettingWager),
+            typeof(WorkspaceMinigameSettings),
             typeof(InstanceSettings),
             typeof(WorkspaceActionBlockTask),
             typeof(WorkspaceActionBlockProfile),
@@ -190,6 +209,237 @@ public sealed class StreamActionsDbContextTests
                 State = PermissionState.Allow,
             });
 
+            Guid viewerProfileId = Guid.CreateVersion7();
+            _ = writeContext.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
+            {
+                Id = viewerProfileId,
+                WorkspaceId = workspaceId,
+                LastKnownLogin = "viewer1",
+                LastKnownDisplayName = "Viewer1",
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+            _ = writeContext.WorkspaceViewerIdentities.Add(new WorkspaceViewerIdentity
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                ViewerProfileId = viewerProfileId,
+                PlatformId = "twitch",
+                PlatformUserId = "v1",
+                NormalizedLogin = "viewer1",
+                DisplayName = "Viewer1",
+                IsPrimary = true,
+                LinkedAtUtc = DateTimeOffset.UtcNow,
+            });
+
+            Guid queueId = Guid.CreateVersion7();
+            _ = writeContext.WorkspaceQuotes.Add(new WorkspaceQuote
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                QuoteNumber = 1,
+                Text = "Cascade quote",
+                AuthorDisplayName = "Streamer",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+            });
+            _ = writeContext.WorkspaceViewerQueues.Add(new WorkspaceViewerQueue
+            {
+                Id = queueId,
+                WorkspaceId = workspaceId,
+                Title = "Cascade Queue",
+                Slug = "cascade-queue",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                Entries =
+                {
+                    new WorkspaceViewerQueueEntry
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        QueueId = queueId,
+                        PlatformId = "twitch",
+                        PlatformUserId = "v1",
+                        DisplayName = "Viewer1",
+                        Position = 1,
+                        JoinedAtUtc = DateTimeOffset.UtcNow,
+                        UpdatedAtUtc = DateTimeOffset.UtcNow,
+                    },
+                },
+            });
+
+            Guid pollId = Guid.CreateVersion7();
+            Guid pollOptionId = Guid.CreateVersion7();
+            _ = writeContext.WorkspacePolls.Add(new WorkspacePoll
+            {
+                Id = pollId,
+                WorkspaceId = workspaceId,
+                Title = "Cascade Poll",
+                Slug = "cascade-poll",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                Options =
+                {
+                    new WorkspacePollOption
+                    {
+                        Id = pollOptionId,
+                        WorkspaceId = workspaceId,
+                        PollId = pollId,
+                        OptionNumber = 1,
+                        Label = "Yes",
+                        NormalizedLabel = "yes",
+                    },
+                },
+                Votes =
+                {
+                    new WorkspacePollVote
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        PollId = pollId,
+                        OptionId = pollOptionId,
+                        ViewerProfileId = viewerProfileId,
+                        PlatformId = "twitch",
+                        PlatformUserId = "v1",
+                        DisplayName = "Viewer1",
+                        VotedAtUtc = DateTimeOffset.UtcNow,
+                        UpdatedAtUtc = DateTimeOffset.UtcNow,
+                    },
+                },
+            });
+
+            Guid raffleId = Guid.CreateVersion7();
+            _ = writeContext.WorkspaceRaffles.Add(new WorkspaceRaffle
+            {
+                Id = raffleId,
+                WorkspaceId = workspaceId,
+                Title = "Cascade Raffle",
+                Slug = "cascade-raffle",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                Entries =
+                {
+                    new WorkspaceRaffleEntry
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        RaffleId = raffleId,
+                        ViewerProfileId = viewerProfileId,
+                        PlatformId = "twitch",
+                        PlatformUserId = "v1",
+                        DisplayName = "Viewer1",
+                        PurchasedEntries = 1,
+                        EffectiveTickets = 1,
+                        EnteredAtUtc = DateTimeOffset.UtcNow,
+                        UpdatedAtUtc = DateTimeOffset.UtcNow,
+                    },
+                },
+                Winners =
+                {
+                    new WorkspaceRaffleWinner
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        RaffleId = raffleId,
+                        ViewerProfileId = viewerProfileId,
+                        PlatformId = "twitch",
+                        PlatformUserId = "v1",
+                        DisplayName = "Viewer1",
+                        DrawSequence = 1,
+                        DrawnAtUtc = DateTimeOffset.UtcNow,
+                    },
+                },
+            });
+
+            _ = writeContext.WorkspaceSongRequestSettings.Add(new WorkspaceSongRequestSettings
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+            _ = writeContext.WorkspaceSongQueueItems.Add(new WorkspaceSongQueueItem
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                VideoId = "dQw4w9WgXcQ",
+                Title = "Cascade Song",
+                ChannelId = "UCuAXFkgsw1L7xaCfnd5JJOw",
+                ChannelTitle = "Channel",
+                DurationSeconds = 213,
+                RequesterPlatformId = "twitch",
+                RequesterPlatformUserId = "v1",
+                RequesterDisplayName = "Viewer1",
+                Position = 1,
+                RequestedAtUtc = DateTimeOffset.UtcNow,
+            });
+            _ = writeContext.WorkspaceSongBackupItems.Add(new WorkspaceSongBackupItem
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                VideoId = "9bZkp7q19f0",
+                Title = "Backup Song",
+                ChannelId = "UCrDkAvwRgEiUTj0huF2u4tA",
+                ChannelTitle = "Channel",
+                DurationSeconds = 252,
+                SortOrder = 1,
+                AddedAtUtc = DateTimeOffset.UtcNow,
+            });
+            _ = writeContext.WorkspaceSongBlocklistEntries.Add(new WorkspaceSongBlocklistEntry
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                EntryType = Core.SongRequests.SongBlocklistEntryType.VideoId,
+                TargetId = "badVideo123",
+                Reason = "Blocked",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+            });
+
+            Guid bettingPoolId = Guid.CreateVersion7();
+            Guid bettingOptionId = Guid.CreateVersion7();
+            _ = writeContext.WorkspaceBettingPools.Add(new WorkspaceBettingPool
+            {
+                Id = bettingPoolId,
+                WorkspaceId = workspaceId,
+                Title = "Cascade Bet",
+                Slug = "cascade-bet",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                Options =
+                {
+                    new WorkspaceBettingOption
+                    {
+                        Id = bettingOptionId,
+                        WorkspaceId = workspaceId,
+                        PoolId = bettingPoolId,
+                        OptionNumber = 1,
+                        Label = "Win",
+                        NormalizedLabel = "win",
+                    },
+                },
+                Wagers =
+                {
+                    new WorkspaceBettingWager
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        PoolId = bettingPoolId,
+                        OptionId = bettingOptionId,
+                        ViewerProfileId = viewerProfileId,
+                        PlatformId = "twitch",
+                        PlatformUserId = "v1",
+                        DisplayName = "Viewer1",
+                        AmountPoints = 50,
+                        PlacedAtUtc = DateTimeOffset.UtcNow,
+                        UpdatedAtUtc = DateTimeOffset.UtcNow,
+                    },
+                },
+            });
+
+            _ = writeContext.WorkspaceMinigameSettings.Add(new WorkspaceMinigameSettings
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+
             _ = await writeContext.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
@@ -206,6 +456,25 @@ public sealed class StreamActionsDbContextTests
         _ = (await verifyContext.CustomCommands.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
         _ = (await verifyContext.PermissionGroups.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
         _ = (await verifyContext.PermissionGrants.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceViewerProfiles.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceViewerIdentities.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceQuotes.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceViewerQueues.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceViewerQueueEntries.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspacePolls.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspacePollOptions.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspacePollVotes.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceRaffles.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceRaffleEntries.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceRaffleWinners.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceSongRequestSettings.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceSongQueueItems.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceSongBackupItems.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceSongBlocklistEntries.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceBettingPools.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceBettingOptions.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceBettingWagers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceMinigameSettings.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
     }
 
     private static StreamActionsDbContext CreateProviderContext(DatabaseProvider provider) => provider switch

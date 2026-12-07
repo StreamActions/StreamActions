@@ -263,3 +263,36 @@ public sealed record LoyaltyRefundResult(
     WorkspaceLoyaltyRedemption? Redemption = null,
     string? FailureReason = null);
 
+/// <summary>
+/// Represents the outcome of connecting an alternate platform identity to a canonical <see cref="WorkspaceViewerProfile"/>.
+/// </summary>
+/// <param name="Succeeded">Whether the identity was connected successfully.</param>
+/// <param name="FailureReason">Optional human-readable explanation when <paramref name="Succeeded"/> is <see langword="false"/>.</param>
+/// <param name="CanonicalProfileId">The canonical <see cref="WorkspaceViewerProfile"/> identifier.</param>
+/// <param name="Identity">The resulting <see cref="WorkspaceViewerIdentity"/> snapshot when <paramref name="Succeeded"/> is <see langword="true"/>.</param>
+/// <param name="RemovedOrphanedProfile">Whether an unlinked standalone profile was removed during re-parenting.</param>
+public sealed record ViewerIdentityLinkResult(
+    bool Succeeded,
+    string? FailureReason = null,
+    Guid? CanonicalProfileId = null,
+    WorkspaceViewerIdentity? Identity = null,
+    bool RemovedOrphanedProfile = false);
+
+/// <summary>
+/// Represents the outcome of disconnecting a linked platform identity from a canonical <see cref="WorkspaceViewerProfile"/>.
+/// </summary>
+/// <param name="Succeeded">Whether the identity was disconnected successfully.</param>
+/// <param name="FailureReason">Optional human-readable explanation when <paramref name="Succeeded"/> is <see langword="false"/>.</param>
+/// <param name="CanonicalProfileId">The original canonical <see cref="WorkspaceViewerProfile"/> identifier retaining all balances and history.</param>
+/// <param name="FreshProfileId">The fresh zero-balance <see cref="WorkspaceViewerProfile"/> identifier created for the disconnected identity.</param>
+/// <param name="Identity">The disconnected <see cref="WorkspaceViewerIdentity"/> snapshot moved onto the fresh profile.</param>
+/// <param name="PromotedPrimaryIdentity">The remaining identity promoted to <c>IsPrimary = true</c> if the disconnected identity was previously primary.</param>
+public sealed record ViewerIdentityUnlinkResult(
+    bool Succeeded,
+    string? FailureReason = null,
+    Guid? CanonicalProfileId = null,
+    Guid? FreshProfileId = null,
+    WorkspaceViewerIdentity? Identity = null,
+    WorkspaceViewerIdentity? PromotedPrimaryIdentity = null);
+
+

@@ -29,7 +29,8 @@ namespace StreamActions.Database.Services;
 
 /// <summary>
 /// Entity Framework Core implementation of <see cref="IViewerLoyaltyStore"/> and <see cref="IViewerProfileStore"/>
-/// with atomic balance updates, write-behind batch flushes, profile merges, and GDPR erasure.
+/// managing canonical <see cref="WorkspaceViewerProfile"/> records and linked <see cref="WorkspaceViewerIdentity"/> rows
+/// with atomic balance updates, write-behind batch flushes, identity linking/unlinking, profile merges, and GDPR erasure.
 /// </summary>
 public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStore
 {
@@ -44,9 +45,14 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
-    /// Per-viewer semaphores serializing concurrent profile creations and balance updates.
+    /// Per-identity semaphores serializing concurrent identity creations and link mutations.
     /// </summary>
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _viewerLocks = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Per-canonical-profile semaphores serializing concurrent balance and telemetry mutations across linked identities.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _profileLocks = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ViewerLoyaltyStore"/> class.
@@ -76,7 +82,8 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            WorkspaceViewerProfile? entity = await db.WorkspaceViewerProfiles
+            WorkspaceViewerIdentity? identity = await db.WorkspaceViewerIdentities
+                .Include(static x => x.ViewerProfile)
                 .FirstOrDefaultAsync(
                     x => (x.WorkspaceId == workspaceId)
                         && (x.PlatformId == normalizedPlatformId)
@@ -84,7 +91,9 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            return entity is null ? null : ToProfile(entity);
+            return identity?.ViewerProfile is null
+                ? null
+                : ToProfile(identity.ViewerProfile, identity);
         }
     }
 
@@ -103,22 +112,27 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            List<WorkspaceViewerProfile> matches = await db.WorkspaceViewerProfiles
+            List<WorkspaceViewerIdentity> matches = await db.WorkspaceViewerIdentities
+                .Include(static x => x.ViewerProfile)
                 .Where(x => (x.WorkspaceId == workspaceId)
                     && (x.PlatformId == normalizedPlatformId)
-                    && (x.LastKnownLogin.ToLower() == normalizedLogin))
+                    && (x.NormalizedLogin.ToLower() == normalizedLogin))
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            WorkspaceViewerProfile? entity = matches
-                .OrderByDescending(static x => x.UpdatedAtUtc)
+            WorkspaceViewerIdentity? identity = matches
+                .Where(static x => x.ViewerProfile is not null)
+                .OrderByDescending(static x => x.ViewerProfile!.UpdatedAtUtc)
                 .FirstOrDefault();
 
-            return entity is null ? null : ToProfile(entity);
+            return identity?.ViewerProfile is null
+                ? null
+                : ToProfile(identity.ViewerProfile, identity);
         }
     }
 
     /// <inheritdoc/>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes login handles to lowercase invariant.")]
     public async ValueTask<ViewerLoyaltyProfile> GetOrCreateProfileAsync(
         Guid workspaceId,
         string platformId,
@@ -131,7 +145,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         ArgumentNullException.ThrowIfNull(login);
         ArgumentNullException.ThrowIfNull(displayName);
 
-        string normalizedLogin = login.Trim();
+        string normalizedLogin = login.Trim().ToLowerInvariant();
         string normalizedDisplayName = displayName.Trim();
 
         SemaphoreSlim gate = this.GetViewerLock(workspaceId, normalizedPlatformId, normalizedUserId);
@@ -143,8 +157,9 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
             StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
-                WorkspaceViewerProfile? existing = await db.WorkspaceViewerProfiles
+                WorkspaceViewerIdentity? existingIdentity = await db.WorkspaceViewerIdentities
                     .AsTracking()
+                    .Include(static x => x.ViewerProfile)
                     .FirstOrDefaultAsync(
                         x => (x.WorkspaceId == workspaceId)
                             && (x.PlatformId == normalizedPlatformId)
@@ -152,14 +167,12 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         cancellationToken)
                     .ConfigureAwait(false);
 
-                if (existing is null)
+                if (existingIdentity is null)
                 {
-                    WorkspaceViewerProfile created = new()
+                    WorkspaceViewerProfile createdProfile = new()
                     {
                         Id = Guid.CreateVersion7(),
                         WorkspaceId = workspaceId,
-                        PlatformId = normalizedPlatformId,
-                        PlatformUserId = normalizedUserId,
                         LastKnownLogin = normalizedLogin,
                         LastKnownDisplayName = normalizedDisplayName,
                         Points = 0L,
@@ -168,17 +181,58 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         UpdatedAtUtc = now,
                     };
 
-                    _ = db.WorkspaceViewerProfiles.Add(created);
+                    WorkspaceViewerIdentity createdIdentity = new()
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        ViewerProfileId = createdProfile.Id,
+                        PlatformId = normalizedPlatformId,
+                        PlatformUserId = normalizedUserId,
+                        NormalizedLogin = normalizedLogin,
+                        DisplayName = normalizedDisplayName,
+                        IsPrimary = true,
+                        LinkedAtUtc = now,
+                        ViewerProfile = createdProfile,
+                    };
+
+                    _ = db.WorkspaceViewerProfiles.Add(createdProfile);
+                    _ = db.WorkspaceViewerIdentities.Add(createdIdentity);
                     _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    return ToProfile(created);
+                    return ToProfile(createdProfile, createdIdentity);
                 }
 
-                existing.LastKnownLogin = normalizedLogin;
-                existing.LastKnownDisplayName = normalizedDisplayName;
-                existing.UpdatedAtUtc = now;
+                SemaphoreSlim profileGate = this.GetProfileLock(existingIdentity.ViewerProfileId);
+                await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    WorkspaceViewerProfile profile = existingIdentity.ViewerProfile
+                        ?? await db.WorkspaceViewerProfiles
+                            .AsTracking()
+                            .FirstAsync(x => x.Id == existingIdentity.ViewerProfileId, cancellationToken)
+                            .ConfigureAwait(false);
 
-                _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                return ToProfile(existing);
+                    existingIdentity.NormalizedLogin = normalizedLogin;
+                    existingIdentity.DisplayName = normalizedDisplayName;
+
+                    if (existingIdentity.IsPrimary || string.IsNullOrWhiteSpace(profile.LastKnownLogin))
+                    {
+                        profile.LastKnownLogin = normalizedLogin;
+                    }
+
+                    if (existingIdentity.IsPrimary || string.IsNullOrWhiteSpace(profile.LastKnownDisplayName))
+                    {
+                        profile.LastKnownDisplayName = normalizedDisplayName;
+                    }
+
+                    profile.UpdatedAtUtc = now;
+
+                    _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    return ToProfile(profile, existingIdentity);
+                }
+                finally
+                {
+                    _ = profileGate.Release();
+                }
             }
         }
         finally
@@ -204,19 +258,26 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         await using (db.ConfigureAwait(false))
         {
             List<WorkspaceViewerProfile> profiles = await db.WorkspaceViewerProfiles
+                .Include(static x => x.Identities)
                 .Where(x => x.WorkspaceId == workspaceId)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
+            List<ViewerLoyaltyProfile> projected = new(profiles.Count);
+            foreach (WorkspaceViewerProfile profile in profiles)
+            {
+                WorkspaceViewerIdentity? primary = SelectPrimaryIdentity(profile.Identities);
+                projected.Add(ToProfile(profile, primary));
+            }
+
             return
             [
-                .. profiles
+                .. projected
                     .OrderByDescending(static x => x.Points)
                     .ThenBy(static x => x.UpdatedAtUtc)
                     .ThenBy(static x => x.PlatformId, StringComparer.Ordinal)
                     .ThenBy(static x => x.PlatformUserId, StringComparer.Ordinal)
-                    .Take(count)
-                    .Select(ToProfile),
+                    .Take(count),
             ];
         }
     }
@@ -240,8 +301,8 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
             StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
-                WorkspaceViewerProfile? existing = await db.WorkspaceViewerProfiles
-                    .AsTracking()
+                WorkspaceViewerIdentity? existingIdentity = await db.WorkspaceViewerIdentities
+                    .Include(static x => x.ViewerProfile)
                     .FirstOrDefaultAsync(
                         x => (x.WorkspaceId == workspaceId)
                             && (x.PlatformId == normalizedPlatformId)
@@ -249,14 +310,12 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         cancellationToken)
                     .ConfigureAwait(false);
 
-                if (existing is null)
+                if (existingIdentity is null)
                 {
-                    WorkspaceViewerProfile created = new()
+                    WorkspaceViewerProfile createdProfile = new()
                     {
                         Id = Guid.CreateVersion7(),
                         WorkspaceId = workspaceId,
-                        PlatformId = normalizedPlatformId,
-                        PlatformUserId = normalizedUserId,
                         LastKnownLogin = string.Empty,
                         LastKnownDisplayName = string.Empty,
                         Points = delta,
@@ -265,16 +324,45 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         UpdatedAtUtc = now,
                     };
 
-                    _ = db.WorkspaceViewerProfiles.Add(created);
+                    WorkspaceViewerIdentity createdIdentity = new()
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        ViewerProfileId = createdProfile.Id,
+                        PlatformId = normalizedPlatformId,
+                        PlatformUserId = normalizedUserId,
+                        NormalizedLogin = string.Empty,
+                        DisplayName = string.Empty,
+                        IsPrimary = true,
+                        LinkedAtUtc = now,
+                        ViewerProfile = createdProfile,
+                    };
+
+                    _ = db.WorkspaceViewerProfiles.Add(createdProfile);
+                    _ = db.WorkspaceViewerIdentities.Add(createdIdentity);
                     _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    return ToProfile(created);
+                    return ToProfile(createdProfile, createdIdentity);
                 }
 
-                existing.Points += delta;
-                existing.UpdatedAtUtc = now;
+                SemaphoreSlim profileGate = this.GetProfileLock(existingIdentity.ViewerProfileId);
+                await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    WorkspaceViewerProfile profile = await db.WorkspaceViewerProfiles
+                        .AsTracking()
+                        .FirstAsync(x => x.Id == existingIdentity.ViewerProfileId, cancellationToken)
+                        .ConfigureAwait(false);
 
-                _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                return ToProfile(existing);
+                    profile.Points += delta;
+                    profile.UpdatedAtUtc = now;
+
+                    _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    return ToProfile(profile, existingIdentity);
+                }
+                finally
+                {
+                    _ = profileGate.Release();
+                }
             }
         }
         finally
@@ -308,19 +396,38 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
             StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
-                int rowsAffected = await db.WorkspaceViewerProfiles
+                Guid? profileId = await db.WorkspaceViewerIdentities
                     .Where(x => (x.WorkspaceId == workspaceId)
                         && (x.PlatformId == normalizedPlatformId)
-                        && (x.PlatformUserId == normalizedUserId)
-                        && (x.Points >= cost))
-                    .ExecuteUpdateAsync(
-                        setters => setters
-                            .SetProperty(static x => x.Points, x => x.Points - cost)
-                            .SetProperty(static x => x.UpdatedAtUtc, now),
-                        cancellationToken)
+                        && (x.PlatformUserId == normalizedUserId))
+                    .Select(static x => (Guid?)x.ViewerProfileId)
+                    .FirstOrDefaultAsync(cancellationToken)
                     .ConfigureAwait(false);
 
-                return rowsAffected > 0;
+                if (!profileId.HasValue)
+                {
+                    return false;
+                }
+
+                SemaphoreSlim profileGate = this.GetProfileLock(profileId.Value);
+                await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    int rowsAffected = await db.WorkspaceViewerProfiles
+                        .Where(x => (x.Id == profileId.Value) && (x.Points >= cost))
+                        .ExecuteUpdateAsync(
+                            setters => setters
+                                .SetProperty(static x => x.Points, x => x.Points - cost)
+                                .SetProperty(static x => x.UpdatedAtUtc, now),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    return rowsAffected > 0;
+                }
+                finally
+                {
+                    _ = profileGate.Release();
+                }
             }
         }
         finally
@@ -351,35 +458,63 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
             StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
-                int updated = await db.WorkspaceViewerProfiles
+                Guid? profileId = await db.WorkspaceViewerIdentities
                     .Where(x => (x.WorkspaceId == workspaceId)
                         && (x.PlatformId == normalizedPlatformId)
                         && (x.PlatformUserId == normalizedUserId))
-                    .ExecuteUpdateAsync(
-                        setters => setters
-                            .SetProperty(static x => x.WatchTimeSeconds, x => x.WatchTimeSeconds + watchTimeSecondsDelta)
-                            .SetProperty(static x => x.ChatXp, x => x.ChatXp + chatXpDelta)
-                            .SetProperty(static x => x.UpdatedAtUtc, now),
-                        cancellationToken)
+                    .Select(static x => (Guid?)x.ViewerProfileId)
+                    .FirstOrDefaultAsync(cancellationToken)
                     .ConfigureAwait(false);
 
-                if (updated == 0)
+                if (!profileId.HasValue)
                 {
-                    _ = db.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
+                    WorkspaceViewerProfile createdProfile = new()
                     {
                         Id = Guid.CreateVersion7(),
                         WorkspaceId = workspaceId,
-                        PlatformId = normalizedPlatformId,
-                        PlatformUserId = normalizedUserId,
                         LastKnownLogin = string.Empty,
                         LastKnownDisplayName = string.Empty,
                         Points = 0L,
                         WatchTimeSeconds = watchTimeSecondsDelta,
                         ChatXp = chatXpDelta,
                         UpdatedAtUtc = now,
+                    };
+
+                    _ = db.WorkspaceViewerProfiles.Add(createdProfile);
+                    _ = db.WorkspaceViewerIdentities.Add(new WorkspaceViewerIdentity
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        ViewerProfileId = createdProfile.Id,
+                        PlatformId = normalizedPlatformId,
+                        PlatformUserId = normalizedUserId,
+                        NormalizedLogin = string.Empty,
+                        DisplayName = string.Empty,
+                        IsPrimary = true,
+                        LinkedAtUtc = now,
                     });
 
                     _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                SemaphoreSlim profileGate = this.GetProfileLock(profileId.Value);
+                await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    _ = await db.WorkspaceViewerProfiles
+                        .Where(x => x.Id == profileId.Value)
+                        .ExecuteUpdateAsync(
+                            setters => setters
+                                .SetProperty(static x => x.WatchTimeSeconds, x => x.WatchTimeSeconds + watchTimeSecondsDelta)
+                                .SetProperty(static x => x.ChatXp, x => x.ChatXp + chatXpDelta)
+                                .SetProperty(static x => x.UpdatedAtUtc, now),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    _ = profileGate.Release();
                 }
             }
         }
@@ -390,6 +525,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
     }
 
     /// <inheritdoc/>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes login handles to lowercase invariant.")]
     public async ValueTask FlushIdentityUpdatesAsync(
         IReadOnlyList<ViewerIdentityFlushItem> items,
         CancellationToken cancellationToken = default)
@@ -422,7 +558,6 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            bool hasInserts = false;
             foreach (ViewerIdentityFlushItem item in coalesced.Values)
             {
                 SemaphoreSlim gate = this.GetViewerLock(item.WorkspaceId, item.PlatformId, item.PlatformUserId);
@@ -433,34 +568,73 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         ? this._timeProvider.GetUtcNow()
                         : item.ObservedAtUtc;
 
-                    int updated = await db.WorkspaceViewerProfiles
-                        .Where(x => (x.WorkspaceId == item.WorkspaceId)
-                            && (x.PlatformId == item.PlatformId)
-                            && (x.PlatformUserId == item.PlatformUserId))
-                        .ExecuteUpdateAsync(
-                            setters => setters
-                                .SetProperty(static x => x.LastKnownLogin, item.LastKnownLogin)
-                                .SetProperty(static x => x.LastKnownDisplayName, item.LastKnownDisplayName)
-                                .SetProperty(static x => x.UpdatedAtUtc, updatedAt),
+                    WorkspaceViewerIdentity? existingIdentity = await db.WorkspaceViewerIdentities
+                        .AsTracking()
+                        .Include(static x => x.ViewerProfile)
+                        .FirstOrDefaultAsync(
+                            x => (x.WorkspaceId == item.WorkspaceId)
+                                && (x.PlatformId == item.PlatformId)
+                                && (x.PlatformUserId == item.PlatformUserId),
                             cancellationToken)
                         .ConfigureAwait(false);
 
-                    if (updated == 0)
+                    if (existingIdentity is null)
                     {
-                        _ = db.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
+                        WorkspaceViewerProfile createdProfile = new()
                         {
                             Id = Guid.CreateVersion7(),
                             WorkspaceId = item.WorkspaceId,
-                            PlatformId = item.PlatformId,
-                            PlatformUserId = item.PlatformUserId,
                             LastKnownLogin = item.LastKnownLogin,
                             LastKnownDisplayName = item.LastKnownDisplayName,
                             Points = 0L,
                             WatchTimeSeconds = 0L,
                             ChatXp = 0L,
                             UpdatedAtUtc = updatedAt,
+                        };
+
+                        _ = db.WorkspaceViewerProfiles.Add(createdProfile);
+                        _ = db.WorkspaceViewerIdentities.Add(new WorkspaceViewerIdentity
+                        {
+                            Id = Guid.CreateVersion7(),
+                            WorkspaceId = item.WorkspaceId,
+                            ViewerProfileId = createdProfile.Id,
+                            PlatformId = item.PlatformId,
+                            PlatformUserId = item.PlatformUserId,
+                            NormalizedLogin = item.LastKnownLogin,
+                            DisplayName = item.LastKnownDisplayName,
+                            IsPrimary = true,
+                            LinkedAtUtc = updatedAt,
                         });
-                        hasInserts = true;
+                    }
+                    else
+                    {
+                        SemaphoreSlim profileGate = this.GetProfileLock(existingIdentity.ViewerProfileId);
+                        await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            existingIdentity.NormalizedLogin = item.LastKnownLogin;
+                            existingIdentity.DisplayName = item.LastKnownDisplayName;
+
+                            WorkspaceViewerProfile? profile = existingIdentity.ViewerProfile;
+                            if (profile is not null)
+                            {
+                                if (existingIdentity.IsPrimary || string.IsNullOrWhiteSpace(profile.LastKnownLogin))
+                                {
+                                    profile.LastKnownLogin = item.LastKnownLogin;
+                                }
+
+                                if (existingIdentity.IsPrimary || string.IsNullOrWhiteSpace(profile.LastKnownDisplayName))
+                                {
+                                    profile.LastKnownDisplayName = item.LastKnownDisplayName;
+                                }
+
+                                profile.UpdatedAtUtc = updatedAt;
+                            }
+                        }
+                        finally
+                        {
+                            _ = profileGate.Release();
+                        }
                     }
                 }
                 finally
@@ -469,10 +643,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                 }
             }
 
-            if (hasInserts)
-            {
-                _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
+            _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -525,46 +696,26 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            bool hasInserts = false;
             foreach (ViewerTelemetryFlushItem item in coalesced.Values)
             {
                 SemaphoreSlim gate = this.GetViewerLock(item.WorkspaceId, item.PlatformId, item.PlatformUserId);
                 await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    int updated = item.LastActivityAtUtc.HasValue
-                        ? await db.WorkspaceViewerProfiles
-                            .Where(x => (x.WorkspaceId == item.WorkspaceId)
-                                && (x.PlatformId == item.PlatformId)
-                                && (x.PlatformUserId == item.PlatformUserId))
-                            .ExecuteUpdateAsync(
-                                setters => setters
-                                    .SetProperty(static x => x.WatchTimeSeconds, x => x.WatchTimeSeconds + item.WatchTimeSecondsDelta)
-                                    .SetProperty(static x => x.ChatXp, x => x.ChatXp + item.ChatXpDelta)
-                                    .SetProperty(static x => x.LastActivityAtUtc, item.LastActivityAtUtc)
-                                    .SetProperty(static x => x.UpdatedAtUtc, now),
-                                cancellationToken)
-                            .ConfigureAwait(false)
-                        : await db.WorkspaceViewerProfiles
-                            .Where(x => (x.WorkspaceId == item.WorkspaceId)
-                                && (x.PlatformId == item.PlatformId)
-                                && (x.PlatformUserId == item.PlatformUserId))
-                            .ExecuteUpdateAsync(
-                                setters => setters
-                                    .SetProperty(static x => x.WatchTimeSeconds, x => x.WatchTimeSeconds + item.WatchTimeSecondsDelta)
-                                    .SetProperty(static x => x.ChatXp, x => x.ChatXp + item.ChatXpDelta)
-                                    .SetProperty(static x => x.UpdatedAtUtc, now),
-                                cancellationToken)
-                            .ConfigureAwait(false);
+                    Guid? profileId = await db.WorkspaceViewerIdentities
+                        .Where(x => (x.WorkspaceId == item.WorkspaceId)
+                            && (x.PlatformId == item.PlatformId)
+                            && (x.PlatformUserId == item.PlatformUserId))
+                        .Select(static x => (Guid?)x.ViewerProfileId)
+                        .FirstOrDefaultAsync(cancellationToken)
+                        .ConfigureAwait(false);
 
-                    if (updated == 0)
+                    if (!profileId.HasValue)
                     {
-                        _ = db.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
+                        WorkspaceViewerProfile createdProfile = new()
                         {
                             Id = Guid.CreateVersion7(),
                             WorkspaceId = item.WorkspaceId,
-                            PlatformId = item.PlatformId,
-                            PlatformUserId = item.PlatformUserId,
                             LastKnownLogin = string.Empty,
                             LastKnownDisplayName = string.Empty,
                             Points = 0L,
@@ -572,8 +723,47 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                             ChatXp = item.ChatXpDelta,
                             LastActivityAtUtc = item.LastActivityAtUtc,
                             UpdatedAtUtc = now,
+                        };
+
+                        _ = db.WorkspaceViewerProfiles.Add(createdProfile);
+                        _ = db.WorkspaceViewerIdentities.Add(new WorkspaceViewerIdentity
+                        {
+                            Id = Guid.CreateVersion7(),
+                            WorkspaceId = item.WorkspaceId,
+                            ViewerProfileId = createdProfile.Id,
+                            PlatformId = item.PlatformId,
+                            PlatformUserId = item.PlatformUserId,
+                            NormalizedLogin = string.Empty,
+                            DisplayName = string.Empty,
+                            IsPrimary = true,
+                            LinkedAtUtc = now,
                         });
-                        hasInserts = true;
+                    }
+                    else
+                    {
+                        SemaphoreSlim profileGate = this.GetProfileLock(profileId.Value);
+                        await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            WorkspaceViewerProfile profile = await db.WorkspaceViewerProfiles
+                                .AsTracking()
+                                .FirstAsync(x => x.Id == profileId.Value, cancellationToken)
+                                .ConfigureAwait(false);
+
+                            profile.WatchTimeSeconds += item.WatchTimeSecondsDelta;
+                            profile.ChatXp += item.ChatXpDelta;
+                            if (item.LastActivityAtUtc.HasValue
+                                && (!profile.LastActivityAtUtc.HasValue || item.LastActivityAtUtc.Value > profile.LastActivityAtUtc.Value))
+                            {
+                                profile.LastActivityAtUtc = item.LastActivityAtUtc.Value;
+                            }
+
+                            profile.UpdatedAtUtc = now;
+                        }
+                        finally
+                        {
+                            _ = profileGate.Release();
+                        }
                     }
                 }
                 finally
@@ -582,14 +772,12 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                 }
             }
 
-            if (hasInserts)
-            {
-                _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
+            _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc/>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes login handles to lowercase invariant.")]
     public async ValueTask<FollowRecordResult> RecordFollowAsync(
         Guid workspaceId,
         string platformId,
@@ -612,8 +800,9 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
             StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
-                WorkspaceViewerProfile? existing = await db.WorkspaceViewerProfiles
+                WorkspaceViewerIdentity? existingIdentity = await db.WorkspaceViewerIdentities
                     .AsTracking()
+                    .Include(static x => x.ViewerProfile)
                     .FirstOrDefaultAsync(
                         x => (x.WorkspaceId == workspaceId)
                             && (x.PlatformId == normalizedPlatformId)
@@ -621,14 +810,12 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         cancellationToken)
                     .ConfigureAwait(false);
 
-                if (existing is null)
+                if (existingIdentity is null)
                 {
-                    WorkspaceViewerProfile created = new()
+                    WorkspaceViewerProfile createdProfile = new()
                     {
                         Id = Guid.CreateVersion7(),
                         WorkspaceId = workspaceId,
-                        PlatformId = normalizedPlatformId,
-                        PlatformUserId = normalizedUserId,
                         LastKnownLogin = trimmedLogin ?? string.Empty,
                         LastKnownDisplayName = trimmedDisplayName ?? string.Empty,
                         Points = 0L,
@@ -639,43 +826,83 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         UpdatedAtUtc = now,
                     };
 
-                    _ = db.WorkspaceViewerProfiles.Add(created);
+                    WorkspaceViewerIdentity createdIdentity = new()
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        ViewerProfileId = createdProfile.Id,
+                        PlatformId = normalizedPlatformId,
+                        PlatformUserId = normalizedUserId,
+                        NormalizedLogin = trimmedLogin ?? string.Empty,
+                        DisplayName = trimmedDisplayName ?? string.Empty,
+                        IsPrimary = true,
+                        LinkedAtUtc = now,
+                        ViewerProfile = createdProfile,
+                    };
+
+                    _ = db.WorkspaceViewerProfiles.Add(createdProfile);
+                    _ = db.WorkspaceViewerIdentities.Add(createdIdentity);
                     _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    return new FollowRecordResult(true, followedAtUtc, ToProfile(created));
+                    return new FollowRecordResult(true, followedAtUtc, ToProfile(createdProfile, createdIdentity));
                 }
 
-                bool isFirstEverFollow = !existing.HasEverFollowed;
-                bool changed = false;
-
-                if (isFirstEverFollow)
+                SemaphoreSlim profileGate = this.GetProfileLock(existingIdentity.ViewerProfileId);
+                await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
                 {
-                    existing.HasEverFollowed = true;
-                    existing.FirstFollowedAtUtc ??= followedAtUtc;
-                    changed = true;
-                }
+                    WorkspaceViewerProfile profile = existingIdentity.ViewerProfile
+                        ?? await db.WorkspaceViewerProfiles
+                            .AsTracking()
+                            .FirstAsync(x => x.Id == existingIdentity.ViewerProfileId, cancellationToken)
+                            .ConfigureAwait(false);
 
-                if (trimmedLogin is not null && !string.Equals(existing.LastKnownLogin, trimmedLogin, StringComparison.Ordinal))
+                    bool isFirstEverFollow = !profile.HasEverFollowed;
+                    bool changed = false;
+
+                    if (isFirstEverFollow)
+                    {
+                        profile.HasEverFollowed = true;
+                        profile.FirstFollowedAtUtc ??= followedAtUtc;
+                        changed = true;
+                    }
+
+                    if (trimmedLogin is not null && !string.Equals(existingIdentity.NormalizedLogin, trimmedLogin, StringComparison.Ordinal))
+                    {
+                        existingIdentity.NormalizedLogin = trimmedLogin;
+                        if (existingIdentity.IsPrimary || string.IsNullOrWhiteSpace(profile.LastKnownLogin))
+                        {
+                            profile.LastKnownLogin = trimmedLogin;
+                        }
+
+                        changed = true;
+                    }
+
+                    if (trimmedDisplayName is not null && !string.Equals(existingIdentity.DisplayName, trimmedDisplayName, StringComparison.Ordinal))
+                    {
+                        existingIdentity.DisplayName = trimmedDisplayName;
+                        if (existingIdentity.IsPrimary || string.IsNullOrWhiteSpace(profile.LastKnownDisplayName))
+                        {
+                            profile.LastKnownDisplayName = trimmedDisplayName;
+                        }
+
+                        changed = true;
+                    }
+
+                    if (changed)
+                    {
+                        profile.UpdatedAtUtc = now;
+                        _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return new FollowRecordResult(
+                        isFirstEverFollow,
+                        profile.FirstFollowedAtUtc ?? followedAtUtc,
+                        ToProfile(profile, existingIdentity));
+                }
+                finally
                 {
-                    existing.LastKnownLogin = trimmedLogin;
-                    changed = true;
+                    _ = profileGate.Release();
                 }
-
-                if (trimmedDisplayName is not null && !string.Equals(existing.LastKnownDisplayName, trimmedDisplayName, StringComparison.Ordinal))
-                {
-                    existing.LastKnownDisplayName = trimmedDisplayName;
-                    changed = true;
-                }
-
-                if (changed)
-                {
-                    existing.UpdatedAtUtc = now;
-                    _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                }
-
-                return new FollowRecordResult(
-                    isFirstEverFollow,
-                    existing.FirstFollowedAtUtc ?? followedAtUtc,
-                    ToProfile(existing));
             }
         }
         finally
@@ -696,11 +923,11 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            return await db.WorkspaceViewerProfiles
+            return await db.WorkspaceViewerIdentities
                 .Where(x => (x.WorkspaceId == workspaceId)
                     && (x.PlatformId == normalizedPlatformId)
                     && (x.PlatformUserId == normalizedUserId))
-                .Select(static x => x.HasEverFollowed)
+                .Select(static x => x.ViewerProfile!.HasEverFollowed)
                 .FirstOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -725,8 +952,8 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
             StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
-                WorkspaceViewerProfile? existing = await db.WorkspaceViewerProfiles
-                    .AsTracking()
+                WorkspaceViewerIdentity? existingIdentity = await db.WorkspaceViewerIdentities
+                    .Include(static x => x.ViewerProfile)
                     .FirstOrDefaultAsync(
                         x => (x.WorkspaceId == workspaceId)
                             && (x.PlatformId == normalizedPlatformId)
@@ -734,14 +961,12 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         cancellationToken)
                     .ConfigureAwait(false);
 
-                if (existing is null)
+                if (existingIdentity is null)
                 {
-                    WorkspaceViewerProfile created = new()
+                    WorkspaceViewerProfile createdProfile = new()
                     {
                         Id = Guid.CreateVersion7(),
                         WorkspaceId = workspaceId,
-                        PlatformId = normalizedPlatformId,
-                        PlatformUserId = normalizedUserId,
                         LastKnownLogin = string.Empty,
                         LastKnownDisplayName = string.Empty,
                         Points = points,
@@ -750,16 +975,45 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         UpdatedAtUtc = now,
                     };
 
-                    _ = db.WorkspaceViewerProfiles.Add(created);
+                    WorkspaceViewerIdentity createdIdentity = new()
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        ViewerProfileId = createdProfile.Id,
+                        PlatformId = normalizedPlatformId,
+                        PlatformUserId = normalizedUserId,
+                        NormalizedLogin = string.Empty,
+                        DisplayName = string.Empty,
+                        IsPrimary = true,
+                        LinkedAtUtc = now,
+                        ViewerProfile = createdProfile,
+                    };
+
+                    _ = db.WorkspaceViewerProfiles.Add(createdProfile);
+                    _ = db.WorkspaceViewerIdentities.Add(createdIdentity);
                     _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    return ToProfile(created);
+                    return ToProfile(createdProfile, createdIdentity);
                 }
 
-                existing.Points = points;
-                existing.UpdatedAtUtc = now;
+                SemaphoreSlim profileGate = this.GetProfileLock(existingIdentity.ViewerProfileId);
+                await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    WorkspaceViewerProfile profile = await db.WorkspaceViewerProfiles
+                        .AsTracking()
+                        .FirstAsync(x => x.Id == existingIdentity.ViewerProfileId, cancellationToken)
+                        .ConfigureAwait(false);
 
-                _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                return ToProfile(existing);
+                    profile.Points = points;
+                    profile.UpdatedAtUtc = now;
+
+                    _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    return ToProfile(profile, existingIdentity);
+                }
+                finally
+                {
+                    _ = profileGate.Release();
+                }
             }
         }
         finally
@@ -769,33 +1023,52 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
     }
 
     /// <inheritdoc/>
-    public async ValueTask<PointTransferResult> TryTransferPointsAsync(
+    public ValueTask<PointTransferResult> TryTransferPointsAsync(
         Guid workspaceId,
         string platformId,
         string fromPlatformUserId,
         string toPlatformUserId,
         long amount,
+        CancellationToken cancellationToken = default) =>
+        this.TryTransferPointsAsync(
+            workspaceId,
+            platformId,
+            fromPlatformUserId,
+            platformId,
+            toPlatformUserId,
+            amount,
+            cancellationToken);
+
+    /// <inheritdoc/>
+    public async ValueTask<PointTransferResult> TryTransferPointsAsync(
+        Guid workspaceId,
+        string fromPlatformId,
+        string fromPlatformUserId,
+        string toPlatformId,
+        string toPlatformUserId,
+        long amount,
         CancellationToken cancellationToken = default)
     {
-        (string normalizedPlatformId, string normalizedFromUserId) = NormalizeIdentity(platformId, fromPlatformUserId);
-        (_, string normalizedToUserId) = NormalizeIdentity(platformId, toPlatformUserId);
+        (string normFromPlatformId, string normFromUserId) = NormalizeIdentity(fromPlatformId, fromPlatformUserId);
+        (string normToPlatformId, string normToUserId) = NormalizeIdentity(toPlatformId, toPlatformUserId);
 
         if (amount <= 0L)
         {
             return new PointTransferResult(false, "Transfer amount must be positive.");
         }
 
-        if (string.Equals(normalizedFromUserId, normalizedToUserId, StringComparison.Ordinal))
+        if (string.Equals(normFromPlatformId, normToPlatformId, StringComparison.Ordinal)
+            && string.Equals(normFromUserId, normToUserId, StringComparison.Ordinal))
         {
             return new PointTransferResult(false, "Cannot transfer points to the same viewer.");
         }
 
         (SemaphoreSlim firstGate, SemaphoreSlim secondGate) = this.GetOrderedViewerLocks(
             workspaceId,
-            normalizedPlatformId,
-            normalizedFromUserId,
-            normalizedPlatformId,
-            normalizedToUserId);
+            normFromPlatformId,
+            normFromUserId,
+            normToPlatformId,
+            normToUserId);
 
         await firstGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -810,77 +1083,137 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                     IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                     await using (transaction.ConfigureAwait(false))
                     {
-                        int debited = await db.WorkspaceViewerProfiles
-                            .Where(x => (x.WorkspaceId == workspaceId)
-                                && (x.PlatformId == normalizedPlatformId)
-                                && (x.PlatformUserId == normalizedFromUserId)
-                                && (x.Points >= amount))
-                            .ExecuteUpdateAsync(
-                                setters => setters
-                                    .SetProperty(static x => x.Points, x => x.Points - amount)
-                                    .SetProperty(static x => x.UpdatedAtUtc, now),
+                        WorkspaceViewerIdentity? fromIdentity = await db.WorkspaceViewerIdentities
+                            .FirstOrDefaultAsync(
+                                x => (x.WorkspaceId == workspaceId)
+                                    && (x.PlatformId == normFromPlatformId)
+                                    && (x.PlatformUserId == normFromUserId),
                                 cancellationToken)
                             .ConfigureAwait(false);
 
-                        if (debited == 0)
+                        if (fromIdentity is null)
                         {
                             await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
                             return new PointTransferResult(false, "Insufficient points.");
                         }
 
-                        int credited = await db.WorkspaceViewerProfiles
-                            .Where(x => (x.WorkspaceId == workspaceId)
-                                && (x.PlatformId == normalizedPlatformId)
-                                && (x.PlatformUserId == normalizedToUserId))
-                            .ExecuteUpdateAsync(
-                                setters => setters
-                                    .SetProperty(static x => x.Points, x => x.Points + amount)
-                                    .SetProperty(static x => x.UpdatedAtUtc, now),
+                        WorkspaceViewerIdentity? toIdentity = await db.WorkspaceViewerIdentities
+                            .FirstOrDefaultAsync(
+                                x => (x.WorkspaceId == workspaceId)
+                                    && (x.PlatformId == normToPlatformId)
+                                    && (x.PlatformUserId == normToUserId),
                                 cancellationToken)
                             .ConfigureAwait(false);
 
-                        if (credited == 0)
+                        if (toIdentity is not null && toIdentity.ViewerProfileId == fromIdentity.ViewerProfileId)
                         {
-                            _ = db.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
-                            {
-                                Id = Guid.CreateVersion7(),
-                                WorkspaceId = workspaceId,
-                                PlatformId = normalizedPlatformId,
-                                PlatformUserId = normalizedToUserId,
-                                LastKnownLogin = string.Empty,
-                                LastKnownDisplayName = string.Empty,
-                                Points = amount,
-                                WatchTimeSeconds = 0L,
-                                ChatXp = 0L,
-                                UpdatedAtUtc = now,
-                            });
-
-                            _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                            return new PointTransferResult(false, "Cannot transfer points between your own linked identities.");
                         }
 
-                        WorkspaceViewerProfile? fromEntity = await db.WorkspaceViewerProfiles
-                            .FirstOrDefaultAsync(
-                                x => (x.WorkspaceId == workspaceId)
-                                    && (x.PlatformId == normalizedPlatformId)
-                                    && (x.PlatformUserId == normalizedFromUserId),
-                                cancellationToken)
-                            .ConfigureAwait(false);
+                        (SemaphoreSlim firstProfileGate, SemaphoreSlim? secondProfileGate) = this.GetOrderedProfileLocks(
+                            fromIdentity.ViewerProfileId,
+                            toIdentity?.ViewerProfileId);
 
-                        WorkspaceViewerProfile? toEntity = await db.WorkspaceViewerProfiles
-                            .FirstOrDefaultAsync(
-                                x => (x.WorkspaceId == workspaceId)
-                                    && (x.PlatformId == normalizedPlatformId)
-                                    && (x.PlatformUserId == normalizedToUserId),
-                                cancellationToken)
-                            .ConfigureAwait(false);
+                        await firstProfileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            if (secondProfileGate is not null)
+                            {
+                                await secondProfileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                            }
 
-                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                            try
+                            {
+                                int debited = await db.WorkspaceViewerProfiles
+                                    .Where(x => (x.Id == fromIdentity.ViewerProfileId) && (x.Points >= amount))
+                                    .ExecuteUpdateAsync(
+                                        setters => setters
+                                            .SetProperty(static x => x.Points, x => x.Points - amount)
+                                            .SetProperty(static x => x.UpdatedAtUtc, now),
+                                        cancellationToken)
+                                    .ConfigureAwait(false);
 
-                        return new PointTransferResult(
-                            true,
-                            null,
-                            fromEntity is null ? null : ToProfile(fromEntity),
-                            toEntity is null ? null : ToProfile(toEntity));
+                                if (debited == 0)
+                                {
+                                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                                    return new PointTransferResult(false, "Insufficient points.");
+                                }
+
+                                Guid recipientProfileId;
+                                if (toIdentity is not null)
+                                {
+                                    recipientProfileId = toIdentity.ViewerProfileId;
+                                    _ = await db.WorkspaceViewerProfiles
+                                        .Where(x => x.Id == recipientProfileId)
+                                        .ExecuteUpdateAsync(
+                                            setters => setters
+                                                .SetProperty(static x => x.Points, x => x.Points + amount)
+                                                .SetProperty(static x => x.UpdatedAtUtc, now),
+                                            cancellationToken)
+                                        .ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    WorkspaceViewerProfile createdRecipient = new()
+                                    {
+                                        Id = Guid.CreateVersion7(),
+                                        WorkspaceId = workspaceId,
+                                        LastKnownLogin = string.Empty,
+                                        LastKnownDisplayName = string.Empty,
+                                        Points = amount,
+                                        WatchTimeSeconds = 0L,
+                                        ChatXp = 0L,
+                                        UpdatedAtUtc = now,
+                                    };
+
+                                    toIdentity = new WorkspaceViewerIdentity
+                                    {
+                                        Id = Guid.CreateVersion7(),
+                                        WorkspaceId = workspaceId,
+                                        ViewerProfileId = createdRecipient.Id,
+                                        PlatformId = normToPlatformId,
+                                        PlatformUserId = normToUserId,
+                                        NormalizedLogin = string.Empty,
+                                        DisplayName = string.Empty,
+                                        IsPrimary = true,
+                                        LinkedAtUtc = now,
+                                    };
+
+                                    recipientProfileId = createdRecipient.Id;
+                                    _ = db.WorkspaceViewerProfiles.Add(createdRecipient);
+                                    _ = db.WorkspaceViewerIdentities.Add(toIdentity);
+                                    _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                                }
+
+                                WorkspaceViewerProfile? fromProfile = await db.WorkspaceViewerProfiles
+                                    .FirstOrDefaultAsync(x => x.Id == fromIdentity.ViewerProfileId, cancellationToken)
+                                    .ConfigureAwait(false);
+
+                                WorkspaceViewerProfile? toProfile = await db.WorkspaceViewerProfiles
+                                    .FirstOrDefaultAsync(x => x.Id == recipientProfileId, cancellationToken)
+                                    .ConfigureAwait(false);
+
+                                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+                                return new PointTransferResult(
+                                    true,
+                                    null,
+                                    fromProfile is null ? null : ToProfile(fromProfile, fromIdentity),
+                                    toProfile is null ? null : ToProfile(toProfile, toIdentity));
+                            }
+                            finally
+                            {
+                                if (secondProfileGate is not null)
+                                {
+                                    _ = secondProfileGate.Release();
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            _ = firstProfileGate.Release();
+                        }
                     }
                 }
             }
@@ -892,6 +1225,382 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
         finally
         {
             _ = firstGate.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<Guid?> ResolveProfileIdAsync(
+        Guid workspaceId,
+        string platformId,
+        string platformUserId,
+        CancellationToken cancellationToken = default)
+    {
+        (string normalizedPlatformId, string normalizedUserId) = NormalizeIdentity(platformId, platformUserId);
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            return await db.WorkspaceViewerIdentities
+                .Where(x => (x.WorkspaceId == workspaceId)
+                    && (x.PlatformId == normalizedPlatformId)
+                    && (x.PlatformUserId == normalizedUserId))
+                .Select(static x => (Guid?)x.ViewerProfileId)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<WorkspaceViewerIdentity>> GetIdentitiesAsync(
+        Guid workspaceId,
+        Guid viewerProfileId,
+        CancellationToken cancellationToken = default)
+    {
+        if (viewerProfileId == Guid.Empty)
+        {
+            return [];
+        }
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            List<WorkspaceViewerIdentity> identities = await db.WorkspaceViewerIdentities
+                .Where(x => (x.WorkspaceId == workspaceId) && (x.ViewerProfileId == viewerProfileId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return
+            [
+                .. identities
+                    .OrderByDescending(static x => x.IsPrimary)
+                    .ThenBy(static x => x.LinkedAtUtc)
+                    .ThenBy(static x => x.PlatformId, StringComparer.Ordinal)
+                    .ThenBy(static x => x.PlatformUserId, StringComparer.Ordinal)
+                    .Select(CloneIdentity),
+            ];
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<WorkspaceViewerProfile?> GetCanonicalProfileAsync(
+        Guid workspaceId,
+        Guid viewerProfileId,
+        CancellationToken cancellationToken = default)
+    {
+        if (viewerProfileId == Guid.Empty)
+        {
+            return null;
+        }
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            WorkspaceViewerProfile? profile = await db.WorkspaceViewerProfiles
+                .Include(static x => x.Identities)
+                .FirstOrDefaultAsync(
+                    x => (x.WorkspaceId == workspaceId) && (x.Id == viewerProfileId),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return profile is null ? null : CloneCanonicalProfile(profile);
+        }
+    }
+
+    /// <inheritdoc/>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes login handles to lowercase invariant.")]
+    public async ValueTask<ViewerIdentityLinkResult> ConnectIdentityAsync(
+        Guid workspaceId,
+        Guid targetProfileId,
+        string platformId,
+        string platformUserId,
+        string? login,
+        string? displayName,
+        DateTimeOffset linkedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        (string normalizedPlatformId, string normalizedUserId) = NormalizeIdentity(platformId, platformUserId);
+        string? trimmedLogin = string.IsNullOrWhiteSpace(login) ? null : login.Trim().ToLowerInvariant();
+        string? trimmedDisplayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
+
+        SemaphoreSlim viewerGate = this.GetViewerLock(workspaceId, normalizedPlatformId, normalizedUserId);
+        await viewerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            await using (db.ConfigureAwait(false))
+            {
+                IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await using (transaction.ConfigureAwait(false))
+                {
+                    WorkspaceViewerProfile? targetProfile = await db.WorkspaceViewerProfiles
+                        .AsTracking()
+                        .Include(static x => x.Identities)
+                        .FirstOrDefaultAsync(
+                            x => (x.WorkspaceId == workspaceId) && (x.Id == targetProfileId),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (targetProfile is null)
+                    {
+                        await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                        return new ViewerIdentityLinkResult(false, "Target viewer profile was not found.");
+                    }
+
+                    WorkspaceViewerIdentity? existingIdentity = await db.WorkspaceViewerIdentities
+                        .AsTracking()
+                        .Include(static x => x.ViewerProfile)
+                        .ThenInclude(static p => p!.Identities)
+                        .FirstOrDefaultAsync(
+                            x => (x.WorkspaceId == workspaceId)
+                                && (x.PlatformId == normalizedPlatformId)
+                                && (x.PlatformUserId == normalizedUserId),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (existingIdentity is not null)
+                    {
+                        if (existingIdentity.ViewerProfileId == targetProfileId)
+                        {
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                            return new ViewerIdentityLinkResult(false, "This platform identity is already linked to the target profile.");
+                        }
+
+                        WorkspaceViewerProfile? sourceProfile = existingIdentity.ViewerProfile;
+                        if (sourceProfile is not null && sourceProfile.Identities.Count > 1)
+                        {
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                            return new ViewerIdentityLinkResult(false, "This platform identity is already linked to another multi-identity profile.");
+                        }
+
+                        (SemaphoreSlim firstProfileGate, SemaphoreSlim? secondProfileGate) = this.GetOrderedProfileLocks(
+                            targetProfileId,
+                            sourceProfile?.Id);
+
+                        await firstProfileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            if (secondProfileGate is not null)
+                            {
+                                await secondProfileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                            }
+
+                            try
+                            {
+                                existingIdentity.ViewerProfileId = targetProfile.Id;
+                                existingIdentity.ViewerProfile = targetProfile;
+                                existingIdentity.IsPrimary = false;
+                                existingIdentity.LinkedAtUtc = linkedAtUtc;
+
+                                if (trimmedLogin is not null)
+                                {
+                                    existingIdentity.NormalizedLogin = trimmedLogin;
+                                }
+
+                                if (trimmedDisplayName is not null)
+                                {
+                                    existingIdentity.DisplayName = trimmedDisplayName;
+                                }
+
+                                bool removedOrphaned = false;
+                                if (sourceProfile is not null)
+                                {
+                                    _ = sourceProfile.Identities.Remove(existingIdentity);
+                                    _ = db.WorkspaceViewerProfiles.Remove(sourceProfile);
+                                    removedOrphaned = true;
+                                }
+
+                                targetProfile.UpdatedAtUtc = linkedAtUtc;
+                                _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+                                return new ViewerIdentityLinkResult(
+                                    true,
+                                    null,
+                                    targetProfile.Id,
+                                    CloneIdentity(existingIdentity),
+                                    removedOrphaned);
+                            }
+                            finally
+                            {
+                                if (secondProfileGate is not null)
+                                {
+                                    _ = secondProfileGate.Release();
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            _ = firstProfileGate.Release();
+                        }
+                    }
+
+                    SemaphoreSlim targetGate = this.GetProfileLock(targetProfileId);
+                    await targetGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        WorkspaceViewerIdentity created = new()
+                        {
+                            Id = Guid.CreateVersion7(),
+                            WorkspaceId = workspaceId,
+                            ViewerProfileId = targetProfile.Id,
+                            PlatformId = normalizedPlatformId,
+                            PlatformUserId = normalizedUserId,
+                            NormalizedLogin = trimmedLogin ?? string.Empty,
+                            DisplayName = trimmedDisplayName ?? string.Empty,
+                            IsPrimary = false,
+                            LinkedAtUtc = linkedAtUtc,
+                        };
+
+                        targetProfile.UpdatedAtUtc = linkedAtUtc;
+                        _ = db.WorkspaceViewerIdentities.Add(created);
+                        _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+                        return new ViewerIdentityLinkResult(
+                            true,
+                            null,
+                            targetProfile.Id,
+                            CloneIdentity(created),
+                            RemovedOrphanedProfile: false);
+                    }
+                    finally
+                    {
+                        _ = targetGate.Release();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _ = viewerGate.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<ViewerIdentityUnlinkResult> DisconnectIdentityAsync(
+        Guid workspaceId,
+        Guid viewerProfileId,
+        string platformId,
+        string platformUserId,
+        DateTimeOffset unlinkedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        (string normalizedPlatformId, string normalizedUserId) = NormalizeIdentity(platformId, platformUserId);
+
+        SemaphoreSlim viewerGate = this.GetViewerLock(workspaceId, normalizedPlatformId, normalizedUserId);
+        await viewerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            SemaphoreSlim profileGate = this.GetProfileLock(viewerProfileId);
+            await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+                await using (db.ConfigureAwait(false))
+                {
+                    IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                    await using (transaction.ConfigureAwait(false))
+                    {
+                        WorkspaceViewerProfile? canonicalProfile = await db.WorkspaceViewerProfiles
+                            .AsTracking()
+                            .Include(static x => x.Identities)
+                            .FirstOrDefaultAsync(
+                                x => (x.WorkspaceId == workspaceId) && (x.Id == viewerProfileId),
+                                cancellationToken)
+                            .ConfigureAwait(false);
+
+                        if (canonicalProfile is null)
+                        {
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                            return new ViewerIdentityUnlinkResult(false, "Viewer profile was not found.");
+                        }
+
+                        WorkspaceViewerIdentity? identity = canonicalProfile.Identities.FirstOrDefault(i =>
+                            string.Equals(i.PlatformId, normalizedPlatformId, StringComparison.Ordinal)
+                            && string.Equals(i.PlatformUserId, normalizedUserId, StringComparison.Ordinal));
+
+                        if (identity is null)
+                        {
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                            return new ViewerIdentityUnlinkResult(false, "Platform identity is not linked to the specified profile.");
+                        }
+
+                        if (canonicalProfile.Identities.Count <= 1)
+                        {
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                            return new ViewerIdentityUnlinkResult(false, "Cannot disconnect the last remaining identity from a viewer profile.");
+                        }
+
+                        WorkspaceViewerIdentity? promotedPrimary = null;
+                        if (identity.IsPrimary)
+                        {
+                            promotedPrimary = canonicalProfile.Identities
+                                .Where(i => i.Id != identity.Id)
+                                .OrderBy(static i => i.LinkedAtUtc)
+                                .ThenBy(static i => i.PlatformId, StringComparer.Ordinal)
+                                .ThenBy(static i => i.PlatformUserId, StringComparer.Ordinal)
+                                .First();
+
+                            promotedPrimary.IsPrimary = true;
+                            if (!string.IsNullOrWhiteSpace(promotedPrimary.NormalizedLogin))
+                            {
+                                canonicalProfile.LastKnownLogin = promotedPrimary.NormalizedLogin;
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(promotedPrimary.DisplayName))
+                            {
+                                canonicalProfile.LastKnownDisplayName = promotedPrimary.DisplayName;
+                            }
+                        }
+
+                        canonicalProfile.LastIdentityUnlinkedAtUtc = unlinkedAtUtc;
+                        canonicalProfile.UpdatedAtUtc = unlinkedAtUtc;
+
+                        WorkspaceViewerProfile freshProfile = new()
+                        {
+                            Id = Guid.CreateVersion7(),
+                            WorkspaceId = workspaceId,
+                            LastKnownLogin = identity.NormalizedLogin,
+                            LastKnownDisplayName = identity.DisplayName,
+                            Points = 0L,
+                            WatchTimeSeconds = 0L,
+                            ChatXp = 0L,
+                            HasEverFollowed = false,
+                            FirstFollowedAtUtc = null,
+                            LastActivityAtUtc = null,
+                            LastIdentityUnlinkedAtUtc = null,
+                            UpdatedAtUtc = unlinkedAtUtc,
+                        };
+
+                        _ = db.WorkspaceViewerProfiles.Add(freshProfile);
+                        _ = canonicalProfile.Identities.Remove(identity);
+
+                        identity.ViewerProfileId = freshProfile.Id;
+                        identity.ViewerProfile = freshProfile;
+                        identity.IsPrimary = true;
+                        identity.LastUnlinkedAtUtc = unlinkedAtUtc;
+
+                        _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+                        return new ViewerIdentityUnlinkResult(
+                            true,
+                            null,
+                            canonicalProfile.Id,
+                            freshProfile.Id,
+                            CloneIdentity(identity),
+                            promotedPrimary is null ? null : CloneIdentity(promotedPrimary));
+                    }
+                }
+            }
+            finally
+            {
+                _ = profileGate.Release();
+            }
+        }
+        finally
+        {
+            _ = viewerGate.Release();
         }
     }
 
@@ -1004,8 +1713,10 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                     IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                     await using (transaction.ConfigureAwait(false))
                     {
-                        WorkspaceViewerProfile? source = await db.WorkspaceViewerProfiles
+                        WorkspaceViewerIdentity? sourceIdentity = await db.WorkspaceViewerIdentities
                             .AsTracking()
+                            .Include(static x => x.ViewerProfile)
+                            .ThenInclude(static p => p!.Identities)
                             .FirstOrDefaultAsync(
                                 x => (x.WorkspaceId == workspaceId)
                                     && (x.PlatformId == normSourcePlatformId)
@@ -1013,14 +1724,25 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                                 cancellationToken)
                             .ConfigureAwait(false);
 
-                        WorkspaceViewerProfile? target = await db.WorkspaceViewerProfiles
+                        WorkspaceViewerIdentity? targetIdentity = await db.WorkspaceViewerIdentities
                             .AsTracking()
+                            .Include(static x => x.ViewerProfile)
+                            .ThenInclude(static p => p!.Identities)
                             .FirstOrDefaultAsync(
                                 x => (x.WorkspaceId == workspaceId)
                                     && (x.PlatformId == normTargetPlatformId)
                                     && (x.PlatformUserId == normTargetUserId),
                                 cancellationToken)
                             .ConfigureAwait(false);
+
+                        WorkspaceViewerProfile? source = sourceIdentity?.ViewerProfile;
+                        WorkspaceViewerProfile? target = targetIdentity?.ViewerProfile;
+
+                        if (source is not null && target is not null && source.Id == target.Id)
+                        {
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                            throw new InvalidOperationException("Source and target viewer identities already belong to the same canonical profile.");
+                        }
 
                         List<Guid> customGroupIds = await db.PermissionGroups
                             .Where(g => (g.WorkspaceId == workspaceId) && (g.MappedPlatformDesignation == null))
@@ -1031,13 +1753,9 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                         int transferredGroupCount = 0;
                         if (customGroupIds.Count > 0)
                         {
-                            List<PermissionGroupMember> sourceMemberships = await db.PermissionGroupMembers
-                                .AsTracking()
-                                .Where(m => customGroupIds.Contains(m.GroupId)
-                                    && (m.PlatformId == normSourcePlatformId)
-                                    && (m.PlatformUserId == normSourceUserId))
-                                .ToListAsync(cancellationToken)
-                                .ConfigureAwait(false);
+                            List<(string PlatformId, string PlatformUserId)> sourceIdentityKeys = source is null
+                                ? [(normSourcePlatformId, normSourceUserId)]
+                                : [.. source.Identities.Select(static i => (i.PlatformId, i.PlatformUserId))];
 
                             HashSet<Guid> targetGroupIds =
                             [
@@ -1050,23 +1768,34 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                                     .ConfigureAwait(false),
                             ];
 
-                            foreach (PermissionGroupMember member in sourceMemberships)
+                            foreach ((string srcPlat, string srcUid) in sourceIdentityKeys)
                             {
-                                if (targetGroupIds.Contains(member.GroupId))
-                                {
-                                    _ = db.PermissionGroupMembers.Remove(member);
-                                    continue;
-                                }
+                                List<PermissionGroupMember> sourceMemberships = await db.PermissionGroupMembers
+                                    .AsTracking()
+                                    .Where(m => customGroupIds.Contains(m.GroupId)
+                                        && (m.PlatformId == srcPlat)
+                                        && (m.PlatformUserId == srcUid))
+                                    .ToListAsync(cancellationToken)
+                                    .ConfigureAwait(false);
 
-                                member.PlatformId = normTargetPlatformId;
-                                member.PlatformUserId = normTargetUserId;
-                                if (target is not null && !string.IsNullOrWhiteSpace(target.LastKnownLogin))
+                                foreach (PermissionGroupMember member in sourceMemberships)
                                 {
-                                    member.LastKnownUsername = target.LastKnownLogin;
-                                }
+                                    if (targetGroupIds.Contains(member.GroupId))
+                                    {
+                                        _ = db.PermissionGroupMembers.Remove(member);
+                                        continue;
+                                    }
 
-                                _ = targetGroupIds.Add(member.GroupId);
-                                transferredGroupCount++;
+                                    member.PlatformId = normTargetPlatformId;
+                                    member.PlatformUserId = normTargetUserId;
+                                    if (target is not null && !string.IsNullOrWhiteSpace(target.LastKnownLogin))
+                                    {
+                                        member.LastKnownUsername = target.LastKnownLogin;
+                                    }
+
+                                    _ = targetGroupIds.Add(member.GroupId);
+                                    transferredGroupCount++;
+                                }
                             }
                         }
 
@@ -1076,7 +1805,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                             return new ViewerProfileMergeResult(
                                 false,
-                                target is null ? null : ToProfile(target),
+                                target is null || targetIdentity is null ? null : ToProfile(target, targetIdentity),
                                 transferredGroupCount);
                         }
 
@@ -1086,8 +1815,6 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                             {
                                 Id = Guid.CreateVersion7(),
                                 WorkspaceId = workspaceId,
-                                PlatformId = normTargetPlatformId,
-                                PlatformUserId = normTargetUserId,
                                 LastKnownLogin = source.LastKnownLogin,
                                 LastKnownDisplayName = source.LastKnownDisplayName,
                                 Points = source.Points,
@@ -1099,7 +1826,22 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                                 UpdatedAtUtc = now,
                             };
 
+                            targetIdentity = new WorkspaceViewerIdentity
+                            {
+                                Id = Guid.CreateVersion7(),
+                                WorkspaceId = workspaceId,
+                                ViewerProfileId = target.Id,
+                                PlatformId = normTargetPlatformId,
+                                PlatformUserId = normTargetUserId,
+                                NormalizedLogin = source.LastKnownLogin,
+                                DisplayName = source.LastKnownDisplayName,
+                                IsPrimary = true,
+                                LinkedAtUtc = now,
+                                ViewerProfile = target,
+                            };
+
                             _ = db.WorkspaceViewerProfiles.Add(target);
+                            _ = db.WorkspaceViewerIdentities.Add(targetIdentity);
                         }
                         else
                         {
@@ -1123,11 +1865,23 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                             target.UpdatedAtUtc = now;
                         }
 
+                        List<WorkspaceViewerIdentity> sourceIdentitiesToReparent = [.. source.Identities];
+                        foreach (WorkspaceViewerIdentity identity in sourceIdentitiesToReparent)
+                        {
+                            _ = source.Identities.Remove(identity);
+                            identity.ViewerProfileId = target.Id;
+                            identity.ViewerProfile = target;
+                            identity.IsPrimary = false;
+                        }
+
                         _ = db.WorkspaceViewerProfiles.Remove(source);
                         _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-                        return new ViewerProfileMergeResult(true, ToProfile(target), transferredGroupCount);
+                        return new ViewerProfileMergeResult(
+                            true,
+                            ToProfile(target, targetIdentity),
+                            transferredGroupCount);
                     }
                 }
             }
@@ -1164,12 +1918,53 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
                 IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 await using (transaction.ConfigureAwait(false))
                 {
-                    int profilesDeleted = await db.WorkspaceViewerProfiles
-                        .Where(x => (x.WorkspaceId == workspaceId)
-                            && (x.PlatformId == normalizedPlatformId)
-                            && (x.PlatformUserId == normalizedUserId))
-                        .ExecuteDeleteAsync(cancellationToken)
+                    int profilesDeleted = 0;
+                    WorkspaceViewerIdentity? identity = await db.WorkspaceViewerIdentities
+                        .AsTracking()
+                        .Include(static x => x.ViewerProfile)
+                        .ThenInclude(static p => p!.Identities)
+                        .FirstOrDefaultAsync(
+                            x => (x.WorkspaceId == workspaceId)
+                                && (x.PlatformId == normalizedPlatformId)
+                                && (x.PlatformUserId == normalizedUserId),
+                            cancellationToken)
                         .ConfigureAwait(false);
+
+                    if (identity is not null)
+                    {
+                        WorkspaceViewerProfile? parentProfile = identity.ViewerProfile;
+                        if (parentProfile is null || parentProfile.Identities.Count <= 1)
+                        {
+                            if (parentProfile is not null)
+                            {
+                                _ = db.WorkspaceViewerProfiles.Remove(parentProfile);
+                            }
+                            else
+                            {
+                                _ = db.WorkspaceViewerIdentities.Remove(identity);
+                            }
+
+                            profilesDeleted = 1;
+                        }
+                        else
+                        {
+                            if (identity.IsPrimary)
+                            {
+                                WorkspaceViewerIdentity replacement = parentProfile.Identities
+                                    .Where(i => i.Id != identity.Id)
+                                    .OrderBy(static i => i.LinkedAtUtc)
+                                    .ThenBy(static i => i.PlatformId, StringComparer.Ordinal)
+                                    .ThenBy(static i => i.PlatformUserId, StringComparer.Ordinal)
+                                    .First();
+                                replacement.IsPrimary = true;
+                            }
+
+                            _ = parentProfile.Identities.Remove(identity);
+                            _ = db.WorkspaceViewerIdentities.Remove(identity);
+                        }
+
+                        _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    }
 
                     int moderationRecordsDeleted = await db.UserModerationRecords
                         .Where(x => (x.WorkspaceId == workspaceId)
@@ -1268,6 +2063,7 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
     /// <param name="platformId">The raw platform identifier.</param>
     /// <param name="platformUserId">The raw platform user identifier.</param>
     /// <returns>A tuple containing the normalized platform identifier and user identifier.</returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes platform and user identifiers to lowercase invariant.")]
     private static (string PlatformId, string PlatformUserId) NormalizeIdentity(string platformId, string platformUserId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
@@ -1277,24 +2073,92 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
     }
 
     /// <summary>
-    /// Maps a persisted <see cref="WorkspaceViewerProfile"/> entity to an immutable <see cref="ViewerLoyaltyProfile"/> snapshot.
+    /// Maps a persisted canonical <see cref="WorkspaceViewerProfile"/> and representative <see cref="WorkspaceViewerIdentity"/>
+    /// to an immutable <see cref="ViewerLoyaltyProfile"/> snapshot.
     /// </summary>
-    /// <param name="entity">The persisted entity.</param>
-    /// <returns>The immutable <see cref="ViewerLoyaltyProfile"/> snapshot.</returns>
-    private static ViewerLoyaltyProfile ToProfile(WorkspaceViewerProfile entity) => new(
-        entity.Id,
-        entity.WorkspaceId,
-        entity.PlatformId,
-        entity.PlatformUserId,
-        entity.LastKnownLogin,
-        entity.LastKnownDisplayName,
-        entity.Points,
-        entity.WatchTimeSeconds,
-        entity.ChatXp,
-        entity.UpdatedAtUtc,
-        entity.HasEverFollowed,
-        entity.FirstFollowedAtUtc,
-        entity.LastActivityAtUtc);
+    private static ViewerLoyaltyProfile ToProfile(WorkspaceViewerProfile profile, WorkspaceViewerIdentity? identity)
+    {
+        string platformId = identity?.PlatformId ?? string.Empty;
+        string platformUserId = identity?.PlatformUserId ?? string.Empty;
+        string login = identity is not null && !string.IsNullOrWhiteSpace(identity.NormalizedLogin)
+            ? identity.NormalizedLogin
+            : profile.LastKnownLogin;
+        string displayName = identity is not null && !string.IsNullOrWhiteSpace(identity.DisplayName)
+            ? identity.DisplayName
+            : profile.LastKnownDisplayName;
+
+        return new ViewerLoyaltyProfile(
+            profile.Id,
+            profile.WorkspaceId,
+            platformId,
+            platformUserId,
+            login,
+            displayName,
+            profile.Points,
+            profile.WatchTimeSeconds,
+            profile.ChatXp,
+            profile.UpdatedAtUtc,
+            profile.HasEverFollowed,
+            profile.FirstFollowedAtUtc,
+            profile.LastActivityAtUtc);
+    }
+
+    /// <summary>
+    /// Selects the deterministic primary identity from a canonical profile's linked identities.
+    /// </summary>
+    private static WorkspaceViewerIdentity? SelectPrimaryIdentity(ICollection<WorkspaceViewerIdentity> identities) =>
+        identities.FirstOrDefault(static i => i.IsPrimary)
+        ?? identities
+            .OrderBy(static i => i.LinkedAtUtc)
+            .ThenBy(static i => i.PlatformId, StringComparer.Ordinal)
+            .ThenBy(static i => i.PlatformUserId, StringComparer.Ordinal)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// Creates a detached copy of a <see cref="WorkspaceViewerIdentity"/> without circular navigation references.
+    /// </summary>
+    private static WorkspaceViewerIdentity CloneIdentity(WorkspaceViewerIdentity source) => new()
+    {
+        Id = source.Id,
+        WorkspaceId = source.WorkspaceId,
+        ViewerProfileId = source.ViewerProfileId,
+        PlatformId = source.PlatformId,
+        PlatformUserId = source.PlatformUserId,
+        NormalizedLogin = source.NormalizedLogin,
+        DisplayName = source.DisplayName,
+        IsPrimary = source.IsPrimary,
+        LinkedAtUtc = source.LinkedAtUtc,
+        LastUnlinkedAtUtc = source.LastUnlinkedAtUtc,
+    };
+
+    /// <summary>
+    /// Creates a detached copy of a canonical <see cref="WorkspaceViewerProfile"/> including cloned <see cref="WorkspaceViewerIdentity"/> rows.
+    /// </summary>
+    private static WorkspaceViewerProfile CloneCanonicalProfile(WorkspaceViewerProfile source)
+    {
+        WorkspaceViewerProfile copy = new()
+        {
+            Id = source.Id,
+            WorkspaceId = source.WorkspaceId,
+            LastKnownLogin = source.LastKnownLogin,
+            LastKnownDisplayName = source.LastKnownDisplayName,
+            Points = source.Points,
+            WatchTimeSeconds = source.WatchTimeSeconds,
+            ChatXp = source.ChatXp,
+            HasEverFollowed = source.HasEverFollowed,
+            FirstFollowedAtUtc = source.FirstFollowedAtUtc,
+            LastActivityAtUtc = source.LastActivityAtUtc,
+            LastIdentityUnlinkedAtUtc = source.LastIdentityUnlinkedAtUtc,
+            UpdatedAtUtc = source.UpdatedAtUtc,
+        };
+
+        foreach (WorkspaceViewerIdentity identity in source.Identities)
+        {
+            copy.Identities.Add(CloneIdentity(identity));
+        }
+
+        return copy;
+    }
 
     /// <summary>
     /// Returns the earlier of two optional UTC timestamps.
@@ -1346,15 +2210,29 @@ public sealed class ViewerLoyaltyStore : IViewerLoyaltyStore, IViewerProfileStor
     }
 
     /// <summary>
-    /// Gets or creates the per-viewer semaphore serializing concurrent mutations for a specific viewer key.
+    /// Acquires one or two canonical profile locks in deterministic <see cref="Guid"/> order to prevent deadlocks.
     /// </summary>
-    /// <param name="workspaceId">The workspace identifier.</param>
-    /// <param name="normalizedPlatformId">The normalized platform identifier.</param>
-    /// <param name="normalizedUserId">The normalized platform user identifier.</param>
-    /// <returns>The <see cref="SemaphoreSlim"/> protecting the viewer key.</returns>
-    private SemaphoreSlim GetViewerLock(Guid workspaceId, string normalizedPlatformId, string normalizedUserId)
+    private (SemaphoreSlim First, SemaphoreSlim? Second) GetOrderedProfileLocks(Guid firstProfileId, Guid? secondProfileId)
     {
-        string lockKey = $"{workspaceId:N}:{normalizedPlatformId}:{normalizedUserId}";
-        return this._viewerLocks.GetOrAdd(lockKey, static _ => new SemaphoreSlim(1, 1));
+        if (!secondProfileId.HasValue || secondProfileId.Value == firstProfileId)
+        {
+            return (this.GetProfileLock(firstProfileId), null);
+        }
+
+        return firstProfileId.CompareTo(secondProfileId.Value) <= 0
+            ? (this.GetProfileLock(firstProfileId), this.GetProfileLock(secondProfileId.Value))
+            : (this.GetProfileLock(secondProfileId.Value), this.GetProfileLock(firstProfileId));
     }
+
+    /// <summary>
+    /// Gets or creates the per-viewer semaphore serializing concurrent mutations for a specific viewer identity key.
+    /// </summary>
+    private SemaphoreSlim GetViewerLock(Guid workspaceId, string platformId, string platformUserId) =>
+        this._viewerLocks.GetOrAdd($"{workspaceId:N}:{platformId}:{platformUserId}", static _ => new SemaphoreSlim(1, 1));
+
+    /// <summary>
+    /// Gets or creates the per-profile semaphore serializing concurrent mutations for a canonical profile.
+    /// </summary>
+    private SemaphoreSlim GetProfileLock(Guid profileId) =>
+        this._profileLocks.GetOrAdd(profileId, static _ => new SemaphoreSlim(1, 1));
 }

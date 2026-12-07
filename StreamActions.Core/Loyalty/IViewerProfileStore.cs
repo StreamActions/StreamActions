@@ -16,10 +16,12 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Core.Entities.Features;
+
 namespace StreamActions.Core.Loyalty;
 
 /// <summary>
-/// Extended persistence contract for viewer profile write-behind flushes, follow tracking, transfers, decay, merges, and GDPR erasure.
+/// Extended persistence contract for viewer profile write-behind flushes, identity linking, follow tracking, transfers, decay, merges, and GDPR erasure.
 /// </summary>
 public interface IViewerProfileStore : IViewerLoyaltyStore
 {
@@ -109,6 +111,106 @@ public interface IViewerProfileStore : IViewerLoyaltyStore
         string fromPlatformUserId,
         string toPlatformUserId,
         long amount,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically transfers loyalty points between two canonical viewer profiles across platforms within a workspace inside a single transaction.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="fromPlatformId">The sender's platform identifier.</param>
+    /// <param name="fromPlatformUserId">The sender's platform-specific user identifier.</param>
+    /// <param name="toPlatformId">The recipient's platform identifier.</param>
+    /// <param name="toPlatformUserId">The recipient's platform-specific user identifier.</param>
+    /// <param name="amount">The positive number of points to transfer.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="PointTransferResult"/> describing the outcome.</returns>
+    ValueTask<PointTransferResult> TryTransferPointsAsync(
+        Guid workspaceId,
+        string fromPlatformId,
+        string fromPlatformUserId,
+        string toPlatformId,
+        string toPlatformUserId,
+        long amount,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves the canonical <see cref="WorkspaceViewerProfile"/> identifier for a platform identity, if persisted.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="platformUserId">The immutable platform-specific user identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The canonical profile identifier, or <see langword="null"/> if not found.</returns>
+    ValueTask<Guid?> ResolveProfileIdAsync(
+        Guid workspaceId,
+        string platformId,
+        string platformUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves all <see cref="WorkspaceViewerIdentity"/> records linked to the specified canonical <see cref="WorkspaceViewerProfile"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="viewerProfileId">The canonical viewer profile identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A read-only list of linked <see cref="WorkspaceViewerIdentity"/> snapshots.</returns>
+    ValueTask<IReadOnlyList<WorkspaceViewerIdentity>> GetIdentitiesAsync(
+        Guid workspaceId,
+        Guid viewerProfileId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves a canonical <see cref="WorkspaceViewerProfile"/> with its linked <see cref="WorkspaceViewerIdentity"/> collection.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="viewerProfileId">The canonical viewer profile identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The detached <see cref="WorkspaceViewerProfile"/>, or <see langword="null"/> if not found.</returns>
+    ValueTask<WorkspaceViewerProfile?> GetCanonicalProfileAsync(
+        Guid workspaceId,
+        Guid viewerProfileId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Transactionally connects a platform identity onto a canonical <see cref="WorkspaceViewerProfile"/>,
+    /// re-parenting an unlinked standalone identity and removing its orphaned standalone profile without duplicating balances.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="targetProfileId">The canonical target viewer profile identifier.</param>
+    /// <param name="platformId">The normalized platform identifier.</param>
+    /// <param name="platformUserId">The normalized platform-specific user identifier.</param>
+    /// <param name="login">Optional login handle.</param>
+    /// <param name="displayName">Optional display name.</param>
+    /// <param name="linkedAtUtc">The UTC timestamp when the link is recorded.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ViewerIdentityLinkResult"/> describing the outcome.</returns>
+    ValueTask<ViewerIdentityLinkResult> ConnectIdentityAsync(
+        Guid workspaceId,
+        Guid targetProfileId,
+        string platformId,
+        string platformUserId,
+        string? login,
+        string? displayName,
+        DateTimeOffset linkedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Transactionally disconnects a linked platform identity onto a fresh zero-balance canonical <see cref="WorkspaceViewerProfile"/>,
+    /// retaining all balances and history on the original canonical profile and promoting a replacement primary identity when needed.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="viewerProfileId">The canonical viewer profile identifier.</param>
+    /// <param name="platformId">The normalized platform identifier.</param>
+    /// <param name="platformUserId">The normalized platform-specific user identifier.</param>
+    /// <param name="unlinkedAtUtc">The UTC timestamp when the unlink is recorded.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ViewerIdentityUnlinkResult"/> describing the outcome.</returns>
+    ValueTask<ViewerIdentityUnlinkResult> DisconnectIdentityAsync(
+        Guid workspaceId,
+        Guid viewerProfileId,
+        string platformId,
+        string platformUserId,
+        DateTimeOffset unlinkedAtUtc,
         CancellationToken cancellationToken = default);
 
     /// <summary>

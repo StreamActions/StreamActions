@@ -16,6 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Core.Workspaces;
+
 namespace StreamActions.Core.Loyalty;
 
 /// <summary>
@@ -165,7 +167,7 @@ public interface IViewerProfileService
     ValueTask<ViewerProfileFlushSummary> FlushDirtyEntriesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Flushes source and target cache entries, merges profiles transactionally, evicts cached state, and publishes <see cref="PermissionsInvalidatedEvent"/>.
+    /// Flushes source and target cache entries, merges profiles transactionally, evicts cached state, records an audit log entry, and publishes <see cref="PermissionsInvalidatedEvent"/>.
     /// </summary>
     /// <param name="workspaceId">The workspace identifier.</param>
     /// <param name="sourcePlatformId">The source platform identifier.</param>
@@ -181,6 +183,59 @@ public interface IViewerProfileService
         string targetPlatformId,
         string targetPlatformUserId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Flushes source and target cache entries, merges profiles transactionally, evicts cached state, records an audit log entry with explicit actor metadata, and publishes <see cref="PermissionsInvalidatedEvent"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="sourcePlatformId">The source platform identifier.</param>
+    /// <param name="sourcePlatformUserId">The source platform user identifier.</param>
+    /// <param name="targetPlatformId">The target platform identifier.</param>
+    /// <param name="targetPlatformUserId">The target platform user identifier.</param>
+    /// <param name="auditSource">The origin source of the merge action.</param>
+    /// <param name="actorUserId">Optional panel user identifier of the actor.</param>
+    /// <param name="actorDisplayName">Optional display name of the actor.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ViewerProfileMergeResult"/> summarizing the merge.</returns>
+    ValueTask<ViewerProfileMergeResult> MergeViewerProfilesAsync(
+        Guid workspaceId,
+        string sourcePlatformId,
+        string sourcePlatformUserId,
+        string targetPlatformId,
+        string targetPlatformUserId,
+        AuditSource auditSource,
+        Guid? actorUserId = null,
+        string? actorDisplayName = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Flushes dirty write-behind cache entries matching the specified canonical profile or platform identity.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="profileId">Optional canonical viewer profile identifier to flush.</param>
+    /// <param name="platformId">Optional platform identifier to flush.</param>
+    /// <param name="platformUserId">Optional platform-specific user identifier to flush.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous flush operation.</returns>
+    ValueTask FlushViewerCacheAsync(
+        Guid workspaceId,
+        Guid? profileId = null,
+        string? platformId = null,
+        string? platformUserId = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Evicts write-behind cache entries matching the specified canonical profile or platform identity.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="profileId">Optional canonical viewer profile identifier to evict.</param>
+    /// <param name="platformId">Optional platform identifier to evict.</param>
+    /// <param name="platformUserId">Optional platform-specific user identifier to evict.</param>
+    void EvictViewerCache(
+        Guid workspaceId,
+        Guid? profileId = null,
+        string? platformId = null,
+        string? platformUserId = null);
 
     /// <summary>
     /// Evicts cached viewer state, permanently erases all workspace-scoped viewer records transactionally, and publishes <see cref="PermissionsInvalidatedEvent"/>.

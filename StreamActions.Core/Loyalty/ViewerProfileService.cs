@@ -21,7 +21,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Permissions;
+using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
@@ -38,6 +40,7 @@ namespace StreamActions.Core.Loyalty;
 /// <param name="eventBus">Optional event bus.</param>
 /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
 /// <param name="logger">Optional logger.</param>
+/// <param name="auditLogService">Optional audit log service for recording profile merge operations.</param>
 [method: ActivatorUtilitiesConstructor]
 public sealed partial class ViewerProfileService(
     IViewerProfileStore? profileStore = null,
@@ -45,7 +48,8 @@ public sealed partial class ViewerProfileService(
     IPermissionStore? permissionStore = null,
     IEventBus? eventBus = null,
     TimeProvider? timeProvider = null,
-    ILogger<ViewerProfileService>? logger = null) : IViewerProfileService
+    ILogger<ViewerProfileService>? logger = null,
+    IAuditLogService? auditLogService = null) : IViewerProfileService
 {
     /// <summary>
     /// JSON serializer options for parsing <see cref="WorkspaceLoyaltySettings.RankTiersJson"/>.
@@ -73,6 +77,11 @@ public sealed partial class ViewerProfileService(
     private readonly IEventBus? _eventBus = eventBus;
 
     /// <summary>
+    /// Optional audit log service for recording profile merge operations.
+    /// </summary>
+    private readonly IAuditLogService? _auditLogService = auditLogService;
+
+    /// <summary>
     /// Time provider used for cooldowns, timestamps, and active viewer windows.
     /// </summary>
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -91,6 +100,16 @@ public sealed partial class ViewerProfileService(
     /// Per-key semaphores preventing concurrent initial database seeding for the same viewer.
     /// </summary>
     private readonly ConcurrentDictionary<ViewerCacheKey, SemaphoreSlim> _seedLocks = new();
+
+    /// <summary>
+    /// Per-canonical-profile locks serializing shared chat XP cooldown checks across linked identities.
+    /// </summary>
+    private readonly ConcurrentDictionary<(Guid WorkspaceId, Guid ProfileId), Lock> _xpCooldownLocks = new();
+
+    /// <summary>
+    /// Last chat XP award timestamps keyed by canonical <c>(WorkspaceId, ProfileId)</c> to share cooldowns across linked identities.
+    /// </summary>
+    private readonly ConcurrentDictionary<(Guid WorkspaceId, Guid ProfileId), DateTimeOffset> _profileLastXpAwardedAt = new();
 
     /// <inheritdoc/>
     public async ValueTask ObserveIdentityAsync(
@@ -132,7 +151,14 @@ public sealed partial class ViewerProfileService(
         }
 
         TimeSpan cooldown = TimeSpan.FromSeconds(Math.Max(0, settings.XpChatCooldownSeconds));
-        (bool awarded, long previousTotalXp, long newTotalXp) = entry.TryAwardChatXp(now, cooldown, settings.XpPerChatMessage);
+        Guid canonicalProfileId = entry.ProfileId;
+        (bool awarded, long previousTotalXp, long newTotalXp) = this.TryAwardCanonicalChatXp(
+            workspaceId,
+            canonicalProfileId,
+            entry,
+            now,
+            cooldown,
+            settings.XpPerChatMessage);
         if (!awarded)
         {
             return;
@@ -246,7 +272,18 @@ public sealed partial class ViewerProfileService(
 
         if (this._cache.TryGetValue(key, out ViewerProfileCacheEntry? cached))
         {
+            cached.UpdateProfileId(result.Profile.Id);
             cached.ApplyFollowState(result.FirstFollowedAtUtc, login, displayName);
+        }
+
+        foreach (ViewerProfileCacheEntry sibling in this._cache.Values)
+        {
+            if (sibling.WorkspaceId == workspaceId
+                && sibling.ProfileId == result.Profile.Id
+                && !ReferenceEquals(sibling, cached))
+            {
+                sibling.ApplyFollowState(result.FirstFollowedAtUtc, login: null, displayName: null);
+            }
         }
 
         return result;
@@ -261,12 +298,28 @@ public sealed partial class ViewerProfileService(
     {
         ViewerCacheKey key = NormalizeKey(workspaceId, platformId, platformUserId);
 
-        return (this._cache.TryGetValue(key, out ViewerProfileCacheEntry? cached) && cached.HasEverFollowed) || (this._profileStore is not null
+        if (this._cache.TryGetValue(key, out ViewerProfileCacheEntry? cached))
+        {
+            if (cached.HasEverFollowed)
+            {
+                return true;
+            }
+
+            foreach (ViewerProfileCacheEntry sibling in this._cache.Values)
+            {
+                if (sibling.WorkspaceId == workspaceId && sibling.ProfileId == cached.ProfileId && sibling.HasEverFollowed)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return this._profileStore is not null
             && await this._profileStore.HasEverFollowedAsync(
                 workspaceId,
                 key.PlatformId,
                 key.PlatformUserId,
-                cancellationToken).ConfigureAwait(false));
+                cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -287,11 +340,47 @@ public sealed partial class ViewerProfileService(
                 cancellationToken).ConfigureAwait(false);
 
         DateTimeOffset now = this._timeProvider.GetUtcNow();
-        return this._cache.TryGetValue(key, out ViewerProfileCacheEntry? cached)
-            ? persisted is null && !cached.IsIdentityDirty && !cached.IsTelemetryDirty
+        _ = this._cache.TryGetValue(key, out ViewerProfileCacheEntry? cached);
+        if (cached is not null && persisted is not null)
+        {
+            cached.UpdateProfileId(persisted.Id);
+        }
+
+        Guid? canonicalProfileId = persisted?.Id ?? cached?.ProfileId;
+        (long siblingWatch, long siblingXp, DateTimeOffset? siblingActivity, bool siblingFollow, DateTimeOffset? siblingFirstFollow) =
+            canonicalProfileId.HasValue
+                ? this.AggregateSiblingPendingTelemetry(workspaceId, canonicalProfileId.Value, cached)
+                : (0L, 0L, null, false, null);
+
+        return cached is not null
+            ? persisted is null
+                && !cached.IsIdentityDirty
+                && !cached.IsTelemetryDirty
+                && siblingWatch == 0L
+                && siblingXp == 0L
+                && !siblingActivity.HasValue
+                && !siblingFollow
                 ? null
-                : cached.ToEffectiveProfile(persisted, now)
-            : persisted;
+                : cached.ToEffectiveProfile(
+                persisted,
+                now,
+                siblingWatch,
+                siblingXp,
+                siblingActivity,
+                siblingFollow,
+                siblingFirstFollow)
+            : persisted is null
+            ? null
+            : siblingWatch == 0L && siblingXp == 0L && !siblingActivity.HasValue && !siblingFollow
+            ? persisted
+            : persisted with
+            {
+                WatchTimeSeconds = persisted.WatchTimeSeconds + siblingWatch,
+                ChatXp = persisted.ChatXp + siblingXp,
+                HasEverFollowed = persisted.HasEverFollowed || siblingFollow,
+                FirstFollowedAtUtc = EarliestTimestamp(persisted.FirstFollowedAtUtc, siblingFirstFollow),
+                LastActivityAtUtc = LatestTimestamp(persisted.LastActivityAtUtc, siblingActivity),
+            };
     }
 
     /// <inheritdoc/>
@@ -404,6 +493,7 @@ public sealed partial class ViewerProfileService(
                 foreach ((ViewerProfileCacheEntry entry, ViewerTelemetryFlushItem item) in telemetryBatch)
                 {
                     entry.AcknowledgeTelemetryFlushed(item);
+                    this.PropagateSiblingFlushedTelemetry(entry, item);
                 }
 
                 telemetryCount = items.Count;
@@ -423,6 +513,7 @@ public sealed partial class ViewerProfileService(
             foreach ((ViewerProfileCacheEntry entry, ViewerTelemetryFlushItem item) in telemetryBatch)
             {
                 entry.AcknowledgeTelemetryFlushed(item);
+                this.PropagateSiblingFlushedTelemetry(entry, item);
             }
 
             telemetryCount = telemetryBatch.Count;
@@ -432,12 +523,34 @@ public sealed partial class ViewerProfileService(
     }
 
     /// <inheritdoc/>
+    public ValueTask<ViewerProfileMergeResult> MergeViewerProfilesAsync(
+        Guid workspaceId,
+        string sourcePlatformId,
+        string sourcePlatformUserId,
+        string targetPlatformId,
+        string targetPlatformUserId,
+        CancellationToken cancellationToken = default) =>
+        this.MergeViewerProfilesAsync(
+            workspaceId,
+            sourcePlatformId,
+            sourcePlatformUserId,
+            targetPlatformId,
+            targetPlatformUserId,
+            AuditSource.System,
+            actorUserId: null,
+            actorDisplayName: null,
+            cancellationToken);
+
+    /// <inheritdoc/>
     public async ValueTask<ViewerProfileMergeResult> MergeViewerProfilesAsync(
         Guid workspaceId,
         string sourcePlatformId,
         string sourcePlatformUserId,
         string targetPlatformId,
         string targetPlatformUserId,
+        AuditSource auditSource,
+        Guid? actorUserId = null,
+        string? actorDisplayName = null,
         CancellationToken cancellationToken = default)
     {
         ViewerCacheKey sourceKey = NormalizeKey(workspaceId, sourcePlatformId, sourcePlatformUserId);
@@ -448,16 +561,34 @@ public sealed partial class ViewerProfileService(
             throw new ArgumentException("Source and target viewer identities must differ.", nameof(targetPlatformUserId));
         }
 
-        await this.FlushSpecificEntriesAsync([sourceKey, targetKey], cancellationToken).ConfigureAwait(false);
+        Guid? sourceCachedProfileId = this._cache.TryGetValue(sourceKey, out ViewerProfileCacheEntry? sourceEntry) ? sourceEntry.ProfileId : null;
+        Guid? targetCachedProfileId = this._cache.TryGetValue(targetKey, out ViewerProfileCacheEntry? targetEntry) ? targetEntry.ProfileId : null;
+
+        Guid? sourcePersistedProfileId = this._profileStore is null
+            ? null
+            : await this._profileStore.ResolveProfileIdAsync(workspaceId, sourceKey.PlatformId, sourceKey.PlatformUserId, cancellationToken).ConfigureAwait(false);
+        Guid? targetPersistedProfileId = this._profileStore is null
+            ? null
+            : await this._profileStore.ResolveProfileIdAsync(workspaceId, targetKey.PlatformId, targetKey.PlatformUserId, cancellationToken).ConfigureAwait(false);
+
+        if (sourcePersistedProfileId.HasValue
+            && targetPersistedProfileId.HasValue
+            && sourcePersistedProfileId.Value == targetPersistedProfileId.Value)
+        {
+            throw new InvalidOperationException("Source and target viewer identities already belong to the same canonical profile.");
+        }
+
+        HashSet<ViewerCacheKey> keysToFlush = [sourceKey, targetKey];
+        this.CollectKeysForProfileId(workspaceId, sourcePersistedProfileId ?? sourceCachedProfileId, keysToFlush);
+        this.CollectKeysForProfileId(workspaceId, targetPersistedProfileId ?? targetCachedProfileId, keysToFlush);
+        await this.FlushSpecificEntriesAsync([.. keysToFlush], cancellationToken).ConfigureAwait(false);
 
         ViewerProfileMergeResult result;
         if (this._profileStore is null)
         {
-            _ = this._cache.TryRemove(sourceKey, out ViewerProfileCacheEntry? evictedSource);
-            evictedSource?.ClearOnEviction();
-            _ = this._cache.TryRemove(targetKey, out ViewerProfileCacheEntry? evictedTarget);
-            evictedTarget?.ClearOnEviction();
-            result = new ViewerProfileMergeResult(evictedSource is not null, null, 0);
+            bool sourceExisted = this._cache.TryGetValue(sourceKey, out _);
+            this.EvictKeysAndProfiles(workspaceId, keysToFlush, [sourceCachedProfileId, targetCachedProfileId]);
+            result = new ViewerProfileMergeResult(sourceExisted, null, 0);
         }
         else
         {
@@ -469,15 +600,50 @@ public sealed partial class ViewerProfileService(
                 targetKey.PlatformUserId,
                 cancellationToken).ConfigureAwait(false);
 
-            if (this._cache.TryRemove(sourceKey, out ViewerProfileCacheEntry? evictedSource))
-            {
-                evictedSource.ClearOnEviction();
-            }
+            this.EvictKeysAndProfiles(
+                workspaceId,
+                keysToFlush,
+                [sourceCachedProfileId, targetCachedProfileId, sourcePersistedProfileId, targetPersistedProfileId, result.MergedProfile?.Id]);
+        }
 
-            if (this._cache.TryRemove(targetKey, out ViewerProfileCacheEntry? evictedTarget))
+        if (this._auditLogService is not null)
+        {
+            DateTimeOffset now = this._timeProvider.GetUtcNow();
+            string normalizedActor = string.IsNullOrWhiteSpace(actorDisplayName) ? "System" : actorDisplayName.Trim();
+            string beforeJson = JsonSerializer.Serialize(new
             {
-                evictedTarget.ClearOnEviction();
-            }
+                SourcePlatformId = sourceKey.PlatformId,
+                SourcePlatformUserId = sourceKey.PlatformUserId,
+                SourceProfileId = sourcePersistedProfileId,
+                TargetPlatformId = targetKey.PlatformId,
+                TargetPlatformUserId = targetKey.PlatformUserId,
+                TargetProfileId = targetPersistedProfileId,
+            });
+            string afterJson = JsonSerializer.Serialize(new
+            {
+                result.SourceExisted,
+                MergedProfileId = result.MergedProfile?.Id,
+                result.MergedProfile?.Points,
+                result.MergedProfile?.WatchTimeSeconds,
+                result.MergedProfile?.ChatXp,
+                result.TransferredGroupCount,
+            });
+
+            await this._auditLogService.RecordAsync(
+                new WorkspaceAuditLog
+                {
+                    Id = Guid.CreateVersion7(),
+                    WorkspaceId = workspaceId,
+                    ActorUserId = actorUserId,
+                    ActorDisplayName = normalizedActor,
+                    Source = auditSource,
+                    ActionType = "ViewerProfileMerged",
+                    EntityId = result.MergedProfile?.Id.ToString() ?? $"{targetKey.PlatformId}:{targetKey.PlatformUserId}",
+                    BeforeJsonRedacted = beforeJson,
+                    AfterJsonRedacted = afterJson,
+                    TimestampUtc = now,
+                },
+                cancellationToken).ConfigureAwait(false);
         }
 
         if (this._eventBus is not null)
@@ -496,11 +662,12 @@ public sealed partial class ViewerProfileService(
         CancellationToken cancellationToken = default)
     {
         ViewerCacheKey key = NormalizeKey(workspaceId, platformId, platformUserId);
+        Guid? cachedProfileId = this._cache.TryGetValue(key, out ViewerProfileCacheEntry? cached) ? cached.ProfileId : null;
+        Guid? persistedProfileId = this._profileStore is null
+            ? null
+            : await this._profileStore.ResolveProfileIdAsync(workspaceId, key.PlatformId, key.PlatformUserId, cancellationToken).ConfigureAwait(false);
 
-        if (this._cache.TryRemove(key, out ViewerProfileCacheEntry? evicted))
-        {
-            evicted.ClearOnEviction();
-        }
+        this.EvictViewerCache(workspaceId, persistedProfileId ?? cachedProfileId, key.PlatformId, key.PlatformUserId);
 
         ViewerDataErasureResult result = this._profileStore is null
             ? new ViewerDataErasureResult(0, 0, 0, 0, 0, 0, 0, 0)
@@ -519,13 +686,61 @@ public sealed partial class ViewerProfileService(
     }
 
     /// <inheritdoc/>
+    public async ValueTask FlushViewerCacheAsync(
+        Guid workspaceId,
+        Guid? profileId = null,
+        string? platformId = null,
+        string? platformUserId = null,
+        CancellationToken cancellationToken = default)
+    {
+        HashSet<ViewerCacheKey> keysToFlush = [];
+        if (!string.IsNullOrWhiteSpace(platformId) && !string.IsNullOrWhiteSpace(platformUserId))
+        {
+            ViewerCacheKey normalizedKey = NormalizeKey(workspaceId, platformId, platformUserId);
+            _ = keysToFlush.Add(normalizedKey);
+            if (!profileId.HasValue && this._cache.TryGetValue(normalizedKey, out ViewerProfileCacheEntry? entry))
+            {
+                profileId = entry.ProfileId;
+            }
+        }
+
+        this.CollectKeysForProfileId(workspaceId, profileId, keysToFlush);
+        if (keysToFlush.Count > 0)
+        {
+            await this.FlushSpecificEntriesAsync([.. keysToFlush], cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
+    public void EvictViewerCache(
+        Guid workspaceId,
+        Guid? profileId = null,
+        string? platformId = null,
+        string? platformUserId = null)
+    {
+        HashSet<ViewerCacheKey> keysToEvict = [];
+        if (!string.IsNullOrWhiteSpace(platformId) && !string.IsNullOrWhiteSpace(platformUserId))
+        {
+            ViewerCacheKey normalizedKey = NormalizeKey(workspaceId, platformId, platformUserId);
+            _ = keysToEvict.Add(normalizedKey);
+            if (!profileId.HasValue && this._cache.TryGetValue(normalizedKey, out ViewerProfileCacheEntry? entry))
+            {
+                profileId = entry.ProfileId;
+            }
+        }
+
+        this.CollectKeysForProfileId(workspaceId, profileId, keysToEvict);
+        this.EvictKeysAndProfiles(workspaceId, keysToEvict, [profileId]);
+    }
+
+    /// <inheritdoc/>
     public IReadOnlyList<ViewerLoyaltyProfile> GetActiveViewers(Guid workspaceId, TimeSpan activeWindow)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(activeWindow, TimeSpan.Zero);
 
         DateTimeOffset now = this._timeProvider.GetUtcNow();
         DateTimeOffset cutoff = now - activeWindow;
-        List<ViewerLoyaltyProfile> active = [];
+        Dictionary<Guid, List<ViewerProfileCacheEntry>> byProfile = [];
 
         foreach (ViewerProfileCacheEntry entry in this._cache.Values)
         {
@@ -534,11 +749,47 @@ public sealed partial class ViewerProfileService(
                 continue;
             }
 
-            DateTimeOffset? lastActivity = entry.LastActivityAtUtc;
-            if (lastActivity.HasValue && lastActivity.Value >= cutoff)
+            if (!byProfile.TryGetValue(entry.ProfileId, out List<ViewerProfileCacheEntry>? group))
             {
-                active.Add(entry.ToEffectiveProfile(persisted: null, now));
+                group = [];
+                byProfile[entry.ProfileId] = group;
             }
+
+            group.Add(entry);
+        }
+
+        List<ViewerLoyaltyProfile> active = [];
+        foreach ((Guid profileId, List<ViewerProfileCacheEntry> group) in byProfile)
+        {
+            ViewerProfileCacheEntry? representative = null;
+            DateTimeOffset? latestActivity = null;
+
+            foreach (ViewerProfileCacheEntry candidate in group)
+            {
+                DateTimeOffset? candidateActivity = candidate.LastActivityAtUtc;
+                if (candidateActivity.HasValue && (!latestActivity.HasValue || candidateActivity.Value > latestActivity.Value))
+                {
+                    latestActivity = candidateActivity;
+                    representative = candidate;
+                }
+            }
+
+            if (representative is null || !latestActivity.HasValue || latestActivity.Value < cutoff)
+            {
+                continue;
+            }
+
+            (long siblingWatch, long siblingXp, DateTimeOffset? siblingActivity, bool siblingFollow, DateTimeOffset? siblingFirstFollow) =
+                this.AggregateSiblingPendingTelemetry(workspaceId, profileId, representative);
+
+            active.Add(representative.ToEffectiveProfile(
+                persisted: null,
+                now,
+                siblingWatch,
+                siblingXp,
+                siblingActivity,
+                siblingFollow,
+                siblingFirstFollow));
         }
 
         return active;
@@ -692,9 +943,206 @@ public sealed partial class ViewerProfileService(
             foreach ((ViewerProfileCacheEntry entry, ViewerTelemetryFlushItem item) in telemetryBatch)
             {
                 entry.AcknowledgeTelemetryFlushed(item);
+                this.PropagateSiblingFlushedTelemetry(entry, item);
             }
         }
     }
+
+    /// <summary>
+    /// Checks and consumes the canonical per-viewer chat XP cooldown across linked identities sharing <paramref name="canonicalProfileId"/>.
+    /// </summary>
+    private (bool Awarded, long PreviousTotalXp, long NewTotalXp) TryAwardCanonicalChatXp(
+        Guid workspaceId,
+        Guid canonicalProfileId,
+        ViewerProfileCacheEntry entry,
+        DateTimeOffset now,
+        TimeSpan cooldown,
+        long xpAmount)
+    {
+        Lock gate = this._xpCooldownLocks.GetOrAdd((workspaceId, canonicalProfileId), static _ => new Lock());
+        lock (gate)
+        {
+            if (this._profileLastXpAwardedAt.TryGetValue((workspaceId, canonicalProfileId), out DateTimeOffset lastAwarded)
+                && (now - lastAwarded) < cooldown)
+            {
+                (_, long pendingSiblingXp, long entryTotalXp, _, _, _) =
+                    this.AggregateAndReadEntrySnapshot(workspaceId, canonicalProfileId, entry);
+                long currentTotal = entryTotalXp + pendingSiblingXp;
+                return (false, currentTotal, currentTotal);
+            }
+
+            (bool awarded, long entryPreviousXp, long entryNewXp) = entry.TryAwardChatXp(now, cooldown, xpAmount);
+            if (!awarded)
+            {
+                (_, long pendingSiblingXp, _, _, _, _) =
+                    this.AggregateAndReadEntrySnapshot(workspaceId, canonicalProfileId, entry);
+                return (false, entryPreviousXp + pendingSiblingXp, entryNewXp + pendingSiblingXp);
+            }
+
+            this._profileLastXpAwardedAt[(workspaceId, canonicalProfileId)] = now;
+            long siblingXp = 0L;
+            foreach (ViewerProfileCacheEntry sibling in this._cache.Values)
+            {
+                if (sibling.WorkspaceId == workspaceId
+                    && sibling.ProfileId == canonicalProfileId
+                    && !ReferenceEquals(sibling, entry))
+                {
+                    sibling.SyncLastXpAwardedAtUtc(now);
+                    (_, long pendingChatXp, _, _, _, _) = sibling.GetPendingTelemetrySnapshot();
+                    siblingXp += pendingChatXp;
+                }
+            }
+
+            return (true, entryPreviousXp + siblingXp, entryNewXp + siblingXp);
+        }
+    }
+
+    /// <summary>
+    /// Aggregates pending telemetry from sibling entries and returns the target entry's total chat XP snapshot.
+    /// </summary>
+    private (long PendingWatch, long PendingSiblingXp, long EntryTotalXp, DateTimeOffset? Activity, bool Follow, DateTimeOffset? FirstFollow)
+        AggregateAndReadEntrySnapshot(Guid workspaceId, Guid canonicalProfileId, ViewerProfileCacheEntry entry)
+    {
+        (long watch, long xp, DateTimeOffset? activity, bool follow, DateTimeOffset? firstFollow) =
+            this.AggregateSiblingPendingTelemetry(workspaceId, canonicalProfileId, entry);
+        (_, _, long entryTotalXp, _, _, _) = entry.GetPendingTelemetrySnapshot();
+        return (watch, xp, entryTotalXp, activity, follow, firstFollow);
+    }
+
+    /// <summary>
+    /// Aggregates un-flushed telemetry deltas and follow metadata from sibling cache entries sharing <paramref name="canonicalProfileId"/>.
+    /// </summary>
+    private (long WatchTimeSeconds, long ChatXp, DateTimeOffset? LastActivityAtUtc, bool HasEverFollowed, DateTimeOffset? FirstFollowedAtUtc)
+        AggregateSiblingPendingTelemetry(
+            Guid workspaceId,
+            Guid canonicalProfileId,
+            ViewerProfileCacheEntry? excludeEntry)
+    {
+        long watch = 0L;
+        long xp = 0L;
+        DateTimeOffset? activity = null;
+        bool follow = false;
+        DateTimeOffset? firstFollow = null;
+
+        foreach (ViewerProfileCacheEntry candidate in this._cache.Values)
+        {
+            if (candidate.WorkspaceId != workspaceId
+                || candidate.ProfileId != canonicalProfileId
+                || ReferenceEquals(candidate, excludeEntry))
+            {
+                continue;
+            }
+
+            (long pendingWatch, long pendingXp, _, DateTimeOffset? candidateActivity, bool candidateFollow, DateTimeOffset? candidateFirstFollow) =
+                candidate.GetPendingTelemetrySnapshot();
+
+            watch += pendingWatch;
+            xp += pendingXp;
+            activity = LatestTimestamp(activity, candidateActivity);
+            follow = follow || candidateFollow;
+            firstFollow = EarliestTimestamp(firstFollow, candidateFirstFollow);
+        }
+
+        return (watch, xp, activity, follow, firstFollow);
+    }
+
+    /// <summary>
+    /// Propagates flushed telemetry totals to sibling cache entries sharing the same canonical <see cref="ViewerProfileCacheEntry.ProfileId"/>.
+    /// </summary>
+    private void PropagateSiblingFlushedTelemetry(ViewerProfileCacheEntry sourceEntry, ViewerTelemetryFlushItem flushedItem)
+    {
+        foreach (ViewerProfileCacheEntry sibling in this._cache.Values)
+        {
+            if (sibling.WorkspaceId == sourceEntry.WorkspaceId
+                && sibling.ProfileId == sourceEntry.ProfileId
+                && !ReferenceEquals(sibling, sourceEntry))
+            {
+                sibling.ApplySiblingFlushedTelemetry(
+                    flushedItem.WatchTimeSecondsDelta,
+                    flushedItem.ChatXpDelta,
+                    flushedItem.LastActivityAtUtc);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Collects all cache keys within <paramref name="workspaceId"/> associated with <paramref name="profileId"/>.
+    /// </summary>
+    private void CollectKeysForProfileId(Guid workspaceId, Guid? profileId, HashSet<ViewerCacheKey> targetKeys)
+    {
+        if (!profileId.HasValue || profileId.Value == Guid.Empty)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<ViewerCacheKey, ViewerProfileCacheEntry> pair in this._cache)
+        {
+            if (pair.Key.WorkspaceId == workspaceId && pair.Value.ProfileId == profileId.Value)
+            {
+                _ = targetKeys.Add(pair.Key);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Evicts cache entries by key and canonical profile identifier, clearing dirty flags and shared XP cooldown timestamps.
+    /// </summary>
+    private void EvictKeysAndProfiles(
+        Guid workspaceId,
+        HashSet<ViewerCacheKey> keys,
+        IEnumerable<Guid?> profileIds)
+    {
+        HashSet<Guid> targetProfileIds = [];
+        foreach (Guid? id in profileIds)
+        {
+            if (id.HasValue && id.Value != Guid.Empty)
+            {
+                _ = targetProfileIds.Add(id.Value);
+            }
+        }
+
+        foreach (KeyValuePair<ViewerCacheKey, ViewerProfileCacheEntry> pair in this._cache)
+        {
+            if (pair.Key.WorkspaceId == workspaceId
+                && (keys.Contains(pair.Key) || targetProfileIds.Contains(pair.Value.ProfileId)))
+            {
+                if (this._cache.TryRemove(pair.Key, out ViewerProfileCacheEntry? removed))
+                {
+                    _ = targetProfileIds.Add(removed.ProfileId);
+                    removed.ClearOnEviction();
+                }
+            }
+        }
+
+        foreach (Guid id in targetProfileIds)
+        {
+            _ = this._profileLastXpAwardedAt.TryRemove((workspaceId, id), out _);
+        }
+    }
+
+    /// <summary>
+    /// Returns the earlier of two optional UTC timestamps.
+    /// </summary>
+    private static DateTimeOffset? EarliestTimestamp(DateTimeOffset? a, DateTimeOffset? b) =>
+        (a, b) switch
+        {
+            (null, null) => null,
+            (not null, null) => a,
+            (null, not null) => b,
+            (not null, not null) => a.Value <= b.Value ? a.Value : b.Value,
+        };
+
+    /// <summary>
+    /// Returns the later of two optional UTC timestamps.
+    /// </summary>
+    private static DateTimeOffset? LatestTimestamp(DateTimeOffset? a, DateTimeOffset? b) =>
+        (a, b) switch
+        {
+            (null, null) => null,
+            (not null, null) => a,
+            (null, not null) => b,
+            (not null, not null) => a.Value >= b.Value ? a.Value : b.Value,
+        };
 
     /// <summary>
     /// Grants milestone custom workspace permission groups crossed between <paramref name="previousLevel"/> and <paramref name="newLevel"/>.

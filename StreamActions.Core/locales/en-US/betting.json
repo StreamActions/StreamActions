@@ -1,0 +1,33 @@
+{
+  "ui": {
+    "title": "Betting Pools",
+    "openPool": "Open Pool",
+    "lock": "Lock",
+    "resolveWinner": "Resolve Winner",
+    "cancelRefund": "Cancel & Auto-Refund All Bets"
+  },
+  "responses": {
+    "betUnavailable": "{sender}, betting is currently unavailable.",
+    "betNoActivePool": "{sender}, there is no active betting pool right now.",
+    "betUsage": "{sender}, usage: !bet <option> <amount|all|half|25%> or !bet <open|lock|win|cancel|status>",
+    "betStatus": "{sender}, betting '{1}' ({2}) [{3}]: {4} ({5} pts across {6} bet(s)).",
+    "betOpened": "{sender}, betting '{1}' ({2}) is now open: {3}",
+    "betLocked": "{sender}, betting '{1}' ({2}) is now locked.",
+    "betResolved": "{sender}, betting '{1}' resolved! Winner: #{2} {3}. Paid out {4} points to {5} winner(s).",
+    "betCanceled": "{sender}, betting '{1}' ({2}) was canceled and {3} points were refunded across {4} bet(s).",
+    "betPlaced": "{sender}, bet {1} points on #{2} {3} in '{4}'.",
+    "betFailed": "{sender}, could not place bet: {1}.",
+    "betActionFailed": "{sender}, {1}"
+  },
+  "commands": {
+    "bot.bet": {
+      "triggers": [
+        "bet",
+        "betting",
+        "wager"
+      ],
+      "description": "Place wagers or manage multi-option workspace betting pools."
+    }
+  }
+}
+

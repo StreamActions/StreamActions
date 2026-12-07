@@ -257,9 +257,14 @@ public sealed class ViewerProfileStoreTests
         _ = merge.MergedProfile.FirstFollowedAtUtc.Should().Be(t0);
         _ = merge.MergedProfile.LastActivityAtUtc.Should().Be(t0.AddHours(5));
 
-        _ = (await store.GetProfileAsync(workspaceId, "twitch", "src", ct)).Should().BeNull();
+        ViewerLoyaltyProfile? reparentedSource = await store.GetProfileAsync(workspaceId, "twitch", "src", ct);
+        _ = reparentedSource.Should().NotBeNull();
+        _ = reparentedSource!.Id.Should().Be(merge.MergedProfile.Id);
+        _ = reparentedSource.Points.Should().Be(400);
 
         await using StreamActionsDbContext verifyDb = factory.CreateDbContext();
+        _ = (await verifyDb.WorkspaceViewerProfiles.CountAsync(x => x.WorkspaceId == workspaceId, ct)).Should().Be(1);
+        _ = (await verifyDb.WorkspaceViewerIdentities.CountAsync(x => (x.WorkspaceId == workspaceId) && (x.ViewerProfileId == merge.MergedProfile.Id), ct)).Should().Be(2);
         List<PermissionGroupMember> dstMembers = await verifyDb.PermissionGroupMembers
             .Where(m => m.PlatformUserId == "dst")
             .ToListAsync(ct);

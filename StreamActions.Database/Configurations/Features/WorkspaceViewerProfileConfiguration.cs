@@ -34,8 +34,6 @@ internal sealed class WorkspaceViewerProfileConfiguration : IEntityTypeConfigura
         ArgumentNullException.ThrowIfNull(builder);
 
         _ = builder.HasKey(static x => x.Id);
-        _ = builder.Property(static x => x.PlatformId).HasMaxLength(64).IsRequired();
-        _ = builder.Property(static x => x.PlatformUserId).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.LastKnownLogin).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.LastKnownDisplayName).HasMaxLength(128).IsRequired();
 
@@ -44,7 +42,11 @@ internal sealed class WorkspaceViewerProfileConfiguration : IEntityTypeConfigura
             .HasForeignKey(static x => x.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        _ = builder.HasIndex(static x => new { x.WorkspaceId, x.PlatformId, x.PlatformUserId }).IsUnique();
+        _ = builder.HasMany(static x => x.Identities)
+            .WithOne(static x => x.ViewerProfile)
+            .HasForeignKey(static x => x.ViewerProfileId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         _ = builder.HasIndex(static x => new { x.WorkspaceId, x.LastActivityAtUtc });
     }
 }

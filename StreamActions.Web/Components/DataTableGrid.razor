@@ -121,6 +121,18 @@
                 </tbody>
             </table>
         </div>
+
+        @if (MobileCardTemplate is not null)
+        {
+            <div class="sa-datatable-mobile-cards" data-datatable-mobile-cards="true">
+                @foreach (TItem item in _visibleItems)
+                {
+                    <div class="sa-datatable-mobile-card" data-datatable-mobile-card="true">
+                        @MobileCardTemplate(item)
+                    </div>
+                }
+            </div>
+        }
     }
 
     <div class="sa-datatable-footer" data-datatable-footer="true">
@@ -305,6 +317,12 @@
     /// </summary>
     [Parameter]
     public RenderFragment<TItem>? RowTemplate { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional mobile card template rendered inside <c>.sa-datatable-mobile-cards</c> alongside the table.
+    /// </summary>
+    [Parameter]
+    public RenderFragment<TItem>? MobileCardTemplate { get; set; }
 
     /// <summary>
     /// Gets or sets the template rendered when zero items match the current query.

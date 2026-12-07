@@ -19,6 +19,7 @@ jobs:
   test:
     name: Run tests on ubuntu-latest
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,7 +28,14 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Test with dotnet
-        run: dotnet test --collect:"XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.UseSourceLink=true
+        run: dotnet test --collect:"XPlat Code Coverage"
+      - name: Upload Blame Sequence Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-sequence-ubuntu
+          path: "**/TestResults/**/Sequence*.xml"
+          if-no-files-found: ignore
       - name: Collect reports
         run: |
             mkdir -p ./CollectedTestResults
@@ -49,6 +57,7 @@ jobs:
   altconditiontest:
     name: Run tests with alternate conditions on ubuntu-latest
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -64,8 +73,16 @@ jobs:
         run: dotnet test
         env:
           TZ: ${{ matrix.timezone }}
+      - name: Upload Blame Sequence Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-sequence-tz-${{ strategy.job-index }}
+          path: "**/TestResults/**/Sequence*.xml"
+          if-no-files-found: ignore
   alternateostest:
     name: Run tests on alternate operating systems
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -80,3 +97,10 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Test with dotnet
         run: dotnet test
+      - name: Upload Blame Sequence Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-sequence-${{ matrix.os }}
+          path: "**/TestResults/**/Sequence*.xml"
+          if-no-files-found: ignore

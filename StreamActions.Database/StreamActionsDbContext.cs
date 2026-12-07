@@ -111,6 +111,11 @@ public class StreamActionsDbContext : DbContext
     public DbSet<WorkspaceViewerProfile> WorkspaceViewerProfiles => this.Set<WorkspaceViewerProfile>();
 
     /// <summary>
+    /// Gets the workspace viewer identities table.
+    /// </summary>
+    public DbSet<WorkspaceViewerIdentity> WorkspaceViewerIdentities => this.Set<WorkspaceViewerIdentity>();
+
+    /// <summary>
     /// Gets the workspace loyalty store items table.
     /// </summary>
     public DbSet<WorkspaceLoyaltyStoreItem> WorkspaceLoyaltyStoreItems => this.Set<WorkspaceLoyaltyStoreItem>();
@@ -124,6 +129,96 @@ public class StreamActionsDbContext : DbContext
     /// Gets the workspace loyalty store redemptions table.
     /// </summary>
     public DbSet<WorkspaceLoyaltyRedemption> WorkspaceLoyaltyRedemptions => this.Set<WorkspaceLoyaltyRedemption>();
+
+    /// <summary>
+    /// Gets the workspace engagement concurrency settings table.
+    /// </summary>
+    public DbSet<WorkspaceEngagementSettings> WorkspaceEngagementSettings => this.Set<WorkspaceEngagementSettings>();
+
+    /// <summary>
+    /// Gets the workspace quotes table.
+    /// </summary>
+    public DbSet<WorkspaceQuote> WorkspaceQuotes => this.Set<WorkspaceQuote>();
+
+    /// <summary>
+    /// Gets the workspace viewer queues table.
+    /// </summary>
+    public DbSet<WorkspaceViewerQueue> WorkspaceViewerQueues => this.Set<WorkspaceViewerQueue>();
+
+    /// <summary>
+    /// Gets the workspace viewer queue entries table.
+    /// </summary>
+    public DbSet<WorkspaceViewerQueueEntry> WorkspaceViewerQueueEntries => this.Set<WorkspaceViewerQueueEntry>();
+
+    /// <summary>
+    /// Gets the workspace polls table.
+    /// </summary>
+    public DbSet<WorkspacePoll> WorkspacePolls => this.Set<WorkspacePoll>();
+
+    /// <summary>
+    /// Gets the workspace poll options table.
+    /// </summary>
+    public DbSet<WorkspacePollOption> WorkspacePollOptions => this.Set<WorkspacePollOption>();
+
+    /// <summary>
+    /// Gets the workspace poll votes table.
+    /// </summary>
+    public DbSet<WorkspacePollVote> WorkspacePollVotes => this.Set<WorkspacePollVote>();
+
+    /// <summary>
+    /// Gets the workspace raffles table.
+    /// </summary>
+    public DbSet<WorkspaceRaffle> WorkspaceRaffles => this.Set<WorkspaceRaffle>();
+
+    /// <summary>
+    /// Gets the workspace raffle entries table.
+    /// </summary>
+    public DbSet<WorkspaceRaffleEntry> WorkspaceRaffleEntries => this.Set<WorkspaceRaffleEntry>();
+
+    /// <summary>
+    /// Gets the workspace raffle winners table.
+    /// </summary>
+    public DbSet<WorkspaceRaffleWinner> WorkspaceRaffleWinners => this.Set<WorkspaceRaffleWinner>();
+
+    /// <summary>
+    /// Gets the workspace song request settings table.
+    /// </summary>
+    public DbSet<WorkspaceSongRequestSettings> WorkspaceSongRequestSettings => this.Set<WorkspaceSongRequestSettings>();
+
+    /// <summary>
+    /// Gets the workspace song queue items table.
+    /// </summary>
+    public DbSet<WorkspaceSongQueueItem> WorkspaceSongQueueItems => this.Set<WorkspaceSongQueueItem>();
+
+    /// <summary>
+    /// Gets the workspace song backup playlist items table.
+    /// </summary>
+    public DbSet<WorkspaceSongBackupItem> WorkspaceSongBackupItems => this.Set<WorkspaceSongBackupItem>();
+
+    /// <summary>
+    /// Gets the workspace song blocklist entries table.
+    /// </summary>
+    public DbSet<WorkspaceSongBlocklistEntry> WorkspaceSongBlocklistEntries => this.Set<WorkspaceSongBlocklistEntry>();
+
+    /// <summary>
+    /// Gets the workspace betting pools table.
+    /// </summary>
+    public DbSet<WorkspaceBettingPool> WorkspaceBettingPools => this.Set<WorkspaceBettingPool>();
+
+    /// <summary>
+    /// Gets the workspace betting options table.
+    /// </summary>
+    public DbSet<WorkspaceBettingOption> WorkspaceBettingOptions => this.Set<WorkspaceBettingOption>();
+
+    /// <summary>
+    /// Gets the workspace betting wagers table.
+    /// </summary>
+    public DbSet<WorkspaceBettingWager> WorkspaceBettingWagers => this.Set<WorkspaceBettingWager>();
+
+    /// <summary>
+    /// Gets the workspace minigame settings table.
+    /// </summary>
+    public DbSet<WorkspaceMinigameSettings> WorkspaceMinigameSettings => this.Set<WorkspaceMinigameSettings>();
 
     /// <summary>
     /// Gets the workspace key-value entries table.

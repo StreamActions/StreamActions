@@ -94,6 +94,11 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
     private readonly IViewerProfileService? _viewerProfileService;
 
     /// <summary>
+    /// Ordered bare chat message interceptors evaluated after moderation.
+    /// </summary>
+    private readonly IReadOnlyList<IBareChatMessageInterceptor> _bareChatInterceptors;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ChatMessagePipeline"/> class.
     /// </summary>
     /// <param name="moderationService">The moderation service.</param>
@@ -108,6 +113,7 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
     /// <param name="tagRegistry">Optional tag registry.</param>
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="viewerProfileService">Optional viewer profile service.</param>
+    /// <param name="bareChatInterceptors">Optional bare chat message interceptors.</param>
     [ActivatorUtilitiesConstructor]
     public ChatMessagePipeline(
         IModerationService moderationService,
@@ -121,7 +127,8 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         IStreamActionsLocalizer? localizer = null,
         ITagRegistry? tagRegistry = null,
         TimeProvider? timeProvider = null,
-        IViewerProfileService? viewerProfileService = null)
+        IViewerProfileService? viewerProfileService = null,
+        IEnumerable<IBareChatMessageInterceptor>? bareChatInterceptors = null)
     {
         ArgumentNullException.ThrowIfNull(moderationService);
         this._moderationService = moderationService;
@@ -136,6 +143,9 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         this._tagRegistry = tagRegistry;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._viewerProfileService = viewerProfileService;
+        this._bareChatInterceptors = bareChatInterceptors is null
+            ? []
+            : [.. bareChatInterceptors.Where(static i => i is not null).OrderBy(static i => i.Order)];
     }
 
     /// <inheritdoc />
@@ -197,6 +207,17 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
 
         if (isCommand && command is not null)
         {
+            if (await this.TryRunBareChatInterceptorsAsync(message, isCommandMessage: true, cancellationToken).ConfigureAwait(false))
+            {
+                return new ChatMessagePipelineResult(
+                    moderation,
+                    CommandDispatch: null,
+                    KeywordEvaluation: null,
+                    TriggeredFirstChatOfStream: triggeredFirstChat,
+                    AutoEndedLurk: autoEndedLurk,
+                    ConsumedByInterceptor: true);
+            }
+
             CommandDispatchResult? dispatchResult = this._commandDispatcher is not null
                 ? await this._commandDispatcher.DispatchAsync(command, cancellationToken).ConfigureAwait(false)
                 : null;
@@ -207,6 +228,17 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
                 KeywordEvaluation: null,
                 TriggeredFirstChatOfStream: triggeredFirstChat,
                 AutoEndedLurk: autoEndedLurk);
+        }
+
+        if (await this.TryRunBareChatInterceptorsAsync(message, isCommandMessage: false, cancellationToken).ConfigureAwait(false))
+        {
+            return new ChatMessagePipelineResult(
+                moderation,
+                CommandDispatch: null,
+                KeywordEvaluation: null,
+                TriggeredFirstChatOfStream: triggeredFirstChat,
+                AutoEndedLurk: autoEndedLurk,
+                ConsumedByInterceptor: true);
         }
 
         KeywordEvaluationResult? keywordEvaluation = this._keywordListenerService is not null
@@ -221,6 +253,39 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
             KeywordEvaluation: keywordEvaluation,
             TriggeredFirstChatOfStream: triggeredFirstChat,
             AutoEndedLurk: autoEndedLurk);
+    }
+
+    /// <summary>
+    /// Executes ordered <see cref="IBareChatMessageInterceptor"/> instances applicable to <paramref name="isCommandMessage"/>.
+    /// </summary>
+    /// <param name="message">The moderated inbound chat message.</param>
+    /// <param name="isCommandMessage">Whether the message was parsed as a chat command.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if an interceptor consumed the message; otherwise, <see langword="false"/>.</returns>
+    private async ValueTask<bool> TryRunBareChatInterceptorsAsync(
+        IChatMessage message,
+        bool isCommandMessage,
+        CancellationToken cancellationToken)
+    {
+        if (this._bareChatInterceptors.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (IBareChatMessageInterceptor interceptor in this._bareChatInterceptors)
+        {
+            if (isCommandMessage && !interceptor.ReceiveCommandMessages)
+            {
+                continue;
+            }
+
+            if (await interceptor.TryInterceptAsync(message, cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

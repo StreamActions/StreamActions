@@ -18,6 +18,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Workspaces;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -188,9 +189,55 @@ public sealed class UserManagementCommandHandler(
             return;
         }
 
-        ViewerProfileMergeResult result = await profileService
-            .MergeViewerProfilesAsync(workspaceId, sourcePlatform, sourceUserId, targetPlatform, targetUserId, cancellationToken)
-            .ConfigureAwait(false);
+        if (profileStore is not null)
+        {
+            Guid? sourceProfileId = await profileStore
+                .ResolveProfileIdAsync(workspaceId, sourcePlatform, sourceUserId, cancellationToken)
+                .ConfigureAwait(false);
+            Guid? targetProfileId = await profileStore
+                .ResolveProfileIdAsync(workspaceId, targetPlatform, targetUserId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (sourceProfileId.HasValue && targetProfileId.HasValue && sourceProfileId.Value == targetProfileId.Value)
+            {
+                await SendFormattedReplyAsync(
+                    context,
+                    localizer,
+                    "userMergeSameTarget",
+                    _fallbackSameTarget,
+                    [],
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+        }
+
+        ViewerProfileMergeResult result;
+        try
+        {
+            result = await profileService
+                .MergeViewerProfilesAsync(
+                    workspaceId,
+                    sourcePlatform,
+                    sourceUserId,
+                    targetPlatform,
+                    targetUserId,
+                    AuditSource.ChatCommand,
+                    actorUserId: null,
+                    actorDisplayName: context.Invocation.Sender.DisplayName,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            await SendFormattedReplyAsync(
+                context,
+                localizer,
+                "userMergeSameTarget",
+                _fallbackSameTarget,
+                [],
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
         await SendFormattedReplyAsync(
             context,

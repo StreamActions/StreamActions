@@ -121,6 +121,50 @@ public interface ILoyaltyPointsService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Atomically transfers loyalty points between two viewers on the same platform within a workspace,
+    /// enforcing portal-transfer policies, configured amount bounds, linked-identity self-transfer checks, and cooldowns.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="fromPlatformUserId">The sender's platform user identifier.</param>
+    /// <param name="toPlatformUserId">The recipient's platform user identifier.</param>
+    /// <param name="amount">The number of points to transfer.</param>
+    /// <param name="isPortalTransfer">Whether the transfer originated from the public viewer portal.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="PointTransferResult"/> describing the outcome.</returns>
+    ValueTask<PointTransferResult> TransferPointsAsync(
+        Guid workspaceId,
+        string platformId,
+        string fromPlatformUserId,
+        string toPlatformUserId,
+        long amount,
+        bool isPortalTransfer,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically transfers loyalty points between two viewers across platforms within a workspace,
+    /// resolving canonical profiles across linked identities and enforcing transfer policies and cooldowns.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="fromPlatformId">The sender's platform identifier.</param>
+    /// <param name="fromPlatformUserId">The sender's platform user identifier.</param>
+    /// <param name="toPlatformId">The recipient's platform identifier.</param>
+    /// <param name="toPlatformUserId">The recipient's platform user identifier.</param>
+    /// <param name="amount">The number of points to transfer.</param>
+    /// <param name="isPortalTransfer">Whether the transfer originated from the public viewer portal.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="PointTransferResult"/> describing the outcome.</returns>
+    ValueTask<PointTransferResult> TransferPointsAsync(
+        Guid workspaceId,
+        string fromPlatformId,
+        string fromPlatformUserId,
+        string toPlatformId,
+        string toPlatformUserId,
+        long amount,
+        bool isPortalTransfer = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Retrieves the top viewer loyalty profiles in a workspace ordered by points descending.
     /// </summary>
     /// <param name="workspaceId">The workspace identifier.</param>

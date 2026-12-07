@@ -1,0 +1,62 @@
+{
+  "ui": {
+    "title": "Song Requests",
+    "ytPlayerTitle": "YouTube Media Player",
+    "promote": "Promote",
+    "skip": "Skip",
+    "remove": "Remove",
+    "blockVideo": "Block Video",
+    "blockChannel": "Block Channel",
+    "backupPlaylist": "Backup Playlist",
+    "settings": "Settings"
+  },
+  "responses": {
+    "songsUnavailable": "{sender}, song requests are currently unavailable.",
+    "srUsage": "{sender}, usage: !sr <YouTube URL, video ID, or search query>",
+    "srAdded": "{sender}, added '{1}' to the song queue at #{2}.",
+    "srFailed": "{sender}, could not add song request: {1}.",
+    "wrongSongNone": "{sender}, you have no unplayed songs in the queue to remove.",
+    "wrongSongRemoved": "{sender}, removed '{1}' from the queue.",
+    "wrongSongRemovedRefunded": "{sender}, removed '{1}' from the queue and refunded {2} points.",
+    "voteSkipNothingPlaying": "{sender}, there is no song currently playing to skip.",
+    "voteSkipRecorded": "{sender}, vote skip recorded ({1}/{2}).",
+    "voteSkipPassed": "{sender}, vote skip passed ({1}/{2})! Skipped '{3}'.{4}",
+    "currentSongNone": "{sender}, no song is currently playing.",
+    "currentSongPlaying": "{sender}, currently playing: '{1}' ({2}) requested by {3}.",
+    "songListEmpty": "{sender}, the song queue is currently empty.",
+    "songListSummary": "{sender}, {1} song(s) in queue: {2}"
+  },
+  "commands": {
+    "bot.sr": {
+      "triggers": [
+        "sr",
+        "songrequest"
+      ],
+      "description": "Request a YouTube song for the stream media queue."
+    },
+    "bot.wrongsong": {
+      "triggers": [
+        "wrongsong"
+      ],
+      "description": "Remove your most recent unplayed song request from the queue."
+    },
+    "bot.voteskip": {
+      "triggers": [
+        "voteskip"
+      ],
+      "description": "Vote to skip the currently playing song."
+    },
+    "bot.currentsong": {
+      "triggers": [
+        "currentsong"
+      ],
+      "description": "Display the currently playing song."
+    },
+    "bot.songlist": {
+      "triggers": [
+        "songlist"
+      ],
+      "description": "List upcoming songs in the stream media queue."
+    }
+  }
+}

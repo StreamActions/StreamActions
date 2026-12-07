@@ -160,6 +160,7 @@ public static class WebServiceCollectionExtensions
         _ = services.AddHostedService<PermissionHubEventBridge>();
         _ = services.AddHostedService<CommandHubEventBridge>();
         _ = services.AddHostedService<ModerationHubEventBridge>();
+        _ = services.AddHostedService<EngagementHubEventBridge>();
         _ = services.AddRateLimiter(static options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -221,6 +222,7 @@ public static class WebServiceCollectionExtensions
         _ = app.MapHub<ModerationHub>("/hubs/moderation");
         _ = app.MapHub<CommandHub>("/hubs/commands");
         _ = app.MapHub<PermissionHub>("/hubs/permissions");
+        _ = app.MapHub<EngagementHub>("/hubs/engagement");
 
         foreach (IPluginEndpointMapper endpointMapper in app.Services.GetServices<IPluginEndpointMapper>())
         {

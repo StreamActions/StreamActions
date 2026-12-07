@@ -177,6 +177,36 @@ public sealed class WorkspaceLoyaltySettings
     public string RankTiersJson { get; set; } = "[]";
 
     /// <summary>
+    /// Gets or sets the cooldown window in hours enforced between viewer identity link/unlink operations.
+    /// </summary>
+    public int ViewerIdentityLinkCooldownHours { get; set; } = 24;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether viewer-to-viewer loyalty point transfers are enabled in this workspace.
+    /// </summary>
+    public bool AllowPointTransfers { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether viewer-to-viewer loyalty point transfers are permitted from the public viewer portal.
+    /// </summary>
+    public bool AllowPortalPointTransfers { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the minimum number of loyalty points allowed per transfer.
+    /// </summary>
+    public long MinPointTransferAmount { get; set; } = 1;
+
+    /// <summary>
+    /// Gets or sets the maximum number of loyalty points allowed per transfer; <c>0</c> indicates unlimited.
+    /// </summary>
+    public long MaxPointTransferAmount { get; set; }
+
+    /// <summary>
+    /// Gets or sets the per-sender cooldown in seconds between successful loyalty point transfers; <c>0</c> disables transfer cooldowns.
+    /// </summary>
+    public int PointTransferCooldownSeconds { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when the settings were last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }

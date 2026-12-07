@@ -21,6 +21,7 @@ using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Workspaces;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
 using System.Text.Json;
 
@@ -112,6 +113,13 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                 .ConfigureAwait(false);
 
             List<WorkspaceViewerProfile> viewerProfiles = await dbContext.WorkspaceViewerProfiles
+                .Include(static x => x.Identities)
+                .Where(x => x.WorkspaceId == workspaceId)
+                .OrderBy(static x => x.Id)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            List<WorkspaceViewerIdentity> viewerIdentities = await dbContext.WorkspaceViewerIdentities
                 .Where(x => x.WorkspaceId == workspaceId)
                 .OrderBy(static x => x.PlatformId)
                 .ThenBy(static x => x.PlatformUserId)
@@ -189,20 +197,45 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     CurrentValue = c.CurrentValue,
                     UpdatedAtUtc = c.UpdatedAtUtc,
                 })],
-                ViewerProfiles = [.. viewerProfiles.Select(static v => new PortableViewerProfileDto
-                {
-                    PlatformId = v.PlatformId,
-                    PlatformUserId = v.PlatformUserId,
-                    LastKnownLogin = v.LastKnownLogin,
-                    LastKnownDisplayName = v.LastKnownDisplayName,
-                    Points = v.Points,
-                    WatchTimeSeconds = v.WatchTimeSeconds,
-                    ChatXp = v.ChatXp,
-                    HasEverFollowed = v.HasEverFollowed,
-                    FirstFollowedAtUtc = v.FirstFollowedAtUtc,
-                    LastActivityAtUtc = v.LastActivityAtUtc,
-                    UpdatedAtUtc = v.UpdatedAtUtc,
-                })],
+                ViewerProfiles =
+                [
+                    .. viewerProfiles.Select(static v =>
+                    {
+                        WorkspaceViewerIdentity? primary = v.Identities.FirstOrDefault(static i => i.IsPrimary)
+                            ?? v.Identities.OrderBy(static i => i.LinkedAtUtc).FirstOrDefault();
+
+                        return new PortableViewerProfileDto
+                        {
+                            OriginalProfileId = v.Id,
+                            PlatformId = primary?.PlatformId ?? string.Empty,
+                            PlatformUserId = primary?.PlatformUserId ?? string.Empty,
+                            LastKnownLogin = v.LastKnownLogin,
+                            LastKnownDisplayName = v.LastKnownDisplayName,
+                            Points = v.Points,
+                            WatchTimeSeconds = v.WatchTimeSeconds,
+                            ChatXp = v.ChatXp,
+                            HasEverFollowed = v.HasEverFollowed,
+                            FirstFollowedAtUtc = v.FirstFollowedAtUtc,
+                            LastActivityAtUtc = v.LastActivityAtUtc,
+                            LastIdentityUnlinkedAtUtc = v.LastIdentityUnlinkedAtUtc,
+                            UpdatedAtUtc = v.UpdatedAtUtc,
+                        };
+                    }),
+                ],
+                ViewerIdentities =
+                [
+                    .. viewerIdentities.Select(static i => new PortableViewerIdentityDto
+                    {
+                        OriginalProfileId = i.ViewerProfileId,
+                        PlatformId = i.PlatformId,
+                        PlatformUserId = i.PlatformUserId,
+                        NormalizedLogin = i.NormalizedLogin,
+                        DisplayName = i.DisplayName,
+                        IsPrimary = i.IsPrimary,
+                        LinkedAtUtc = i.LinkedAtUtc,
+                        LastUnlinkedAtUtc = i.LastUnlinkedAtUtc,
+                    }),
+                ],
                 KeyValueEntries = [.. kvEntries.Select(static k => new PortableKeyValueEntryDto
                 {
                     TableName = k.TableName,
@@ -325,24 +358,75 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                 });
             }
 
+            Dictionary<Guid, Guid> profileIdMap = [];
+            bool hasExplicitIdentities = archive.ViewerIdentities is { Count: > 0 };
+
             foreach (PortableViewerProfileDto profileDto in archive.ViewerProfiles)
             {
+                Guid newProfileId = Guid.CreateVersion7();
+                if (profileDto.OriginalProfileId != Guid.Empty)
+                {
+                    profileIdMap[profileDto.OriginalProfileId] = newProfileId;
+                }
+
                 _ = dbContext.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
                 {
-                    Id = Guid.CreateVersion7(),
+                    Id = newProfileId,
                     WorkspaceId = workspaceId,
-                    PlatformId = profileDto.PlatformId.ToLowerInvariant(),
-                    PlatformUserId = profileDto.PlatformUserId,
-                    LastKnownLogin = profileDto.LastKnownLogin,
-                    LastKnownDisplayName = profileDto.LastKnownDisplayName,
+                    LastKnownLogin = profileDto.LastKnownLogin ?? string.Empty,
+                    LastKnownDisplayName = profileDto.LastKnownDisplayName ?? string.Empty,
                     Points = profileDto.Points,
                     WatchTimeSeconds = profileDto.WatchTimeSeconds,
                     ChatXp = profileDto.ChatXp,
                     HasEverFollowed = profileDto.HasEverFollowed,
                     FirstFollowedAtUtc = profileDto.FirstFollowedAtUtc,
                     LastActivityAtUtc = profileDto.LastActivityAtUtc,
+                    LastIdentityUnlinkedAtUtc = profileDto.LastIdentityUnlinkedAtUtc,
                     UpdatedAtUtc = profileDto.UpdatedAtUtc,
                 });
+
+                if (!hasExplicitIdentities
+                    && !string.IsNullOrWhiteSpace(profileDto.PlatformId)
+                    && !string.IsNullOrWhiteSpace(profileDto.PlatformUserId))
+                {
+                    _ = dbContext.WorkspaceViewerIdentities.Add(new WorkspaceViewerIdentity
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        ViewerProfileId = newProfileId,
+                        PlatformId = NormalizeLower(profileDto.PlatformId),
+                        PlatformUserId = NormalizeLower(profileDto.PlatformUserId),
+                        NormalizedLogin = NormalizeLower(profileDto.LastKnownLogin),
+                        DisplayName = (profileDto.LastKnownDisplayName ?? string.Empty).Trim(),
+                        IsPrimary = true,
+                        LinkedAtUtc = profileDto.UpdatedAtUtc,
+                    });
+                }
+            }
+
+            if (hasExplicitIdentities)
+            {
+                foreach (PortableViewerIdentityDto identityDto in archive.ViewerIdentities)
+                {
+                    if (!profileIdMap.TryGetValue(identityDto.OriginalProfileId, out Guid mappedProfileId))
+                    {
+                        continue;
+                    }
+
+                    _ = dbContext.WorkspaceViewerIdentities.Add(new WorkspaceViewerIdentity
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        ViewerProfileId = mappedProfileId,
+                        PlatformId = NormalizeLower(identityDto.PlatformId),
+                        PlatformUserId = NormalizeLower(identityDto.PlatformUserId),
+                        NormalizedLogin = NormalizeLower(identityDto.NormalizedLogin),
+                        DisplayName = (identityDto.DisplayName ?? string.Empty).Trim(),
+                        IsPrimary = identityDto.IsPrimary,
+                        LinkedAtUtc = identityDto.LinkedAtUtc,
+                        LastUnlinkedAtUtc = identityDto.LastUnlinkedAtUtc,
+                    });
+                }
             }
 
             foreach (PortableKeyValueEntryDto kvDto in archive.KeyValueEntries)
@@ -406,4 +490,11 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
             await this.ImportAsync(workspaceId, archive, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Trims and normalizes an identifier or login string to lowercase invariant.
+    /// </summary>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes platform, user, and login identifiers to lowercase invariant.")]
+    private static string NormalizeLower(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
 }

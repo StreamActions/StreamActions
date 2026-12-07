@@ -172,6 +172,12 @@ public sealed class LoyaltySettingsStore : ILoyaltySettingsStore
         XpGrowthFactor = source.XpGrowthFactor,
         AnnounceLevelUpInChat = source.AnnounceLevelUpInChat,
         RankTiersJson = string.IsNullOrWhiteSpace(source.RankTiersJson) ? "[]" : source.RankTiersJson,
+        ViewerIdentityLinkCooldownHours = source.ViewerIdentityLinkCooldownHours,
+        AllowPointTransfers = source.AllowPointTransfers,
+        AllowPortalPointTransfers = source.AllowPortalPointTransfers,
+        MinPointTransferAmount = source.MinPointTransferAmount,
+        MaxPointTransferAmount = source.MaxPointTransferAmount,
+        PointTransferCooldownSeconds = source.PointTransferCooldownSeconds,
         UpdatedAtUtc = source.UpdatedAtUtc,
     };
 
@@ -211,6 +217,12 @@ public sealed class LoyaltySettingsStore : ILoyaltySettingsStore
         target.XpGrowthFactor = source.XpGrowthFactor;
         target.AnnounceLevelUpInChat = source.AnnounceLevelUpInChat;
         target.RankTiersJson = string.IsNullOrWhiteSpace(source.RankTiersJson) ? "[]" : source.RankTiersJson;
+        target.ViewerIdentityLinkCooldownHours = source.ViewerIdentityLinkCooldownHours;
+        target.AllowPointTransfers = source.AllowPointTransfers;
+        target.AllowPortalPointTransfers = source.AllowPortalPointTransfers;
+        target.MinPointTransferAmount = source.MinPointTransferAmount;
+        target.MaxPointTransferAmount = source.MaxPointTransferAmount;
+        target.PointTransferCooldownSeconds = source.PointTransferCooldownSeconds;
         target.UpdatedAtUtc = updatedAt;
     }
 }

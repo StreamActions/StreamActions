@@ -17,7 +17,7 @@ extensions: .cs .js .css
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-extensions: .html .md
+extensions: .html .md .runsettings
 <!--
 /*
  * This file is part of StreamActions.

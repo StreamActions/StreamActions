@@ -28,6 +28,7 @@ namespace StreamActions.Core.Events;
 /// <param name="CurrentGame">Optional active game or category name.</param>
 /// <param name="CurrentTitle">Optional active stream title.</param>
 /// <param name="StartedAtUtc">Optional UTC timestamp when the current live session started.</param>
+/// <param name="CurrentCategoryId">Optional active platform game or category identifier.</param>
 public sealed record StreamSessionState(
     Guid WorkspaceId,
     string PlatformId,
@@ -35,7 +36,8 @@ public sealed record StreamSessionState(
     string? CurrentStreamId = null,
     string? CurrentGame = null,
     string? CurrentTitle = null,
-    DateTimeOffset? StartedAtUtc = null);
+    DateTimeOffset? StartedAtUtc = null,
+    string? CurrentCategoryId = null);
 
 /// <summary>
 /// Tracks live stream sessions, per-stream first-chat walk-on tracking, and active viewer lurk durations.
@@ -50,12 +52,14 @@ public interface IStreamSessionTracker : IStreamStatusProvider
     /// <param name="streamId">Optional platform stream identifier.</param>
     /// <param name="currentGame">Optional current game or category name.</param>
     /// <param name="currentTitle">Optional current stream title.</param>
+    /// <param name="currentCategoryId">Optional current game or category identifier.</param>
     void OnStreamOnline(
         Guid workspaceId,
         string platformId,
         string? streamId = null,
         string? currentGame = null,
-        string? currentTitle = null);
+        string? currentTitle = null,
+        string? currentCategoryId = null);
 
     /// <summary>
     /// Marks a workspace platform stream as offline and clears per-stream walk-on and lurk tracking for that platform session.
@@ -71,11 +75,13 @@ public interface IStreamSessionTracker : IStreamStatusProvider
     /// <param name="platformId">The platform identifier.</param>
     /// <param name="currentGame">Optional updated game or category name.</param>
     /// <param name="currentTitle">Optional updated stream title.</param>
+    /// <param name="currentCategoryId">Optional updated game or category identifier.</param>
     void OnChannelUpdate(
         Guid workspaceId,
         string platformId,
         string? currentGame = null,
-        string? currentTitle = null);
+        string? currentTitle = null,
+        string? currentCategoryId = null);
 
     /// <summary>
     /// Retrieves the tracked <see cref="StreamSessionState"/> for a workspace platform, or the primary/first live platform when <paramref name="platformId"/> is omitted.

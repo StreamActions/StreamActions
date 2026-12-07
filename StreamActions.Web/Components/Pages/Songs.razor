@@ -1,0 +1,1098 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/songs"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.SongRequests
+@using StreamActions.Core.Workspaces
+
+@inject ISongRequestService SongRequestService
+@inject IPermissionService PermissionService
+@inject IEventBus EventBus
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Song Requests", _instanceName)</PageTitle>
+
+<h1>Song Requests</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p role="status" data-songs-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p role="alert" data-songs-error="true">@_errorMessage</p>
+}
+
+@if (!_loaded)
+{
+    <p>Loading song queue…</p>
+}
+else if (_workspaceId is null)
+{
+    <p data-songs-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div role="alert" data-songs-unauthorized="true">
+        <h2>Unauthorized</h2>
+        <p>You do not have permission to view song requests for this workspace (<code>@SongRequestsPlugin.UiSongsViewPermissionKey</code> or <code>@SongRequestsPlugin.UiSongsManagePermissionKey</code> is required).</p>
+    </div>
+}
+else
+{
+    <div class="sa-songs-workspace-summary" data-songs-workspace="@_workspaceId" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1rem;">
+        @if (_activeWorkspace is not null)
+        {
+            <p style="margin: 0;">Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+        }
+        <a href="/ytplayer"
+           data-songs-ytplayer-link="true"
+           style="min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; padding: 0.5rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px;">
+            Open Desktop / OBS Player (/ytplayer)
+        </a>
+    </div>
+
+    <section aria-labelledby="songs-now-playing-heading" data-songs-now-playing="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <h2 id="songs-now-playing-heading">Now Playing</h2>
+        @if (_currentSong is WorkspaceSongQueueItem current)
+        {
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                <div>
+                    <strong data-songs-current-title="true">@current.Title</strong>
+                    @if (current.IsBackupPlaylistItem)
+                    {
+                        <span data-songs-current-backup-badge="true"> [Backup Playlist]</span>
+                    }
+                    <div>
+                        <code>@current.VideoId</code>
+                        — Duration: @FormatDuration(current.DurationSeconds)
+                        — Requested by <strong>@current.RequesterDisplayName</strong>
+                    </div>
+                </div>
+                @if (_hasManagePermission)
+                {
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                        <button type="button"
+                                data-songs-advance="true"
+                                style="min-width: 44px; min-height: 44px;"
+                                @onclick="AdvanceAsync">
+                            Next Track
+                        </button>
+                        <button type="button"
+                                data-songs-skip-current="true"
+                                style="min-width: 44px; min-height: 44px;"
+                                @onclick="SkipCurrentAsync">
+                            Skip Current
+                        </button>
+                        <button type="button"
+                                data-songs-block-current-video="true"
+                                style="min-width: 44px; min-height: 44px;"
+                                @onclick="() => BlockVideoAndSkipIfPlayingAsync(current)">
+                            Block Video
+                        </button>
+                        @if (!string.IsNullOrWhiteSpace(current.ChannelId))
+                        {
+                            <button type="button"
+                                    data-songs-block-current-channel="true"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => BlockChannelAsync(current)">
+                                Block Channel
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                <p style="margin: 0;" data-songs-idle="true">No song is currently playing.</p>
+                @if (_hasManagePermission)
+                {
+                    <button type="button"
+                            data-songs-advance="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="AdvanceAsync">
+                        Start Playback / Play Next
+                    </button>
+                }
+            </div>
+        }
+    </section>
+
+    @if (_hasManagePermission)
+    {
+        <section aria-labelledby="songs-add-heading" data-songs-add-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+            <h2 id="songs-add-heading">Add Song to Queue</h2>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
+                <label for="song-request-input">YouTube URL, Video ID, or Search:</label>
+                <input id="song-request-input"
+                       data-song-request-input="true"
+                       type="text"
+                       @bind="_newSongInput"
+                       placeholder="https://youtu.be/dQw4w9WgXcQ"
+                       style="min-width: 18rem; min-height: 44px;" />
+                <button type="button"
+                        data-song-request-submit="true"
+                        style="min-width: 44px; min-height: 44px;"
+                        @onclick="AddSongToQueueAsync">
+                    Add Song
+                </button>
+            </div>
+        </section>
+    }
+
+    <section aria-labelledby="songs-queue-heading" data-songs-queue-section="true" style="margin-bottom: 1.5rem;">
+        <h2 id="songs-queue-heading">Up Next (@_queuedSongs.Count)</h2>
+        <DataTableGrid TItem="WorkspaceSongQueueItem"
+                       GridId="workspace-song-queue-grid"
+                       Items="@_queuedSongs"
+                       FilterPredicate="MatchesQueueSearch"
+                       SearchPlaceholder="Search queue by title, video ID, channel, or requester...">
+            <EmptyContent>
+                <p>The song queue is currently empty.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>#</th>
+                    <th>Title</th>
+                    <th>Requester</th>
+                    <th>Duration</th>
+                    <th>Priority</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="item">
+                <tr @key="item.Id" data-song-row="@item.Id">
+                    <td>@item.Position</td>
+                    <td>
+                        <strong>@item.Title</strong>
+                        <br />
+                        <code>@item.VideoId</code>
+                        @if (!string.IsNullOrWhiteSpace(item.ChannelTitle))
+                        {
+                            <span> — @item.ChannelTitle</span>
+                        }
+                    </td>
+                    <td>@item.RequesterDisplayName (<code>@item.RequesterPlatformId</code>)</td>
+                    <td>@FormatDuration(item.DurationSeconds)</td>
+                    <td data-song-priority="@item.Id">@item.PriorityTier</td>
+                    <td>
+                        @if (_hasManagePermission)
+                        {
+                            <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                                <button type="button"
+                                        data-song-promote="@item.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => PromoteItemAsync(item.Id)">
+                                    Promote
+                                </button>
+                                <button type="button"
+                                        data-song-remove="@item.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => RemoveItemAsync(item.Id)">
+                                    Remove
+                                </button>
+                                <button type="button"
+                                        data-song-block-video="@item.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => BlockVideoAndRemoveAsync(item)">
+                                    Block Video
+                                </button>
+                                @if (!string.IsNullOrWhiteSpace(item.ChannelId))
+                                {
+                                    <button type="button"
+                                            data-song-block-channel="@item.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => BlockChannelAsync(item)">
+                                        Block Channel
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="item">
+                <article data-mobile-song-card="@item.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
+                    <header>
+                        <strong>@item.Title</strong>
+                        <div>
+                            <code>@item.VideoId</code> — @FormatDuration(item.DurationSeconds) — Priority @item.PriorityTier
+                        </div>
+                        <div>Requested by <strong>@item.RequesterDisplayName</strong></div>
+                    </header>
+                    @if (_hasManagePermission)
+                    {
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                            <button type="button"
+                                    data-mobile-song-promote="@item.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => PromoteItemAsync(item.Id)">
+                                Promote
+                            </button>
+                            <button type="button"
+                                    data-mobile-song-remove="@item.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => RemoveItemAsync(item.Id)">
+                                Remove
+                            </button>
+                            <button type="button"
+                                    data-mobile-song-block-video="@item.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => BlockVideoAndRemoveAsync(item)">
+                                Block Video
+                            </button>
+                            @if (!string.IsNullOrWhiteSpace(item.ChannelId))
+                            {
+                                <button type="button"
+                                        data-mobile-song-block-channel="@item.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => BlockChannelAsync(item)">
+                                    Block Channel
+                                </button>
+                            }
+                        </div>
+                    }
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    <section aria-labelledby="songs-backup-heading" data-songs-backup-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <h2 id="songs-backup-heading">Backup Playlist (@_backupItems.Count)</h2>
+        @if (_hasManagePermission)
+        {
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
+                <label for="backup-song-input">Add Backup Track:</label>
+                <input id="backup-song-input"
+                       data-song-backup-input="true"
+                       type="text"
+                       @bind="_newBackupInput"
+                       placeholder="https://youtu.be/..."
+                       style="min-width: 18rem; min-height: 44px;" />
+                <button type="button"
+                        data-song-backup-add="true"
+                        style="min-width: 44px; min-height: 44px;"
+                        @onclick="AddBackupItemAsync">
+                    Add to Backup
+                </button>
+            </div>
+        }
+        <DataTableGrid TItem="WorkspaceSongBackupItem"
+                       GridId="workspace-song-backup-grid"
+                       Items="@_backupItems"
+                       FilterPredicate="MatchesBackupSearch"
+                       SearchPlaceholder="Search backup playlist...">
+            <EmptyContent>
+                <p>No backup playlist tracks configured.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>#</th>
+                    <th>Title</th>
+                    <th>Video ID</th>
+                    <th>Duration</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="backup">
+                <tr @key="backup.Id" data-backup-song-row="@backup.Id">
+                    <td>@backup.SortOrder</td>
+                    <td>@backup.Title</td>
+                    <td><code>@backup.VideoId</code></td>
+                    <td>@FormatDuration(backup.DurationSeconds)</td>
+                    <td>
+                        @if (_hasManagePermission)
+                        {
+                            <button type="button"
+                                    data-backup-song-remove="@backup.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => RemoveBackupItemAsync(backup.Id)">
+                                Remove
+                            </button>
+                        }
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="backup">
+                <article data-mobile-backup-card="@backup.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
+                    <div><strong>#@backup.SortOrder @backup.Title</strong> (<code>@backup.VideoId</code>)</div>
+                    @if (_hasManagePermission)
+                    {
+                        <div style="margin-top: 0.4rem;">
+                            <button type="button"
+                                    data-mobile-backup-remove="@backup.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => RemoveBackupItemAsync(backup.Id)">
+                                Remove
+                            </button>
+                        </div>
+                    }
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    <section aria-labelledby="songs-blocklist-heading" data-songs-blocklist-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <h2 id="songs-blocklist-heading">Blocklist (@_blocklistEntries.Count)</h2>
+        <DataTableGrid TItem="WorkspaceSongBlocklistEntry"
+                       GridId="workspace-song-blocklist-grid"
+                       Items="@_blocklistEntries"
+                       FilterPredicate="MatchesBlocklistSearch"
+                       SearchPlaceholder="Search blocked videos or channels...">
+            <EmptyContent>
+                <p>No blocked videos or channels.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Type</th>
+                    <th>Target</th>
+                    <th>Reason</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="entry">
+                <tr @key="entry.Id" data-blocklist-row="@entry.Id">
+                    <td>@entry.EntryType</td>
+                    <td><code>@entry.TargetId</code></td>
+                    <td>@(entry.Reason ?? "—")</td>
+                    <td>
+                        @if (_hasManagePermission)
+                        {
+                            <button type="button"
+                                    data-blocklist-remove="@entry.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => RemoveBlocklistEntryAsync(entry.Id)">
+                                Unblock
+                            </button>
+                        }
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="entry">
+                <article data-mobile-blocklist-card="@entry.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
+                    <div><strong>@entry.EntryType</strong>: <code>@entry.TargetId</code></div>
+                    @if (_hasManagePermission)
+                    {
+                        <div style="margin-top: 0.4rem;">
+                            <button type="button"
+                                    data-mobile-blocklist-remove="@entry.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => RemoveBlocklistEntryAsync(entry.Id)">
+                                Unblock
+                            </button>
+                        </div>
+                    }
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    @if (_hasManagePermission && _settings is WorkspaceSongRequestSettings settings)
+    {
+        <section aria-labelledby="songs-settings-heading" data-songs-settings-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+            <h2 id="songs-settings-heading">Song Request Settings &amp; Guardrails</h2>
+            <div style="display: grid; gap: 0.75rem; max-width: 58rem;">
+                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
+                    <label for="songs-enabled">
+                        <input id="songs-enabled" data-songs-setting-enabled="true" type="checkbox" @bind="settings.IsEnabled" />
+                        Requests Enabled
+                    </label>
+                    <label for="songs-require-embeddable">
+                        <input id="songs-require-embeddable" data-songs-setting-embeddable="true" type="checkbox" @bind="settings.RequireEmbeddable" />
+                        Require Embeddable
+                    </label>
+                    <label for="songs-block-live">
+                        <input id="songs-block-live" data-songs-setting-block-live="true" type="checkbox" @bind="settings.BlockLiveStreams" />
+                        Block Live Streams
+                    </label>
+                    <label for="songs-block-age">
+                        <input id="songs-block-age" data-songs-setting-block-age="true" type="checkbox" @bind="settings.BlockAgeRestricted" />
+                        Block Age-Restricted
+                    </label>
+                    <label for="songs-refund-wrongsong">
+                        <input id="songs-refund-wrongsong" data-songs-setting-refund="true" type="checkbox" @bind="settings.RefundOnWrongSong" />
+                        Refund Points on !wrongsong
+                    </label>
+                    <label for="songs-priority-vip">
+                        <input id="songs-priority-vip" data-songs-setting-vip-priority="true" type="checkbox" @bind="settings.AllowPriorityPromotionForVips" />
+                        VIP Priority
+                    </label>
+                    <label for="songs-priority-sub">
+                        <input id="songs-priority-sub" data-songs-setting-sub-priority="true" type="checkbox" @bind="settings.AllowPriorityPromotionForSubscribers" />
+                        Subscriber Priority
+                    </label>
+                    <label for="songs-backup-enabled">
+                        <input id="songs-backup-enabled" data-songs-setting-backup-enabled="true" type="checkbox" @bind="settings.BackupPlaylistEnabled" />
+                        Backup Playlist Enabled
+                    </label>
+                    <label for="songs-backup-shuffle">
+                        <input id="songs-backup-shuffle" data-songs-setting-backup-shuffle="true" type="checkbox" @bind="settings.BackupPlaylistShuffle" />
+                        Backup Playlist Shuffle
+                    </label>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="songs-max-duration">Max Duration (s):</label>
+                        <input id="songs-max-duration" data-songs-setting-max-duration="true" type="number" min="0" @bind="settings.MaxDurationSeconds" />
+                    </div>
+                    <div>
+                        <label for="songs-min-views">Min Views:</label>
+                        <input id="songs-min-views" data-songs-setting-min-views="true" type="number" min="0" @bind="settings.MinViewCount" />
+                    </div>
+                    <div>
+                        <label for="songs-min-like-ratio">Min Like/View Ratio:</label>
+                        <input id="songs-min-like-ratio" data-songs-setting-min-ratio="true" type="number" step="0.001" min="0" max="1" @bind="settings.MinLikeToViewRatio" />
+                    </div>
+                    <div>
+                        <label for="songs-max-queue">Max Queue Size:</label>
+                        <input id="songs-max-queue" data-songs-setting-max-queue="true" type="number" min="1" @bind="settings.MaxQueueSize" />
+                    </div>
+                    <div>
+                        <label for="songs-max-viewer">Max Per Viewer:</label>
+                        <input id="songs-max-viewer" data-songs-setting-max-viewer="true" type="number" min="1" @bind="settings.MaxRequestsPerViewer" />
+                    </div>
+                    <div>
+                        <label for="songs-cost-points">Point Cost:</label>
+                        <input id="songs-cost-points" data-songs-setting-cost="true" type="number" min="0" @bind="settings.RequestCostPoints" />
+                    </div>
+                    <div>
+                        <label for="songs-voteskip-threshold">Vote-Skip Threshold:</label>
+                        <input id="songs-voteskip-threshold" data-songs-setting-voteskip="true" type="number" min="1" @bind="settings.VoteSkipThreshold" />
+                    </div>
+                </div>
+                <div>
+                    <button type="button"
+                            data-songs-settings-save="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="SaveSettingsAsync">
+                        Save Settings
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Cascading authentication state for evaluating workspace permissions.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>
+    /// Instance display name used in the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Whether the user holds <c>ui.songs.view</c>.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user holds <c>ui.songs.manage</c>.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Currently playing song item, if any.
+    /// </summary>
+    private WorkspaceSongQueueItem? _currentSong;
+
+    /// <summary>
+    /// Upcoming queued song items.
+    /// </summary>
+    private IReadOnlyList<WorkspaceSongQueueItem> _queuedSongs = [];
+
+    /// <summary>
+    /// Workspace backup playlist items.
+    /// </summary>
+    private IReadOnlyList<WorkspaceSongBackupItem> _backupItems = [];
+
+    /// <summary>
+    /// Workspace song blocklist entries.
+    /// </summary>
+    private IReadOnlyList<WorkspaceSongBlocklistEntry> _blocklistEntries = [];
+
+    /// <summary>
+    /// Workspace song request settings being viewed or edited.
+    /// </summary>
+    private WorkspaceSongRequestSettings? _settings;
+
+    /// <summary>
+    /// Input value for adding a song to the queue.
+    /// </summary>
+    private string _newSongInput = string.Empty;
+
+    /// <summary>
+    /// Input value for adding a track to the backup playlist.
+    /// </summary>
+    private string _newBackupInput = string.Empty;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Active event bus subscription handle for <see cref="SongQueueUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _songQueueSubscription;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        IInstanceSettingsService? instanceSettingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string resolvedInstanceName = _instanceName;
+        if (instanceSettingsService is not null)
+        {
+            InstanceSettings settings = await instanceSettingsService.GetAsync();
+            resolvedInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        _instanceName = resolvedInstanceName;
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        _songQueueSubscription = EventBus.Subscribe<SongQueueUpdatedEvent>(OnSongQueueUpdatedAsync);
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadActiveWorkspaceAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        _songQueueSubscription?.Dispose();
+        _songQueueSubscription = null;
+    }
+
+    /// <summary>
+    /// Reloads workspace song data when the active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadActiveWorkspaceAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Handles live <see cref="SongQueueUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    private async ValueTask OnSongQueueUpdatedAsync(SongQueueUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshWorkspaceDataAsync(evt.WorkspaceId, refreshSettings: string.Equals(evt.EventType, "SettingsUpdated", StringComparison.Ordinal));
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Loads permissions and song queue data for the active workspace.
+    /// </summary>
+    private async Task LoadActiveWorkspaceAsync()
+    {
+        AccessibleWorkspace? activeWorkspace = WorkspaceSession.ActiveWorkspace;
+        Guid? workspaceId = WorkspaceSession.ActiveWorkspaceId;
+
+        if (workspaceId is null || workspaceId == Guid.Empty)
+        {
+            _activeWorkspace = null;
+            _workspaceId = null;
+            _hasViewPermission = false;
+            _hasManagePermission = false;
+            _currentSong = null;
+            _queuedSongs = [];
+            _backupItems = [];
+            _blocklistEntries = [];
+            _settings = null;
+            return;
+        }
+
+        (bool canView, bool canManage) = await CheckSongPermissionsAsync(workspaceId.Value, activeWorkspace);
+        _activeWorkspace = activeWorkspace;
+        _workspaceId = workspaceId;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+
+        if (!canView && !canManage)
+        {
+            _currentSong = null;
+            _queuedSongs = [];
+            _backupItems = [];
+            _blocklistEntries = [];
+            _settings = null;
+            return;
+        }
+
+        await RefreshWorkspaceDataAsync(workspaceId.Value, refreshSettings: true);
+    }
+
+    /// <summary>
+    /// Buffers queue, backup, blocklist, and optional settings data before mutating component state.
+    /// </summary>
+    private async Task RefreshWorkspaceDataAsync(Guid workspaceId, bool refreshSettings)
+    {
+        SongQueueSnapshot queue = await SongRequestService.GetQueueAsync(workspaceId);
+        IReadOnlyList<WorkspaceSongBackupItem> backup = await SongRequestService.ListBackupItemsAsync(workspaceId);
+        IReadOnlyList<WorkspaceSongBlocklistEntry> blocklist = await SongRequestService.ListBlocklistAsync(workspaceId);
+        WorkspaceSongRequestSettings? settings = refreshSettings
+            ? await SongRequestService.GetSettingsAsync(workspaceId)
+            : _settings;
+
+        _currentSong = queue.CurrentSong;
+        _queuedSongs = queue.QueuedSongs;
+        _backupItems = backup;
+        _blocklistEntries = blocklist;
+        _settings = settings;
+    }
+
+    /// <summary>
+    /// Submits a manual song addition from the web panel.
+    /// </summary>
+    private async Task AddSongToQueueAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        try
+        {
+            string platformId = _activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            SongRequestResult result = await SongRequestService.RequestSongAsync(new SongRequestSubmission(
+                WorkspaceId: workspaceId,
+                Input: _newSongInput,
+                PlatformId: platformId,
+                PlatformUserId: "panel-moderator",
+                DisplayName: "Panel Moderator",
+                BypassGuardrails: true));
+
+            if (!result.Succeeded || result.Item is null)
+            {
+                _errorMessage = $"Could not add song: {result.FailureReason ?? "rejected"}.";
+                return;
+            }
+
+            _newSongInput = string.Empty;
+            _statusMessage = $"Added '{result.Item.Title}' to queue.";
+            await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Advances playback to the next queued or backup track.
+    /// </summary>
+    private async Task AdvanceAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        WorkspaceSongQueueItem? next = await SongRequestService.AdvanceAsync(workspaceId);
+        _statusMessage = next is not null ? $"Now playing: '{next.Title}'." : "Queue ended.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Skips the currently playing song and advances playback.
+    /// </summary>
+    private async Task SkipCurrentAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        WorkspaceSongQueueItem? next = await SongRequestService.SkipCurrentAsync(workspaceId);
+        _statusMessage = next is not null ? $"Skipped to '{next.Title}'." : "Skipped current track; queue is empty.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Promotes a queued song ahead of other waiting items.
+    /// </summary>
+    private async Task PromoteItemAsync(Guid itemId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        WorkspaceSongQueueItem? promoted = await SongRequestService.PromoteItemAsync(workspaceId, itemId);
+        _statusMessage = promoted is not null ? $"Promoted '{promoted.Title}'." : "Song could not be promoted.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Removes a queued song from the queue.
+    /// </summary>
+    private async Task RemoveItemAsync(Guid itemId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        bool removed = await SongRequestService.RemoveItemAsync(workspaceId, itemId);
+        _statusMessage = removed ? "Song removed from queue." : "Song was not found.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Blocks a queued video and removes it from the queue.
+    /// </summary>
+    private async Task BlockVideoAndRemoveAsync(WorkspaceSongQueueItem item)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        _ = await SongRequestService.BlockVideoAsync(workspaceId, item.VideoId, "Blocked from panel");
+        _ = await SongRequestService.RemoveItemAsync(workspaceId, item.Id);
+        _statusMessage = $"Blocked video {item.VideoId} and removed it from queue.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Blocks the currently playing video and skips to the next song.
+    /// </summary>
+    private async Task BlockVideoAndSkipIfPlayingAsync(WorkspaceSongQueueItem item)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        _ = await SongRequestService.BlockVideoAsync(workspaceId, item.VideoId, "Blocked from panel");
+        _ = await SongRequestService.SkipCurrentAsync(workspaceId);
+        _statusMessage = $"Blocked video {item.VideoId} and skipped track.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Blocks the YouTube channel associated with <paramref name="item"/>.
+    /// </summary>
+    private async Task BlockChannelAsync(WorkspaceSongQueueItem item)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission || string.IsNullOrWhiteSpace(item.ChannelId))
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        _ = await SongRequestService.BlockChannelAsync(workspaceId, item.ChannelId, "Blocked from panel");
+        _ = await SongRequestService.RemoveItemAsync(workspaceId, item.Id);
+        _statusMessage = $"Blocked channel {item.ChannelId}.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Adds a track to the workspace backup playlist.
+    /// </summary>
+    private async Task AddBackupItemAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        try
+        {
+            WorkspaceSongBackupItem added = await SongRequestService.AddBackupItemAsync(workspaceId, _newBackupInput);
+            _newBackupInput = string.Empty;
+            _statusMessage = $"Added '{added.Title}' to backup playlist.";
+            await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Removes a track from the workspace backup playlist.
+    /// </summary>
+    private async Task RemoveBackupItemAsync(Guid backupItemId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _ = await SongRequestService.RemoveBackupItemAsync(workspaceId, backupItemId);
+        _statusMessage = "Removed backup playlist track.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Removes an entry from the workspace song blocklist.
+    /// </summary>
+    private async Task RemoveBlocklistEntryAsync(Guid entryId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _ = await SongRequestService.RemoveBlocklistEntryAsync(workspaceId, entryId);
+        _statusMessage = "Blocklist entry removed.";
+        await RefreshWorkspaceDataAsync(workspaceId, refreshSettings: false);
+    }
+
+    /// <summary>
+    /// Persists changes to workspace song request settings.
+    /// </summary>
+    private async Task SaveSettingsAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission || _settings is null)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        _settings.WorkspaceId = workspaceId;
+        _settings = await SongRequestService.UpdateSettingsAsync(_settings);
+        _statusMessage = "Song request settings saved.";
+    }
+
+    /// <summary>
+    /// Evaluates <see cref="SongRequestsPlugin.UiSongsViewPermissionKey"/> and <see cref="SongRequestsPlugin.UiSongsManagePermissionKey"/>.
+    /// </summary>
+    private async Task<(bool CanView, bool CanManage)> CheckSongPermissionsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        ClaimsPrincipal principal = AuthenticationStateTask is not null
+            ? (await AuthenticationStateTask).User
+            : new ClaimsPrincipal(new ClaimsIdentity());
+
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return (false, false);
+        }
+
+        bool isRoot = AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        bool isGlobalAdmin = AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+        Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
+        IReadOnlyList<string> oidcGroups = AuthClaims.GetOidcGroups(principal);
+        string username = principal.Identity?.Name ?? "panel-user";
+
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IReadOnlyList<UserLoginIdentity> identities = panelUserStore is not null && panelUserId.HasValue
+            ? await panelUserStore.GetLoginIdentitiesAsync(panelUserId.Value)
+            : [];
+
+        List<PlatformUserIdentity> actors = new(Math.Max(1, identities.Count));
+        foreach (UserLoginIdentity identity in identities)
+        {
+            actors.Add(new PlatformUserIdentity(
+                identity.ProviderId,
+                identity.ProviderUserId,
+                identity.ProviderUsername,
+                PlatformUserDesignations.None,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        if (actors.Count == 0)
+        {
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string userId = panelUserId?.ToString("N")
+                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? username;
+            PlatformUserDesignations designations = activeWorkspace?.IsOwner == true
+                ? PlatformUserDesignations.Broadcaster
+                : PlatformUserDesignations.None;
+
+            actors.Add(new PlatformUserIdentity(
+                platformId,
+                userId,
+                username,
+                designations,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        bool canManage = await EvaluateAnyActorAllowedAsync(workspaceId, actors, SongRequestsPlugin.UiSongsManagePermissionKey);
+        bool canView = canManage || await EvaluateAnyActorAllowedAsync(workspaceId, actors, SongRequestsPlugin.UiSongsViewPermissionKey);
+        return (canView, canManage);
+    }
+
+    /// <summary>
+    /// Evaluates whether any linked actor holds the requested workspace permission key.
+    /// </summary>
+    private async Task<bool> EvaluateAnyActorAllowedAsync(
+        Guid workspaceId,
+        IReadOnlyList<PlatformUserIdentity> actors,
+        string permissionKey)
+    {
+        foreach (PlatformUserIdentity actor in actors)
+        {
+            PermissionEvaluationResult result = await PermissionService.EvaluateAsync(workspaceId, actor, permissionKey);
+            if (result.IsAllowed)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Search predicate for queued songs in <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private static bool MatchesQueueSearch(WorkspaceSongQueueItem item, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || item.VideoId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || item.ChannelTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || item.RequesterDisplayName.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Search predicate for backup playlist items in <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private static bool MatchesBackupSearch(WorkspaceSongBackupItem item, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || item.VideoId.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Search predicate for blocklist entries in <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private static bool MatchesBlocklistSearch(WorkspaceSongBlocklistEntry entry, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || entry.TargetId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrWhiteSpace(entry.Reason) && entry.Reason.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Formats duration in seconds as <c>m:ss</c> or <c>h:mm:ss</c>.
+    /// </summary>
+    private static string FormatDuration(int seconds)
+    {
+        if (seconds <= 0)
+        {
+            return "0:00";
+        }
+
+        TimeSpan span = TimeSpan.FromSeconds(seconds);
+        return span.TotalHours >= 1
+            ? $"{(int)span.TotalHours}:{span.Minutes:D2}:{span.Seconds:D2}"
+            : $"{span.Minutes}:{span.Seconds:D2}";
+    }
+}

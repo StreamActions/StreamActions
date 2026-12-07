@@ -1,0 +1,1757 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/giveaways"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Engagement
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Raffles
+@using StreamActions.Core.Workspaces
+
+@inject IRaffleService RaffleService
+@inject IPermissionService PermissionService
+@inject IEventBus EventBus
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Giveaways & Raffles", _instanceName)</PageTitle>
+
+<h1>Giveaways &amp; Raffles</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p role="status" data-raffles-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p role="alert" data-raffles-error="true">@_errorMessage</p>
+}
+
+@if (!_loaded)
+{
+    <p>Loading giveaways…</p>
+}
+else if (_workspaceId is null)
+{
+    <p data-raffles-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div role="alert" data-raffles-unauthorized="true">
+        <h2>Unauthorized</h2>
+        <p>You do not have permission to view giveaways for this workspace (<code>@RafflesPlugin.UiRafflesViewPermissionKey</code> or <code>@RafflesPlugin.UiRafflesManagePermissionKey</code> is required).</p>
+    </div>
+}
+else
+{
+    <div class="sa-raffles-workspace-summary" data-raffles-workspace="@_workspaceId">
+        @if (_activeWorkspace is not null)
+        {
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+        }
+    </div>
+
+    @if (_hasManagePermission)
+    {
+        <section aria-labelledby="raffle-draft-heading" data-raffle-draft-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+            <h2 id="raffle-draft-heading">
+                @(_editingRaffleId.HasValue
+                    ? "Edit Raffle"
+                    : _isUnsavedCloneDraft
+                        ? "Cloned Raffle Draft (Unsaved)"
+                        : "Create Raffle Draft")
+            </h2>
+
+            @if (_isUnsavedCloneDraft)
+            {
+                <p role="note" data-raffle-unsaved-clone-banner="true">
+                    Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.
+                </p>
+            }
+
+            <div style="display: grid; gap: 0.75rem; max-width: 64rem;">
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="raffle-title">Title:</label>
+                        <input id="raffle-title"
+                               data-raffle-title="true"
+                               type="text"
+                               maxlength="200"
+                               @bind="_draftTitle"
+                               placeholder="Community Gift Card Giveaway" />
+                    </div>
+                    <div>
+                        <label for="raffle-slug">Slug (optional):</label>
+                        <input id="raffle-slug"
+                               data-raffle-slug="true"
+                               type="text"
+                               maxlength="64"
+                               @bind="_draftSlug"
+                               placeholder="gift-card" />
+                    </div>
+                    <div>
+                        <label for="raffle-keyword">Chat Keyword (optional):</label>
+                        <input id="raffle-keyword"
+                               data-raffle-keyword="true"
+                               type="text"
+                               maxlength="64"
+                               @bind="_draftKeyword"
+                               placeholder="win" />
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="raffle-entry-cost">Entry Cost (Points):</label>
+                        <input id="raffle-entry-cost" data-raffle-entry-cost="true" type="number" min="0" @bind="_draftEntryCostPoints" />
+                    </div>
+                    <div>
+                        <label for="raffle-max-entries">Max Entries / Viewer:</label>
+                        <input id="raffle-max-entries" data-raffle-max-entries="true" type="number" min="1" @bind="_draftMaxEntriesPerViewer" />
+                    </div>
+                    <div>
+                        <label for="raffle-max-tickets">Max Total Tickets / Viewer (optional):</label>
+                        <input id="raffle-max-tickets" data-raffle-max-tickets="true" type="number" min="1" @bind="_draftMaxTotalTicketsPerViewer" />
+                    </div>
+                    <label for="raffle-refund-cancel">
+                        <input id="raffle-refund-cancel" data-raffle-refund-cancel="true" type="checkbox" @bind="_draftRefundOnCancelBeforeDraw" />
+                        Refund Points on Cancel Before Draw
+                    </label>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="raffle-weight-mode">Weight Stacking Mode:</label>
+                        <select id="raffle-weight-mode" data-raffle-weight-mode="true" @bind="_draftWeightStackingMode">
+                            <option value="@RaffleWeightStackingMode.HighestMatch">Highest Match</option>
+                            <option value="@RaffleWeightStackingMode.Additive">Additive</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="raffle-cooldown-hours">Repeat Winner Cooldown (Hours):</label>
+                        <input id="raffle-cooldown-hours" data-raffle-cooldown-hours="true" type="number" min="0" @bind="_draftRepeatWinnerCooldownHours" />
+                    </div>
+                    <div>
+                        <label for="raffle-cooldown-raffles">Repeat Winner Cooldown (Raffles):</label>
+                        <input id="raffle-cooldown-raffles" data-raffle-cooldown-raffles="true" type="number" min="0" @bind="_draftRepeatWinnerCooldownRaffles" />
+                    </div>
+                    <div>
+                        <label for="raffle-claim-timeout">Winner Chat Catch Window (s):</label>
+                        <input id="raffle-claim-timeout" data-raffle-claim-timeout="true" type="number" min="0" @bind="_draftWinnerClaimTimeoutSeconds" />
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
+                    <label for="raffle-remove-winner">
+                        <input id="raffle-remove-winner" data-raffle-remove-winner="true" type="checkbox" @bind="_draftRemoveWinnerOnRedraw" />
+                        Remove Winner on Redraw
+                    </label>
+                    <label for="raffle-allow-repeat-override">
+                        <input id="raffle-allow-repeat-override" data-raffle-allow-repeat-override="true" type="checkbox" @bind="_draftAllowRepeatWinnersOverride" />
+                        Allow Repeat Winners Override
+                    </label>
+                </div>
+
+                <fieldset style="border: 1px solid #d0d7de; border-radius: 4px; padding: 0.75rem;" data-raffle-weight-rules-editor="true">
+                    <legend>Ticket Weight Rules</legend>
+                    <div style="display: grid; gap: 0.5rem;">
+                        @for (int index = 0; index < _draftWeightRules.Count; index++)
+                        {
+                            int capturedIndex = index;
+                            WeightRuleDraftRow row = _draftWeightRules[capturedIndex];
+                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;" data-raffle-weight-rule-row="@capturedIndex">
+                                <label for="@($"weight-kind-{capturedIndex}")">Target:</label>
+                                <select id="@($"weight-kind-{capturedIndex}")"
+                                        data-raffle-weight-kind="@capturedIndex"
+                                        @bind="row.Kind">
+                                    <option value="@RaffleWeightRuleKind.Follower">Follower</option>
+                                    <option value="@RaffleWeightRuleKind.Vip">VIP</option>
+                                    <option value="@RaffleWeightRuleKind.Moderator">Moderator</option>
+                                    <option value="@RaffleWeightRuleKind.Broadcaster">Broadcaster</option>
+                                    <option value="@RaffleWeightRuleKind.SubscriptionTier">Subscription Tier</option>
+                                    <option value="@RaffleWeightRuleKind.DiscordRole">Discord Role</option>
+                                    <option value="@RaffleWeightRuleKind.CustomGroup">Custom Group</option>
+                                    <option value="@RaffleWeightRuleKind.Platform">Platform</option>
+                                </select>
+                                <label for="@($"weight-bonus-{capturedIndex}")">Bonus Entries:</label>
+                                <input id="@($"weight-bonus-{capturedIndex}")"
+                                       data-raffle-weight-bonus="@capturedIndex"
+                                       type="number"
+                                       min="0"
+                                       @bind="row.BonusEntries" />
+                                <label for="@($"weight-mult-{capturedIndex}")">Multiplier:</label>
+                                <input id="@($"weight-mult-{capturedIndex}")"
+                                       data-raffle-weight-mult="@capturedIndex"
+                                       type="number"
+                                       min="1"
+                                       step="0.5"
+                                       @bind="row.TicketMultiplier" />
+                                @if (row.Kind == RaffleWeightRuleKind.SubscriptionTier)
+                                {
+                                    <label for="@($"weight-tier-{capturedIndex}")">Tier:</label>
+                                    <select id="@($"weight-tier-{capturedIndex}")"
+                                            data-raffle-weight-tier="@capturedIndex"
+                                            @bind="row.MinimumSubscriptionTier">
+                                        <option value="1">Tier 1</option>
+                                        <option value="2">Tier 2</option>
+                                        <option value="3">Tier 3</option>
+                                    </select>
+                                }
+                                else if (row.Kind is RaffleWeightRuleKind.DiscordRole or RaffleWeightRuleKind.CustomGroup or RaffleWeightRuleKind.Platform)
+                                {
+                                    <label for="@($"weight-target-{capturedIndex}")">Target ID:</label>
+                                    <input id="@($"weight-target-{capturedIndex}")"
+                                           data-raffle-weight-target="@capturedIndex"
+                                           type="text"
+                                           @bind="row.TargetIdentifier"
+                                           placeholder="ID / platform" />
+                                }
+                                <button type="button"
+                                        data-raffle-remove-weight-rule="@capturedIndex"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => RemoveWeightRuleRow(capturedIndex)">
+                                    Remove
+                                </button>
+                            </div>
+                        }
+                        <div>
+                            <button type="button"
+                                    data-raffle-add-weight-rule="true"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="AddWeightRuleRow">
+                                Add Weight Rule
+                            </button>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
+                    <label for="raffle-allow-everyone">
+                        <input id="raffle-allow-everyone" data-raffle-allow-everyone="true" type="checkbox" @bind="_draftAllowEveryone" />
+                        Allow Everyone
+                    </label>
+                    <label for="raffle-require-follower">
+                        <input id="raffle-require-follower" data-raffle-require-follower="true" type="checkbox" @bind="_draftRequireFollower" />
+                        Require Follower
+                    </label>
+                    <label for="raffle-require-vip">
+                        <input id="raffle-require-vip" data-raffle-require-vip="true" type="checkbox" @bind="_draftRequireVip" />
+                        Require VIP
+                    </label>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="raffle-min-sub-tier">Min Sub Tier:</label>
+                        <select id="raffle-min-sub-tier" data-raffle-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
+                            <option value="">None</option>
+                            <option value="1">Tier 1</option>
+                            <option value="2">Tier 2</option>
+                            <option value="3">Tier 3</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="raffle-min-points">Min Points Balance:</label>
+                        <input id="raffle-min-points" data-raffle-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
+                    </div>
+                    <div>
+                        <label for="raffle-allowed-platforms">Allowed Platforms (comma-separated):</label>
+                        <input id="raffle-allowed-platforms" data-raffle-allowed-platforms="true" type="text" @bind="_draftAllowedPlatformsText" placeholder="twitch, youtube, discord" />
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="raffle-autoclose-sec">Auto-Close Duration (s):</label>
+                        <input id="raffle-autoclose-sec" data-raffle-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
+                    </div>
+                    <div>
+                        <label for="raffle-warning-sec">Warning Before Close (s):</label>
+                        <input id="raffle-warning-sec" data-raffle-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
+                    </div>
+                    <label for="raffle-announce-autoclose">
+                        <input id="raffle-announce-autoclose" data-raffle-announce-autoclose="true" type="checkbox" @bind="_draftAnnounceOnAutoClose" />
+                        Announce Summary on Auto-Close
+                    </label>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                    <button type="button"
+                            data-raffle-create-save="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="SaveDraftOrEditAsync">
+                        @(_editingRaffleId.HasValue ? "Save Changes" : "Save Draft")
+                    </button>
+                    <button type="button"
+                            data-raffle-draft-reset="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="ResetDraftForm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section aria-labelledby="raffles-list-heading" data-raffles-list-section="true" style="margin-bottom: 1.5rem;">
+        <h2 id="raffles-list-heading">Workspace Raffles &amp; Giveaways</h2>
+        <DataTableGrid TItem="WorkspaceRaffle"
+                       GridId="workspace-raffles-grid"
+                       Items="@_raffles"
+                       FilterPredicate="MatchesRaffleSearch"
+                       SearchPlaceholder="Search raffles by title, slug, or keyword...">
+            <EmptyContent>
+                <p>No raffles or giveaways created yet.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Title / Slug</th>
+                    <th>Status</th>
+                    <th>Cost / Limits</th>
+                    <th>Weighting &amp; Cooldown</th>
+                    <th>Entrants / Winners</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="raffle">
+                @{
+                    int activeTickets = raffle.Entries.Where(static e => !e.IsRemovedFromPool).Sum(static e => e.EffectiveTickets);
+                }
+                <tr @key="raffle.Id" data-raffle-row="@raffle.Id">
+                    <td>
+                        <strong>@raffle.Title</strong>
+                        @if (raffle.IsPrimary)
+                        {
+                            <span data-raffle-primary-badge="@raffle.Id"> [Primary]</span>
+                        }
+                        <br />
+                        <code>@raffle.Slug</code>
+                        @if (!string.IsNullOrWhiteSpace(raffle.Keyword))
+                        {
+                            <span> | Keyword: <code>@raffle.Keyword</code></span>
+                        }
+                    </td>
+                    <td data-raffle-status="@raffle.Id">@raffle.Status</td>
+                    <td>
+                        @(raffle.EntryCostPoints > 0 ? $"{raffle.EntryCostPoints} pts" : "Free")
+                        <br />
+                        <small>Max @raffle.MaxEntriesPerViewer entry/entries@(raffle.MaxTotalTicketsPerViewer.HasValue ? $", cap {raffle.MaxTotalTicketsPerViewer} tickets" : string.Empty)</small>
+                    </td>
+                    <td>
+                        @raffle.WeightStackingMode
+                        <br />
+                        <small>
+                            @(raffle.RemoveWinnerOnRedraw ? "Remove winner on redraw" : "Keep winner on redraw")
+                            | Catch: @(raffle.WinnerClaimTimeoutSeconds)s
+                        </small>
+                    </td>
+                    <td data-raffle-counts="@raffle.Id">
+                        @raffle.Entries.Count entrant(s) (@activeTickets active tickets)
+                        <br />
+                        <small>@raffle.Winners.Count winner(s)</small>
+                    </td>
+                    <td>
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                            <button type="button"
+                                    data-raffle-select="@raffle.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => SelectRaffle(raffle.Id)">
+                                Details
+                            </button>
+                            @if (_hasManagePermission)
+                            {
+                                @if (raffle.Status == EngagementInstanceStatus.Draft)
+                                {
+                                    <button type="button"
+                                            data-raffle-open="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => OpenRaffleAsync(raffle.Id)">
+                                        Open
+                                    </button>
+                                }
+                                @if (raffle.Status == EngagementInstanceStatus.Open)
+                                {
+                                    <button type="button"
+                                            data-raffle-lock="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => LockRaffleAsync(raffle.Id)">
+                                        Lock
+                                    </button>
+                                }
+                                @if (raffle.Status == EngagementInstanceStatus.Locked)
+                                {
+                                    <button type="button"
+                                            data-raffle-unlock="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => UnlockRaffleAsync(raffle.Id)">
+                                        Unlock
+                                    </button>
+                                }
+                                @if (raffle.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
+                                {
+                                    <button type="button"
+                                            data-raffle-draw="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: false)">
+                                        Draw
+                                    </button>
+                                    @if (raffle.Winners.Count > 0)
+                                    {
+                                        <button type="button"
+                                                data-raffle-reroll="@raffle.Id"
+                                                style="min-width: 44px; min-height: 44px;"
+                                                @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: true)">
+                                            Reroll
+                                        </button>
+                                    }
+                                    @if (!raffle.IsPrimary)
+                                    {
+                                        <button type="button"
+                                                data-raffle-set-primary="@raffle.Id"
+                                                style="min-width: 44px; min-height: 44px;"
+                                                @onclick="() => SetPrimaryRaffleAsync(raffle.Id)">
+                                            Set Primary
+                                        </button>
+                                    }
+                                    <button type="button"
+                                            data-raffle-close="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => CloseRaffleAsync(raffle.Id)">
+                                        Close
+                                    </button>
+                                }
+                                @if (raffle.Status != EngagementInstanceStatus.Closed)
+                                {
+                                    <button type="button"
+                                            data-raffle-cancel-refund="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => CancelAndRefundRaffleAsync(raffle.Id)">
+                                        Cancel &amp; Refund
+                                    </button>
+                                    <button type="button"
+                                            data-raffle-edit="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => BeginEditRaffle(raffle)">
+                                        Edit
+                                    </button>
+                                }
+                                <button type="button"
+                                        data-raffle-clone="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => CloneRaffleToDraftAsync(raffle.Id)">
+                                    Clone
+                                </button>
+                                <button type="button"
+                                        data-raffle-delete="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => DeleteRaffleAsync(raffle.Id)">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="raffle">
+                @{
+                    int mobileTickets = raffle.Entries.Where(static e => !e.IsRemovedFromPool).Sum(static e => e.EffectiveTickets);
+                }
+                <article data-mobile-raffle-card="@raffle.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
+                    <header>
+                        <strong>@raffle.Title</strong>
+                        @if (raffle.IsPrimary)
+                        {
+                            <span> [Primary]</span>
+                        }
+                        <div><code>@raffle.Slug</code> — <span>@raffle.Status</span> (@raffle.Entries.Count entrants, @mobileTickets tickets, @raffle.Winners.Count winners)</div>
+                    </header>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                        <button type="button"
+                                data-mobile-raffle-select="@raffle.Id"
+                                style="min-width: 44px; min-height: 44px;"
+                                @onclick="() => SelectRaffle(raffle.Id)">
+                            Details
+                        </button>
+                        @if (_hasManagePermission)
+                        {
+                            @if (raffle.Status == EngagementInstanceStatus.Draft)
+                            {
+                                <button type="button"
+                                        data-mobile-raffle-open="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => OpenRaffleAsync(raffle.Id)">
+                                    Open
+                                </button>
+                            }
+                            @if (raffle.Status == EngagementInstanceStatus.Open)
+                            {
+                                <button type="button"
+                                        data-mobile-raffle-lock="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => LockRaffleAsync(raffle.Id)">
+                                    Lock
+                                </button>
+                            }
+                            @if (raffle.Status == EngagementInstanceStatus.Locked)
+                            {
+                                <button type="button"
+                                        data-mobile-raffle-unlock="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => UnlockRaffleAsync(raffle.Id)">
+                                    Unlock
+                                </button>
+                            }
+                            @if (raffle.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
+                            {
+                                <button type="button"
+                                        data-mobile-raffle-draw="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: false)">
+                                    Draw
+                                </button>
+                                @if (raffle.Winners.Count > 0)
+                                {
+                                    <button type="button"
+                                            data-mobile-raffle-reroll="@raffle.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: true)">
+                                        Reroll
+                                    </button>
+                                }
+                                <button type="button"
+                                        data-mobile-raffle-close="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => CloseRaffleAsync(raffle.Id)">
+                                    Close
+                                </button>
+                            }
+                            @if (raffle.Status != EngagementInstanceStatus.Closed)
+                            {
+                                <button type="button"
+                                        data-mobile-raffle-cancel-refund="@raffle.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => CancelAndRefundRaffleAsync(raffle.Id)">
+                                    Cancel &amp; Refund
+                                </button>
+                            }
+                            <button type="button"
+                                    data-mobile-raffle-clone="@raffle.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => CloneRaffleToDraftAsync(raffle.Id)">
+                                Clone
+                            </button>
+                            <button type="button"
+                                    data-mobile-raffle-delete="@raffle.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => DeleteRaffleAsync(raffle.Id)">
+                                Delete
+                            </button>
+                        }
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    @if (SelectedRaffle is WorkspaceRaffle selected)
+    {
+        <section aria-labelledby="raffle-details-heading" data-raffle-details-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+            <h2 id="raffle-details-heading">Entrants: @selected.Title (<code>@selected.Status</code>)</h2>
+
+            <DataTableGrid TItem="WorkspaceRaffleEntry"
+                           GridId="raffle-entrants-grid"
+                           Items="@selected.Entries.OrderByDescending(static e => e.EffectiveTickets).ThenBy(static e => e.EnteredAtUtc).ToList()"
+                           FilterPredicate="MatchesEntrySearch"
+                           SearchPlaceholder="Filter entrants by name or platform...">
+                <EmptyContent>
+                    <p>No entrants yet.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Viewer</th>
+                        <th>Platform</th>
+                        <th>Purchased</th>
+                        <th>Bonus</th>
+                        <th>Effective Tickets</th>
+                        <th>Points Paid</th>
+                        <th>Pool Status</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="entry">
+                    <tr @key="entry.Id" data-raffle-entry-row="@entry.Id">
+                        <td>@entry.DisplayName</td>
+                        <td><code>@entry.PlatformId</code></td>
+                        <td>@entry.PurchasedEntries</td>
+                        <td>@entry.BonusEntries</td>
+                        <td data-raffle-entry-tickets="@entry.Id"><strong>@entry.EffectiveTickets</strong></td>
+                        <td>@entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty)</td>
+                        <td>@(entry.IsRemovedFromPool ? "Removed" : "Active")</td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="entry">
+                    <article data-mobile-raffle-entry-card="@entry.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
+                        <div><strong>@entry.DisplayName</strong> (<code>@entry.PlatformId</code>)</div>
+                        <div>Tickets: <strong>@entry.EffectiveTickets</strong> (@entry.PurchasedEntries purchased + @entry.BonusEntries bonus)</div>
+                        <div>Points: @entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty) — @(entry.IsRemovedFromPool ? "Removed" : "Active")</div>
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+
+        <section aria-labelledby="raffle-winner-catch-heading" data-raffle-winners-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+            <h2 id="raffle-winner-catch-heading">Live Winner Chat Catch</h2>
+
+            @if (selected.Winners.Count == 0)
+            {
+                <p data-raffle-no-winners="true">No winners drawn yet for this raffle.</p>
+            }
+            else
+            {
+                <ul data-raffle-winners-list="true">
+                    @foreach (WorkspaceRaffleWinner winner in selected.Winners.OrderByDescending(static w => w.DrawSequence))
+                    {
+                        <li @key="winner.Id" data-raffle-winner-item="@winner.Id">
+                            <strong>#@winner.DrawSequence @winner.DisplayName</strong> (<code>@winner.PlatformId</code>)
+                            @if (winner.IsReroll)
+                            {
+                                <span> [Reroll]</span>
+                            }
+                            —
+                            @if (winner.ClaimedAtUtc.HasValue)
+                            {
+                                <span data-raffle-winner-claim-status="@winner.Id">
+                                    Claimed via <code>@winner.ClaimedPlatformId</code> at @winner.ClaimedAtUtc.Value.ToString("u", CultureInfo.InvariantCulture)
+                                    @if (!string.IsNullOrWhiteSpace(winner.ClaimedMessage))
+                                    {
+                                        <span>: "@winner.ClaimedMessage"</span>
+                                    }
+                                </span>
+                            }
+                            else if (winner.ClaimDeadlineUtc.HasValue)
+                            {
+                                <span data-raffle-winner-claim-status="@winner.Id">
+                                    Waiting for chat message (deadline @winner.ClaimDeadlineUtc.Value.ToString("u", CultureInfo.InvariantCulture))
+                                </span>
+                            }
+                            else
+                            {
+                                <span data-raffle-winner-claim-status="@winner.Id">Drawn</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+
+            <div data-raffle-winner-chat-feed="true" style="margin-top: 0.75rem;">
+                <h3>Winner Chat Messages</h3>
+                @{
+                    List<RaffleWinnerChatMessageEvent> selectedMessages = _winnerChatMessages
+                        .Where(m => m.RaffleId == selected.Id)
+                        .ToList();
+                }
+                @if (selectedMessages.Count == 0)
+                {
+                    <p>No post-draw winner chat messages observed yet.</p>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (RaffleWinnerChatMessageEvent chatMsg in selectedMessages)
+                        {
+                            <li data-raffle-winner-chat-message="true">
+                                [<code>@chatMsg.PlatformId</code>] <strong>@chatMsg.SenderDisplayName</strong>: @chatMsg.Message
+                                @if (chatMsg.IsFirstClaimMessage)
+                                {
+                                    <span> <em>(Claimed)</em></span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Separators supported when parsing comma-delimited platform identifiers.
+    /// </summary>
+    private static readonly char[] _platformSeparators = [',', '\n', '\r'];
+
+    /// <summary>
+    /// Maximum number of live winner chat catch messages retained in panel memory.
+    /// </summary>
+    private const int _maxRetainedChatMessages = 50;
+
+    /// <summary>
+    /// Cascading authentication state for evaluating workspace permissions.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>
+    /// Instance display name used in the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Whether the user holds <c>ui.raffles.view</c>.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user holds <c>ui.raffles.manage</c>.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Loaded workspace raffles.
+    /// </summary>
+    private IReadOnlyList<WorkspaceRaffle> _raffles = [];
+
+    /// <summary>
+    /// Currently selected raffle identifier for entrants and winner chat catch display.
+    /// </summary>
+    private Guid? _selectedRaffleId;
+
+    /// <summary>
+    /// Gets the currently selected <see cref="WorkspaceRaffle"/> from <see cref="_raffles"/>, if any.
+    /// </summary>
+    private WorkspaceRaffle? SelectedRaffle =>
+        _selectedRaffleId is Guid id
+            ? _raffles.FirstOrDefault(r => r.Id == id)
+            : null;
+
+    /// <summary>
+    /// Streamed post-draw winner chat messages received via <see cref="RaffleWinnerChatMessageEvent"/>.
+    /// </summary>
+    private readonly List<RaffleWinnerChatMessageEvent> _winnerChatMessages = [];
+
+    /// <summary>
+    /// Raffle identifier currently being edited, or <see langword="null"/> for draft creation.
+    /// </summary>
+    private Guid? _editingRaffleId;
+
+    /// <summary>
+    /// Indicates the form holds an unsaved clone draft returned by <see cref="IRaffleService.BuildCloneDraftAsync"/>.
+    /// </summary>
+    private bool _isUnsavedCloneDraft;
+
+    /// <summary>
+    /// Draft/edit form title field.
+    /// </summary>
+    private string _draftTitle = string.Empty;
+
+    /// <summary>
+    /// Draft/edit form slug field.
+    /// </summary>
+    private string _draftSlug = string.Empty;
+
+    /// <summary>
+    /// Draft/edit form keyword field.
+    /// </summary>
+    private string _draftKeyword = string.Empty;
+
+    /// <summary>
+    /// Draft/edit form entry point cost field.
+    /// </summary>
+    private long _draftEntryCostPoints;
+
+    /// <summary>
+    /// Draft/edit form max purchased entries per viewer field.
+    /// </summary>
+    private int _draftMaxEntriesPerViewer = 1;
+
+    /// <summary>
+    /// Draft/edit form optional max total tickets per viewer field.
+    /// </summary>
+    private int? _draftMaxTotalTicketsPerViewer;
+
+    /// <summary>
+    /// Draft/edit form refund-on-cancel toggle.
+    /// </summary>
+    private bool _draftRefundOnCancelBeforeDraw = true;
+
+    /// <summary>
+    /// Draft/edit form weight stacking mode.
+    /// </summary>
+    private RaffleWeightStackingMode _draftWeightStackingMode = RaffleWeightStackingMode.HighestMatch;
+
+    /// <summary>
+    /// Draft/edit form editable weight rules list.
+    /// </summary>
+    private List<WeightRuleDraftRow> _draftWeightRules = [];
+
+    /// <summary>
+    /// Draft/edit form remove-winner-on-redraw toggle.
+    /// </summary>
+    private bool _draftRemoveWinnerOnRedraw = true;
+
+    /// <summary>
+    /// Draft/edit form repeat-winner cooldown hours.
+    /// </summary>
+    private int _draftRepeatWinnerCooldownHours;
+
+    /// <summary>
+    /// Draft/edit form repeat-winner cooldown raffle count.
+    /// </summary>
+    private int _draftRepeatWinnerCooldownRaffles;
+
+    /// <summary>
+    /// Draft/edit form repeat-winner override toggle.
+    /// </summary>
+    private bool _draftAllowRepeatWinnersOverride;
+
+    /// <summary>
+    /// Draft/edit form winner chat catch timeout in seconds.
+    /// </summary>
+    private int _draftWinnerClaimTimeoutSeconds = 60;
+
+    /// <summary>
+    /// Draft/edit form allow-everyone toggle.
+    /// </summary>
+    private bool _draftAllowEveryone = true;
+
+    /// <summary>
+    /// Draft/edit form require-follower toggle.
+    /// </summary>
+    private bool _draftRequireFollower;
+
+    /// <summary>
+    /// Draft/edit form require-VIP toggle.
+    /// </summary>
+    private bool _draftRequireVip;
+
+    /// <summary>
+    /// Draft/edit form minimum subscription tier.
+    /// </summary>
+    private int? _draftMinimumSubscriptionTier;
+
+    /// <summary>
+    /// Draft/edit form minimum points balance.
+    /// </summary>
+    private long? _draftMinimumPointsBalance;
+
+    /// <summary>
+    /// Draft/edit form comma-delimited allowed platforms text.
+    /// </summary>
+    private string _draftAllowedPlatformsText = string.Empty;
+
+    /// <summary>
+    /// Draft/edit form auto-close duration in seconds.
+    /// </summary>
+    private int? _draftAutoCloseDurationSeconds;
+
+    /// <summary>
+    /// Draft/edit form close warning lead time in seconds.
+    /// </summary>
+    private int? _draftWarningBeforeCloseSeconds;
+
+    /// <summary>
+    /// Draft/edit form auto-close announcement toggle.
+    /// </summary>
+    private bool _draftAnnounceOnAutoClose = true;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Active event bus subscription handle for <see cref="RaffleUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _raffleUpdatedSubscription;
+
+    /// <summary>
+    /// Active event bus subscription handle for <see cref="RaffleWinnerDrawnEvent"/>.
+    /// </summary>
+    private IDisposable? _raffleWinnerDrawnSubscription;
+
+    /// <summary>
+    /// Active event bus subscription handle for <see cref="RaffleWinnerChatMessageEvent"/>.
+    /// </summary>
+    private IDisposable? _raffleWinnerChatSubscription;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        IInstanceSettingsService? instanceSettingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string resolvedInstanceName = _instanceName;
+        if (instanceSettingsService is not null)
+        {
+            InstanceSettings settings = await instanceSettingsService.GetAsync();
+            resolvedInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        _instanceName = resolvedInstanceName;
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        _raffleUpdatedSubscription = EventBus.Subscribe<RaffleUpdatedEvent>(OnRaffleUpdatedAsync);
+        _raffleWinnerDrawnSubscription = EventBus.Subscribe<RaffleWinnerDrawnEvent>(OnRaffleWinnerDrawnAsync);
+        _raffleWinnerChatSubscription = EventBus.Subscribe<RaffleWinnerChatMessageEvent>(OnRaffleWinnerChatMessageAsync);
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadActiveWorkspaceAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        _raffleUpdatedSubscription?.Dispose();
+        _raffleUpdatedSubscription = null;
+        _raffleWinnerDrawnSubscription?.Dispose();
+        _raffleWinnerDrawnSubscription = null;
+        _raffleWinnerChatSubscription?.Dispose();
+        _raffleWinnerChatSubscription = null;
+    }
+
+    /// <summary>
+    /// Reloads workspace raffles when the active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadActiveWorkspaceAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Handles live <see cref="RaffleUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    private async ValueTask OnRaffleUpdatedAsync(RaffleUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshRafflesAsync(evt.WorkspaceId);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Handles live <see cref="RaffleWinnerDrawnEvent"/> notifications for the active workspace.
+    /// </summary>
+    private async ValueTask OnRaffleWinnerDrawnAsync(RaffleWinnerDrawnEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshRafflesAsync(evt.WorkspaceId);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Handles live <see cref="RaffleWinnerChatMessageEvent"/> notifications for the Live Winner Chat Catch feed.
+    /// </summary>
+    private async ValueTask OnRaffleWinnerChatMessageAsync(RaffleWinnerChatMessageEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                _winnerChatMessages.Insert(0, evt);
+                if (_winnerChatMessages.Count > _maxRetainedChatMessages)
+                {
+                    _winnerChatMessages.RemoveRange(_maxRetainedChatMessages, _winnerChatMessages.Count - _maxRetainedChatMessages);
+                }
+
+                await RefreshRafflesAsync(evt.WorkspaceId);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Loads permissions and raffles for the active workspace.
+    /// </summary>
+    private async Task LoadActiveWorkspaceAsync()
+    {
+        AccessibleWorkspace? activeWorkspace = WorkspaceSession.ActiveWorkspace;
+        Guid? workspaceId = WorkspaceSession.ActiveWorkspaceId;
+
+        if (workspaceId is null || workspaceId == Guid.Empty)
+        {
+            _activeWorkspace = null;
+            _workspaceId = null;
+            _hasViewPermission = false;
+            _hasManagePermission = false;
+            _raffles = [];
+            _selectedRaffleId = null;
+            _winnerChatMessages.Clear();
+            return;
+        }
+
+        (bool canView, bool canManage) = await CheckRafflePermissionsAsync(workspaceId.Value, activeWorkspace);
+        _activeWorkspace = activeWorkspace;
+        _workspaceId = workspaceId;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+        _winnerChatMessages.Clear();
+
+        if (!canView && !canManage)
+        {
+            _raffles = [];
+            _selectedRaffleId = null;
+            return;
+        }
+
+        await RefreshRafflesAsync(workspaceId.Value);
+    }
+
+    /// <summary>
+    /// Buffers workspace raffles before mutating component fields.
+    /// </summary>
+    private async Task RefreshRafflesAsync(Guid workspaceId)
+    {
+        IReadOnlyList<WorkspaceRaffle> loadedRaffles = await RaffleService.ListByWorkspaceAsync(workspaceId);
+        Guid? nextSelectedId = _selectedRaffleId;
+        if (!nextSelectedId.HasValue || !loadedRaffles.Any(r => r.Id == nextSelectedId.Value))
+        {
+            nextSelectedId = (loadedRaffles.FirstOrDefault(static r => r.IsPrimary) ?? loadedRaffles.FirstOrDefault())?.Id;
+        }
+
+        _raffles = loadedRaffles;
+        _selectedRaffleId = nextSelectedId;
+    }
+
+    /// <summary>
+    /// Evaluates <see cref="RafflesPlugin.UiRafflesViewPermissionKey"/> and <see cref="RafflesPlugin.UiRafflesManagePermissionKey"/>.
+    /// </summary>
+    private async Task<(bool CanView, bool CanManage)> CheckRafflePermissionsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        ClaimsPrincipal principal = AuthenticationStateTask is not null
+            ? (await AuthenticationStateTask).User
+            : new ClaimsPrincipal(new ClaimsIdentity());
+
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return (false, false);
+        }
+
+        bool isRoot = AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        bool isGlobalAdmin = AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+        Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
+        IReadOnlyList<string> oidcGroups = AuthClaims.GetOidcGroups(principal);
+        string username = principal.Identity?.Name ?? "panel-user";
+
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IReadOnlyList<UserLoginIdentity> identities = panelUserStore is not null && panelUserId.HasValue
+            ? await panelUserStore.GetLoginIdentitiesAsync(panelUserId.Value)
+            : [];
+
+        List<PlatformUserIdentity> actors = new(Math.Max(1, identities.Count));
+        foreach (UserLoginIdentity identity in identities)
+        {
+            actors.Add(new PlatformUserIdentity(
+                identity.ProviderId,
+                identity.ProviderUserId,
+                identity.ProviderUsername,
+                PlatformUserDesignations.None,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        if (actors.Count == 0)
+        {
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string userId = panelUserId?.ToString("N")
+                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? username;
+            PlatformUserDesignations designations = activeWorkspace?.IsOwner == true
+                ? PlatformUserDesignations.Broadcaster
+                : PlatformUserDesignations.None;
+
+            actors.Add(new PlatformUserIdentity(
+                platformId,
+                userId,
+                username,
+                designations,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        bool canManage = await EvaluateAnyActorAllowedAsync(workspaceId, actors, RafflesPlugin.UiRafflesManagePermissionKey);
+        bool canView = canManage || await EvaluateAnyActorAllowedAsync(workspaceId, actors, RafflesPlugin.UiRafflesViewPermissionKey);
+        return (canView, canManage);
+    }
+
+    /// <summary>
+    /// Evaluates whether any actor in <paramref name="actors"/> is allowed <paramref name="permissionKey"/> without an explicit deny.
+    /// </summary>
+    private async Task<bool> EvaluateAnyActorAllowedAsync(
+        Guid workspaceId,
+        IReadOnlyList<PlatformUserIdentity> actors,
+        string permissionKey)
+    {
+        bool anyAllow = false;
+        foreach (PlatformUserIdentity actor in actors)
+        {
+            PermissionEvaluationResult evalResult = await PermissionService
+                .EvaluateAsync(workspaceId, actor, permissionKey);
+
+            if (evalResult.EffectiveState == PermissionState.Deny)
+            {
+                return false;
+            }
+
+            if (evalResult.IsAllowed)
+            {
+                anyAllow = true;
+            }
+        }
+
+        return anyAllow;
+    }
+
+    /// <summary>
+    /// Selects a raffle to display entrants and Live Winner Chat Catch details.
+    /// </summary>
+    private void SelectRaffle(Guid raffleId) => _selectedRaffleId = raffleId;
+
+    /// <summary>
+    /// Populates the form to edit an existing raffle.
+    /// </summary>
+    private void BeginEditRaffle(WorkspaceRaffle raffle)
+    {
+        if (!_hasManagePermission)
+        {
+            return;
+        }
+
+        _editingRaffleId = raffle.Id;
+        _isUnsavedCloneDraft = false;
+        ApplyDraftToForm(new RaffleDraft(
+            WorkspaceId: raffle.WorkspaceId,
+            Title: raffle.Title,
+            Slug: raffle.Slug,
+            IsPrimary: raffle.IsPrimary,
+            Status: raffle.Status,
+            Keyword: raffle.Keyword,
+            EligibilityRules: EngagementEligibilityRules.FromJsonOrDefault(raffle.EligibilityRulesJson),
+            EntryCostPoints: raffle.EntryCostPoints,
+            MaxEntriesPerViewer: raffle.MaxEntriesPerViewer,
+            MaxTotalTicketsPerViewer: raffle.MaxTotalTicketsPerViewer,
+            RefundOnCancelBeforeDraw: raffle.RefundOnCancelBeforeDraw,
+            WeightStackingMode: raffle.WeightStackingMode,
+            WeightRules: RaffleWeightRule.ParseListOrEmpty(raffle.WeightRulesJson),
+            RemoveWinnerOnRedraw: raffle.RemoveWinnerOnRedraw,
+            RepeatWinnerCooldownHours: raffle.RepeatWinnerCooldownHours,
+            RepeatWinnerCooldownRaffles: raffle.RepeatWinnerCooldownRaffles,
+            AllowRepeatWinnersOverride: raffle.AllowRepeatWinnersOverride,
+            WinnerClaimTimeoutSeconds: raffle.WinnerClaimTimeoutSeconds,
+            AutoCloseDurationSeconds: raffle.AutoCloseDurationSeconds,
+            WarningBeforeCloseSeconds: raffle.WarningBeforeCloseSeconds,
+            AnnounceOnAutoClose: raffle.AnnounceOnAutoClose));
+    }
+
+    /// <summary>
+    /// Saves either a new <see cref="EngagementInstanceStatus.Draft"/> raffle or updates an existing raffle.
+    /// </summary>
+    private async Task SaveDraftOrEditAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _statusMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_draftTitle))
+        {
+            _errorMessage = "Raffle title is required.";
+            return;
+        }
+
+        try
+        {
+            RaffleDraft draft = BuildDraftFromForm(workspaceId);
+            WorkspaceRaffle saved;
+            if (_editingRaffleId is Guid editId)
+            {
+                saved = await RaffleService.UpdateAsync(workspaceId, editId, draft);
+                _statusMessage = $"Updated raffle '{saved.Title}'.";
+            }
+            else
+            {
+                saved = await RaffleService.CreateDraftAsync(draft);
+                _statusMessage = $"Created draft raffle '{saved.Title}'.";
+            }
+
+            _selectedRaffleId = saved.Id;
+            ResetDraftForm();
+            await RefreshRafflesAsync(workspaceId);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Pre-populates the draft form with an unsaved clone DTO via <see cref="IRaffleService.BuildCloneDraftAsync"/> without persisting to the database.
+    /// </summary>
+    private async Task CloneRaffleToDraftAsync(Guid sourceRaffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _statusMessage = null;
+
+        try
+        {
+            RaffleDraft cloneDraft = await RaffleService.BuildCloneDraftAsync(workspaceId, sourceRaffleId);
+            _editingRaffleId = null;
+            _isUnsavedCloneDraft = true;
+            ApplyDraftToForm(cloneDraft);
+            _statusMessage = $"Prepared unsaved clone draft '{cloneDraft.Title}'. Click Save Draft to persist.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Opens a draft raffle.
+    /// </summary>
+    private async Task OpenRaffleAsync(Guid raffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceRaffle opened = await RaffleService.OpenAsync(workspaceId, raffleId);
+            _selectedRaffleId = opened.Id;
+            await RefreshRafflesAsync(workspaceId);
+            _statusMessage = $"Opened raffle '{opened.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Locks an open raffle and pauses any active auto-close timer.
+    /// </summary>
+    private async Task LockRaffleAsync(Guid raffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceRaffle locked = await RaffleService.LockAsync(workspaceId, raffleId);
+            await RefreshRafflesAsync(workspaceId);
+            _statusMessage = $"Locked raffle '{locked.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Unlocks a locked raffle and resumes any paused auto-close timer.
+    /// </summary>
+    private async Task UnlockRaffleAsync(Guid raffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceRaffle unlocked = await RaffleService.UnlockAsync(workspaceId, raffleId);
+            await RefreshRafflesAsync(workspaceId);
+            _statusMessage = $"Unlocked raffle '{unlocked.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Draws or rerolls a winner for <paramref name="raffleId"/>.
+    /// </summary>
+    private async Task DrawWinnerAsync(Guid raffleId, bool isReroll)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        RaffleDrawResult result = await RaffleService.DrawWinnerAsync(workspaceId, raffleId, isReroll);
+        _selectedRaffleId = raffleId;
+        await RefreshRafflesAsync(workspaceId);
+
+        if (!result.Succeeded || result.Winner is null)
+        {
+            _errorMessage = RaffleCommandHandler.FormatFailureReason(result.FailureReason);
+            return;
+        }
+
+        _statusMessage = isReroll
+            ? $"Rerolled winner #{result.Winner.DrawSequence}: {result.Winner.DisplayName}."
+            : $"Drew winner #{result.Winner.DrawSequence}: {result.Winner.DisplayName}.";
+    }
+
+    /// <summary>
+    /// Promotes an active raffle to primary.
+    /// </summary>
+    private async Task SetPrimaryRaffleAsync(Guid raffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceRaffle promoted = await RaffleService.SetPrimaryAsync(workspaceId, raffleId);
+            await RefreshRafflesAsync(workspaceId);
+            _statusMessage = $"Promoted '{promoted.Title}' to primary.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Permanently closes an open or locked raffle.
+    /// </summary>
+    private async Task CloseRaffleAsync(Guid raffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceRaffle closed = await RaffleService.CloseAsync(workspaceId, raffleId);
+            await RefreshRafflesAsync(workspaceId);
+            _statusMessage = $"Closed raffle '{closed.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Cancels a raffle, clears pool entries, and refunds pre-draw points when configured.
+    /// </summary>
+    private async Task CancelAndRefundRaffleAsync(Guid raffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            RaffleCancelResult cancelResult = await RaffleService.CancelAndClearAsync(workspaceId, raffleId);
+            await RefreshRafflesAsync(workspaceId);
+            _statusMessage = cancelResult.TotalPointsRefunded > 0L
+                ? $"Canceled '{cancelResult.Raffle.Title}' and refunded {cancelResult.TotalPointsRefunded} points across {cancelResult.RefundedCount} entrant(s)."
+                : $"Canceled '{cancelResult.Raffle.Title}' ({cancelResult.ClearedEntryCount} entry/entries cleared).";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Permanently deletes <paramref name="raffleId"/>.
+    /// </summary>
+    private async Task DeleteRaffleAsync(Guid raffleId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        bool deleted = await RaffleService.DeleteAsync(workspaceId, raffleId);
+        if (_selectedRaffleId == raffleId)
+        {
+            _selectedRaffleId = null;
+        }
+
+        if (_editingRaffleId == raffleId)
+        {
+            ResetDraftForm();
+        }
+
+        await RefreshRafflesAsync(workspaceId);
+        _statusMessage = deleted ? "Deleted raffle." : "Raffle was already removed.";
+    }
+
+    /// <summary>
+    /// Adds a blank ticket weight rule row to the draft form.
+    /// </summary>
+    private void AddWeightRuleRow() => _draftWeightRules.Add(new WeightRuleDraftRow());
+
+    /// <summary>
+    /// Removes a ticket weight rule row at <paramref name="index"/>.
+    /// </summary>
+    private void RemoveWeightRuleRow(int index)
+    {
+        if (index >= 0 && index < _draftWeightRules.Count)
+        {
+            _draftWeightRules.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Resets the raffle draft/edit form to default blank values.
+    /// </summary>
+    private void ResetDraftForm()
+    {
+        _editingRaffleId = null;
+        _isUnsavedCloneDraft = false;
+        _draftTitle = string.Empty;
+        _draftSlug = string.Empty;
+        _draftKeyword = string.Empty;
+        _draftEntryCostPoints = 0;
+        _draftMaxEntriesPerViewer = 1;
+        _draftMaxTotalTicketsPerViewer = null;
+        _draftRefundOnCancelBeforeDraw = true;
+        _draftWeightStackingMode = RaffleWeightStackingMode.HighestMatch;
+        _draftWeightRules = [];
+        _draftRemoveWinnerOnRedraw = true;
+        _draftRepeatWinnerCooldownHours = 0;
+        _draftRepeatWinnerCooldownRaffles = 0;
+        _draftAllowRepeatWinnersOverride = false;
+        _draftWinnerClaimTimeoutSeconds = 60;
+        _draftAllowEveryone = true;
+        _draftRequireFollower = false;
+        _draftRequireVip = false;
+        _draftMinimumSubscriptionTier = null;
+        _draftMinimumPointsBalance = null;
+        _draftAllowedPlatformsText = string.Empty;
+        _draftAutoCloseDurationSeconds = null;
+        _draftWarningBeforeCloseSeconds = null;
+        _draftAnnounceOnAutoClose = true;
+    }
+
+    /// <summary>
+    /// Populates form fields from a <see cref="RaffleDraft"/>.
+    /// </summary>
+    private void ApplyDraftToForm(RaffleDraft draft)
+    {
+        EngagementEligibilityRules rules = draft.EligibilityRules ?? new EngagementEligibilityRules();
+
+        _draftTitle = draft.Title;
+        _draftSlug = draft.Slug;
+        _draftKeyword = draft.Keyword ?? string.Empty;
+        _draftEntryCostPoints = draft.EntryCostPoints;
+        _draftMaxEntriesPerViewer = Math.Max(1, draft.MaxEntriesPerViewer);
+        _draftMaxTotalTicketsPerViewer = draft.MaxTotalTicketsPerViewer;
+        _draftRefundOnCancelBeforeDraw = draft.RefundOnCancelBeforeDraw;
+        _draftWeightStackingMode = draft.WeightStackingMode;
+        _draftWeightRules = draft.WeightRules is { Count: > 0 }
+            ? [.. draft.WeightRules.Select(WeightRuleDraftRow.FromRule)]
+            : [];
+        _draftRemoveWinnerOnRedraw = draft.RemoveWinnerOnRedraw;
+        _draftRepeatWinnerCooldownHours = draft.RepeatWinnerCooldownHours;
+        _draftRepeatWinnerCooldownRaffles = draft.RepeatWinnerCooldownRaffles;
+        _draftAllowRepeatWinnersOverride = draft.AllowRepeatWinnersOverride;
+        _draftWinnerClaimTimeoutSeconds = draft.WinnerClaimTimeoutSeconds;
+        _draftAllowEveryone = rules.AllowEveryone;
+        _draftRequireFollower = rules.RequireFollower;
+        _draftRequireVip = rules.RequireVip;
+        _draftMinimumSubscriptionTier = rules.MinimumSubscriptionTier;
+        _draftMinimumPointsBalance = rules.MinimumPointsBalance;
+        _draftAllowedPlatformsText = rules.AllowedPlatformIds is { Count: > 0 }
+            ? string.Join(", ", rules.AllowedPlatformIds)
+            : string.Empty;
+        _draftAutoCloseDurationSeconds = draft.AutoCloseDurationSeconds;
+        _draftWarningBeforeCloseSeconds = draft.WarningBeforeCloseSeconds;
+        _draftAnnounceOnAutoClose = draft.AnnounceOnAutoClose;
+    }
+
+    /// <summary>
+    /// Constructs a <see cref="RaffleDraft"/> from the current form values.
+    /// </summary>
+    private RaffleDraft BuildDraftFromForm(Guid workspaceId)
+    {
+        List<string> allowedPlatforms = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+        EngagementEligibilityRules rules = new(
+            AllowEveryone: _draftAllowEveryone,
+            RequireFollower: _draftRequireFollower,
+            RequireVip: _draftRequireVip,
+            MinimumSubscriptionTier: _draftMinimumSubscriptionTier,
+            MinimumPointsBalance: _draftMinimumPointsBalance,
+            AllowedPlatformIds: allowedPlatforms.Count > 0 ? allowedPlatforms : null);
+
+        List<RaffleWeightRule> weightRules = [.. _draftWeightRules.Select(static r => r.ToRule())];
+
+        return new RaffleDraft(
+            WorkspaceId: workspaceId,
+            Title: _draftTitle.Trim(),
+            Slug: _draftSlug.Trim(),
+            Keyword: NormalizeOptional(_draftKeyword),
+            EligibilityRules: rules,
+            EntryCostPoints: Math.Max(0, _draftEntryCostPoints),
+            MaxEntriesPerViewer: Math.Max(1, _draftMaxEntriesPerViewer),
+            MaxTotalTicketsPerViewer: _draftMaxTotalTicketsPerViewer,
+            RefundOnCancelBeforeDraw: _draftRefundOnCancelBeforeDraw,
+            WeightStackingMode: _draftWeightStackingMode,
+            WeightRules: weightRules,
+            RemoveWinnerOnRedraw: _draftRemoveWinnerOnRedraw,
+            RepeatWinnerCooldownHours: Math.Max(0, _draftRepeatWinnerCooldownHours),
+            RepeatWinnerCooldownRaffles: Math.Max(0, _draftRepeatWinnerCooldownRaffles),
+            AllowRepeatWinnersOverride: _draftAllowRepeatWinnersOverride,
+            WinnerClaimTimeoutSeconds: Math.Max(0, _draftWinnerClaimTimeoutSeconds),
+            AutoCloseDurationSeconds: _draftAutoCloseDurationSeconds,
+            WarningBeforeCloseSeconds: _draftWarningBeforeCloseSeconds,
+            AnnounceOnAutoClose: _draftAnnounceOnAutoClose);
+    }
+
+    /// <summary>
+    /// Search filter predicate for the raffles <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private static bool MatchesRaffleSearch(WorkspaceRaffle raffle, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || raffle.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || raffle.Slug.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrWhiteSpace(raffle.Keyword)
+            && raffle.Keyword.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Search filter predicate for the entrants <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private static bool MatchesEntrySearch(WorkspaceRaffleEntry entry, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || entry.PlatformId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || entry.PlatformUserId.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Parses comma- or newline-delimited platform identifiers.
+    /// </summary>
+    private static List<string> ParseAllowedPlatforms(string? rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return [];
+        }
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> platforms = [];
+        foreach (string token in rawText.Split(_platformSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (seen.Add(token))
+            {
+                platforms.Add(token);
+            }
+        }
+
+        return platforms;
+    }
+
+    /// <summary>
+    /// Trims an optional input string, returning <see langword="null"/> when blank.
+    /// </summary>
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Mutable UI row model for editing <see cref="RaffleWeightRule"/> entries.
+    /// </summary>
+    private sealed class WeightRuleDraftRow
+    {
+        /// <summary>
+        /// Gets or sets the rule target kind.
+        /// </summary>
+        public RaffleWeightRuleKind Kind { get; set; } = RaffleWeightRuleKind.Vip;
+
+        /// <summary>
+        /// Gets or sets the flat bonus entries granted.
+        /// </summary>
+        public int BonusEntries { get; set; } = 1;
+
+        /// <summary>
+        /// Gets or sets the ticket multiplier.
+        /// </summary>
+        public double TicketMultiplier { get; set; } = 1.0;
+
+        /// <summary>
+        /// Gets or sets the minimum subscription tier.
+        /// </summary>
+        public int MinimumSubscriptionTier { get; set; } = 1;
+
+        /// <summary>
+        /// Gets or sets the target identifier for Discord role, custom group, or platform rules.
+        /// </summary>
+        public string TargetIdentifier { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Creates a mutable row from a <see cref="RaffleWeightRule"/>.
+        /// </summary>
+        public static WeightRuleDraftRow FromRule(RaffleWeightRule rule) => new()
+        {
+            Kind = rule.Kind,
+            BonusEntries = rule.BonusEntries,
+            TicketMultiplier = rule.TicketMultiplier,
+            MinimumSubscriptionTier = rule.MinimumSubscriptionTier ?? 1,
+            TargetIdentifier = rule.Kind switch
+            {
+                RaffleWeightRuleKind.DiscordRole => rule.DiscordRoleId ?? string.Empty,
+                RaffleWeightRuleKind.CustomGroup => rule.CustomGroupId?.ToString() ?? string.Empty,
+                RaffleWeightRuleKind.Platform => rule.PlatformId ?? string.Empty,
+                _ => string.Empty,
+            },
+        };
+
+        /// <summary>
+        /// Converts this row to an immutable <see cref="RaffleWeightRule"/>.
+        /// </summary>
+        public RaffleWeightRule ToRule() => new(
+            Kind: this.Kind,
+            BonusEntries: Math.Max(0, this.BonusEntries),
+            TicketMultiplier: Math.Max(1.0, this.TicketMultiplier),
+            MinimumSubscriptionTier: this.Kind == RaffleWeightRuleKind.SubscriptionTier
+                ? Math.Clamp(this.MinimumSubscriptionTier, 1, 3)
+                : null,
+            DiscordRoleId: this.Kind == RaffleWeightRuleKind.DiscordRole && !string.IsNullOrWhiteSpace(this.TargetIdentifier)
+                ? this.TargetIdentifier.Trim()
+                : null,
+            CustomGroupId: this.Kind == RaffleWeightRuleKind.CustomGroup && Guid.TryParse(this.TargetIdentifier.Trim(), out Guid parsedGroupId)
+                ? parsedGroupId
+                : null,
+            PlatformId: this.Kind == RaffleWeightRuleKind.Platform && !string.IsNullOrWhiteSpace(this.TargetIdentifier)
+                ? this.TargetIdentifier.Trim()
+                : null);
+    }
+}
+

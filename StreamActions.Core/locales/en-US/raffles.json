@@ -1,0 +1,53 @@
+{
+  "ui": {
+    "title": "Giveaways & Raffles",
+    "createDraft": "Create Draft",
+    "open": "Open",
+    "lock": "Lock",
+    "unlock": "Unlock",
+    "draw": "Draw Winner",
+    "reroll": "Reroll",
+    "close": "Close",
+    "cancelRefund": "Cancel & Refund",
+    "clone": "Clone",
+    "delete": "Delete"
+  },
+  "responses": {
+    "raffleUnavailable": "{sender}, raffles are currently unavailable.",
+    "raffleNoPrimary": "{sender}, there is no active primary raffle right now.",
+    "raffleNotFound": "{sender}, raffle '{1}' was not found.",
+    "raffleStatus": "{sender}, raffle '{1}' ({2}) is {3}: {4} entrant(s), {5} ticket(s), {6} winner(s).",
+    "raffleOpened": "{sender}, raffle '{1}' ({2}) is now open.",
+    "raffleLocked": "{sender}, raffle '{1}' ({2}) is now locked.",
+    "raffleUnlocked": "{sender}, raffle '{1}' ({2}) is now unlocked and open.",
+    "raffleClosed": "{sender}, raffle '{1}' ({2}) is now closed.",
+    "raffleCanceled": "{sender}, raffle '{1}' ({2}) was canceled ({3} entry/entries cleared).",
+    "raffleCanceledRefunded": "{sender}, raffle '{1}' ({2}) was canceled ({3} entry/entries cleared, {4} points refunded across {5} entrant(s)).",
+    "raffleWinnerDrawn": "{sender}, winner #{1} drawn for '{2}': {3}!",
+    "raffleWinnerRerolled": "{sender}, rerolled winner #{1} for '{2}': {3}!",
+    "raffleDrawFailed": "{sender}, could not draw a winner for '{1}': {2}.",
+    "raffleEntered": "{sender}, you entered '{1}' with {2} ticket(s)!",
+    "raffleEnterFailed": "{sender}, could not enter '{1}': {2}.",
+    "raffleUsage": "{sender}, usage: !raffle [slug] <open|lock|unlock|close|draw|reroll|cancel|enter|status>",
+    "raffleActionFailed": "{sender}, {1}",
+    "ticketUsage": "{sender}, usage: !ticket [count] or !ticket <slug> [count]"
+  },
+  "commands": {
+    "bot.raffle": {
+      "triggers": [
+        "raffle",
+        "raffles",
+        "giveaway"
+      ],
+      "description": "Enter, check status, draw winners, or manage multi-instance workspace raffles."
+    },
+    "bot.ticket": {
+      "triggers": [
+        "ticket",
+        "tickets"
+      ],
+      "description": "Purchase or claim entry tickets in the active primary raffle or a specified workspace raffle."
+    }
+  }
+}
+

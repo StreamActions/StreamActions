@@ -25,6 +25,7 @@ using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
 using StreamActions.Core.Loyalty;
 using StreamActions.Core.Permissions;
+using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
@@ -359,6 +360,120 @@ public sealed class ViewerProfileServiceTests
         PermissionsInvalidatedEvent invalidated = await permTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
         _ = invalidated.WorkspaceId.Should().Be(workspaceId);
     }
+
+    [Fact]
+    [Trait("Member", "GetEffectiveProfileAsync")]
+    public async Task LinkedIdentitiesCoalesceTelemetryAndDeduplicateActiveViewersWhilePreservingPerIdentityMetadata()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.CreateVersion7();
+        Guid canonicalProfileId = Guid.CreateVersion7();
+        DateTimeOffset t0 = new(2026, 6, 6, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider timeProvider = new(t0);
+        FakeViewerProfileStore store = new(timeProvider);
+
+        store.SeedProfile(new ViewerLoyaltyProfile(
+            canonicalProfileId,
+            workspaceId,
+            "twitch",
+            "tw-1",
+            "alice_tw",
+            "AliceTW",
+            100,
+            60,
+            20,
+            t0));
+        store.LinkIdentity(workspaceId, canonicalProfileId, "discord", "dc-1", "alice_dc", "AliceDC");
+
+        FakeLoyaltySettingsStore settingsStore = new();
+        settingsStore.UpsertDirect(new WorkspaceLoyaltySettings
+        {
+            WorkspaceId = workspaceId,
+            IsLoyaltyEnabled = true,
+            IsXpEnabled = true,
+            XpPerChatMessage = 10,
+            XpChatCooldownSeconds = 60,
+        });
+
+        ViewerProfileService service = new(store, settingsStore, timeProvider: timeProvider);
+
+        await service.RecordWatchTimeAsync(workspaceId, "twitch", "tw-1", 40, "alice_tw_new", "AliceTWNew", ct);
+        await service.ObserveChatMessageAsync(workspaceId, "twitch", "tw-1", "alice_tw_new", "AliceTWNew", ct);
+
+        // Chat on linked Discord identity within 60s cooldown shares canonical cooldown (0 XP awarded)
+        timeProvider.Advance(TimeSpan.FromSeconds(20));
+        await service.ObserveChatMessageAsync(workspaceId, "discord", "dc-1", "alice_dc_new", "AliceDCNew", ct);
+        await service.RecordWatchTimeAsync(workspaceId, "discord", "dc-1", 50, cancellationToken: ct);
+
+        ViewerLoyaltyProfile? effectiveTwitch = await service.GetEffectiveProfileAsync(workspaceId, "twitch", "tw-1", ct);
+        ViewerLoyaltyProfile? effectiveDiscord = await service.GetEffectiveProfileAsync(workspaceId, "discord", "dc-1", ct);
+
+        _ = effectiveTwitch.Should().NotBeNull();
+        _ = effectiveDiscord.Should().NotBeNull();
+        _ = effectiveTwitch!.Id.Should().Be(canonicalProfileId);
+        _ = effectiveDiscord!.Id.Should().Be(canonicalProfileId);
+        _ = effectiveTwitch.WatchTimeSeconds.Should().Be(150);
+        _ = effectiveDiscord.WatchTimeSeconds.Should().Be(150);
+        _ = effectiveTwitch.ChatXp.Should().Be(30);
+        _ = effectiveDiscord.ChatXp.Should().Be(30);
+        _ = effectiveTwitch.LastKnownLogin.Should().Be("alice_tw_new");
+        _ = effectiveDiscord.LastKnownLogin.Should().Be("alice_dc_new");
+
+        // Active viewers are deduplicated by canonical profile
+        IReadOnlyList<ViewerLoyaltyProfile> activeViewers = service.GetActiveViewers(workspaceId, TimeSpan.FromMinutes(15));
+        _ = activeViewers.Should().ContainSingle();
+        _ = activeViewers[0].Id.Should().Be(canonicalProfileId);
+
+        ViewerProfileFlushSummary summary = await service.FlushDirtyEntriesAsync(ct);
+        _ = summary.IdentityUpdatesFlushed.Should().Be(2);
+        _ = summary.TelemetryDeltasFlushed.Should().Be(2);
+
+        ViewerLoyaltyProfile? persistedAfterFlush = await service.GetEffectiveProfileAsync(workspaceId, "twitch", "tw-1", ct);
+        _ = persistedAfterFlush!.WatchTimeSeconds.Should().Be(150);
+        _ = persistedAfterFlush.ChatXp.Should().Be(30);
+    }
+
+    [Fact]
+    [Trait("Member", "MergeViewerProfilesAsync")]
+    public async Task MergeViewerProfilesAsyncRejectsSameCanonicalProfileAndWritesAuditLog()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.CreateVersion7();
+        Guid canonicalProfileId = Guid.CreateVersion7();
+        DateTimeOffset t0 = new(2026, 6, 6, 14, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider timeProvider = new(t0);
+        FakeViewerProfileStore store = new(timeProvider);
+        FakeAuditLogService auditLogService = new();
+
+        store.SeedProfile(new ViewerLoyaltyProfile(canonicalProfileId, workspaceId, "twitch", "tw-1", "alice", "Alice", 200, 60, 20, t0));
+        store.LinkIdentity(workspaceId, canonicalProfileId, "discord", "dc-1", "alice_dc", "AliceDC");
+        store.SeedProfile(new ViewerLoyaltyProfile(Guid.CreateVersion7(), workspaceId, "youtube", "yt-1", "alice_yt", "AliceYT", 50, 30, 10, t0));
+
+        ViewerProfileService service = new(store, new FakeLoyaltySettingsStore(), timeProvider: timeProvider, auditLogService: auditLogService);
+
+        Func<Task> sameProfileMerge = async () =>
+            _ = await service.MergeViewerProfilesAsync(workspaceId, "twitch", "tw-1", "discord", "dc-1", ct).ConfigureAwait(false);
+        _ = await sameProfileMerge.Should().ThrowAsync<InvalidOperationException>();
+        _ = auditLogService.Entries.Should().BeEmpty();
+
+        ViewerProfileMergeResult merged = await service.MergeViewerProfilesAsync(
+            workspaceId,
+            "youtube",
+            "yt-1",
+            "twitch",
+            "tw-1",
+            AuditSource.WebUI,
+            Guid.CreateVersion7(),
+            "Moderator",
+            ct);
+
+        _ = merged.SourceExisted.Should().BeTrue();
+        _ = merged.MergedProfile!.Points.Should().Be(250);
+        _ = auditLogService.Entries.Should().ContainSingle();
+        _ = auditLogService.Entries[0].ActionType.Should().Be("ViewerProfileMerged");
+        _ = auditLogService.Entries[0].Source.Should().Be(AuditSource.WebUI);
+        _ = auditLogService.Entries[0].ActorDisplayName.Should().Be("Moderator");
+    }
     #endregion
 
     #region ViewerProfileFlushHostedService
@@ -479,6 +594,8 @@ public sealed class ViewerProfileServiceTests
     {
         private readonly ConcurrentDictionary<(Guid, string, string), ViewerLoyaltyProfile> _profiles = new();
 
+        private readonly ConcurrentDictionary<(Guid, string, string), Guid> _identityToProfile = new();
+
         public int IdentityFlushCallCount { get; private set; }
 
         public int TelemetryFlushCallCount { get; private set; }
@@ -491,11 +608,55 @@ public sealed class ViewerProfileServiceTests
 
         public List<ViewerTelemetryFlushItem> FlushedTelemetryItems { get; } = [];
 
-        public void SeedProfile(ViewerLoyaltyProfile profile) =>
-            this._profiles[(profile.WorkspaceId, profile.PlatformId.ToLowerInvariant(), profile.PlatformUserId.ToLowerInvariant())] = profile;
+        public void SeedProfile(ViewerLoyaltyProfile profile)
+        {
+            (Guid, string, string) key = (profile.WorkspaceId, profile.PlatformId.ToLowerInvariant(), profile.PlatformUserId.ToLowerInvariant());
+            this._profiles[key] = profile;
+            this._identityToProfile[key] = profile.Id;
+        }
 
-        public ValueTask<ViewerLoyaltyProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(this._profiles.GetValueOrDefault((workspaceId, platformId.Trim().ToLowerInvariant(), platformUserId.Trim().ToLowerInvariant())));
+        public void LinkIdentity(Guid workspaceId, Guid targetProfileId, string platformId, string platformUserId, string login, string displayName)
+        {
+            (Guid, string, string) key = (workspaceId, platformId.Trim().ToLowerInvariant(), platformUserId.Trim().ToLowerInvariant());
+            this._identityToProfile[key] = targetProfileId;
+            ViewerLoyaltyProfile? canonical = this._profiles.Values.FirstOrDefault(p => p.WorkspaceId == workspaceId && p.Id == targetProfileId);
+            if (canonical is not null)
+            {
+                this._profiles[key] = canonical with
+                {
+                    PlatformId = key.Item2,
+                    PlatformUserId = key.Item3,
+                    LastKnownLogin = login.Trim().ToLowerInvariant(),
+                    LastKnownDisplayName = displayName.Trim(),
+                };
+            }
+        }
+
+        public ValueTask<ViewerLoyaltyProfile?> GetProfileAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default)
+        {
+            (Guid, string, string) key = (workspaceId, platformId.Trim().ToLowerInvariant(), platformUserId.Trim().ToLowerInvariant());
+            if (!this._profiles.TryGetValue(key, out ViewerLoyaltyProfile? profile))
+            {
+                return ValueTask.FromResult<ViewerLoyaltyProfile?>(null);
+            }
+
+            if (this._identityToProfile.TryGetValue(key, out Guid canonicalId))
+            {
+                ViewerLoyaltyProfile? canonical = this._profiles.Values.FirstOrDefault(p => p.WorkspaceId == workspaceId && p.Id == canonicalId);
+                if (canonical is not null)
+                {
+                    return ValueTask.FromResult<ViewerLoyaltyProfile?>(canonical with
+                    {
+                        PlatformId = key.Item2,
+                        PlatformUserId = key.Item3,
+                        LastKnownLogin = profile.LastKnownLogin,
+                        LastKnownDisplayName = profile.LastKnownDisplayName,
+                    });
+                }
+            }
+
+            return ValueTask.FromResult<ViewerLoyaltyProfile?>(profile);
+        }
 
         public ValueTask<ViewerLoyaltyProfile?> GetProfileByLoginAsync(Guid workspaceId, string platformId, string login, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(this._profiles.Values.FirstOrDefault(p => p.WorkspaceId == workspaceId && p.PlatformId.Equals(platformId.Trim(), StringComparison.InvariantCultureIgnoreCase) && string.Equals(p.LastKnownLogin, login.Trim().ToLowerInvariant(), StringComparison.Ordinal)));
@@ -550,15 +711,29 @@ public sealed class ViewerProfileServiceTests
             foreach (ViewerTelemetryFlushItem item in items)
             {
                 (Guid, string, string) key = (item.WorkspaceId, item.PlatformId, item.PlatformUserId);
+                Guid canonicalId = this._identityToProfile.GetOrAdd(key, static _ => Guid.CreateVersion7());
                 _ = this._profiles.AddOrUpdate(
                     key,
-                    _ => new ViewerLoyaltyProfile(Guid.CreateVersion7(), item.WorkspaceId, item.PlatformId, item.PlatformUserId, string.Empty, string.Empty, 0, item.WatchTimeSecondsDelta, item.ChatXpDelta, timeProvider.GetUtcNow(), false, null, item.LastActivityAtUtc),
+                    _ => new ViewerLoyaltyProfile(canonicalId, item.WorkspaceId, item.PlatformId, item.PlatformUserId, string.Empty, string.Empty, 0, item.WatchTimeSecondsDelta, item.ChatXpDelta, timeProvider.GetUtcNow(), false, null, item.LastActivityAtUtc),
                     (_, existing) => existing with
                     {
                         WatchTimeSeconds = existing.WatchTimeSeconds + item.WatchTimeSecondsDelta,
                         ChatXp = existing.ChatXp + item.ChatXpDelta,
                         LastActivityAtUtc = item.LastActivityAtUtc ?? existing.LastActivityAtUtc,
                     });
+
+                foreach (KeyValuePair<(Guid WorkspaceId, string PlatformId, string PlatformUserId), Guid> pair in this._identityToProfile)
+                {
+                    if (pair.Key.WorkspaceId == item.WorkspaceId && pair.Value == canonicalId && pair.Key != key && this._profiles.TryGetValue(pair.Key, out ViewerLoyaltyProfile? sibling))
+                    {
+                        this._profiles[pair.Key] = sibling with
+                        {
+                            WatchTimeSeconds = sibling.WatchTimeSeconds + item.WatchTimeSecondsDelta,
+                            ChatXp = sibling.ChatXp + item.ChatXpDelta,
+                            LastActivityAtUtc = item.LastActivityAtUtc ?? sibling.LastActivityAtUtc,
+                        };
+                    }
+                }
             }
 
             this.OnTelemetryFlushed?.Invoke();
@@ -598,13 +773,56 @@ public sealed class ViewerProfileServiceTests
         public ValueTask<PointTransferResult> TryTransferPointsAsync(Guid workspaceId, string platformId, string fromPlatformUserId, string toPlatformUserId, long amount, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public ValueTask<PointTransferResult> TryTransferPointsAsync(Guid workspaceId, string fromPlatformId, string fromPlatformUserId, string toPlatformId, string toPlatformUserId, long amount, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask<Guid?> ResolveProfileIdAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default)
+        {
+            (Guid, string, string) key = (workspaceId, platformId.Trim().ToLowerInvariant(), platformUserId.Trim().ToLowerInvariant());
+            return ValueTask.FromResult(this._identityToProfile.TryGetValue(key, out Guid profileId) ? (Guid?)profileId : null);
+        }
+
+        public ValueTask<IReadOnlyList<WorkspaceViewerIdentity>> GetIdentitiesAsync(Guid workspaceId, Guid viewerProfileId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceViewerIdentity>>([]);
+
+        public ValueTask<WorkspaceViewerProfile?> GetCanonicalProfileAsync(Guid workspaceId, Guid viewerProfileId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceViewerProfile?>(null);
+
+        public ValueTask<ViewerIdentityLinkResult> ConnectIdentityAsync(Guid workspaceId, Guid targetProfileId, string platformId, string platformUserId, string? login, string? displayName, DateTimeOffset linkedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask<ViewerIdentityUnlinkResult> DisconnectIdentityAsync(Guid workspaceId, Guid viewerProfileId, string platformId, string platformUserId, DateTimeOffset unlinkedAtUtc, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public ValueTask<InactivityDecayResult> ApplyInactivityDecayAsync(Guid workspaceId, DateTimeOffset inactiveBeforeUtc, LoyaltyDecayMode mode, decimal decayValue, long floorPoints, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public ValueTask<ViewerProfileMergeResult> MergeProfilesAsync(Guid workspaceId, string sourcePlatformId, string sourcePlatformUserId, string targetPlatformId, string targetPlatformUserId, CancellationToken cancellationToken = default)
         {
-            _ = this._profiles.TryRemove((workspaceId, sourcePlatformId, sourcePlatformUserId), out ViewerLoyaltyProfile? src);
-            _ = this._profiles.TryGetValue((workspaceId, targetPlatformId, targetPlatformUserId), out ViewerLoyaltyProfile? dst);
+            (Guid, string, string) srcKey = (workspaceId, sourcePlatformId.Trim().ToLowerInvariant(), sourcePlatformUserId.Trim().ToLowerInvariant());
+            (Guid, string, string) dstKey = (workspaceId, targetPlatformId.Trim().ToLowerInvariant(), targetPlatformUserId.Trim().ToLowerInvariant());
+
+            if (this._identityToProfile.TryGetValue(srcKey, out Guid srcId)
+                && this._identityToProfile.TryGetValue(dstKey, out Guid dstId)
+                && srcId == dstId)
+            {
+                throw new InvalidOperationException("Source and target viewer identities already belong to the same canonical profile.");
+            }
+
+            _ = this._profiles.TryRemove(srcKey, out ViewerLoyaltyProfile? src);
+            _ = this._identityToProfile.TryRemove(srcKey, out _);
+            _ = this._profiles.TryGetValue(dstKey, out ViewerLoyaltyProfile? dst);
+            if (src is not null && dst is not null)
+            {
+                dst = dst with
+                {
+                    Points = dst.Points + src.Points,
+                    WatchTimeSeconds = dst.WatchTimeSeconds + src.WatchTimeSeconds,
+                    ChatXp = dst.ChatXp + src.ChatXp,
+                };
+                this._profiles[dstKey] = dst;
+            }
+
             return ValueTask.FromResult(new ViewerProfileMergeResult(src is not null, dst, 0));
         }
 
@@ -673,5 +891,19 @@ public sealed class ViewerProfileServiceTests
         public ValueTask SetUserOverrideAsync(UserPermissionOverride userOverride, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public ValueTask UpsertRoleRosterAsync(WorkspacePlatformRoleRoster entry, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public ValueTask SeedBuiltInWorkspaceGroupsAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    }
+
+    private sealed class FakeAuditLogService : IAuditLogService
+    {
+        public List<WorkspaceAuditLog> Entries { get; } = [];
+
+        public ValueTask RecordAsync(WorkspaceAuditLog entry, CancellationToken cancellationToken = default)
+        {
+            this.Entries.Add(entry);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<IReadOnlyList<WorkspaceAuditLog>> GetRecentAsync(Guid workspaceId, int count = 50, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceAuditLog>>([.. this.Entries.Where(x => x.WorkspaceId == workspaceId).OrderByDescending(x => x.TimestampUtc).Take(count)]);
     }
 }

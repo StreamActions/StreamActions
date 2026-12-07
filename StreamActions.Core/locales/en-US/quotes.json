@@ -1,0 +1,53 @@
+{
+  "ui": {
+    "title": "Quotes",
+    "quoteNumber": "Quote #",
+    "quoteText": "Quote",
+    "author": "Added By",
+    "gameCategory": "Game / Category"
+  },
+  "responses": {
+    "quoteUnavailable": "{sender}, quotes are currently unavailable.",
+    "quoteFeatureDisabled": "{sender}, quotes are disabled for this workspace.",
+    "quoteEmpty": "{sender}, there are no quotes saved yet.",
+    "quoteNotFoundById": "{sender}, quote #{1} was not found.",
+    "quoteNotFoundBySearch": "{sender}, no quotes matched '{1}'.",
+    "quoteDisplay": "Quote #{1}: \"{2}\" — {3} ({4})",
+    "quoteDisplayWithGame": "Quote #{1}: \"{2}\" — {3} [{4}] ({5})",
+    "quoteAdded": "{sender}, added quote #{1}: \"{2}\"",
+    "quoteEdited": "{sender}, updated quote #{1}: \"{2}\"",
+    "quoteDeleted": "{sender}, deleted quote #{1}.",
+    "quoteAddUsage": "{sender}, usage: !addquote <text>",
+    "quoteEditUsage": "{sender}, usage: !editquote <id> <text>",
+    "quoteDelUsage": "{sender}, usage: !delquote <id>"
+  },
+  "commands": {
+    "bot.quote": {
+      "triggers": [
+        "quote",
+        "quotes"
+      ],
+      "description": "Displays a random, numbered, or searched quote, or manages quotes via !bot quote."
+    },
+    "bot.addquote": {
+      "triggers": [
+        "addquote"
+      ],
+      "description": "Adds a new channel quote and captures the live game category."
+    },
+    "bot.editquote": {
+      "triggers": [
+        "editquote"
+      ],
+      "description": "Updates the text of an existing channel quote by number."
+    },
+    "bot.delquote": {
+      "triggers": [
+        "delquote",
+        "deletequote",
+        "removequote"
+      ],
+      "description": "Deletes a channel quote by number without renumbering remaining quotes."
+    }
+  }
+}

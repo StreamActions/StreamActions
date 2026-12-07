@@ -1,0 +1,453 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/ytplayer"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.SongRequests
+@using StreamActions.Core.Workspaces
+
+@inject ISongRequestService SongRequestService
+@inject IPermissionService PermissionService
+@inject IEventBus EventBus
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("YouTube Media Player", _instanceName)</PageTitle>
+
+<h1>YouTube Media Player</h1>
+
+@if (!_loaded)
+{
+    <p>Loading YouTube player…</p>
+}
+else if (_workspaceId is null)
+{
+    <p data-ytplayer-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div role="alert" data-ytplayer-unauthorized="true">
+        <h2>Unauthorized</h2>
+        <p>You do not have permission to view the YouTube player for this workspace (<code>@SongRequestsPlugin.UiSongsViewPermissionKey</code> or <code>@SongRequestsPlugin.UiSongsManagePermissionKey</code> is required).</p>
+    </div>
+}
+else
+{
+    <SmallScreenGuard MinWidthPx="768"
+                      ViewportWidthPx="@ViewportWidthPx"
+                      Title="Desktop or OBS Browser Source Recommended"
+                      Description="Mobile browsers restrict background and unmuted autoplay when the screen locks or switches apps. For live broadcasts, open /ytplayer on desktop or inside an OBS Browser Source with Application Audio Capture, and manage requests from /songs on mobile.">
+        <QuickActions>
+            <a href="/songs"
+               data-ytplayer-songs-link="true"
+               style="min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; padding: 0.5rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px;">
+                Manage Song Queue (/songs)
+            </a>
+        </QuickActions>
+        <ChildContent>
+            <div data-ytplayer-host="true" style="display: grid; gap: 1rem;">
+                <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                    @if (_activeWorkspace is not null)
+                    {
+                        <p style="margin: 0;">Workspace: <strong>@_activeWorkspace.Workspace.Name</strong></p>
+                    }
+                    <a href="/songs"
+                       data-ytplayer-songs-link="true"
+                       style="min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; padding: 0.5rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px;">
+                        Open Queue Manager (/songs)
+                    </a>
+                </div>
+
+                @if (_currentSong is WorkspaceSongQueueItem current && YouTubeVideoIdParser.TryParseVideoId(current.VideoId, out string safeVideoId))
+                {
+                    <section aria-labelledby="ytplayer-now-playing" data-ytplayer-now-playing="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+                        <h2 id="ytplayer-now-playing">@current.Title</h2>
+                        <p>
+                            Video ID: <code>@safeVideoId</code>
+                            — Requested by <strong>@current.RequesterDisplayName</strong>
+                            @if (current.IsBackupPlaylistItem)
+                            {
+                                <span> [Backup Playlist]</span>
+                            }
+                        </p>
+                        <div class="sa-ytplayer-embed" style="position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; margin-bottom: 1rem;">
+                            <iframe data-ytplayer-iframe="@safeVideoId"
+                                    title="@current.Title"
+                                    src="@($"https://www.youtube-nocookie.com/embed/{safeVideoId}?autoplay=1&enablejsapi=1")"
+                                    allow="autoplay; encrypted-media; picture-in-picture"
+                                    allowfullscreen
+                                    style="width: 100%; height: 100%; border: 0; border-radius: 6px;"></iframe>
+                        </div>
+                        @if (_hasManagePermission)
+                        {
+                            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                                <button type="button"
+                                        data-ytplayer-next="true"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="AdvanceAsync">
+                                    Play Next
+                                </button>
+                                <button type="button"
+                                        data-ytplayer-skip="true"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="SkipCurrentAsync">
+                                    Skip Current
+                                </button>
+                            </div>
+                        }
+                    </section>
+                }
+                else
+                {
+                    <section data-ytplayer-idle="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+                        <h2>No Track Playing</h2>
+                        <p>Start playback to play the next requested song or backup playlist track.</p>
+                        @if (_hasManagePermission)
+                        {
+                            <button type="button"
+                                    data-ytplayer-next="true"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="AdvanceAsync">
+                                Play Next
+                            </button>
+                        }
+                    </section>
+                }
+
+                <section aria-labelledby="ytplayer-up-next-heading" data-ytplayer-up-next="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+                    <h2 id="ytplayer-up-next-heading">Up Next (@_queuedSongs.Count)</h2>
+                    @if (_queuedSongs.Count == 0)
+                    {
+                        <p>No viewer requests waiting in queue.</p>
+                    }
+                    else
+                    {
+                        <ol>
+                            @foreach (WorkspaceSongQueueItem queued in _queuedSongs.Take(10))
+                            {
+                                <li @key="queued.Id">@queued.Title — requested by @queued.RequesterDisplayName</li>
+                            }
+                        </ol>
+                    }
+                </section>
+            </div>
+        </ChildContent>
+    </SmallScreenGuard>
+}
+
+@code {
+    /// <summary>
+    /// Gets or sets an optional explicit viewport width override in pixels forwarded to <see cref="SmallScreenGuard"/>.
+    /// </summary>
+    [Parameter]
+    public int? ViewportWidthPx { get; set; }
+
+    /// <summary>
+    /// Cascading authentication state for evaluating workspace permissions.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>
+    /// Instance display name used in the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Whether the user holds <c>ui.songs.view</c>.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user holds <c>ui.songs.manage</c>.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Currently playing song item.
+    /// </summary>
+    private WorkspaceSongQueueItem? _currentSong;
+
+    /// <summary>
+    /// Upcoming queued song items.
+    /// </summary>
+    private IReadOnlyList<WorkspaceSongQueueItem> _queuedSongs = [];
+
+    /// <summary>
+    /// Active event bus subscription handle for <see cref="SongQueueUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _songQueueSubscription;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        IInstanceSettingsService? instanceSettingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string resolvedInstanceName = _instanceName;
+        if (instanceSettingsService is not null)
+        {
+            InstanceSettings settings = await instanceSettingsService.GetAsync();
+            resolvedInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        _instanceName = resolvedInstanceName;
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        _songQueueSubscription = EventBus.Subscribe<SongQueueUpdatedEvent>(OnSongQueueUpdatedAsync);
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadActiveWorkspaceAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        _songQueueSubscription?.Dispose();
+        _songQueueSubscription = null;
+    }
+
+    /// <summary>
+    /// Reloads player state when the active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadActiveWorkspaceAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Handles live <see cref="SongQueueUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    private async ValueTask OnSongQueueUpdatedAsync(SongQueueUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshQueueAsync(evt.WorkspaceId);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Loads permissions and playback state for the active workspace.
+    /// </summary>
+    private async Task LoadActiveWorkspaceAsync()
+    {
+        AccessibleWorkspace? activeWorkspace = WorkspaceSession.ActiveWorkspace;
+        Guid? workspaceId = WorkspaceSession.ActiveWorkspaceId;
+
+        if (workspaceId is null || workspaceId == Guid.Empty)
+        {
+            _activeWorkspace = null;
+            _workspaceId = null;
+            _hasViewPermission = false;
+            _hasManagePermission = false;
+            _currentSong = null;
+            _queuedSongs = [];
+            return;
+        }
+
+        (bool canView, bool canManage) = await CheckSongPermissionsAsync(workspaceId.Value, activeWorkspace);
+        _activeWorkspace = activeWorkspace;
+        _workspaceId = workspaceId;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+
+        if (!canView && !canManage)
+        {
+            _currentSong = null;
+            _queuedSongs = [];
+            return;
+        }
+
+        await RefreshQueueAsync(workspaceId.Value);
+    }
+
+    /// <summary>
+    /// Buffers the current song and queued list before updating component fields.
+    /// </summary>
+    private async Task RefreshQueueAsync(Guid workspaceId)
+    {
+        SongQueueSnapshot queue = await SongRequestService.GetQueueAsync(workspaceId);
+        _currentSong = queue.CurrentSong;
+        _queuedSongs = queue.QueuedSongs;
+    }
+
+    /// <summary>
+    /// Advances to the next queued or backup track.
+    /// </summary>
+    private async Task AdvanceAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _ = await SongRequestService.AdvanceAsync(workspaceId);
+        await RefreshQueueAsync(workspaceId);
+    }
+
+    /// <summary>
+    /// Skips the current playing track and advances to the next track.
+    /// </summary>
+    private async Task SkipCurrentAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _ = await SongRequestService.SkipCurrentAsync(workspaceId);
+        await RefreshQueueAsync(workspaceId);
+    }
+
+    /// <summary>
+    /// Evaluates <see cref="SongRequestsPlugin.UiSongsViewPermissionKey"/> and <see cref="SongRequestsPlugin.UiSongsManagePermissionKey"/>.
+    /// </summary>
+    private async Task<(bool CanView, bool CanManage)> CheckSongPermissionsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        ClaimsPrincipal principal = AuthenticationStateTask is not null
+            ? (await AuthenticationStateTask).User
+            : new ClaimsPrincipal(new ClaimsIdentity());
+
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return (false, false);
+        }
+
+        bool isRoot = AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        bool isGlobalAdmin = AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+        Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
+        IReadOnlyList<string> oidcGroups = AuthClaims.GetOidcGroups(principal);
+        string username = principal.Identity?.Name ?? "panel-user";
+
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IReadOnlyList<UserLoginIdentity> identities = panelUserStore is not null && panelUserId.HasValue
+            ? await panelUserStore.GetLoginIdentitiesAsync(panelUserId.Value)
+            : [];
+
+        List<PlatformUserIdentity> actors = new(Math.Max(1, identities.Count));
+        foreach (UserLoginIdentity identity in identities)
+        {
+            actors.Add(new PlatformUserIdentity(
+                identity.ProviderId,
+                identity.ProviderUserId,
+                identity.ProviderUsername,
+                PlatformUserDesignations.None,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        if (actors.Count == 0)
+        {
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string userId = panelUserId?.ToString("N")
+                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? username;
+            PlatformUserDesignations designations = activeWorkspace?.IsOwner == true
+                ? PlatformUserDesignations.Broadcaster
+                : PlatformUserDesignations.None;
+
+            actors.Add(new PlatformUserIdentity(
+                platformId,
+                userId,
+                username,
+                designations,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        bool canManage = await EvaluateAnyActorAllowedAsync(workspaceId, actors, SongRequestsPlugin.UiSongsManagePermissionKey);
+        bool canView = canManage || await EvaluateAnyActorAllowedAsync(workspaceId, actors, SongRequestsPlugin.UiSongsViewPermissionKey);
+        return (canView, canManage);
+    }
+
+    /// <summary>
+    /// Evaluates whether any linked actor holds the requested workspace permission key.
+    /// </summary>
+    private async Task<bool> EvaluateAnyActorAllowedAsync(
+        Guid workspaceId,
+        IReadOnlyList<PlatformUserIdentity> actors,
+        string permissionKey)
+    {
+        foreach (PlatformUserIdentity actor in actors)
+        {
+            PermissionEvaluationResult result = await PermissionService.EvaluateAsync(workspaceId, actor, permissionKey);
+            if (result.IsAllowed)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

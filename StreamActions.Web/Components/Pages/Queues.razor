@@ -1,0 +1,1311 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/queues"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Engagement
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Queues
+@using StreamActions.Core.Workspaces
+
+@inject IViewerQueueService QueueService
+@inject IPermissionService PermissionService
+@inject IEventBus EventBus
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Viewer Queues", _instanceName)</PageTitle>
+
+<h1>Viewer Queues</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p role="status" data-queues-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p role="alert" data-queues-error="true">@_errorMessage</p>
+}
+
+@if (!_loaded)
+{
+    <p>Loading viewer queues…</p>
+}
+else if (_workspaceId is null)
+{
+    <p data-queues-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div role="alert" data-queues-unauthorized="true">
+        <h2>Unauthorized</h2>
+        <p>You do not have permission to view queues for this workspace (<code>@QueuesPlugin.UiQueuesViewPermissionKey</code> or <code>@QueuesPlugin.UiQueuesManagePermissionKey</code> is required).</p>
+    </div>
+}
+else
+{
+    <div class="sa-queues-workspace-summary" data-queues-workspace="@_workspaceId">
+        @if (_activeWorkspace is not null)
+        {
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+        }
+    </div>
+
+    @if (_hasManagePermission)
+    {
+        <section aria-labelledby="queue-draft-heading" data-queue-draft-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+            <h2 id="queue-draft-heading">
+                @(_editingQueueId.HasValue
+                    ? "Edit Viewer Queue"
+                    : _isUnsavedCloneDraft
+                        ? "Cloned Draft (Unsaved)"
+                        : "Create Viewer Queue Draft")
+            </h2>
+
+            @if (_isUnsavedCloneDraft)
+            {
+                <p role="note" data-queue-unsaved-clone-banner="true">
+                    Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.
+                </p>
+            }
+
+            <div style="display: grid; gap: 0.75rem; max-width: 54rem;">
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="queue-title">Title:</label>
+                        <input id="queue-title"
+                               data-queue-title="true"
+                               type="text"
+                               @bind="_draftTitle"
+                               placeholder="Viewer Games" />
+                    </div>
+                    <div>
+                        <label for="queue-slug">Slug (optional):</label>
+                        <input id="queue-slug"
+                               data-queue-slug="true"
+                               type="text"
+                               @bind="_draftSlug"
+                               placeholder="viewer-games" />
+                    </div>
+                    <div>
+                        <label for="queue-max-size">Max Size:</label>
+                        <input id="queue-max-size"
+                               data-queue-max-size="true"
+                               type="number"
+                               min="1"
+                               @bind="_draftMaxSize" />
+                    </div>
+                    <div>
+                        <label for="queue-entry-cost">Entry Cost (Points):</label>
+                        <input id="queue-entry-cost"
+                               data-queue-entry-cost="true"
+                               type="number"
+                               min="0"
+                               @bind="_draftEntryCostPoints" />
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
+                    <label for="queue-refund-leave">
+                        <input id="queue-refund-leave" data-queue-refund-leave="true" type="checkbox" @bind="_draftRefundOnLeave" />
+                        Refund on Leave
+                    </label>
+                    <label for="queue-refund-cancel">
+                        <input id="queue-refund-cancel" data-queue-refund-cancel="true" type="checkbox" @bind="_draftRefundOnCancel" />
+                        Refund on Cancel / Clear
+                    </label>
+                    <label for="queue-allow-everyone">
+                        <input id="queue-allow-everyone" data-queue-allow-everyone="true" type="checkbox" @bind="_draftAllowEveryone" />
+                        Allow Everyone
+                    </label>
+                    <label for="queue-require-follower">
+                        <input id="queue-require-follower" data-queue-require-follower="true" type="checkbox" @bind="_draftRequireFollower" />
+                        Require Follower
+                    </label>
+                    <label for="queue-require-vip">
+                        <input id="queue-require-vip" data-queue-require-vip="true" type="checkbox" @bind="_draftRequireVip" />
+                        Require VIP
+                    </label>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="queue-min-sub-tier">Min Sub Tier:</label>
+                        <select id="queue-min-sub-tier" data-queue-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
+                            <option value="">None</option>
+                            <option value="1">Tier 1</option>
+                            <option value="2">Tier 2</option>
+                            <option value="3">Tier 3</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="queue-min-points">Min Points Balance:</label>
+                        <input id="queue-min-points" data-queue-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
+                    </div>
+                    <div>
+                        <label for="queue-allowed-platforms">Allowed Platforms (comma-separated):</label>
+                        <input id="queue-allowed-platforms" data-queue-allowed-platforms="true" type="text" @bind="_draftAllowedPlatformsText" placeholder="twitch, kick" />
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="queue-bound-game">Bound Game / Category:</label>
+                        <input id="queue-bound-game" data-queue-bound-game="true" type="text" @bind="_draftBoundGameCategory" placeholder="Mario Kart 8 Deluxe" />
+                    </div>
+                    <div>
+                        <label for="queue-bound-category-id">Platform Category ID:</label>
+                        <input id="queue-bound-category-id" data-queue-bound-category-id="true" type="text" @bind="_draftBoundPlatformCategoryId" placeholder="12345" />
+                    </div>
+                    <label for="queue-auto-activate">
+                        <input id="queue-auto-activate" data-queue-auto-activate="true" type="checkbox" @bind="_draftAutoActivateOnCategoryMatch" />
+                        Auto-Activate on Category Match
+                    </label>
+                    <label for="queue-promote-primary">
+                        <input id="queue-promote-primary" data-queue-promote-primary="true" type="checkbox" @bind="_draftPromoteToPrimaryOnAutoActivate" />
+                        Promote to Primary on Auto-Activate
+                    </label>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                    <div>
+                        <label for="queue-autoclose-sec">Auto-Close Duration (s):</label>
+                        <input id="queue-autoclose-sec" data-queue-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
+                    </div>
+                    <div>
+                        <label for="queue-warning-sec">Warning Before Close (s):</label>
+                        <input id="queue-warning-sec" data-queue-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
+                    </div>
+                    <label for="queue-announce-autoclose">
+                        <input id="queue-announce-autoclose" data-queue-announce-autoclose="true" type="checkbox" @bind="_draftAnnounceOnAutoClose" />
+                        Announce Auto-Close in Chat
+                    </label>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                    <button type="button"
+                            data-queue-create-save="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="SaveDraftOrEditAsync">
+                        @(_editingQueueId.HasValue ? "Save Changes" : "Save Draft")
+                    </button>
+                    <button type="button"
+                            data-queue-draft-reset="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="ResetDraftForm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section aria-labelledby="queues-list-heading" data-queues-list-section="true" style="margin-bottom: 1.5rem;">
+        <h2 id="queues-list-heading">Workspace Queues</h2>
+        <DataTableGrid TItem="WorkspaceViewerQueue"
+                       GridId="viewer-queues-grid"
+                       Items="@_queues"
+                       FilterPredicate="MatchesQueueSearch"
+                       SearchPlaceholder="Search queues by title, slug, or category...">
+            <EmptyContent>
+                <p>No viewer queues created yet.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Title / Slug</th>
+                    <th>Status</th>
+                    <th>Waiting</th>
+                    <th>Cost / Refunds</th>
+                    <th>Category Binding</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="queue">
+                @{
+                    int waitingCount = queue.Entries.Count(static e => e.Status == ViewerQueueEntryStatus.Waiting);
+                }
+                <tr @key="queue.Id" data-queue-row="@queue.Id">
+                    <td>
+                        <strong>@queue.Title</strong>
+                        @if (queue.IsPrimary)
+                        {
+                            <span data-queue-primary-badge="@queue.Id"> [Primary]</span>
+                        }
+                        <br />
+                        <code>@queue.Slug</code>
+                    </td>
+                    <td data-queue-status="@queue.Id">@queue.Status</td>
+                    <td>@waitingCount@(queue.MaxSize.HasValue ? $" / {queue.MaxSize.Value}" : string.Empty)</td>
+                    <td>
+                        @queue.EntryCostPoints pts
+                        @if (queue.RefundOnLeave || queue.RefundOnCancel)
+                        {
+                            <span> (@(queue.RefundOnLeave ? "Leave" : string.Empty)@(queue.RefundOnLeave && queue.RefundOnCancel ? "/" : string.Empty)@(queue.RefundOnCancel ? "Cancel" : string.Empty) refund)</span>
+                        }
+                    </td>
+                    <td>@(string.IsNullOrWhiteSpace(queue.BoundGameCategory) ? "—" : queue.BoundGameCategory)</td>
+                    <td>
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                            <button type="button"
+                                    data-queue-select="@queue.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => SelectQueue(queue.Id)">
+                                Entries
+                            </button>
+                            @if (_hasManagePermission)
+                            {
+                                @if (queue.Status == EngagementInstanceStatus.Draft)
+                                {
+                                    <button type="button"
+                                            data-queue-open="@queue.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => OpenQueueAsync(queue.Id)">
+                                        Open
+                                    </button>
+                                }
+                                @if (queue.Status == EngagementInstanceStatus.Open)
+                                {
+                                    <button type="button"
+                                            data-queue-lock="@queue.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => LockQueueAsync(queue.Id)">
+                                        Lock
+                                    </button>
+                                }
+                                @if (queue.Status == EngagementInstanceStatus.Locked)
+                                {
+                                    <button type="button"
+                                            data-queue-unlock="@queue.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => UnlockQueueAsync(queue.Id)">
+                                        Unlock
+                                    </button>
+                                }
+                                @if (queue.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
+                                {
+                                    <button type="button"
+                                            data-queue-close="@queue.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => CloseQueueAsync(queue.Id)">
+                                        Close
+                                    </button>
+                                    @if (!queue.IsPrimary)
+                                    {
+                                        <button type="button"
+                                                data-queue-set-primary="@queue.Id"
+                                                style="min-width: 44px; min-height: 44px;"
+                                                @onclick="() => SetPrimaryQueueAsync(queue.Id)">
+                                            Set Primary
+                                        </button>
+                                    }
+                                    <button type="button"
+                                            data-queue-pick="@queue.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => PickNextAsync(queue.Id)">
+                                        Pick Next
+                                    </button>
+                                    <button type="button"
+                                            data-queue-clear="@queue.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => ClearQueueAsync(queue.Id)">
+                                        Clear
+                                    </button>
+                                }
+                                <button type="button"
+                                        data-queue-clone="@queue.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => CloneQueueToDraftAsync(queue.Id)">
+                                    Clone
+                                </button>
+                                @if (queue.Status != EngagementInstanceStatus.Closed)
+                                {
+                                    <button type="button"
+                                            data-queue-edit="@queue.Id"
+                                            style="min-width: 44px; min-height: 44px;"
+                                            @onclick="() => BeginEditQueue(queue)">
+                                        Edit
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="queue">
+                @{
+                    int mobileWaiting = queue.Entries.Count(static e => e.Status == ViewerQueueEntryStatus.Waiting);
+                }
+                <article data-mobile-queue-card="@queue.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
+                    <header>
+                        <strong>@queue.Title</strong>
+                        @if (queue.IsPrimary)
+                        {
+                            <span> [Primary]</span>
+                        }
+                        <div><code>@queue.Slug</code> — <span>@queue.Status</span> (@mobileWaiting waiting)</div>
+                    </header>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                        <button type="button"
+                                data-mobile-queue-select="@queue.Id"
+                                style="min-width: 44px; min-height: 44px;"
+                                @onclick="() => SelectQueue(queue.Id)">
+                            Entries
+                        </button>
+                        @if (_hasManagePermission)
+                        {
+                            @if (queue.Status == EngagementInstanceStatus.Draft)
+                            {
+                                <button type="button"
+                                        data-mobile-queue-open="@queue.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => OpenQueueAsync(queue.Id)">
+                                    Open
+                                </button>
+                            }
+                            @if (queue.Status == EngagementInstanceStatus.Open)
+                            {
+                                <button type="button"
+                                        data-mobile-queue-lock="@queue.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => LockQueueAsync(queue.Id)">
+                                    Lock
+                                </button>
+                            }
+                            @if (queue.Status == EngagementInstanceStatus.Locked)
+                            {
+                                <button type="button"
+                                        data-mobile-queue-unlock="@queue.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => UnlockQueueAsync(queue.Id)">
+                                    Unlock
+                                </button>
+                            }
+                            @if (queue.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
+                            {
+                                <button type="button"
+                                        data-mobile-queue-pick="@queue.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => PickNextAsync(queue.Id)">
+                                    Pick Next
+                                </button>
+                                <button type="button"
+                                        data-mobile-queue-clear="@queue.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => ClearQueueAsync(queue.Id)">
+                                    Clear
+                                </button>
+                                <button type="button"
+                                        data-mobile-queue-close="@queue.Id"
+                                        style="min-width: 44px; min-height: 44px;"
+                                        @onclick="() => CloseQueueAsync(queue.Id)">
+                                    Close
+                                </button>
+                            }
+                            <button type="button"
+                                    data-mobile-queue-clone="@queue.Id"
+                                    style="min-width: 44px; min-height: 44px;"
+                                    @onclick="() => CloneQueueToDraftAsync(queue.Id)">
+                                Clone
+                            </button>
+                        }
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    @if (SelectedQueue is WorkspaceViewerQueue selected)
+    {
+        <section aria-labelledby="queue-entries-heading" data-queue-entries-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+            <h2 id="queue-entries-heading">Queue Entries: @selected.Title (<code>@selected.Status</code>)</h2>
+
+            @if (_hasManagePermission && selected.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
+            {
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
+                    <label for="queue-pick-count">Pick Count:</label>
+                    <input id="queue-pick-count"
+                           data-queue-pick-count="true"
+                           type="number"
+                           min="1"
+                           style="width: 5rem; min-height: 44px;"
+                           @bind="_pickCount" />
+                    <button type="button"
+                            data-queue-pick-selected="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="() => PickNextAsync(selected.Id)">
+                        Pick Next @_pickCount Player(s)
+                    </button>
+                    <button type="button"
+                            data-queue-clear-selected="true"
+                            style="min-width: 44px; min-height: 44px;"
+                            @onclick="() => ClearQueueAsync(selected.Id)">
+                        Clear Waiting
+                    </button>
+                </div>
+            }
+
+            @if (selected.Entries.Count == 0)
+            {
+                <p data-queue-entries-empty="true">No viewers have joined this queue yet.</p>
+            }
+            else
+            {
+                <table class="sa-datatable-table" data-queue-entries-table="true">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Viewer</th>
+                            <th>Platform</th>
+                            <th>Note</th>
+                            <th>Status</th>
+                            <th>Points Paid</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (WorkspaceViewerQueueEntry entry in selected.Entries.OrderBy(static e => e.Position))
+                        {
+                            <tr @key="entry.Id" data-queue-entry-row="@entry.Id">
+                                <td>@entry.Position</td>
+                                <td>@entry.DisplayName</td>
+                                <td>@entry.PlatformId</td>
+                                <td>@(entry.Note ?? "—")</td>
+                                <td data-queue-entry-status="@entry.Id">@entry.Status</td>
+                                <td>@entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Separator characters accepted when parsing comma- or newline-delimited allowed platform identifiers.
+    /// </summary>
+    private static readonly char[] _platformSeparators = [',', ';', '\r', '\n'];
+
+    /// <summary>
+    /// Cascading authentication state for evaluating workspace permissions.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>
+    /// Instance display title for the browser page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Whether initial workspace loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Whether this component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Whether the current user holds <see cref="QueuesPlugin.UiQueuesViewPermissionKey"/>.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the current user holds <see cref="QueuesPlugin.UiQueuesManagePermissionKey"/>.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Loaded queues for the active workspace.
+    /// </summary>
+    private IReadOnlyList<WorkspaceViewerQueue> _queues = [];
+
+    /// <summary>
+    /// Identifier of the queue selected in the entries panel.
+    /// </summary>
+    private Guid? _selectedQueueId;
+
+    /// <summary>
+    /// Number of waiting entrants to pick per Pick Next click.
+    /// </summary>
+    private int _pickCount = 1;
+
+    /// <summary>
+    /// Active <see cref="IEventBus"/> subscription handle for <see cref="ViewerQueueUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _eventSubscription;
+
+    // --- Draft / Edit form fields ---
+
+    /// <summary>
+    /// Queue identifier currently being edited, or <see langword="null"/> when creating a new draft.
+    /// </summary>
+    private Guid? _editingQueueId;
+
+    /// <summary>
+    /// Indicates whether the form currently holds an unsaved clone draft returned by <see cref="IViewerQueueService.BuildCloneDraftAsync"/>.
+    /// </summary>
+    private bool _isUnsavedCloneDraft;
+
+    /// <summary>
+    /// Editable queue title.
+    /// </summary>
+    private string _draftTitle = string.Empty;
+
+    /// <summary>
+    /// Editable optional queue slug.
+    /// </summary>
+    private string _draftSlug = string.Empty;
+
+    /// <summary>
+    /// Editable optional maximum waiting entrant count.
+    /// </summary>
+    private int? _draftMaxSize;
+
+    /// <summary>
+    /// Editable entry loyalty points cost.
+    /// </summary>
+    private long _draftEntryCostPoints;
+
+    /// <summary>
+    /// Editable refund-on-leave toggle.
+    /// </summary>
+    private bool _draftRefundOnLeave;
+
+    /// <summary>
+    /// Editable refund-on-cancel toggle.
+    /// </summary>
+    private bool _draftRefundOnCancel;
+
+    /// <summary>
+    /// Editable allow-everyone eligibility flag.
+    /// </summary>
+    private bool _draftAllowEveryone = true;
+
+    /// <summary>
+    /// Editable require-follower eligibility flag.
+    /// </summary>
+    private bool _draftRequireFollower;
+
+    /// <summary>
+    /// Editable require-VIP eligibility flag.
+    /// </summary>
+    private bool _draftRequireVip;
+
+    /// <summary>
+    /// Editable minimum subscription tier eligibility rule.
+    /// </summary>
+    private int? _draftMinimumSubscriptionTier;
+
+    /// <summary>
+    /// Editable minimum loyalty points balance eligibility rule.
+    /// </summary>
+    private long? _draftMinimumPointsBalance;
+
+    /// <summary>
+    /// Editable comma-separated allowed platform identifiers.
+    /// </summary>
+    private string _draftAllowedPlatformsText = string.Empty;
+
+    /// <summary>
+    /// Editable bound game or category display name.
+    /// </summary>
+    private string _draftBoundGameCategory = string.Empty;
+
+    /// <summary>
+    /// Editable bound platform category identifier.
+    /// </summary>
+    private string _draftBoundPlatformCategoryId = string.Empty;
+
+    /// <summary>
+    /// Editable auto-activate on category match flag.
+    /// </summary>
+    private bool _draftAutoActivateOnCategoryMatch;
+
+    /// <summary>
+    /// Editable promote-to-primary on auto-activate flag.
+    /// </summary>
+    private bool _draftPromoteToPrimaryOnAutoActivate;
+
+    /// <summary>
+    /// Editable auto-close duration in seconds.
+    /// </summary>
+    private int? _draftAutoCloseDurationSeconds;
+
+    /// <summary>
+    /// Editable warning lead time in seconds prior to auto-close.
+    /// </summary>
+    private int? _draftWarningBeforeCloseSeconds;
+
+    /// <summary>
+    /// Editable announce-on-auto-close flag.
+    /// </summary>
+    private bool _draftAnnounceOnAutoClose;
+
+    /// <summary>
+    /// Gets the currently selected queue from <see cref="_queues"/>, falling back to the active primary or first queue.
+    /// </summary>
+    private WorkspaceViewerQueue? SelectedQueue =>
+        _selectedQueueId.HasValue
+            ? _queues.FirstOrDefault(q => q.Id == _selectedQueueId.Value)
+                ?? _queues.FirstOrDefault(static q => q.IsPrimary)
+                ?? _queues.FirstOrDefault()
+            : _queues.FirstOrDefault(static q => q.IsPrimary) ?? _queues.FirstOrDefault();
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings instanceSettings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(instanceSettings);
+        }
+
+        _eventSubscription = EventBus.Subscribe<ViewerQueueUpdatedEvent>(OnViewerQueueUpdatedAsync);
+        WorkspaceSession.WorkspaceChanged += OnActiveWorkspaceChanged;
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadActiveWorkspaceAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        WorkspaceSession.WorkspaceChanged -= OnActiveWorkspaceChanged;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+    }
+
+    /// <summary>
+    /// Handles active workspace selection changes in the Blazor circuit.
+    /// </summary>
+    private void OnActiveWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _statusMessage = null;
+            _errorMessage = null;
+            ResetDraftForm();
+            await LoadActiveWorkspaceAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Handles live <see cref="ViewerQueueUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    private async ValueTask OnViewerQueueUpdatedAsync(ViewerQueueUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _workspaceId != evt.WorkspaceId || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                IReadOnlyList<WorkspaceViewerQueue> refreshed = await QueueService.ListByWorkspaceAsync(evt.WorkspaceId);
+                _queues = refreshed;
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Loads permissions and workspace queues for the active workspace.
+    /// </summary>
+    private async Task LoadActiveWorkspaceAsync()
+    {
+        AccessibleWorkspace? activeWorkspace = WorkspaceSession.ActiveWorkspace;
+        Guid? workspaceId = WorkspaceSession.ActiveWorkspaceId;
+
+        if (workspaceId is null || workspaceId == Guid.Empty)
+        {
+            _activeWorkspace = null;
+            _workspaceId = null;
+            _hasViewPermission = false;
+            _hasManagePermission = false;
+            _queues = [];
+            return;
+        }
+
+        (bool canView, bool canManage) = await CheckQueuePermissionsAsync(workspaceId.Value, activeWorkspace);
+        _activeWorkspace = activeWorkspace;
+        _workspaceId = workspaceId;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+
+        if (!canView && !canManage)
+        {
+            _queues = [];
+            return;
+        }
+
+        IReadOnlyList<WorkspaceViewerQueue> loadedQueues = await QueueService.ListByWorkspaceAsync(workspaceId.Value);
+        _queues = loadedQueues;
+        if (!_selectedQueueId.HasValue || !loadedQueues.Any(q => q.Id == _selectedQueueId.Value))
+        {
+            _selectedQueueId = (loadedQueues.FirstOrDefault(static q => q.IsPrimary) ?? loadedQueues.FirstOrDefault())?.Id;
+        }
+    }
+
+    /// <summary>
+    /// Evaluates <see cref="QueuesPlugin.UiQueuesViewPermissionKey"/> and <see cref="QueuesPlugin.UiQueuesManagePermissionKey"/>.
+    /// </summary>
+    private async Task<(bool CanView, bool CanManage)> CheckQueuePermissionsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        ClaimsPrincipal principal = AuthenticationStateTask is not null
+            ? (await AuthenticationStateTask).User
+            : new ClaimsPrincipal(new ClaimsIdentity());
+
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return (false, false);
+        }
+
+        bool isRoot = AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        bool isGlobalAdmin = AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+        Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
+        IReadOnlyList<string> oidcGroups = AuthClaims.GetOidcGroups(principal);
+        string username = principal.Identity?.Name ?? "panel-user";
+
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IReadOnlyList<UserLoginIdentity> identities = panelUserStore is not null && panelUserId.HasValue
+            ? await panelUserStore.GetLoginIdentitiesAsync(panelUserId.Value)
+            : [];
+
+        List<PlatformUserIdentity> actors = new(Math.Max(1, identities.Count));
+        foreach (UserLoginIdentity identity in identities)
+        {
+            actors.Add(new PlatformUserIdentity(
+                identity.ProviderId,
+                identity.ProviderUserId,
+                identity.ProviderUsername,
+                PlatformUserDesignations.None,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        if (actors.Count == 0)
+        {
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string userId = panelUserId?.ToString("N")
+                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? username;
+            PlatformUserDesignations designations = activeWorkspace?.IsOwner == true
+                ? PlatformUserDesignations.Broadcaster
+                : PlatformUserDesignations.None;
+
+            actors.Add(new PlatformUserIdentity(
+                platformId,
+                userId,
+                username,
+                designations,
+                PanelUserId: panelUserId,
+                IsRoot: isRoot,
+                IsGlobalAdmin: isGlobalAdmin,
+                OidcGroupClaims: oidcGroups));
+        }
+
+        bool canManage = await EvaluateAnyActorAllowedAsync(workspaceId, actors, QueuesPlugin.UiQueuesManagePermissionKey);
+        bool canView = canManage || await EvaluateAnyActorAllowedAsync(workspaceId, actors, QueuesPlugin.UiQueuesViewPermissionKey);
+        return (canView, canManage);
+    }
+
+    /// <summary>
+    /// Evaluates whether any actor in <paramref name="actors"/> is allowed <paramref name="permissionKey"/> without an explicit deny.
+    /// </summary>
+    private async Task<bool> EvaluateAnyActorAllowedAsync(
+        Guid workspaceId,
+        IReadOnlyList<PlatformUserIdentity> actors,
+        string permissionKey)
+    {
+        bool anyAllow = false;
+        foreach (PlatformUserIdentity actor in actors)
+        {
+            PermissionEvaluationResult evalResult = await PermissionService
+                .EvaluateAsync(workspaceId, actor, permissionKey);
+
+            if (evalResult.EffectiveState == PermissionState.Deny)
+            {
+                return false;
+            }
+
+            if (evalResult.IsAllowed)
+            {
+                anyAllow = true;
+            }
+        }
+
+        return anyAllow;
+    }
+
+    /// <summary>
+    /// Selects a queue to display in the entries panel.
+    /// </summary>
+    private void SelectQueue(Guid queueId) => _selectedQueueId = queueId;
+
+    /// <summary>
+    /// Populates the form to edit an existing queue.
+    /// </summary>
+    private void BeginEditQueue(WorkspaceViewerQueue queue)
+    {
+        if (!_hasManagePermission)
+        {
+            return;
+        }
+
+        _editingQueueId = queue.Id;
+        _isUnsavedCloneDraft = false;
+        ApplyDraftToForm(new ViewerQueueDraft(
+            WorkspaceId: queue.WorkspaceId,
+            Title: queue.Title,
+            Slug: queue.Slug,
+            IsPrimary: queue.IsPrimary,
+            Status: queue.Status,
+            EligibilityRules: EngagementEligibilityRules.FromJsonOrDefault(queue.EligibilityRulesJson),
+            MaxSize: queue.MaxSize,
+            EntryCostPoints: queue.EntryCostPoints,
+            RefundOnLeave: queue.RefundOnLeave,
+            RefundOnCancel: queue.RefundOnCancel,
+            BoundGameCategory: queue.BoundGameCategory,
+            BoundPlatformCategoryId: queue.BoundPlatformCategoryId,
+            AutoActivateOnCategoryMatch: queue.AutoActivateOnCategoryMatch,
+            PromoteToPrimaryOnAutoActivate: queue.PromoteToPrimaryOnAutoActivate,
+            AutoCloseDurationSeconds: queue.AutoCloseDurationSeconds,
+            WarningBeforeCloseSeconds: queue.WarningBeforeCloseSeconds,
+            AnnounceOnAutoClose: queue.AnnounceOnAutoClose));
+    }
+
+    /// <summary>
+    /// Saves either a new <see cref="EngagementInstanceStatus.Draft"/> queue or edits to an existing queue.
+    /// </summary>
+    private async Task SaveDraftOrEditAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _statusMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_draftTitle))
+        {
+            _errorMessage = "Queue title is required.";
+            return;
+        }
+
+        try
+        {
+            ViewerQueueDraft draft = BuildDraftFromForm(workspaceId);
+            WorkspaceViewerQueue saved;
+            if (_editingQueueId is Guid editId)
+            {
+                saved = await QueueService.UpdateAsync(workspaceId, editId, draft);
+                _statusMessage = $"Updated queue '{saved.Title}'.";
+            }
+            else
+            {
+                saved = await QueueService.CreateDraftAsync(draft);
+                _statusMessage = $"Created draft queue '{saved.Title}'.";
+            }
+
+            _selectedQueueId = saved.Id;
+            ResetDraftForm();
+            _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Pre-populates the draft form with an unsaved clone DTO via <see cref="IViewerQueueService.BuildCloneDraftAsync"/> without persisting to the database.
+    /// </summary>
+    private async Task CloneQueueToDraftAsync(Guid sourceQueueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _statusMessage = null;
+
+        try
+        {
+            ViewerQueueDraft cloneDraft = await QueueService.BuildCloneDraftAsync(workspaceId, sourceQueueId);
+            _editingQueueId = null;
+            _isUnsavedCloneDraft = true;
+            ApplyDraftToForm(cloneDraft);
+            _statusMessage = $"Prepared unsaved clone draft '{cloneDraft.Title}'. Click Save Draft to persist.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Opens a draft queue.
+    /// </summary>
+    private async Task OpenQueueAsync(Guid queueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceViewerQueue opened = await QueueService.OpenAsync(workspaceId, queueId);
+            _selectedQueueId = opened.Id;
+            _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+            _statusMessage = $"Opened queue '{opened.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Locks an open queue and pauses any active auto-close timer.
+    /// </summary>
+    private async Task LockQueueAsync(Guid queueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceViewerQueue locked = await QueueService.LockAsync(workspaceId, queueId);
+            _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+            _statusMessage = $"Locked queue '{locked.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Unlocks a locked queue and resumes any paused auto-close timer.
+    /// </summary>
+    private async Task UnlockQueueAsync(Guid queueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceViewerQueue unlocked = await QueueService.UnlockAsync(workspaceId, queueId);
+            _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+            _statusMessage = $"Unlocked queue '{unlocked.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Permanently closes an open or locked queue.
+    /// </summary>
+    private async Task CloseQueueAsync(Guid queueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceViewerQueue closed = await QueueService.CloseAsync(workspaceId, queueId);
+            _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+            _statusMessage = $"Closed queue '{closed.Title}'.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Promotes an active queue to primary.
+    /// </summary>
+    private async Task SetPrimaryQueueAsync(Guid queueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        try
+        {
+            WorkspaceViewerQueue promoted = await QueueService.SetPrimaryAsync(workspaceId, queueId);
+            _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+            _statusMessage = $"Promoted '{promoted.Title}' to primary.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Picks the next <see cref="_pickCount"/> waiting players from <paramref name="queueId"/> in FIFO order.
+    /// </summary>
+    private async Task PickNextAsync(Guid queueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        int count = Math.Max(1, _pickCount);
+        ViewerQueuePickResult result = await QueueService.PickNextAsync(workspaceId, queueId, count);
+        if (!result.Succeeded)
+        {
+            _errorMessage = result.FailureReason ?? "Could not pick players from queue.";
+            return;
+        }
+
+        _selectedQueueId = queueId;
+        _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+        _statusMessage = result.Picked.Count == 0
+            ? "No waiting players to pick."
+            : $"Picked {result.Picked.Count} player(s): {string.Join(", ", result.Picked.Select(static e => e.DisplayName))}.";
+    }
+
+    /// <summary>
+    /// Clears all waiting entries from <paramref name="queueId"/>.
+    /// </summary>
+    private async Task ClearQueueAsync(Guid queueId)
+    {
+        if (_workspaceId is not Guid workspaceId || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        ViewerQueueClearResult result = await QueueService.ClearAsync(workspaceId, queueId);
+        _selectedQueueId = queueId;
+        _queues = await QueueService.ListByWorkspaceAsync(workspaceId);
+        _statusMessage = $"Cleared {result.CanceledCount} waiting player(s) (refunded {result.TotalPointsRefunded} points).";
+    }
+
+    /// <summary>
+    /// Resets the queue draft/edit form to default blank values.
+    /// </summary>
+    private void ResetDraftForm()
+    {
+        _editingQueueId = null;
+        _isUnsavedCloneDraft = false;
+        _draftTitle = string.Empty;
+        _draftSlug = string.Empty;
+        _draftMaxSize = null;
+        _draftEntryCostPoints = 0;
+        _draftRefundOnLeave = false;
+        _draftRefundOnCancel = false;
+        _draftAllowEveryone = true;
+        _draftRequireFollower = false;
+        _draftRequireVip = false;
+        _draftMinimumSubscriptionTier = null;
+        _draftMinimumPointsBalance = null;
+        _draftAllowedPlatformsText = string.Empty;
+        _draftBoundGameCategory = string.Empty;
+        _draftBoundPlatformCategoryId = string.Empty;
+        _draftAutoActivateOnCategoryMatch = false;
+        _draftPromoteToPrimaryOnAutoActivate = false;
+        _draftAutoCloseDurationSeconds = null;
+        _draftWarningBeforeCloseSeconds = null;
+        _draftAnnounceOnAutoClose = false;
+    }
+
+    /// <summary>
+    /// Populates form fields from a <see cref="ViewerQueueDraft"/>.
+    /// </summary>
+    private void ApplyDraftToForm(ViewerQueueDraft draft)
+    {
+        EngagementEligibilityRules rules = draft.EligibilityRules ?? new EngagementEligibilityRules();
+
+        _draftTitle = draft.Title;
+        _draftSlug = draft.Slug;
+        _draftMaxSize = draft.MaxSize;
+        _draftEntryCostPoints = draft.EntryCostPoints;
+        _draftRefundOnLeave = draft.RefundOnLeave;
+        _draftRefundOnCancel = draft.RefundOnCancel;
+        _draftAllowEveryone = rules.AllowEveryone;
+        _draftRequireFollower = rules.RequireFollower;
+        _draftRequireVip = rules.RequireVip;
+        _draftMinimumSubscriptionTier = rules.MinimumSubscriptionTier;
+        _draftMinimumPointsBalance = rules.MinimumPointsBalance;
+        _draftAllowedPlatformsText = rules.AllowedPlatformIds is { Count: > 0 }
+            ? string.Join(", ", rules.AllowedPlatformIds)
+            : string.Empty;
+        _draftBoundGameCategory = draft.BoundGameCategory ?? string.Empty;
+        _draftBoundPlatformCategoryId = draft.BoundPlatformCategoryId ?? string.Empty;
+        _draftAutoActivateOnCategoryMatch = draft.AutoActivateOnCategoryMatch;
+        _draftPromoteToPrimaryOnAutoActivate = draft.PromoteToPrimaryOnAutoActivate;
+        _draftAutoCloseDurationSeconds = draft.AutoCloseDurationSeconds;
+        _draftWarningBeforeCloseSeconds = draft.WarningBeforeCloseSeconds;
+        _draftAnnounceOnAutoClose = draft.AnnounceOnAutoClose;
+    }
+
+    /// <summary>
+    /// Constructs a <see cref="ViewerQueueDraft"/> from the current form values.
+    /// </summary>
+    private ViewerQueueDraft BuildDraftFromForm(Guid workspaceId)
+    {
+        List<string> allowedPlatforms = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+        EngagementEligibilityRules rules = new(
+            AllowEveryone: _draftAllowEveryone,
+            RequireFollower: _draftRequireFollower,
+            RequireVip: _draftRequireVip,
+            MinimumSubscriptionTier: _draftMinimumSubscriptionTier,
+            MinimumPointsBalance: _draftMinimumPointsBalance,
+            AllowedPlatformIds: allowedPlatforms.Count > 0 ? allowedPlatforms : null);
+
+        return new ViewerQueueDraft(
+            WorkspaceId: workspaceId,
+            Title: _draftTitle.Trim(),
+            Slug: _draftSlug.Trim(),
+            EligibilityRules: rules,
+            MaxSize: _draftMaxSize,
+            EntryCostPoints: _draftEntryCostPoints,
+            RefundOnLeave: _draftRefundOnLeave,
+            RefundOnCancel: _draftRefundOnCancel,
+            BoundGameCategory: NormalizeOptional(_draftBoundGameCategory),
+            BoundPlatformCategoryId: NormalizeOptional(_draftBoundPlatformCategoryId),
+            AutoActivateOnCategoryMatch: _draftAutoActivateOnCategoryMatch,
+            PromoteToPrimaryOnAutoActivate: _draftPromoteToPrimaryOnAutoActivate,
+            AutoCloseDurationSeconds: _draftAutoCloseDurationSeconds,
+            WarningBeforeCloseSeconds: _draftWarningBeforeCloseSeconds,
+            AnnounceOnAutoClose: _draftAnnounceOnAutoClose);
+    }
+
+    /// <summary>
+    /// Search filter predicate for the queues <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private static bool MatchesQueueSearch(WorkspaceViewerQueue queue, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || queue.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || queue.Slug.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrWhiteSpace(queue.BoundGameCategory)
+            && queue.BoundGameCategory.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Parses comma- or newline-delimited platform identifiers.
+    /// </summary>
+    private static List<string> ParseAllowedPlatforms(string? rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return [];
+        }
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> platforms = [];
+        foreach (string token in rawText.Split(_platformSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (seen.Add(token))
+            {
+                platforms.Add(token);
+            }
+        }
+
+        return platforms;
+    }
+
+    /// <summary>
+    /// Trims an optional input string, returning <see langword="null"/> when blank.
+    /// </summary>
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

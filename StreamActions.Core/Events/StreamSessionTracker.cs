@@ -87,7 +87,8 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
         string platformId,
         string? streamId = null,
         string? currentGame = null,
-        string? currentTitle = null)
+        string? currentTitle = null,
+        string? currentCategoryId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
 
@@ -95,6 +96,7 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
         string? normalizedStreamId = NormalizeOptional(streamId);
         string? normalizedGame = NormalizeOptional(currentGame);
         string? normalizedTitle = NormalizeOptional(currentTitle);
+        string? normalizedCategoryId = NormalizeOptional(currentCategoryId);
         DateTimeOffset now = this._timeProvider.GetUtcNow();
 
         lock (this._syncLock)
@@ -105,6 +107,7 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
             session.CurrentStreamId = normalizedStreamId;
             session.CurrentGame = normalizedGame;
             session.CurrentTitle = normalizedTitle;
+            session.CurrentCategoryId = normalizedCategoryId;
             session.StartedAtUtc = now;
             session.SpokenUserIds.Clear();
             session.LurkingViewers.Clear();
@@ -141,13 +144,15 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
         Guid workspaceId,
         string platformId,
         string? currentGame = null,
-        string? currentTitle = null)
+        string? currentTitle = null,
+        string? currentCategoryId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
 
         string normalizedPlatform = platformId.Trim();
         string? normalizedGame = NormalizeOptional(currentGame);
         string? normalizedTitle = NormalizeOptional(currentTitle);
+        string? normalizedCategoryId = NormalizeOptional(currentCategoryId);
         bool isLive;
         string? effectiveGame;
 
@@ -163,6 +168,11 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
             if (currentTitle is not null)
             {
                 session.CurrentTitle = normalizedTitle;
+            }
+
+            if (currentCategoryId is not null)
+            {
+                session.CurrentCategoryId = normalizedCategoryId;
             }
 
             isLive = session.IsOnline;
@@ -226,12 +236,7 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
 
         lock (this._syncLock)
         {
-            if (!this._sessions.TryGetValue(key, out MutableSessionRecord? session) || !session.IsOnline)
-            {
-                return false;
-            }
-
-            return session.SpokenUserIds.Add(normalizedUserId);
+            return this._sessions.TryGetValue(key, out MutableSessionRecord? session) && session.IsOnline && session.SpokenUserIds.Add(normalizedUserId);
         }
     }
 
@@ -249,16 +254,11 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
         lock (this._syncLock)
         {
             MutableSessionRecord session = this.GetOrCreateSessionLocked(key);
-            if (session.LurkingViewers.TryGetValue(normalizedUserId, out LurkingViewerState existing))
-            {
-                session.LurkingViewers[normalizedUserId] = new LurkingViewerState(
+            session.LurkingViewers[normalizedUserId] = session.LurkingViewers.TryGetValue(normalizedUserId, out LurkingViewerState existing)
+                ? new LurkingViewerState(
                     existing.StartedAtUtc,
-                    normalizedUsername ?? existing.Username);
-            }
-            else
-            {
-                session.LurkingViewers[normalizedUserId] = new LurkingViewerState(now, normalizedUsername);
-            }
+                    normalizedUsername ?? existing.Username)
+                : new LurkingViewerState(now, normalizedUsername);
         }
     }
 
@@ -473,12 +473,9 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
             }
         }
 
-        if (active.Count > 0 || this._defaultStreamStatusProvider is null)
-        {
-            return ValueTask.FromResult<IReadOnlyList<string>>(active.AsReadOnly());
-        }
-
-        return this._defaultStreamStatusProvider.GetActiveStreamPlatformIdsAsync(workspaceId, cancellationToken);
+        return active.Count > 0 || this._defaultStreamStatusProvider is null
+            ? ValueTask.FromResult<IReadOnlyList<string>>(active.AsReadOnly())
+            : this._defaultStreamStatusProvider.GetActiveStreamPlatformIdsAsync(workspaceId, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -505,7 +502,7 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
 
         if (evt.IsOnline)
         {
-            this.OnStreamOnline(evt.WorkspaceId, evt.PlatformId, evt.StreamId, evt.CategoryName, evt.Title);
+            this.OnStreamOnline(evt.WorkspaceId, evt.PlatformId, evt.StreamId, evt.CategoryName, evt.Title, evt.CategoryId);
         }
         else
         {
@@ -530,7 +527,8 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
         {
             string? game = GetMetadata(evt.Metadata, "categoryName") ?? GetMetadata(evt.Metadata, "gameCategory");
             string? title = GetMetadata(evt.Metadata, "title");
-            this.OnChannelUpdate(evt.WorkspaceId, evt.PlatformId, game, title);
+            string? categoryId = GetMetadata(evt.Metadata, "categoryId");
+            this.OnChannelUpdate(evt.WorkspaceId, evt.PlatformId, game, title, categoryId);
         }
 
         return ValueTask.CompletedTask;
@@ -610,6 +608,9 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
         /// <summary>Gets or sets the current stream title.</summary>
         public string? CurrentTitle { get; set; }
 
+        /// <summary>Gets or sets the current game or category identifier.</summary>
+        public string? CurrentCategoryId { get; set; }
+
         /// <summary>Gets or sets the UTC start timestamp of the current live session.</summary>
         public DateTimeOffset? StartedAtUtc { get; set; }
 
@@ -628,6 +629,7 @@ public sealed class StreamSessionTracker : IStreamSessionTracker, IDisposable
                 this.CurrentStreamId,
                 this.CurrentGame,
                 this.CurrentTitle,
-                this.StartedAtUtc);
+                this.StartedAtUtc,
+                this.CurrentCategoryId);
     }
 }

@@ -1,0 +1,166 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.JSInterop
+
+@inject IServiceProvider ServiceProvider
+
+@if (ShouldShowGuard)
+{
+    <section class="sa-small-screen-guard"
+             role="region"
+             aria-labelledby="small-screen-guard-heading"
+             data-small-screen-guard="true"
+             data-min-width-px="@MinWidthPx"
+             style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
+        <h2 id="small-screen-guard-heading">@EffectiveTitle</h2>
+        @if (!string.IsNullOrWhiteSpace(Description))
+        {
+            <p data-small-screen-description="true">@Description</p>
+        }
+
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.75rem;">
+            @if (QuickActions is not null)
+            {
+                <div data-small-screen-quick-actions="true" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                    @QuickActions
+                </div>
+            }
+
+            <button type="button"
+                    data-small-screen-continue="true"
+                    style="min-width: 44px; min-height: 44px;"
+                    @onclick="ContinueAnyway">
+                Continue anyway
+            </button>
+        </div>
+    </section>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    /// <summary>
+    /// Gets or sets the minimum recommended viewport width in pixels before the soft guard banner is shown.
+    /// </summary>
+    [Parameter]
+    public int MinWidthPx { get; set; } = 768;
+
+    /// <summary>
+    /// Gets or sets the heading displayed in the small-screen soft guard banner.
+    /// </summary>
+    [Parameter]
+    public string? Title { get; set; }
+
+    /// <summary>
+    /// Gets or sets the descriptive guidance displayed in the small-screen soft guard banner.
+    /// </summary>
+    [Parameter]
+    public string? Description { get; set; }
+
+    /// <summary>
+    /// Gets or sets optional quick-navigation actions rendered alongside the override button.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? QuickActions { get; set; }
+
+    /// <summary>
+    /// Gets or sets the guarded content revealed when the viewport meets <see cref="MinWidthPx"/> or the user clicks Continue anyway.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional explicit viewport width override in pixels for deterministic tests and SSR.
+    /// </summary>
+    [Parameter]
+    public int? ViewportWidthPx { get; set; }
+
+    /// <summary>
+    /// Tracks whether the user clicked the non-blocking "Continue anyway" override button.
+    /// </summary>
+    private bool _continuedAnyway;
+
+    /// <summary>
+    /// Viewport width measured via browser JS interop when <see cref="ViewportWidthPx"/> is not explicitly supplied.
+    /// </summary>
+    private int? _measuredWidthPx;
+
+    /// <summary>
+    /// Gets the resolved banner heading.
+    /// </summary>
+    private string EffectiveTitle =>
+        string.IsNullOrWhiteSpace(Title) ? "Larger Screen Recommended" : Title;
+
+    /// <summary>
+    /// Gets the effective viewport width in pixels.
+    /// </summary>
+    private int EffectiveViewportWidthPx =>
+        ViewportWidthPx ?? _measuredWidthPx ?? MinWidthPx;
+
+    /// <summary>
+    /// Gets a value indicating whether the soft-guard banner should be rendered instead of <see cref="ChildContent"/>.
+    /// </summary>
+    private bool ShouldShowGuard =>
+        !_continuedAnyway && EffectiveViewportWidthPx < MinWidthPx;
+
+    /// <summary>
+    /// Measures the browser viewport width after initial interactive render when <see cref="ViewportWidthPx"/> is unset.
+    /// </summary>
+    /// <param name="firstRender">Whether this is the initial client render.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous measurement.</returns>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || ViewportWidthPx.HasValue)
+        {
+            return;
+        }
+
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return;
+        }
+
+        try
+        {
+            int width = await jsRuntime.InvokeAsync<int>("streamActionsSongs.getViewportWidth");
+            if (width > 0 && width != _measuredWidthPx)
+            {
+                _measuredWidthPx = width;
+                StateHasChanged();
+            }
+        }
+        catch (JSException)
+        {
+            // Browser helper unavailable or unmocked in test host; keep safe default.
+        }
+        catch (InvalidOperationException)
+        {
+            // Prerendering or unconfigured JS interop; keep safe default.
+        }
+    }
+
+    /// <summary>
+    /// Dismisses the non-blocking soft guard and reveals <see cref="ChildContent"/>.
+    /// </summary>
+    private void ContinueAnyway() => _continuedAnyway = true;
+}

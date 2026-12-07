@@ -18,9 +18,16 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using StreamActions.Core.Betting;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Loyalty;
+using StreamActions.Core.Minigames;
 using StreamActions.Core.Moderation;
+using StreamActions.Core.Polls;
+using StreamActions.Core.Queues;
+using StreamActions.Core.Quotes;
+using StreamActions.Core.Raffles;
+using StreamActions.Core.SongRequests;
 
 namespace StreamActions.Core.Plugins;
 
@@ -64,6 +71,80 @@ public sealed class CorePluginStartup : IPluginStartup
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, UserManagementCommandHandler>(
             static sp => sp.GetRequiredService<UserManagementCommandHandler>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, LoyaltyPlugin>());
+
+        services.TryAddSingleton<QuoteCommandHandler>();
+        services.TryAddSingleton<AddQuoteCommandHandler>();
+        services.TryAddSingleton<EditQuoteCommandHandler>();
+        services.TryAddSingleton<DelQuoteCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, QuoteCommandHandler>(
+            static sp => sp.GetRequiredService<QuoteCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, AddQuoteCommandHandler>(
+            static sp => sp.GetRequiredService<AddQuoteCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, EditQuoteCommandHandler>(
+            static sp => sp.GetRequiredService<EditQuoteCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, DelQuoteCommandHandler>(
+            static sp => sp.GetRequiredService<DelQuoteCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, QuotesPlugin>());
+
+        services.TryAddSingleton<QueueCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, QueueCommandHandler>(
+            static sp => sp.GetRequiredService<QueueCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, QueuesPlugin>());
+
+        services.TryAddSingleton<VoteCommandHandler>();
+        services.TryAddSingleton<PollCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, VoteCommandHandler>(
+            static sp => sp.GetRequiredService<VoteCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, PollCommandHandler>(
+            static sp => sp.GetRequiredService<PollCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, PollsPlugin>());
+
+        services.TryAddSingleton<RaffleCommandHandler>();
+        services.TryAddSingleton<TicketCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, RaffleCommandHandler>(
+            static sp => sp.GetRequiredService<RaffleCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, TicketCommandHandler>(
+            static sp => sp.GetRequiredService<TicketCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, RafflesPlugin>());
+
+        services.TryAddSingleton<SrCommandHandler>();
+        services.TryAddSingleton<WrongSongCommandHandler>();
+        services.TryAddSingleton<VoteSkipCommandHandler>();
+        services.TryAddSingleton<CurrentSongCommandHandler>();
+        services.TryAddSingleton<SongListCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, SrCommandHandler>(
+            static sp => sp.GetRequiredService<SrCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, WrongSongCommandHandler>(
+            static sp => sp.GetRequiredService<WrongSongCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, VoteSkipCommandHandler>(
+            static sp => sp.GetRequiredService<VoteSkipCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, CurrentSongCommandHandler>(
+            static sp => sp.GetRequiredService<CurrentSongCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, SongListCommandHandler>(
+            static sp => sp.GetRequiredService<SongListCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, SongRequestsPlugin>());
+
+        services.TryAddSingleton<BetCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, BetCommandHandler>(
+            static sp => sp.GetRequiredService<BetCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, BettingPlugin>());
+
+        services.TryAddSingleton<RollCommandHandler>();
+        services.TryAddSingleton<SlotCommandHandler>();
+        services.TryAddSingleton<RouletteCommandHandler>();
+        services.TryAddSingleton<EightBallCommandHandler>();
+        services.TryAddSingleton<AdventureCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, RollCommandHandler>(
+            static sp => sp.GetRequiredService<RollCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, SlotCommandHandler>(
+            static sp => sp.GetRequiredService<SlotCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, RouletteCommandHandler>(
+            static sp => sp.GetRequiredService<RouletteCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, EightBallCommandHandler>(
+            static sp => sp.GetRequiredService<EightBallCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, AdventureCommandHandler>(
+            static sp => sp.GetRequiredService<AdventureCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, MinigamesPlugin>());
     }
 }
 

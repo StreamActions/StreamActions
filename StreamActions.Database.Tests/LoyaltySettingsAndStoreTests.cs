@@ -22,8 +22,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core;
+using StreamActions.Core.Engagement;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Loyalty;
+using StreamActions.Core.Workspaces;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -47,6 +49,12 @@ public sealed class LoyaltySettingsAndStoreTests
         WorkspaceLoyaltySettings defaults = await store.GetOrDefaultAsync(wsEnabled, ct);
         _ = defaults.CurrencySingularName.Should().Be("point");
         _ = defaults.CurrencyPluralName.Should().Be("points");
+        _ = defaults.ViewerIdentityLinkCooldownHours.Should().Be(24);
+        _ = defaults.AllowPointTransfers.Should().BeTrue();
+        _ = defaults.AllowPortalPointTransfers.Should().BeTrue();
+        _ = defaults.MinPointTransferAmount.Should().Be(1);
+        _ = defaults.MaxPointTransferAmount.Should().Be(0);
+        _ = defaults.PointTransferCooldownSeconds.Should().Be(0);
 
         _ = await store.UpsertAsync(new WorkspaceLoyaltySettings
         {
@@ -55,6 +63,12 @@ public sealed class LoyaltySettingsAndStoreTests
             CurrencySingularName = "star",
             CurrencyPluralName = "stars",
             Tier1Multiplier = 1.75m,
+            ViewerIdentityLinkCooldownHours = 48,
+            AllowPointTransfers = true,
+            AllowPortalPointTransfers = false,
+            MinPointTransferAmount = 5,
+            MaxPointTransferAmount = 500,
+            PointTransferCooldownSeconds = 120,
         }, ct);
 
         _ = await store.UpsertAsync(new WorkspaceLoyaltySettings
@@ -67,6 +81,12 @@ public sealed class LoyaltySettingsAndStoreTests
         _ = loaded.Should().NotBeNull();
         _ = loaded!.CurrencySingularName.Should().Be("star");
         _ = loaded.Tier1Multiplier.Should().Be(1.75m);
+        _ = loaded.ViewerIdentityLinkCooldownHours.Should().Be(48);
+        _ = loaded.AllowPointTransfers.Should().BeTrue();
+        _ = loaded.AllowPortalPointTransfers.Should().BeFalse();
+        _ = loaded.MinPointTransferAmount.Should().Be(5);
+        _ = loaded.MaxPointTransferAmount.Should().Be(500);
+        _ = loaded.PointTransferCooldownSeconds.Should().Be(120);
 
         IReadOnlyList<Guid> enabledIds = await store.GetAllEnabledWorkspaceIdsAsync(ct);
         _ = enabledIds.Should().ContainSingle().Which.Should().Be(wsEnabled);
@@ -190,6 +210,9 @@ public sealed class LoyaltySettingsAndStoreTests
         ILoyaltySettingsStore settingsStore = provider.GetRequiredService<ILoyaltySettingsStore>();
         ILoyaltyStoreRepository storeRepo = provider.GetRequiredService<ILoyaltyStoreRepository>();
         IViewerProfileService profileService = provider.GetRequiredService<IViewerProfileService>();
+        IViewerIdentityService identityService = provider.GetRequiredService<IViewerIdentityService>();
+        IActiveEngagementGuard engagementGuard = provider.GetRequiredService<IActiveEngagementGuard>();
+        IAuditLogService auditLogService = provider.GetRequiredService<IAuditLogService>();
         ILoyaltyRankProvider rankProvider = provider.GetRequiredService<ILoyaltyRankProvider>();
         ILoyaltySettingsProvider settingsProvider = provider.GetRequiredService<ILoyaltySettingsProvider>();
         IEnumerable<IHostedService> hostedServices = provider.GetServices<IHostedService>();
@@ -198,6 +221,9 @@ public sealed class LoyaltySettingsAndStoreTests
         _ = settingsStore.Should().BeOfType<LoyaltySettingsStore>();
         _ = storeRepo.Should().BeOfType<LoyaltyStoreRepository>();
         _ = profileService.Should().BeOfType<ViewerProfileService>();
+        _ = identityService.Should().BeOfType<ViewerIdentityService>();
+        _ = engagementGuard.Should().BeOfType<ActiveEngagementGuard>();
+        _ = auditLogService.Should().BeOfType<AuditLogService>();
         _ = rankProvider.Should().BeOfType<LoyaltyRankProvider>();
         _ = settingsProvider.Should().BeOfType<LoyaltySettingsProvider>();
         _ = hostedServices.Should().Contain(static s => s is ViewerProfileFlushHostedService);

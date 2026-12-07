@@ -1,0 +1,48 @@
+{
+  "ui": {
+    "title": "Polls",
+    "createDraft": "Create Draft",
+    "open": "Open",
+    "lock": "Lock",
+    "unlock": "Unlock",
+    "close": "Close",
+    "clone": "Clone",
+    "resetVotes": "Reset Votes",
+    "delete": "Delete"
+  },
+  "responses": {
+    "pollUnavailable": "{sender}, polls are currently unavailable.",
+    "pollNoPrimary": "{sender}, there is no active primary poll right now.",
+    "pollNotFound": "{sender}, poll '{1}' was not found.",
+    "pollStatus": "{sender}, poll '{1}' ({2}) is {3}: {4}",
+    "pollOpened": "{sender}, poll '{1}' ({2}) is now open.",
+    "pollLocked": "{sender}, poll '{1}' ({2}) is now locked.",
+    "pollUnlocked": "{sender}, poll '{1}' ({2}) is now unlocked and open.",
+    "pollClosed": "{sender}, poll '{1}' ({2}) is now closed.",
+    "pollPrimaryChanged": "{sender}, poll '{1}' ({2}) is now the primary poll.",
+    "pollResults": "{sender}, poll '{1}' ({2} votes): {3}",
+    "pollResultsHidden": "{sender}, results for poll '{1}' are currently hidden.",
+    "pollUsage": "{sender}, usage: !poll [slug] <open|lock|unlock|close|results|primary>",
+    "pollActionFailed": "{sender}, {1}",
+    "voteUsage": "{sender}, usage: !vote <option> or !vote <slug-or-command> <option>",
+    "voteRecorded": "{sender}, your vote on '{1}' was recorded: {2}.",
+    "voteChanged": "{sender}, your vote on '{1}' was updated to: {2}.",
+    "voteFailed": "{sender}, could not vote on '{1}': {2}."
+  },
+  "commands": {
+    "bot.vote": {
+      "triggers": [
+        "vote",
+        "v"
+      ],
+      "description": "Cast a vote in the active primary poll or a specified workspace poll."
+    },
+    "bot.poll": {
+      "triggers": [
+        "poll",
+        "polls"
+      ],
+      "description": "View results or manage multi-instance workspace polls."
+    }
+  }
+}

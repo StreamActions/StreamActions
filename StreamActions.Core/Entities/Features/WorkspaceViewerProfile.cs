@@ -21,7 +21,8 @@ using StreamActions.Core.Entities.Workspaces;
 namespace StreamActions.Core.Entities.Features;
 
 /// <summary>
-/// Represents a viewer's identity and loyalty profile within a <see cref="Workspace"/>.
+/// Represents a canonical viewer loyalty and activity profile within a <see cref="Workspace"/>,
+/// aggregating one or more linked <see cref="WorkspaceViewerIdentity"/> records.
 /// </summary>
 public sealed class WorkspaceViewerProfile
 {
@@ -34,16 +35,6 @@ public sealed class WorkspaceViewerProfile
     /// Gets or sets the parent <see cref="Workspace"/> identifier.
     /// </summary>
     public Guid WorkspaceId { get; set; }
-
-    /// <summary>
-    /// Gets or sets the platform identifier.
-    /// </summary>
-    public string PlatformId { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Gets or sets the immutable platform-specific user identifier.
-    /// </summary>
-    public string PlatformUserId { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the viewer's last known login handle.
@@ -86,7 +77,17 @@ public sealed class WorkspaceViewerProfile
     public DateTimeOffset? LastActivityAtUtc { get; set; }
 
     /// <summary>
+    /// Gets or sets the UTC timestamp when an identity was last unlinked from this canonical profile, if ever.
+    /// </summary>
+    public DateTimeOffset? LastIdentityUnlinkedAtUtc { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when the profile was last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets the platform identities linked to this canonical viewer profile.
+    /// </summary>
+    public ICollection<WorkspaceViewerIdentity> Identities { get; } = [];
 }

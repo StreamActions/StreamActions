@@ -23,6 +23,7 @@ using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Platforms;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Workspaces;
 using StreamActions.Database.Services;
 using System.Text;
 using Xunit;
@@ -96,12 +97,11 @@ public sealed class WorkspacePortableArchiveServiceTests
 
             DateTimeOffset followAt = new(2026, 1, 15, 8, 0, 0, TimeSpan.Zero);
             DateTimeOffset activityAt = new(2026, 1, 30, 18, 0, 0, TimeSpan.Zero);
+            Guid viewerProfileId = Guid.CreateVersion7();
             _ = db.WorkspaceViewerProfiles.Add(new WorkspaceViewerProfile
             {
-                Id = Guid.CreateVersion7(),
+                Id = viewerProfileId,
                 WorkspaceId = sourceWorkspaceId,
-                PlatformId = "twitch",
-                PlatformUserId = "viewer-1",
                 LastKnownLogin = "viewerone",
                 LastKnownDisplayName = "ViewerOne",
                 Points = 500,
@@ -112,6 +112,31 @@ public sealed class WorkspacePortableArchiveServiceTests
                 LastActivityAtUtc = activityAt,
                 UpdatedAtUtc = activityAt,
             });
+            db.WorkspaceViewerIdentities.AddRange(
+                new WorkspaceViewerIdentity
+                {
+                    Id = Guid.CreateVersion7(),
+                    WorkspaceId = sourceWorkspaceId,
+                    ViewerProfileId = viewerProfileId,
+                    PlatformId = "twitch",
+                    PlatformUserId = "viewer-1",
+                    NormalizedLogin = "viewerone",
+                    DisplayName = "ViewerOne",
+                    IsPrimary = true,
+                    LinkedAtUtc = followAt,
+                },
+                new WorkspaceViewerIdentity
+                {
+                    Id = Guid.CreateVersion7(),
+                    WorkspaceId = sourceWorkspaceId,
+                    ViewerProfileId = viewerProfileId,
+                    PlatformId = "discord",
+                    PlatformUserId = "viewer-dc-1",
+                    NormalizedLogin = "viewerone_dc",
+                    DisplayName = "ViewerOneDC",
+                    IsPrimary = false,
+                    LinkedAtUtc = activityAt,
+                });
 
             _ = await db.SaveChangesAsync(ct);
         }
@@ -149,12 +174,69 @@ public sealed class WorkspacePortableArchiveServiceTests
         _ = (await verifyDb.WorkspaceSecrets.CountAsync(x => x.WorkspaceId == targetWorkspaceId, ct)).Should().Be(0);
         _ = (await verifyDb.PlatformCredentials.CountAsync(x => x.WorkspaceId == targetWorkspaceId, ct)).Should().Be(0);
 
-        WorkspaceViewerProfile? importedProfile = await verifyDb.WorkspaceViewerProfiles
-            .FirstOrDefaultAsync(x => (x.WorkspaceId == targetWorkspaceId) && (x.PlatformUserId == "viewer-1"), ct);
-        _ = importedProfile.Should().NotBeNull();
-        _ = importedProfile!.HasEverFollowed.Should().BeTrue();
-        _ = importedProfile.FirstFollowedAtUtc.Should().Be(new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero));
-        _ = importedProfile.LastActivityAtUtc.Should().Be(new DateTimeOffset(2026, 1, 30, 18, 0, 0, TimeSpan.Zero));
+        WorkspaceViewerIdentity? importedTwitch = await verifyDb.WorkspaceViewerIdentities
+            .Include(static x => x.ViewerProfile)
+            .FirstOrDefaultAsync(x => (x.WorkspaceId == targetWorkspaceId) && (x.PlatformId == "twitch") && (x.PlatformUserId == "viewer-1"), ct);
+        WorkspaceViewerIdentity? importedDiscord = await verifyDb.WorkspaceViewerIdentities
+            .FirstOrDefaultAsync(x => (x.WorkspaceId == targetWorkspaceId) && (x.PlatformId == "discord") && (x.PlatformUserId == "viewer-dc-1"), ct);
+        _ = importedTwitch.Should().NotBeNull();
+        _ = importedDiscord.Should().NotBeNull();
+        _ = importedDiscord!.ViewerProfileId.Should().Be(importedTwitch!.ViewerProfileId);
+        _ = importedTwitch.ViewerProfile!.HasEverFollowed.Should().BeTrue();
+        _ = importedTwitch.ViewerProfile.FirstFollowedAtUtc.Should().Be(new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero));
+        _ = importedTwitch.ViewerProfile.LastActivityAtUtc.Should().Be(new DateTimeOffset(2026, 1, 30, 18, 0, 0, TimeSpan.Zero));
+    }
+    #endregion
+
+    #region ImportAsync
+    [Fact]
+    [Trait("Member", "ImportAsync")]
+    public async Task ImportAsync_WhenArchiveLacksViewerIdentities_SynthesizesPrimaryIdentityFromLegacyProfileDto()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        (_, Guid targetWorkspaceId) = await factory.SeedWorkspaceAsync(ct);
+
+        DateTimeOffset updatedAt = new(2026, 1, 20, 10, 0, 0, TimeSpan.Zero);
+        WorkspacePortableArchive legacyArchive = new()
+        {
+            FormatVersion = 1,
+            ExportedAtUtc = updatedAt,
+            SourceWorkspaceId = Guid.CreateVersion7(),
+            WorkspaceName = "Legacy Workspace",
+            PrimaryPlatformId = "twitch",
+            ViewerProfiles =
+            [
+                new PortableViewerProfileDto
+                {
+                    PlatformId = "Twitch",
+                    PlatformUserId = "Legacy-1",
+                    LastKnownLogin = "LegacyUser",
+                    LastKnownDisplayName = "LegacyUser",
+                    Points = 350,
+                    WatchTimeSeconds = 900,
+                    ChatXp = 45,
+                    HasEverFollowed = true,
+                    FirstFollowedAtUtc = updatedAt.AddDays(-5),
+                    LastActivityAtUtc = updatedAt,
+                    UpdatedAtUtc = updatedAt,
+                },
+            ],
+            ViewerIdentities = [],
+        };
+
+        WorkspacePortableArchiveService service = new(factory, new FakeTimeProvider(updatedAt));
+        await service.ImportAsync(targetWorkspaceId, legacyArchive, ct);
+
+        await using StreamActionsDbContext verifyDb = factory.CreateDbContext();
+        WorkspaceViewerIdentity? synthesized = await verifyDb.WorkspaceViewerIdentities
+            .Include(static x => x.ViewerProfile)
+            .FirstOrDefaultAsync(x => (x.WorkspaceId == targetWorkspaceId) && (x.PlatformUserId == "legacy-1"), ct);
+
+        _ = synthesized.Should().NotBeNull();
+        _ = synthesized!.PlatformId.Should().Be("twitch");
+        _ = synthesized.IsPrimary.Should().BeTrue();
+        _ = synthesized.ViewerProfile!.Points.Should().Be(350);
     }
     #endregion
 }
