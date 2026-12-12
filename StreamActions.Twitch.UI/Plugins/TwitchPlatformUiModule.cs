@@ -17,6 +17,7 @@
  */
 
 using StreamActions.Abstractions.Permissions;
+using StreamActions.Abstractions.Platforms;
 using StreamActions.Web.Abstractions;
 
 namespace StreamActions.Twitch.UI.Plugins;
@@ -27,30 +28,70 @@ namespace StreamActions.Twitch.UI.Plugins;
 public sealed class TwitchPlatformUiModule : IPlatformUiModule
 {
     /// <summary>
-    /// Cached navigation categories contributed by the Twitch UI module.
+    /// Shared navigation item for Twitch platform account connections.
     /// </summary>
-    private static readonly IReadOnlyList<UiNavCategory> _navCategories =
+    private static readonly UiNavItem _accountsNavItem = new(
+        Title: "Twitch Accounts",
+        Route: "/workspace/platforms",
+        Icon: "plug",
+        RequiredPermission: BuiltInPermissionKeys.UiPanelAccess,
+        SortOrder: 10,
+        TitleKey: "ui.twitch.nav.accounts");
+
+    /// <summary>
+    /// Shared navigation item for Twitch commands and tags.
+    /// </summary>
+    private static readonly UiNavItem _commandsNavItem = new(
+        Title: "Twitch Commands & Tags",
+        Route: "/commands",
+        Icon: "terminal",
+        RequiredPermission: BuiltInPermissionKeys.UiCommandsView,
+        SortOrder: 20,
+        TitleKey: "ui.twitch.nav.commandsAndTags");
+
+    /// <summary>
+    /// Cached navigation categories contributed when Twitch is the primary workspace platform.
+    /// </summary>
+    private static readonly IReadOnlyList<UiNavCategory> _primaryNavCategories =
     [
         new UiNavCategory(
             Id: "twitch",
             Title: "Twitch",
             Icon: "twitch",
             SortOrder: 100,
-            Items:
-            [
-                new UiNavItem(
-                    Title: "Twitch Accounts",
-                    Route: "/workspace/platforms",
-                    Icon: "plug",
-                    RequiredPermission: BuiltInPermissionKeys.UiPanelAccess,
-                    SortOrder: 10),
-                new UiNavItem(
-                    Title: "Twitch Commands & Tags",
-                    Route: "/commands",
-                    Icon: "terminal",
-                    RequiredPermission: BuiltInPermissionKeys.UiCommandsView,
-                    SortOrder: 20),
-            ]),
+            Items: [_accountsNavItem, _commandsNavItem],
+            DefaultExpanded: true,
+            CategoryNameKey: "ui.twitch.categories.twitch"),
+    ];
+
+    /// <summary>
+    /// Cached navigation categories contributed when Twitch is a simulcast peer platform.
+    /// </summary>
+    private static readonly IReadOnlyList<UiNavCategory> _simulcastNavCategories =
+    [
+        new UiNavCategory(
+            Id: "twitch",
+            Title: "Twitch",
+            Icon: "twitch",
+            SortOrder: 100,
+            Items: [_accountsNavItem, _commandsNavItem],
+            DefaultExpanded: false,
+            CategoryNameKey: "ui.twitch.categories.twitch"),
+    ];
+
+    /// <summary>
+    /// Cached navigation categories contributed when Twitch is attached as an add-on platform.
+    /// </summary>
+    private static readonly IReadOnlyList<UiNavCategory> _addonNavCategories =
+    [
+        new UiNavCategory(
+            Id: "twitch",
+            Title: "Twitch",
+            Icon: "twitch",
+            SortOrder: 100,
+            Items: [_accountsNavItem],
+            DefaultExpanded: false,
+            CategoryNameKey: "ui.twitch.categories.twitch"),
     ];
 
     /// <inheritdoc/>
@@ -60,8 +101,23 @@ public sealed class TwitchPlatformUiModule : IPlatformUiModule
     public string DisplayName => "Twitch";
 
     /// <inheritdoc/>
-    public IReadOnlyList<UiNavCategory> NavCategories => _navCategories;
+    public string? LocalizationModule => "twitch";
+
+    /// <inheritdoc/>
+    public string? DisplayNameKey => "ui.twitch.displayName";
+
+    /// <inheritdoc/>
+    public IReadOnlyList<UiNavCategory> NavCategories => _primaryNavCategories;
 
     /// <inheritdoc/>
     public IReadOnlyList<UiDashboardWidgetDescriptor> DashboardWidgets => [];
+
+    /// <inheritdoc/>
+    public IReadOnlyList<UiNavCategory> GetNavigationCategories(PlatformRole activeRole) => activeRole switch
+    {
+        PlatformRole.Primary => _primaryNavCategories,
+        PlatformRole.SimulcastPeer => _simulcastNavCategories,
+        PlatformRole.Addon => _addonNavCategories,
+        _ => _primaryNavCategories,
+    };
 }

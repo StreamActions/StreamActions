@@ -21,6 +21,7 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureModera
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlays = "feature.overlays" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePlugins = "feature.plugins" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicAnonymousAccess = "feature.public.anonymous_access" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicViewerActions = "feature.public.viewer_actions" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicViewerLogin = "feature.public.viewer_login" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureQuotes = "feature.quotes" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureScriptingClearScript = "feature.scripting.clearscript" -> string!
@@ -36,16 +37,41 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationMan
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationTimeout = "moderation.timeout" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ModerationUnban = "moderation.unban" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiAuditLogView = "ui.audit_log.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiAuditLogRollback = "ui.audit_log.rollback" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsActionsDiscordRoles = "ui.commands.actions.discord_roles" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsEdit = "ui.commands.edit" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsScriptEdit = "ui.commands.script.edit" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCommandsView = "ui.commands.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiCountersManage = "ui.counters.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiDashboardView = "ui.dashboard.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiDatastoreDelete = "ui.datastore.delete" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiDatastoreEdit = "ui.datastore.edit" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiDatastoreView = "ui.datastore.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiLocalizationEdit = "ui.localization.edit" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiLocalizationView = "ui.localization.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiLoyaltyManage = "ui.loyalty.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiModerationManage = "ui.moderation.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysPanic = "ui.overlays.panic" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysQueueManage = "ui.overlays.queue.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysQueueModerate = "ui.overlays.queue.moderate" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysView = "ui.overlays.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPanelAccess = "ui.panel.access" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPermissionsManage = "ui.permissions.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicCommandsView = "ui.public.commands.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicGiveawayView = "ui.public.giveaway.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicLeaderboardsView = "ui.public.leaderboards.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicPointsTransfer = "ui.public.points.transfer" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicPollsView = "ui.public.polls.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicPollsVote = "ui.public.polls.vote" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicProfileLink = "ui.public.profile.link" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicProfileView = "ui.public.profile.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicQueuesJoin = "ui.public.queues.join" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicQueueView = "ui.public.queue.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicQuotesView = "ui.public.quotes.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicRafflesEnter = "ui.public.raffles.enter" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicSongsView = "ui.public.songs.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicStoreRedeem = "ui.public.store.redeem" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPublicStoreView = "ui.public.store.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiQuotesManage = "ui.quotes.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiSecretsManage = "ui.secrets.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiSecretsView = "ui.secrets.view" -> string!
@@ -53,6 +79,7 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiSettingsMan
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTaskManagerTerminate = "ui.task_manager.terminate" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTaskManagerView = "ui.task_manager.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTimersManage = "ui.timers.manage" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiWorkspaceBackup = "ui.workspace.backup" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.Actions = "Actions" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.DefaultWorkspacePlanGroupName = "Default Workspace Plan" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.Features = "Features" -> string!
@@ -658,6 +685,12 @@ StreamActions.Abstractions.Commands.WorkspaceCounterInfo.UpdatedAtUtc.init -> vo
 StreamActions.Abstractions.Commands.WorkspaceCounterInfo.WorkspaceCounterInfo(System.Guid Id, System.Guid WorkspaceId, string! CounterName, StreamActions.Abstractions.Commands.CounterScopeMode ScopeMode, string! GameCategory, long CurrentValue, System.DateTimeOffset UpdatedAtUtc) -> void
 StreamActions.Abstractions.Commands.WorkspaceCounterInfo.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Commands.WorkspaceCounterInfo.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.AnnouncementQueueUpdatedEvent(System.Guid WorkspaceId, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.WorkspaceId.init -> void
 StreamActions.Abstractions.Events.CommandsInvalidatedEvent
 StreamActions.Abstractions.Events.CommandsInvalidatedEvent.CommandsInvalidatedEvent(System.Guid? WorkspaceId) -> void
 StreamActions.Abstractions.Events.CommandsInvalidatedEvent.WorkspaceId.get -> System.Guid?
@@ -788,6 +821,7 @@ StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetAvailableCult
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetCommandDefinitionsAsync(System.Guid workspaceId, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Localization.LocalizedCommandDefinition!>!>
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetResponseTemplateAsync(System.Guid workspaceId, string! module, string! key, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetStringAsync(System.Guid workspaceId, string! module, string! key, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+StreamActions.Abstractions.Localization.IStreamActionsLocalizer.GetUiStringAsync(System.Guid? workspaceId, string! module, string! key, string? cultureOverride = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.InvalidateWorkspaceCacheAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.ReloadCatalogs() -> void
 StreamActions.Abstractions.Localization.IStreamActionsLocalizer.RemoveWorkspaceOverrideAsync(System.Guid workspaceId, string! module, string! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
@@ -1411,11 +1445,29 @@ StreamActions.Abstractions.Plugins.IPluginHostEnvironment.NodeTopology.get -> St
 StreamActions.Abstractions.Plugins.IPluginHostEnvironment.PluginDataDirectory.get -> string?
 StreamActions.Abstractions.Plugins.IPluginHostEnvironment.PluginId.get -> string!
 StreamActions.Abstractions.Plugins.IPluginHostEnvironment.PluginRootDirectory.get -> string?
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.AvailablePluginUpdate(string! PluginId, string! CurrentVersion, string! LatestVersion, string? ReleaseNotesUrl = null) -> void
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.CurrentVersion.get -> string!
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.CurrentVersion.init -> void
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.LatestVersion.get -> string!
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.LatestVersion.init -> void
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.PluginId.get -> string!
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.PluginId.init -> void
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.ReleaseNotesUrl.get -> string?
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.ReleaseNotesUrl.init -> void
 StreamActions.Abstractions.Plugins.IPluginManager
 StreamActions.Abstractions.Plugins.IPluginManager.GetPlugin(string! pluginId) -> StreamActions.Abstractions.Plugins.IPlugin?
 StreamActions.Abstractions.Plugins.IPluginManager.InitializeAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Plugins.IPluginManager.Plugins.get -> System.Collections.Generic.IReadOnlyCollection<StreamActions.Abstractions.Plugins.IPlugin!>!
 StreamActions.Abstractions.Plugins.IPluginManager.ShutdownAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPluginRepositoryUpdateScanner
+StreamActions.Abstractions.Plugins.IPluginRepositoryUpdateScanner.GetLatestSnapshotAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot!>
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.AvailableUpdates.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.AvailablePluginUpdate!>!
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.AvailableUpdates.init -> void
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.LastCheckedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.LastCheckedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.PluginUpdateAvailabilitySnapshot(System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.AvailablePluginUpdate!>! AvailableUpdates, System.DateTimeOffset? LastCheckedAtUtc = null) -> void
 StreamActions.Abstractions.Plugins.IPluginStartup
 StreamActions.Abstractions.Plugins.IPluginStartup.ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection! services, StreamActions.Abstractions.Plugins.IPluginHostEnvironment! environment) -> void
 StreamActions.Abstractions.Plugins.IWorkspaceShardRouter
@@ -2009,14 +2061,21 @@ StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.StreamOfflinePolicy.
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.WorkspaceId.init -> void
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ApproveItemAsync(System.Guid workspaceId, System.Guid itemId, bool stripViewerMessage = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ClearQueuedAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ConfigureWorkspacePolicyAsync(StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy! policy, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.EnqueueAsync(StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult!>
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.GetItemsAsync(System.Guid workspaceId, StreamActions.Abstractions.Overlays.AnnouncementItemStatus? status = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.AnnouncementQueueItem!>!>
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.GetWorkspacePolicyAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy!>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.IsTtsMutedAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.NotifyStreamOfflineAsync(System.Guid workspaceId, int postStreamGracePeriodMinutes = 30, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.NotifyStreamOnlineAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.PlayNextNowAsync(System.Guid workspaceId, System.Guid itemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ProcessDueItemsAsync(System.Guid? workspaceId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
 StreamActions.Abstractions.Overlays.IAnnouncementQueueService.RejectItemAsync(System.Guid workspaceId, System.Guid itemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ReorderItemAsync(System.Guid workspaceId, System.Guid itemId, int newIndex, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ReplayItemAsync(System.Guid workspaceId, System.Guid itemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.SetTtsMutedAsync(System.Guid workspaceId, bool isMuted, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.SkipCurrentAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 StreamActions.Abstractions.Overlays.StreamOfflinePolicy
 StreamActions.Abstractions.Overlays.StreamOfflinePolicy.AutoDiscardImmediately = 2 -> StreamActions.Abstractions.Overlays.StreamOfflinePolicy
 StreamActions.Abstractions.Overlays.StreamOfflinePolicy.ExpireAfterPostStreamGrace = 0 -> StreamActions.Abstractions.Overlays.StreamOfflinePolicy

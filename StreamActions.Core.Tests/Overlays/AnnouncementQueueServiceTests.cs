@@ -17,7 +17,9 @@
  */
 
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using StreamActions.Core.Events;
 using StreamActions.Core.Overlays;
 using System.Collections.Concurrent;
 using Xunit;
@@ -490,6 +492,109 @@ public sealed class AnnouncementQueueServiceTests
         _ = (await service.GetItemsAsync(workspaceId, AnnouncementItemStatus.Rejected, ct)).Should().ContainSingle(x => x.ItemId == held.ItemId);
         _ = overlay.TextAlerts.Should().BeEmpty();
         _ = chat.Messages.Should().BeEmpty();
+    }
+
+    #endregion
+
+    #region PanicAndQueueManagement
+
+    [Fact]
+    [Trait("Member", "SetTtsMutedAsync")]
+    public async Task SetTtsMutedAsyncAndSkipCurrentAsyncUpdateStateAndPublishEvents()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DateTimeOffset t0 = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider fakeTime = new(t0);
+        RecordingOverlayDispatcher overlay = new();
+        RecordingChatDispatcher chat = new();
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        InMemoryAnnouncementQueueService service = new(overlay, chat, fakeTime, eventBus: eventBus);
+        Guid workspaceId = Guid.NewGuid();
+
+        ConcurrentQueue<AnnouncementQueueUpdatedEvent> events = new();
+        TaskCompletionSource threeEventsReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable subscription = eventBus.Subscribe<AnnouncementQueueUpdatedEvent>((evt, cancellationToken) =>
+        {
+            if (evt.WorkspaceId == workspaceId)
+            {
+                events.Enqueue(evt);
+                if (events.Count >= 3)
+                {
+                    _ = threeEventsReceived.TrySetResult();
+                }
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        _ = (await service.IsTtsMutedAsync(workspaceId, ct)).Should().BeFalse();
+
+        await service.SetTtsMutedAsync(workspaceId, true, ct);
+        _ = (await service.IsTtsMutedAsync(workspaceId, ct)).Should().BeTrue();
+
+        _ = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(
+                workspaceId,
+                "twitch",
+                "ch1",
+                "cheer",
+                OverlayMessage: "Active cheer",
+                OverlayDurationSeconds: 10d),
+            ct);
+
+        _ = (await service.SkipCurrentAsync(workspaceId, ct)).Should().BeTrue();
+        _ = (await service.SkipCurrentAsync(workspaceId, ct)).Should().BeFalse();
+
+        await threeEventsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        _ = events.Should().HaveCount(3);
+    }
+
+    [Fact]
+    [Trait("Member", "ReorderItemAsync")]
+    public async Task ReorderItemAsyncPlayNextNowAsyncReplayItemAsyncAndClearQueuedAsyncManageQueueItems()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DateTimeOffset t0 = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider fakeTime = new(t0);
+        RecordingOverlayDispatcher overlay = new();
+        RecordingChatDispatcher chat = new();
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        InMemoryAnnouncementQueueService service = new(overlay, chat, fakeTime, eventBus: eventBus);
+        Guid workspaceId = Guid.NewGuid();
+
+        await service.SetHoldReasonAsync(workspaceId, QueuePauseReason.Manual, AnnouncementHoldScope.All, cancellationToken: ct);
+
+        AnnouncementEnqueueResult first = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(workspaceId, "twitch", "ch1", "follow", OverlayMessage: "First", ChatMessageText: "First"),
+            ct);
+        AnnouncementEnqueueResult second = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(workspaceId, "twitch", "ch1", "follow", OverlayMessage: "Second", ChatMessageText: "Second"),
+            ct);
+        AnnouncementEnqueueResult third = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(workspaceId, "twitch", "ch1", "follow", OverlayMessage: "Third", ChatMessageText: "Third"),
+            ct);
+        AnnouncementEnqueueResult held = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(workspaceId, "twitch", "ch1", "cheer", OverlayMessage: "Held", IsModerationHeld: true),
+            ct);
+
+        _ = (await service.ReorderItemAsync(workspaceId, third.ItemId, 0, ct)).Should().BeTrue();
+        _ = (await service.ReorderItemAsync(workspaceId, held.ItemId, 0, ct)).Should().BeFalse();
+
+        IReadOnlyList<AnnouncementQueueItem> reordered = await service.GetItemsAsync(workspaceId, AnnouncementItemStatus.Queued, ct);
+        _ = reordered.Select(static x => x.ItemId).Should().Equal(third.ItemId, first.ItemId, second.ItemId);
+
+        _ = (await service.PlayNextNowAsync(workspaceId, second.ItemId, ct)).Should().BeTrue();
+        _ = (await service.PlayNextNowAsync(workspaceId, held.ItemId, ct)).Should().BeFalse();
+        _ = overlay.TextAlerts.Select(static x => x.Message).Should().Equal("Second");
+
+        _ = (await service.ReplayItemAsync(workspaceId, second.ItemId, ct)).Should().BeTrue();
+        _ = (await service.ReplayItemAsync(workspaceId, first.ItemId, ct)).Should().BeFalse();
+        _ = overlay.TextAlerts.Select(static x => x.Message).Should().Equal("Second", "Second");
+
+        int cleared = await service.ClearQueuedAsync(workspaceId, ct);
+        _ = cleared.Should().Be(2);
+        _ = (await service.GetItemsAsync(workspaceId, AnnouncementItemStatus.Queued, ct)).Should().BeEmpty();
+        _ = (await service.GetItemsAsync(workspaceId, AnnouncementItemStatus.HeldForModeration, ct)).Should().ContainSingle(x => x.ItemId == held.ItemId);
     }
 
     #endregion

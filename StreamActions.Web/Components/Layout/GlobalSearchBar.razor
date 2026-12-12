@@ -1,0 +1,261 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Workspaces
+@using StreamActions.Web.Search
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+@if (_isAuthenticated)
+{
+    <div class="sa-search-bar" data-global-search-bar="true">
+        <button type="button"
+                class="sa-btn sa-btn-ghost sa-btn-sm sa-search-mobile-trigger sa-touch-target"
+                data-search-mobile-open="true"
+                aria-label="@_openSearchLabel"
+                @onclick="OpenMobileOverlay">
+            🔍
+        </button>
+
+        <form method="get"
+              action="/search"
+              class="sa-search-form sa-search-bar-desktop-form"
+              @onsubmit="NavigateToSearchPage">
+            <input type="search"
+                   name="q"
+                   class="sa-input sa-search-input"
+                   data-global-search-input="true"
+                   aria-label="@_searchTitle"
+                   placeholder="@_placeholder"
+                   value="@_query"
+                   @oninput="OnQueryInputAsync" />
+        </form>
+
+        @if (_mobileOverlayOpen)
+        {
+            <div class="sa-search-overlay" role="dialog" aria-modal="true" aria-label="@_searchTitle" data-search-mobile-overlay="true">
+                <form method="get" action="/search" class="sa-search-form" @onsubmit="NavigateToSearchPage">
+                    <input type="search"
+                           name="q"
+                           class="sa-input sa-search-input"
+                           data-global-search-overlay-input="true"
+                           aria-label="@_searchTitle"
+                           placeholder="@_placeholder"
+                           value="@_query"
+                           @oninput="OnQueryInputAsync" />
+                    <button type="button"
+                            class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                            data-search-mobile-close="true"
+                            aria-label="@_closeLabel"
+                            @onclick="CloseMobileOverlay">
+                        ✕
+                    </button>
+                </form>
+            </div>
+        }
+
+        @if (_showSuggestions && _suggestions.Count > 0)
+        {
+            <div class="sa-search-dropdown" role="listbox" aria-label="@_searchTitle" data-global-search-suggestions="true">
+                <ul class="sa-search-result-list">
+                    @foreach (GlobalSearchResult hit in _suggestions)
+                    {
+                        <li class="sa-search-result-item" data-global-search-hit="true">
+                            <a href="@(hit.Item.Route ?? "/search")" @onclick="ClearSuggestions">
+                                <strong>@hit.Item.Title</strong>
+                                <span class="sa-breadcrumbs">@hit.BreadcrumbDisplay</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Current search query entered by the user.
+    /// </summary>
+    private string _query = string.Empty;
+
+    /// <summary>
+    /// Whether the current user is authenticated.
+    /// </summary>
+    private bool _isAuthenticated;
+
+    /// <summary>
+    /// Whether the mobile expanding search overlay is open.
+    /// </summary>
+    private bool _mobileOverlayOpen;
+
+    /// <summary>
+    /// Whether the suggestion dropdown should be displayed.
+    /// </summary>
+    private bool _showSuggestions;
+
+    /// <summary>
+    /// Live suggestions returned from <see cref="IGlobalSearchService"/>.
+    /// </summary>
+    private IReadOnlyList<GlobalSearchResult> _suggestions = [];
+
+    /// <summary>
+    /// Localized search accessible title.
+    /// </summary>
+    private string _searchTitle = "Quick Search";
+
+    /// <summary>
+    /// Localized search placeholder text.
+    /// </summary>
+    private string _placeholder = "Search commands, pages, settings...";
+
+    /// <summary>
+    /// Localized mobile search trigger label.
+    /// </summary>
+    private string _openSearchLabel = "Search";
+
+    /// <summary>
+    /// Localized close label.
+    /// </summary>
+    private string _closeLabel = "Close";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IWorkspaceSessionContext? workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (authProvider is not null)
+        {
+            AuthenticationState authState = await authProvider.GetAuthenticationStateAsync();
+            _isAuthenticated = authState.User.Identity?.IsAuthenticated == true
+                && !AuthClaims.HasTrueClaim(authState.User, AuthClaims.MfaPendingClaimType);
+        }
+
+        Guid? workspaceId = workspaceSession?.ActiveWorkspaceId;
+        _searchTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.search.title", "Quick Search");
+        _placeholder = await ResolveUiStringAsync(localizer, workspaceId, "ui.search.placeholder", "Search commands, pages, settings...");
+        _openSearchLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.topBar.openSearch", "Search");
+        _closeLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.shell.close", "Close");
+    }
+
+    /// <summary>
+    /// Updates live search suggestions as the user types.
+    /// </summary>
+    /// <param name="args">The input change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous search operation.</returns>
+    private async Task OnQueryInputAsync(ChangeEventArgs args)
+    {
+        _query = args.Value?.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(_query))
+        {
+            _suggestions = [];
+            _showSuggestions = false;
+            return;
+        }
+
+        IGlobalSearchService? searchService = ServiceProvider.GetService<IGlobalSearchService>();
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IWorkspaceSessionContext? workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+
+        if (searchService is null || authProvider is null)
+        {
+            return;
+        }
+
+        AuthenticationState authState = await authProvider.GetAuthenticationStateAsync();
+        ClaimsPrincipal user = authState.User;
+        bool isRoot = AuthClaims.HasTrueClaim(user, AuthClaims.IsRootClaimType);
+
+        IReadOnlyList<GlobalSearchResult> hits = await searchService.SearchAsync(new GlobalSearchRequest(
+            WorkspaceId: workspaceSession?.ActiveWorkspaceId ?? Guid.Empty,
+            WorkspaceName: workspaceSession?.ActiveWorkspace?.Workspace.Name,
+            QueryText: _query,
+            User: user,
+            MaxResults: 8,
+            CategoryFilter: null,
+            IncludeRootScope: isRoot));
+
+        _suggestions = hits;
+        _showSuggestions = hits.Count > 0;
+    }
+
+    /// <summary>
+    /// Navigates to the full search results page for the current query.
+    /// </summary>
+    private void NavigateToSearchPage()
+    {
+        _showSuggestions = false;
+        _mobileOverlayOpen = false;
+        string encoded = Uri.EscapeDataString(_query.Trim());
+        Navigation.NavigateTo(string.IsNullOrEmpty(encoded) ? "/search" : $"/search?q={encoded}");
+    }
+
+    /// <summary>
+    /// Opens the mobile search overlay.
+    /// </summary>
+    private void OpenMobileOverlay() => _mobileOverlayOpen = true;
+
+    /// <summary>
+    /// Closes the mobile search overlay and clears suggestions.
+    /// </summary>
+    private void CloseMobileOverlay()
+    {
+        _mobileOverlayOpen = false;
+        _showSuggestions = false;
+    }
+
+    /// <summary>
+    /// Hides the suggestion dropdown after navigating to a result.
+    /// </summary>
+    private void ClearSuggestions()
+    {
+        _showSuggestions = false;
+        _mobileOverlayOpen = false;
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Workspace identifier.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

@@ -1,0 +1,99 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+namespace StreamActions.Web.Navigation;
+
+/// <summary>
+/// Provides the canonical built-in web panel navigation categories shared by the sidebar menu and navigation search.
+/// </summary>
+internal static class ShellNavigationCatalog
+{
+    /// <summary>
+    /// Gets the built-in workspace and account navigation categories.
+    /// </summary>
+    public static IReadOnlyList<UiNavCategory> CoreCategories { get; } = [
+        new UiNavCategory(
+            Id: "dashboard",
+            Title: "Dashboard",
+            Icon: "home",
+            SortOrder: 10,
+            Items:
+            [
+                new UiNavItem("Home", "/", Icon: "home", SortOrder: 10, TitleKey: "ui.nav.dashboard"),
+                new UiNavItem("Search", "/search", Icon: "search", RequiredPermission: BuiltInPermissionKeys.UiPanelAccess, SortOrder: 20, TitleKey: "ui.search.title"),
+            ],
+            DefaultExpanded: true,
+            CategoryNameKey: "ui.nav.dashboard"),
+        new UiNavCategory(
+            Id: "engagement",
+            Title: "Engagement",
+            Icon: "sparkles",
+            SortOrder: 20,
+            Items:
+            [
+                new UiNavItem("Moderation", "/moderation", Icon: "shield", RequiredPermission: BuiltInPermissionKeys.UiModerationManage, SortOrder: 10, TitleKey: "ui.nav.moderation"),
+                new UiNavItem("Queues", "/queues", Icon: "list", SortOrder: 20, TitleKey: "ui.nav.queues"),
+                new UiNavItem("Polls", "/polls", Icon: "bar-chart", SortOrder: 30, TitleKey: "ui.nav.polls"),
+                new UiNavItem("Giveaways", "/giveaways", Icon: "gift", SortOrder: 40, TitleKey: "ui.nav.raffles"),
+                new UiNavItem("Betting", "/betting", Icon: "coins", SortOrder: 50, TitleKey: "ui.nav.betting"),
+                new UiNavItem("Songs", "/songs", Icon: "music", SortOrder: 60, TitleKey: "ui.nav.songRequests"),
+                new UiNavItem("YT Player", "/ytplayer", Icon: "play", SortOrder: 70),
+            ],
+            DefaultExpanded: true,
+            CategoryNameKey: "ui.nav.engagement"),
+        new UiNavCategory(
+            Id: "workspace",
+            Title: "Workspace",
+            Icon: "sliders",
+            SortOrder: 30,
+            Items:
+            [
+                new UiNavItem("Platforms", "/workspace/platforms", Icon: "plug", RequiredPermission: BuiltInPermissionKeys.UiPanelAccess, SortOrder: 10, TitleKey: "ui.nav.platforms"),
+                new UiNavItem("Permissions", "/permissions", Icon: "lock", RequiredPermission: BuiltInPermissionKeys.UiPermissionsManage, SortOrder: 20, TitleKey: "ui.nav.permissions"),
+            ],
+            DefaultExpanded: true,
+            CategoryNameKey: "ui.nav.workspace"),
+        new UiNavCategory(
+            Id: "account",
+            Title: "Account",
+            Icon: "user",
+            SortOrder: 40,
+            Items:
+            [
+                new UiNavItem("Security & MFA", "/account/mfa", Icon: "key", SortOrder: 10, TitleKey: "ui.shell.accountSettings"),
+            ],
+            DefaultExpanded: false,
+            CategoryNameKey: "ui.shell.accountSettings"),
+    ];
+
+    /// <summary>
+    /// Gets the built-in instance administration navigation category.
+    /// </summary>
+    public static UiNavCategory InstanceAdminCategory { get; } = new(
+        Id: "instance-admin",
+        Title: "Instance Admin",
+        Icon: "settings",
+        SortOrder: 900,
+        Items:
+        [
+            new UiNavItem("Global Permissions", "/admin/global-permissions", Icon: "shield-check", SortOrder: 10, TitleKey: "ui.nav.permissions"),
+            new UiNavItem("Auth Settings", "/admin/auth", Icon: "key", SortOrder: 20, TitleKey: "ui.nav.instanceSettings"),
+        ],
+        DefaultExpanded: false,
+        CategoryNameKey: "ui.nav.instanceAdmin");
+}

@@ -1,0 +1,266 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    background-color: var(--sa-bg-canvas);
+    color: var(--sa-text-primary);
+    font-family: var(--sa-font-sans);
+    font-size: var(--sa-text-base);
+    line-height: var(--sa-line-height-base);
+    text-align: start;
+}
+
+a {
+    color: var(--sa-accent);
+}
+
+a:hover {
+    color: var(--sa-accent-hover);
+}
+
+.sa-skip-link {
+    position: absolute;
+    inset-block-start: -100%;
+    inset-inline-start: var(--sa-space-4);
+    z-index: var(--sa-z-toast);
+    padding: var(--sa-space-2) var(--sa-space-4);
+    background-color: var(--sa-accent);
+    color: var(--sa-text-inverse);
+    border-radius: var(--sa-radius-md);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.sa-skip-link:focus {
+    inset-block-start: var(--sa-space-3);
+}
+
+.sa-shell {
+    display: grid;
+    grid-template-columns: var(--sa-sidebar-width) minmax(0, 1fr);
+    min-height: 100dvh;
+    width: 100%;
+}
+
+.sa-shell.sa-shell-sidebar-collapsed {
+    grid-template-columns: var(--sa-sidebar-rail-width) minmax(0, 1fr);
+}
+
+.sa-sidebar-region {
+    position: sticky;
+    inset-block-start: 0;
+    height: 100dvh;
+    z-index: var(--sa-z-sidebar);
+    background-color: var(--sa-bg-surface);
+    border-inline-end: 1px solid var(--sa-border-subtle);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding-block-end: env(safe-area-inset-bottom);
+}
+
+.sa-shell-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 100dvh;
+}
+
+.sa-topbar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: var(--sa-z-topbar);
+    min-height: var(--sa-topbar-height);
+    background-color: var(--sa-bg-surface);
+    border-block-end: 1px solid var(--sa-border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-3);
+    padding-block: var(--sa-space-2);
+    padding-inline: max(var(--sa-space-4), env(safe-area-inset-left)) max(var(--sa-space-4), env(safe-area-inset-right));
+    box-shadow: var(--sa-shadow-sm);
+}
+
+.sa-topbar-start,
+.sa-topbar-center,
+.sa-topbar-end {
+    display: flex;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-topbar-center {
+    flex: 1 1 auto;
+    justify-content: center;
+}
+
+.sa-topbar-end {
+    flex-wrap: nowrap;
+}
+
+.sa-brand {
+    font-weight: 700;
+    font-size: var(--sa-text-lg);
+    color: var(--sa-text-primary);
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sa-panic-desktop {
+    display: flex;
+    align-items: center;
+}
+
+.sa-panic-mobile-strip {
+    display: none;
+}
+
+.sa-banners-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    padding-block-start: var(--sa-space-3);
+    padding-inline: max(var(--sa-space-4), env(safe-area-inset-left)) max(var(--sa-space-4), env(safe-area-inset-right));
+}
+
+.sa-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-block: var(--sa-space-4) max(var(--sa-space-6), env(safe-area-inset-bottom));
+    padding-inline: max(var(--sa-space-4), env(safe-area-inset-left)) max(var(--sa-space-4), env(safe-area-inset-right));
+}
+
+.sa-content {
+    width: 100%;
+    max-width: 1440px;
+    margin-inline: auto;
+    min-width: 0;
+}
+
+.sa-sidebar-backdrop {
+    display: none;
+}
+
+/* Container query responsive widget grid */
+.sa-widget-grid-container {
+    container-type: inline-size;
+    width: 100%;
+}
+
+.sa-widget-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sa-space-4);
+}
+
+@container (min-width: 640px) {
+    .sa-widget-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 960px) {
+    .sa-widget-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+/* Tablet breakpoint (768px - 1023px): icon rail by default, expandable drawer */
+@media (max-width: 1023px) and (min-width: 768px) {
+    .sa-shell {
+        grid-template-columns: var(--sa-sidebar-rail-width) minmax(0, 1fr);
+    }
+
+    .sa-shell.sa-shell-sidebar-expanded {
+        grid-template-columns: var(--sa-sidebar-width) minmax(0, 1fr);
+    }
+}
+
+/* Smartphone breakpoint (< 768px): off-canvas drawer + sticky mobile panic strip */
+@media (max-width: 767px) {
+    .sa-shell,
+    .sa-shell.sa-shell-sidebar-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sa-sidebar-region {
+        position: fixed;
+        inset-block: 0;
+        inset-inline-start: 0;
+        width: min(85vw, var(--sa-sidebar-width));
+        z-index: var(--sa-z-drawer);
+        transform: translateX(-100%);
+        transition: transform 0.2s ease-out;
+        box-shadow: var(--sa-shadow-lg);
+    }
+
+    [dir="rtl"] .sa-sidebar-region {
+        transform: translateX(100%);
+    }
+
+    .sa-sidebar-region.sa-sidebar-open {
+        transform: translateX(0);
+    }
+
+    .sa-sidebar-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: var(--sa-z-backdrop);
+        background-color: var(--sa-bg-overlay);
+    }
+
+    .sa-sidebar-backdrop.sa-sidebar-backdrop-visible {
+        display: block;
+    }
+
+    .sa-panic-desktop {
+        display: none;
+    }
+
+    .sa-panic-mobile-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        position: sticky;
+        inset-block-start: var(--sa-topbar-height);
+        z-index: calc(var(--sa-z-topbar) - 1);
+        background-color: var(--sa-bg-surface-elevated);
+        border-block-end: 1px solid var(--sa-border-subtle);
+        padding-block: var(--sa-space-2);
+        padding-inline: max(var(--sa-space-3), env(safe-area-inset-left)) max(var(--sa-space-3), env(safe-area-inset-right));
+    }
+
+    .sa-topbar {
+        gap: var(--sa-space-2);
+        padding-inline: max(var(--sa-space-3), env(safe-area-inset-left)) max(var(--sa-space-3), env(safe-area-inset-right));
+    }
+}

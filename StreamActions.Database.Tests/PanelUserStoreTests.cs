@@ -19,6 +19,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Configuration;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -185,17 +186,32 @@ public sealed class PanelUserStoreTests
         user.DisplayName = "  Promoted  ";
         user.IsGlobalAdmin = true;
         user.MfaResetByAdminNoticePending = false;
+        user.PreferredTheme = UiThemeMode.Dark;
+        user.PreferredCulture = "  fr-CA  ";
         PanelUser updated = await store.UpdateUserAsync(user, ct);
 
         _ = updated.DisplayName.Should().Be("Promoted");
         _ = updated.IsGlobalAdmin.Should().BeTrue();
         _ = updated.MfaResetByAdminNoticePending.Should().BeFalse();
+        _ = updated.PreferredTheme.Should().Be(UiThemeMode.Dark);
+        _ = updated.PreferredCulture.Should().Be("fr-CA");
 
         PanelUser? persisted = await store.GetByIdAsync(user.Id, ct);
         _ = persisted.Should().NotBeNull();
         _ = persisted!.DisplayName.Should().Be("Promoted");
         _ = persisted.IsGlobalAdmin.Should().BeTrue();
         _ = persisted.MfaResetByAdminNoticePending.Should().BeFalse();
+        _ = persisted.PreferredTheme.Should().Be(UiThemeMode.Dark);
+        _ = persisted.PreferredCulture.Should().Be("fr-CA");
+
+        persisted.PreferredTheme = null;
+        persisted.PreferredCulture = "   ";
+        _ = await store.UpdateUserAsync(persisted, ct);
+
+        PanelUser? cleared = await store.GetByIdAsync(user.Id, ct);
+        _ = cleared.Should().NotBeNull();
+        _ = cleared!.PreferredTheme.Should().BeNull();
+        _ = cleared.PreferredCulture.Should().BeNull();
     }
 
     [Fact]

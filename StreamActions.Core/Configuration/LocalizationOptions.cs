@@ -16,6 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using System.Reflection;
+
 namespace StreamActions.Core.Configuration;
 
 /// <summary>
@@ -37,4 +39,14 @@ public sealed class LocalizationOptions
     /// Gets or sets the default fallback BCP-47 culture code used when no culture-specific translation exists.
     /// </summary>
     public string DefaultCulture { get; set; } = "en-US";
+
+    /// <summary>
+    /// Gets the list of additional root locale directories containing <c>{culture}/*.json</c> catalogs.
+    /// </summary>
+    public IList<string> AdditionalLocalesDirectories { get; } = [];
+
+    /// <summary>
+    /// Gets the list of plugin assemblies scanned for embedded <c>locales/{culture}/*.json</c> localization resources.
+    /// </summary>
+    public IList<Assembly> PluginLocaleAssemblies { get; } = [];
 }

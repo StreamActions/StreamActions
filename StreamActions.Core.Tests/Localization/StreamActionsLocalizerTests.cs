@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Localization;
 using StreamActions.Core.Workspaces;
@@ -467,6 +468,130 @@ public sealed class StreamActionsLocalizerTests : IDisposable
         _ = stringLocalizer.Should().BeSameAs(streamLocalizer);
         _ = options.Value.LocalesDirectory.Should().Be(this._localesDir);
         _ = options.Value.DefaultCulture.Should().Be("en-US");
+    }
+
+    #endregion
+
+    #region GetUiStringAsync
+
+    [Fact]
+    [Trait("Member", "GetUiStringAsync")]
+    public async Task GetUiStringAsyncScopesWorkspaceOverridesToWorkspaceIdAndUsesCatalogOnlyWhenNull()
+    {
+        this.SeedFallbackCatalogs();
+        Guid workspaceId = Guid.NewGuid();
+        (StreamActionsLocalizer localizer, FakeWorkspaceStore workspaceStore, FakeWorkspaceKeyValueStore kvStore) = this.CreateSut();
+        workspaceStore.Workspaces[workspaceId] = CreateWorkspace(workspaceId, "en-US");
+        await kvStore.SetAsync(workspaceId, "i18n", "moderation", "ui.exactOnly", "Workspace UI Override", TestContext.Current.CancellationToken);
+
+        string scoped = await localizer.GetUiStringAsync(workspaceId, "moderation", "ui.exactOnly", cancellationToken: TestContext.Current.CancellationToken);
+        string globalLookup = await localizer.GetUiStringAsync(null, "moderation", "ui.exactOnly", cultureOverride: "en-US", cancellationToken: TestContext.Current.CancellationToken);
+        string missingFallback = await localizer.GetUiStringAsync(null, "moderation", "ui.missingKey", cultureOverride: "en-US", cancellationToken: TestContext.Current.CancellationToken);
+
+        _ = scoped.Should().Be("Workspace UI Override");
+        _ = globalLookup.Should().Be("English Exact Title");
+        _ = missingFallback.Should().Be("ui.missingKey");
+    }
+
+    [Fact]
+    [Trait("Member", "ReloadCatalogs")]
+    public async Task ReloadCatalogsDiscoversAdditionalDirectoriesAndPluginsDirectoryLocales()
+    {
+        this.SeedFallbackCatalogs();
+        string extraDir = Path.Combine(this._tempRoot, "extra-locales");
+        string extraEnUs = Path.Combine(extraDir, "en-US");
+        _ = Directory.CreateDirectory(extraEnUs);
+        await File.WriteAllTextAsync(
+            Path.Combine(extraEnUs, "extra.json"),
+            """
+            {
+              "ui": {
+                "greeting": "Extra Directory Hello"
+              }
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        string pluginsDir = Path.Combine(this._tempRoot, "plugins");
+        string pluginEnUs = Path.Combine(pluginsDir, "sample.plugin", "locales", "en-US");
+        _ = Directory.CreateDirectory(pluginEnUs);
+
+        ServiceCollection services = new();
+        _ = services.AddHybridCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        CoreLocalizationOptions locOptions = new()
+        {
+            LocalesDirectory = this._localesDir,
+            DefaultCulture = "en-US",
+        };
+        locOptions.AdditionalLocalesDirectories.Add(extraDir);
+
+        IOptions<BootstrapOptions> bootstrapOptions = Options.Create(new BootstrapOptions
+        {
+            Paths = new PathBootstrapOptions { PluginsDir = pluginsDir },
+        });
+
+        StreamActionsLocalizer localizer = new(
+            provider.GetRequiredService<HybridCache>(),
+            Options.Create(locOptions),
+            NullLogger<StreamActionsLocalizer>.Instance,
+            bootstrapOptions: bootstrapOptions);
+
+        string extraValue = await localizer.GetUiStringAsync(null, "extra", "ui.greeting", cultureOverride: "en-US", cancellationToken: TestContext.Current.CancellationToken);
+        _ = extraValue.Should().Be("Extra Directory Hello");
+
+        await File.WriteAllTextAsync(
+            Path.Combine(pluginEnUs, "sample.json"),
+            """
+            {
+              "ui": {
+                "badge": "Plugin Badge"
+              }
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        localizer.ReloadCatalogs();
+
+        string pluginValue = await localizer.GetUiStringAsync(null, "sample", "ui.badge", cultureOverride: "en-US", cancellationToken: TestContext.Current.CancellationToken);
+        _ = pluginValue.Should().Be("Plugin Badge");
+    }
+
+    [Fact]
+    [Trait("Member", "GetUiStringAsync")]
+    public async Task RealEnUsCoreCatalogContainsResponsiveShellLocalizationKeys()
+    {
+        string repoLocales = Path.Combine(AppContext.BaseDirectory, "locales");
+        ServiceCollection services = new();
+        _ = services.AddHybridCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        StreamActionsLocalizer localizer = new(
+            provider.GetRequiredService<HybridCache>(),
+            Options.Create(new CoreLocalizationOptions { LocalesDirectory = repoLocales, DefaultCulture = "en-US" }),
+            NullLogger<StreamActionsLocalizer>.Instance);
+
+        string[] expectedKeys =
+        [
+            "ui.shell.skipToContent",
+            "ui.nav.dashboard",
+            "ui.topBar.openSearch",
+            "ui.search.placeholder",
+            "ui.theme.systemDefault",
+            "ui.language.selectLanguage",
+            "ui.panic.pauseAll",
+            "ui.queue.playNextNow",
+            "ui.banners.unsignedPluginsTitle",
+            "ui.grid.searchPlaceholder",
+            "ui.smallScreenGuard.continueAnyway",
+        ];
+
+        foreach (string key in expectedKeys)
+        {
+            string resolved = await localizer.GetUiStringAsync(null, "core", key, cultureOverride: "en-US", cancellationToken: TestContext.Current.CancellationToken);
+            _ = resolved.Should().NotBe(key, $"expected key '{key}' to exist in core.json");
+        }
     }
 
     #endregion

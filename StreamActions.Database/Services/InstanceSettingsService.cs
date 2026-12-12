@@ -39,6 +39,11 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
+    /// Optional event bus used to publish <see cref="InstanceBroadcastUpdatedEvent"/> notifications.
+    /// </summary>
+    private readonly IEventBus? _eventBus;
+
+    /// <summary>
     /// Synchronization gate serializing cache initialization and settings updates.
     /// </summary>
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -53,15 +58,18 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     /// </summary>
     /// <param name="contextFactory">The database context factory.</param>
     /// <param name="timeProvider">The time provider.</param>
+    /// <param name="eventBus">Optional in-process event bus used to publish broadcast banner updates.</param>
     public InstanceSettingsService(
         IDbContextFactory<StreamActionsDbContext> contextFactory,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IEventBus? eventBus = null)
     {
         ArgumentNullException.ThrowIfNull(contextFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         this._contextFactory = contextFactory;
         this._timeProvider = timeProvider;
+        this._eventBus = eventBus;
     }
 
     /// <inheritdoc/>
@@ -135,6 +143,8 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        bool broadcastChanged = false;
+
         await this._gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -144,12 +154,22 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
             StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             await using (dbContext.ConfigureAwait(false))
             {
-                bool exists = await dbContext.InstanceSettings
-                    .AnyAsync(x => x.Id == settings.Id, cancellationToken)
+                var existingBroadcast = await dbContext.InstanceSettings
+                    .Where(x => x.Id == settings.Id)
+                    .Select(static x => new
+                    {
+                        x.BroadcastMessage,
+                        x.BroadcastSeverity,
+                        x.BroadcastExpiresAtUtc,
+                    })
+                    .FirstOrDefaultAsync(cancellationToken)
                     .ConfigureAwait(false);
 
-                if (exists)
+                if (existingBroadcast is not null)
                 {
+                    broadcastChanged = !string.Equals(existingBroadcast.BroadcastMessage, settings.BroadcastMessage, StringComparison.Ordinal)
+                        || existingBroadcast.BroadcastSeverity != settings.BroadcastSeverity
+                        || existingBroadcast.BroadcastExpiresAtUtc != settings.BroadcastExpiresAtUtc;
                     _ = dbContext.InstanceSettings.Update(settings);
                 }
                 else
@@ -159,6 +179,9 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
                         settings.Id = Guid.CreateVersion7();
                     }
 
+                    broadcastChanged = !string.IsNullOrWhiteSpace(settings.BroadcastMessage)
+                        || settings.BroadcastSeverity != InstanceBroadcastSeverity.Info
+                        || settings.BroadcastExpiresAtUtc is not null;
                     _ = dbContext.InstanceSettings.Add(settings);
                 }
 
@@ -172,6 +195,17 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
         }
 
         this.SettingsChanged?.Invoke(this, new InstanceSettingsChangedEventArgs(settings));
+
+        if (broadcastChanged && this._eventBus is not null)
+        {
+            await this._eventBus.PublishAsync(
+                new InstanceBroadcastUpdatedEvent(
+                    settings.BroadcastMessage,
+                    settings.BroadcastSeverity,
+                    settings.BroadcastExpiresAtUtc,
+                    settings.UpdatedAtUtc),
+                cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -185,6 +219,15 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     {
         settings.InstanceName = AuthPolicyParser.ResolveInstanceName(settings);
         settings.TotpIssuerName = AuthPolicyParser.ResolveTotpIssuerName(settings);
+        settings.DefaultUiCulture = string.IsNullOrWhiteSpace(settings.DefaultUiCulture)
+            ? "en-US"
+            : settings.DefaultUiCulture.Trim();
+        settings.BroadcastMessage = string.IsNullOrWhiteSpace(settings.BroadcastMessage)
+            ? null
+            : settings.BroadcastMessage.Trim();
+        settings.DismissedUnsignedPluginFingerprint = string.IsNullOrWhiteSpace(settings.DismissedUnsignedPluginFingerprint)
+            ? null
+            : settings.DismissedUnsignedPluginFingerprint.Trim();
         settings.MaxGlobalClearScriptRamBytes = settings.MaxGlobalClearScriptRamBytes is > 0
             ? settings.MaxGlobalClearScriptRamBytes
             : null;

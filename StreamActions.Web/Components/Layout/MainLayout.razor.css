@@ -1,0 +1,67 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-topbar-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-user-menu {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sa-space-2);
+    white-space: nowrap;
+}
+
+.sa-user-display-name {
+    font-size: var(--sa-text-sm);
+    font-weight: 600;
+    color: var(--sa-text-primary);
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sa-mobile-nav-toggle {
+    display: none;
+}
+
+@media (max-width: 1023px) {
+    .sa-mobile-nav-toggle {
+        display: inline-flex;
+    }
+
+    .sa-pref-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        border: 0;
+    }
+}
+
+@media (max-width: 767px) {
+    .sa-user-display-name {
+        display: none;
+    }
+}

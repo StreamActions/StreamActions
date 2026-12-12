@@ -51,6 +51,24 @@ public interface IStreamActionsLocalizer : IStringLocalizer
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Resolves a localized UI string, scoping workspace <c>i18n</c> overrides to <paramref name="workspaceId"/> when provided
+    /// and performing a catalog-only lookup when <paramref name="workspaceId"/> is <see langword="null"/>.
+    /// </summary>
+    /// <param name="workspaceId">The optional workspace identifier; when <see langword="null"/>, workspace overrides are never read.</param>
+    /// <param name="module">The catalog module name (for example, <c>core</c> or <c>twitch</c>).</param>
+    /// <param name="key">The dotted localization key (for example, <c>ui.title</c>).</param>
+    /// <param name="cultureOverride">An optional BCP-47 culture override.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The localized UI string if found; otherwise, <paramref name="key"/>.</returns>
+    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Parameter name 'module' is part of the public localization API contract and represents a catalog module identifier.")]
+    ValueTask<string> GetUiStringAsync(
+        Guid? workspaceId,
+        string module,
+        string key,
+        string? cultureOverride = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Resolves a raw bot response template containing unformatted placeholders (such as <c>{sender}</c> or <c>{1}</c>).
     /// </summary>
     /// <param name="workspaceId">The workspace identifier.</param>

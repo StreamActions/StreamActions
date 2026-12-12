@@ -17,6 +17,7 @@
  */
 
 using FluentAssertions;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,6 +25,7 @@ using Microsoft.Extensions.Options;
 using StreamActions.Core;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Events;
+using StreamActions.Core.Localization;
 using StreamActions.Core.Plugins;
 using StreamActions.Twitch.UI.Abstractions;
 using StreamActions.Twitch.UI.Actions;
@@ -32,6 +34,7 @@ using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Twitch.UI.Plugins;
 using StreamActions.Twitch.UI.Services;
 using Xunit;
+using CoreLocalizationOptions = StreamActions.Core.Configuration.LocalizationOptions;
 
 namespace StreamActions.Twitch.UI.Tests.Plugins;
 
@@ -69,9 +72,25 @@ public sealed class TwitchPluginStartupTests
             TwitchPlatformUiModule twitchUi = uiModules.OfType<TwitchPlatformUiModule>().Should().ContainSingle().Subject;
             _ = twitchUi.PlatformId.Should().Be("twitch");
             _ = twitchUi.DisplayName.Should().Be("Twitch");
+            _ = twitchUi.LocalizationModule.Should().Be("twitch");
+            _ = twitchUi.DisplayNameKey.Should().Be("ui.twitch.displayName");
+            _ = ((IPlatformUiModule)twitchUi).ComponentAssembly.Should().BeSameAs(typeof(TwitchPlatformUiModule).Assembly);
             _ = twitchUi.NavCategories.Should().NotBeEmpty();
+            _ = twitchUi.NavCategories[0].CategoryNameKey.Should().Be("ui.twitch.categories.twitch");
             _ = twitchUi.NavCategories.SelectMany(static c => c.Items).Should().Contain(static item =>
-                !string.IsNullOrWhiteSpace(item.RequiredPermission) && item.SortOrder > 0);
+                !string.IsNullOrWhiteSpace(item.RequiredPermission)
+                && item.SortOrder > 0
+                && !string.IsNullOrWhiteSpace(item.TitleKey));
+
+            IReadOnlyList<UiNavCategory> primaryCats = twitchUi.GetNavigationCategories(PlatformRole.Primary);
+            IReadOnlyList<UiNavCategory> simulcastCats = twitchUi.GetNavigationCategories(PlatformRole.SimulcastPeer);
+            IReadOnlyList<UiNavCategory> addonCats = twitchUi.GetNavigationCategories(PlatformRole.Addon);
+            _ = primaryCats[0].DefaultExpanded.Should().BeTrue();
+            _ = primaryCats[0].Items.Should().HaveCount(2);
+            _ = simulcastCats[0].DefaultExpanded.Should().BeFalse();
+            _ = simulcastCats[0].Items.Should().HaveCount(2);
+            _ = addonCats[0].DefaultExpanded.Should().BeFalse();
+            _ = addonCats[0].Items.Should().ContainSingle();
 
             IReadOnlyList<IPlatformOAuthProvider> oauthProviders = [.. provider.GetServices<IPlatformOAuthProvider>()];
             TwitchPlatformOAuthProvider twitchOAuth = oauthProviders.OfType<TwitchPlatformOAuthProvider>().Should().ContainSingle().Subject;
@@ -238,6 +257,44 @@ public sealed class TwitchPluginStartupTests
         Func<Task> action = async () => await plugin.InitializeAsync(null!, TestContext.Current.CancellationToken).ConfigureAwait(false);
 
         _ = await action.Should().ThrowAsync<ArgumentNullException>();
+    }
+
+    [Fact]
+    [Trait("Member", "LocalizationModule")]
+    public async Task StreamActionsLocalizerDiscoversEmbeddedTwitchUiCatalog()
+    {
+        ServiceCollection services = new();
+        _ = services.AddHybridCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        CoreLocalizationOptions locOptions = new()
+        {
+            LocalesDirectory = Path.Combine(Path.GetTempPath(), $"missing-locales-{Guid.NewGuid():N}"),
+            DefaultCulture = "en-US",
+        };
+        locOptions.PluginLocaleAssemblies.Add(typeof(TwitchPlatformUiModule).Assembly);
+
+        StreamActionsLocalizer localizer = new(
+            provider.GetRequiredService<HybridCache>(),
+            Options.Create(locOptions),
+            NullLogger<StreamActionsLocalizer>.Instance);
+
+        TwitchPlatformUiModule uiModule = new();
+        string displayName = await localizer.GetUiStringAsync(
+            null,
+            uiModule.LocalizationModule!,
+            uiModule.DisplayNameKey!,
+            "en-US",
+            TestContext.Current.CancellationToken);
+        string accountsTitle = await localizer.GetUiStringAsync(
+            null,
+            uiModule.LocalizationModule!,
+            uiModule.NavCategories[0].Items[0].TitleKey!,
+            "en-US",
+            TestContext.Current.CancellationToken);
+
+        _ = displayName.Should().Be("Twitch");
+        _ = accountsTitle.Should().Be("Twitch Accounts");
     }
 
     #endregion

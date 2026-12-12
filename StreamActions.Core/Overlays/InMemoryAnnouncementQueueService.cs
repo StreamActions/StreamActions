@@ -33,11 +33,13 @@ namespace StreamActions.Core.Overlays;
 /// <param name="outboundChatDispatcher">Optional outbound chat dispatcher.</param>
 /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
 /// <param name="logger">Optional logger instance.</param>
+/// <param name="eventBus">Optional in-process event bus used to publish <see cref="AnnouncementQueueUpdatedEvent"/> notifications.</param>
 public sealed partial class InMemoryAnnouncementQueueService(
     IOverlayAlertDispatcher? overlayDispatcher = null,
     IOutboundChatDispatcher? outboundChatDispatcher = null,
     TimeProvider? timeProvider = null,
-    ILogger<InMemoryAnnouncementQueueService>? logger = null) : IAnnouncementQueueService
+    ILogger<InMemoryAnnouncementQueueService>? logger = null,
+    IEventBus? eventBus = null) : IAnnouncementQueueService
 {
     /// <summary>
     /// Maximum number of terminal (completed, expired, rejected, dropped) items retained per workspace for inspection.
@@ -65,6 +67,11 @@ public sealed partial class InMemoryAnnouncementQueueService(
     private readonly ILogger<InMemoryAnnouncementQueueService> _logger = logger ?? NullLogger<InMemoryAnnouncementQueueService>.Instance;
 
     /// <summary>
+    /// Optional event bus used to publish announcement queue state change events.
+    /// </summary>
+    private readonly IEventBus? _eventBus = eventBus;
+
+    /// <summary>
     /// Synchronization lock protecting holds, workspace policies, and queue items.
     /// </summary>
     private readonly Lock _lock = new();
@@ -80,7 +87,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
     private readonly Dictionary<Guid, WorkspaceQueueState> _workspaces = [];
 
     /// <inheritdoc />
-    public ValueTask SetHoldReasonAsync(
+    public async ValueTask SetHoldReasonAsync(
         Guid workspaceId,
         QueuePauseReason reason,
         AnnouncementHoldScope scope = AnnouncementHoldScope.All,
@@ -91,18 +98,28 @@ public sealed partial class InMemoryAnnouncementQueueService(
 
         if (reason == QueuePauseReason.None)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
         HoldKey key = new(workspaceId, scope, NormalizeChannelName(channelName));
+        bool changed = false;
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
 
         lock (this._lock)
         {
             QueuePauseReason current = this._holds.GetValueOrDefault(key);
-            this._holds[key] = current | reason;
+            QueuePauseReason updated = current | reason;
+            if (updated != current)
+            {
+                this._holds[key] = updated;
+                changed = true;
+            }
         }
 
-        return ValueTask.CompletedTask;
+        if (changed)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />
@@ -124,30 +141,44 @@ public sealed partial class InMemoryAnnouncementQueueService(
         List<DispatchWorkItem> toDispatch = [];
         List<OutboundChatMessage> independentChats = [];
         DateTimeOffset now = this._timeProvider.GetUtcNow();
+        bool changed = false;
 
         lock (this._lock)
         {
             if (this._holds.TryGetValue(key, out QueuePauseReason current))
             {
                 QueuePauseReason updated = current & ~reason;
-                if (updated == QueuePauseReason.None)
+                if (updated != current)
                 {
-                    _ = this._holds.Remove(key);
-                }
-                else
-                {
-                    this._holds[key] = updated;
+                    changed = true;
+                    if (updated == QueuePauseReason.None)
+                    {
+                        _ = this._holds.Remove(key);
+                    }
+                    else
+                    {
+                        this._holds[key] = updated;
+                    }
                 }
             }
 
             if (this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state))
             {
-                _ = ApplyExpirationsAndAutoApprovalsLocked(state, now, independentChats);
+                List<Guid> transitioned = ApplyExpirationsAndAutoApprovalsLocked(state, now, independentChats);
                 this.CollectEligibleQueuedItemsLocked(state, now, toDispatch, independentChats);
+                if (transitioned.Count > 0 || toDispatch.Count > 0)
+                {
+                    changed = true;
+                }
             }
         }
 
         await this.ExecuteDispatchesAsync(toDispatch, independentChats, cancellationToken).ConfigureAwait(false);
+
+        if (changed)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />
@@ -187,214 +218,11 @@ public sealed partial class InMemoryAnnouncementQueueService(
 
         lock (this._lock)
         {
-            WorkspaceQueueState state = this.GetOrCreateWorkspaceLocked(request.WorkspaceId);
-            _ = ApplyExpirationsAndAutoApprovalsLocked(state, now, independentChats);
-
-            AnnouncementChatSyncMode syncMode = request.ChatSyncMode ?? state.Policy.DefaultChatSyncMode;
-            bool isFollow = string.Equals(request.EventCategory, "follow", StringComparison.OrdinalIgnoreCase);
-            string channelForHold = NormalizeChannelName(request.ChannelName ?? request.ChannelId);
-
-            if (request.IsModerationHeld)
-            {
-                QueuePauseReason followHolds = this.GetActiveHoldReasonsLocked(
-                    request.WorkspaceId,
-                    AnnouncementHoldScope.FollowAlerts,
-                    channelForHold);
-
-                if (isFollow && (followHolds & QueuePauseReason.BurstShield) != 0)
-                {
-                    MutableQueueItem dropped = CreateMutableItem(
-                        itemId,
-                        request,
-                        AnnouncementItemStatus.Dropped,
-                        syncMode,
-                        keepAcrossStreams: false,
-                        enqueuedAtUtc: now);
-                    state.Items.Add(dropped);
-                    PruneTerminalHistoryLocked(state);
-
-                    return new AnnouncementEnqueueResult(
-                        itemId,
-                        AnnouncementItemStatus.Dropped,
-                        WasDropped: true,
-                        DispatchedImmediately: false,
-                        DropReason: "Follow alert failed moderation while BurstShield is active.",
-                        Item: dropped.ToSnapshot());
-                }
-
-                int currentHeldCount = state.Items.Count(static x => x.Status == AnnouncementItemStatus.HeldForModeration);
-                if (currentHeldCount >= Math.Max(1, state.Policy.MaxModerationHeldItemsPerWorkspace))
-                {
-                    MutableQueueItem dropped = CreateMutableItem(
-                        itemId,
-                        request,
-                        AnnouncementItemStatus.Dropped,
-                        syncMode,
-                        keepAcrossStreams: false,
-                        enqueuedAtUtc: now);
-                    state.Items.Add(dropped);
-                    PruneTerminalHistoryLocked(state);
-
-                    return new AnnouncementEnqueueResult(
-                        itemId,
-                        AnnouncementItemStatus.Dropped,
-                        WasDropped: true,
-                        DispatchedImmediately: false,
-                        DropReason: "Moderation hold queue capacity reached.",
-                        Item: dropped.ToSnapshot());
-                }
-
-                int ttlSeconds = Math.Max(1, state.Policy.ModerationHoldTtlSeconds);
-                DateTimeOffset moderationExpiresAt = now + TimeSpan.FromSeconds(ttlSeconds);
-                DateTimeOffset? offlineGraceExpiresAt = state.IsOffline ? state.OfflineGraceExpiresAtUtc : null;
-
-                MutableQueueItem heldItem = CreateMutableItem(
-                    itemId,
-                    request,
-                    AnnouncementItemStatus.HeldForModeration,
-                    syncMode,
-                    keepAcrossStreams: false,
-                    enqueuedAtUtc: now);
-                heldItem.ModerationExpiresAtUtc = moderationExpiresAt;
-                heldItem.OfflineGraceExpiresAtUtc = offlineGraceExpiresAt;
-
-                if (offlineGraceExpiresAt is not null && now >= offlineGraceExpiresAt.Value)
-                {
-                    heldItem.Status = AnnouncementItemStatus.Expired;
-                }
-
-                state.Items.Add(heldItem);
-                PruneTerminalHistoryLocked(state);
-
-                return new AnnouncementEnqueueResult(
-                    itemId,
-                    heldItem.Status,
-                    WasDropped: false,
-                    DispatchedImmediately: false,
-                    Item: heldItem.ToSnapshot());
-            }
-
-            if (state.IsOffline && state.Policy.StreamOfflinePolicy == StreamOfflinePolicy.AutoDiscardImmediately)
-            {
-                MutableQueueItem discarded = CreateMutableItem(
-                    itemId,
-                    request,
-                    AnnouncementItemStatus.Dropped,
-                    syncMode,
-                    keepAcrossStreams: false,
-                    enqueuedAtUtc: now);
-                state.Items.Add(discarded);
-                PruneTerminalHistoryLocked(state);
-
-                return new AnnouncementEnqueueResult(
-                    itemId,
-                    AnnouncementItemStatus.Dropped,
-                    WasDropped: true,
-                    DispatchedImmediately: false,
-                    DropReason: "Stream is offline with AutoDiscardImmediately policy.",
-                    Item: discarded.ToSnapshot());
-            }
-
-            int maxCleanItems = Math.Max(1, state.Policy.MaxQueuedItemsPerWorkspace);
-            int activeCleanCount = state.Items.Count(static x => x.Status is AnnouncementItemStatus.Queued or AnnouncementItemStatus.PendingReview);
-            if (activeCleanCount >= maxCleanItems)
-            {
-                MutableQueueItem? oldestQueued = state.Items.FirstOrDefault(static x => x.Status == AnnouncementItemStatus.Queued);
-                if (oldestQueued is not null)
-                {
-                    oldestQueued.Status = AnnouncementItemStatus.Dropped;
-                }
-                else
-                {
-                    MutableQueueItem dropped = CreateMutableItem(
-                        itemId,
-                        request,
-                        AnnouncementItemStatus.Dropped,
-                        syncMode,
-                        keepAcrossStreams: false,
-                        enqueuedAtUtc: now);
-                    state.Items.Add(dropped);
-                    PruneTerminalHistoryLocked(state);
-
-                    return new AnnouncementEnqueueResult(
-                        itemId,
-                        AnnouncementItemStatus.Dropped,
-                        WasDropped: true,
-                        DispatchedImmediately: false,
-                        DropReason: "Announcement queue capacity reached.",
-                        Item: dropped.ToSnapshot());
-                }
-            }
-
-            bool effectiveKeepAcrossStreams = request.KeepAcrossStreams
-                || state.Policy.StreamOfflinePolicy == StreamOfflinePolicy.KeepAcrossStreams;
-            DateTimeOffset? cleanOfflineGrace = !effectiveKeepAcrossStreams && state.IsOffline
-                ? state.OfflineGraceExpiresAtUtc
-                : null;
-
-            bool requiresPreAirReview = state.Policy.PreAirReviewEnabled
-                && state.Policy.PreAirReviewDelaySeconds > 0
-                && MatchesPreAirReviewCategory(state.Policy.PreAirReviewCategories, request.EventCategory);
-
-            if (requiresPreAirReview)
-            {
-                MutableQueueItem pendingItem = CreateMutableItem(
-                    itemId,
-                    request,
-                    AnnouncementItemStatus.PendingReview,
-                    syncMode,
-                    effectiveKeepAcrossStreams,
-                    now);
-                pendingItem.ReviewExpiresAtUtc = now + TimeSpan.FromSeconds(state.Policy.PreAirReviewDelaySeconds);
-                pendingItem.OfflineGraceExpiresAtUtc = cleanOfflineGrace;
-                state.Items.Add(pendingItem);
-                PruneTerminalHistoryLocked(state);
-
-                result = new AnnouncementEnqueueResult(
-                    itemId,
-                    AnnouncementItemStatus.PendingReview,
-                    WasDropped: false,
-                    DispatchedImmediately: false,
-                    Item: pendingItem.ToSnapshot());
-            }
-            else
-            {
-                MutableQueueItem queuedItem = CreateMutableItem(
-                    itemId,
-                    request,
-                    AnnouncementItemStatus.Queued,
-                    syncMode,
-                    effectiveKeepAcrossStreams,
-                    now);
-                queuedItem.OfflineGraceExpiresAtUtc = cleanOfflineGrace;
-                state.Items.Add(queuedItem);
-
-                TryEnqueueIndependentChatLocked(queuedItem, independentChats);
-
-                AnnouncementHoldScope holdScope = isFollow ? AnnouncementHoldScope.FollowAlerts : AnnouncementHoldScope.All;
-                QueuePauseReason activeHolds = this.GetActiveHoldReasonsLocked(request.WorkspaceId, holdScope, channelForHold);
-
-                bool dispatchedImmediately = false;
-                if (activeHolds == QueuePauseReason.None)
-                {
-                    queuedItem.Status = AnnouncementItemStatus.Completed;
-                    queuedItem.DispatchedAtUtc = now;
-                    toDispatch.Add(CreateDispatchWorkItem(queuedItem, includeCoupledChat: syncMode == AnnouncementChatSyncMode.Coupled));
-                    dispatchedImmediately = true;
-                }
-
-                PruneTerminalHistoryLocked(state);
-
-                result = new AnnouncementEnqueueResult(
-                    itemId,
-                    queuedItem.Status,
-                    WasDropped: false,
-                    DispatchedImmediately: dispatchedImmediately,
-                    Item: queuedItem.ToSnapshot());
-            }
+            result = this.EnqueueLocked(request, itemId, now, toDispatch, independentChats);
         }
 
         await this.ExecuteDispatchesAsync(toDispatch, independentChats, cancellationToken).ConfigureAwait(false);
+        await this.PublishQueueUpdatedAsync(request.WorkspaceId, now, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -422,12 +250,14 @@ public sealed partial class InMemoryAnnouncementQueueService(
     }
 
     /// <inheritdoc />
-    public ValueTask ConfigureWorkspacePolicyAsync(
+    public async ValueTask ConfigureWorkspacePolicyAsync(
         AnnouncementQueuePolicy policy,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(policy);
         cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
 
         lock (this._lock)
         {
@@ -435,7 +265,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
             state.Policy = policy;
         }
 
-        return ValueTask.CompletedTask;
+        await this.PublishQueueUpdatedAsync(policy.WorkspaceId, now, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -455,11 +285,13 @@ public sealed partial class InMemoryAnnouncementQueueService(
     }
 
     /// <inheritdoc />
-    public ValueTask NotifyStreamOnlineAsync(
+    public async ValueTask NotifyStreamOnlineAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
 
         lock (this._lock)
         {
@@ -478,11 +310,11 @@ public sealed partial class InMemoryAnnouncementQueueService(
             }
         }
 
-        return ValueTask.CompletedTask;
+        await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ValueTask NotifyStreamOfflineAsync(
+    public async ValueTask NotifyStreamOfflineAsync(
         Guid workspaceId,
         int postStreamGracePeriodMinutes = 30,
         CancellationToken cancellationToken = default)
@@ -525,7 +357,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
             PruneTerminalHistoryLocked(state);
         }
 
-        return ValueTask.CompletedTask;
+        await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -537,6 +369,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
 
         DateTimeOffset now = this._timeProvider.GetUtcNow();
         HashSet<Guid> processedItemIds = [];
+        HashSet<Guid> updatedWorkspaces = [];
         List<DispatchWorkItem> toDispatch = [];
         List<OutboundChatMessage> independentChats = [];
 
@@ -551,6 +384,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
                 foreach (Guid transitionedId in ApplyExpirationsAndAutoApprovalsLocked(state, now, independentChats))
                 {
                     _ = processedItemIds.Add(transitionedId);
+                    _ = updatedWorkspaces.Add(state.WorkspaceId);
                 }
 
                 this.CollectEligibleQueuedItemsLocked(state, now, toDispatch, independentChats);
@@ -559,6 +393,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
                     if (dispatched.WorkspaceId == state.WorkspaceId)
                     {
                         _ = processedItemIds.Add(dispatched.ItemId);
+                        _ = updatedWorkspaces.Add(state.WorkspaceId);
                     }
                 }
 
@@ -567,6 +402,12 @@ public sealed partial class InMemoryAnnouncementQueueService(
         }
 
         await this.ExecuteDispatchesAsync(toDispatch, independentChats, cancellationToken).ConfigureAwait(false);
+
+        foreach (Guid updatedWorkspaceId in updatedWorkspaces)
+        {
+            await this.PublishQueueUpdatedAsync(updatedWorkspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
+
         return processedItemIds.Count;
     }
 
@@ -582,6 +423,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
         DateTimeOffset now = this._timeProvider.GetUtcNow();
         List<DispatchWorkItem> toDispatch = [];
         List<OutboundChatMessage> independentChats = [];
+        bool approved = false;
 
         lock (this._lock)
         {
@@ -619,29 +461,40 @@ public sealed partial class InMemoryAnnouncementQueueService(
             {
                 item.Status = AnnouncementItemStatus.Completed;
                 item.DispatchedAtUtc = now;
+                RecordCurrentPlayingItemLocked(state, item, now);
                 toDispatch.Add(CreateDispatchWorkItem(item, includeCoupledChat: item.ChatSyncMode == AnnouncementChatSyncMode.Coupled));
             }
 
             PruneTerminalHistoryLocked(state);
+            approved = true;
         }
 
         await this.ExecuteDispatchesAsync(toDispatch, independentChats, cancellationToken).ConfigureAwait(false);
-        return true;
+
+        if (approved)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        return approved;
     }
 
     /// <inheritdoc />
-    public ValueTask<bool> RejectItemAsync(
+    public async ValueTask<bool> RejectItemAsync(
         Guid workspaceId,
         Guid itemId,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        bool rejected = false;
+
         lock (this._lock)
         {
             if (!this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state))
             {
-                return ValueTask.FromResult(false);
+                return false;
             }
 
             MutableQueueItem? item = state.Items.FirstOrDefault(x => x.ItemId == itemId);
@@ -649,14 +502,537 @@ public sealed partial class InMemoryAnnouncementQueueService(
                 or AnnouncementItemStatus.HeldForModeration
                 or AnnouncementItemStatus.Queued))
             {
-                return ValueTask.FromResult(false);
+                return false;
             }
 
             item.Status = AnnouncementItemStatus.Rejected;
             PruneTerminalHistoryLocked(state);
-            return ValueTask.FromResult(true);
+            rejected = true;
+        }
+
+        if (rejected)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        return rejected;
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> IsTtsMutedAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (this._lock)
+        {
+            return ValueTask.FromResult(this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state) && state.IsTtsMuted);
         }
     }
+
+    /// <inheritdoc />
+    public async ValueTask SetTtsMutedAsync(
+        Guid workspaceId,
+        bool isMuted,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        bool changed = false;
+
+        lock (this._lock)
+        {
+            WorkspaceQueueState state = this.GetOrCreateWorkspaceLocked(workspaceId);
+            if (state.IsTtsMuted != isMuted)
+            {
+                state.IsTtsMuted = isMuted;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> SkipCurrentAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        bool skipped = false;
+
+        lock (this._lock)
+        {
+            if (!this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state))
+            {
+                return false;
+            }
+
+            MutableQueueItem? playingItem = state.Items.FirstOrDefault(static x => x.Status == AnnouncementItemStatus.Playing);
+            if (playingItem is not null)
+            {
+                playingItem.Status = AnnouncementItemStatus.Completed;
+                playingItem.DispatchedAtUtc ??= now;
+                state.CurrentPlayingItemId = null;
+                state.CurrentPlayingExpiresAtUtc = null;
+                PruneTerminalHistoryLocked(state);
+                skipped = true;
+            }
+            else if (state.CurrentPlayingItemId is not null)
+            {
+                bool isStillActive = state.CurrentPlayingExpiresAtUtc is null || now < state.CurrentPlayingExpiresAtUtc.Value;
+                state.CurrentPlayingItemId = null;
+                state.CurrentPlayingExpiresAtUtc = null;
+                skipped = isStillActive;
+            }
+        }
+
+        if (skipped)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        return skipped;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> ClearQueuedAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        int clearedCount = 0;
+
+        lock (this._lock)
+        {
+            if (!this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state))
+            {
+                return 0;
+            }
+
+            foreach (MutableQueueItem item in state.Items)
+            {
+                if (item.Status == AnnouncementItemStatus.Queued)
+                {
+                    item.Status = AnnouncementItemStatus.Dropped;
+                    clearedCount++;
+                }
+            }
+
+            if (clearedCount > 0)
+            {
+                PruneTerminalHistoryLocked(state);
+            }
+        }
+
+        if (clearedCount > 0)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        return clearedCount;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> ReorderItemAsync(
+        Guid workspaceId,
+        Guid itemId,
+        int newIndex,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        bool changed = false;
+
+        lock (this._lock)
+        {
+            if (!this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state))
+            {
+                return false;
+            }
+
+            List<int> queuedSlots = [];
+            List<MutableQueueItem> queuedItems = [];
+            int currentQueuedIndex = -1;
+
+            for (int i = 0; i < state.Items.Count; i++)
+            {
+                MutableQueueItem candidate = state.Items[i];
+                if (candidate.Status == AnnouncementItemStatus.Queued)
+                {
+                    if (candidate.ItemId == itemId)
+                    {
+                        currentQueuedIndex = queuedItems.Count;
+                    }
+
+                    queuedSlots.Add(i);
+                    queuedItems.Add(candidate);
+                }
+            }
+
+            if (currentQueuedIndex < 0)
+            {
+                return false;
+            }
+
+            int targetIndex = Math.Clamp(newIndex, 0, queuedItems.Count - 1);
+            if (targetIndex != currentQueuedIndex)
+            {
+                MutableQueueItem targetItem = queuedItems[currentQueuedIndex];
+                queuedItems.RemoveAt(currentQueuedIndex);
+                queuedItems.Insert(targetIndex, targetItem);
+
+                for (int i = 0; i < queuedSlots.Count; i++)
+                {
+                    state.Items[queuedSlots[i]] = queuedItems[i];
+                }
+
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> PlayNextNowAsync(
+        Guid workspaceId,
+        Guid itemId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        List<DispatchWorkItem> toDispatch = [];
+        List<OutboundChatMessage> independentChats = [];
+
+        lock (this._lock)
+        {
+            if (!this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state))
+            {
+                return false;
+            }
+
+            MutableQueueItem? item = state.Items.FirstOrDefault(x => x.ItemId == itemId);
+            if (item is null || item.Status is not (AnnouncementItemStatus.Queued or AnnouncementItemStatus.PendingReview))
+            {
+                return false;
+            }
+
+            item.ReviewExpiresAtUtc = null;
+            item.Status = AnnouncementItemStatus.Completed;
+            item.DispatchedAtUtc = now;
+            RecordCurrentPlayingItemLocked(state, item, now);
+            TryEnqueueIndependentChatLocked(item, independentChats);
+            toDispatch.Add(CreateDispatchWorkItem(item, includeCoupledChat: item.ChatSyncMode == AnnouncementChatSyncMode.Coupled));
+            PruneTerminalHistoryLocked(state);
+        }
+
+        await this.ExecuteDispatchesAsync(toDispatch, independentChats, cancellationToken).ConfigureAwait(false);
+        await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> ReplayItemAsync(
+        Guid workspaceId,
+        Guid itemId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        List<DispatchWorkItem> toDispatch = [];
+
+        lock (this._lock)
+        {
+            if (!this._workspaces.TryGetValue(workspaceId, out WorkspaceQueueState? state))
+            {
+                return false;
+            }
+
+            MutableQueueItem? item = state.Items.FirstOrDefault(x => x.ItemId == itemId);
+            if (item is null || item.Status != AnnouncementItemStatus.Completed)
+            {
+                return false;
+            }
+
+            item.DispatchedAtUtc = now;
+            RecordCurrentPlayingItemLocked(state, item, now);
+            toDispatch.Add(CreateDispatchWorkItem(item, includeCoupledChat: item.ChatSyncMode == AnnouncementChatSyncMode.Coupled));
+        }
+
+        await this.ExecuteDispatchesAsync(toDispatch, [], cancellationToken).ConfigureAwait(false);
+        await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Evaluates and enqueues a new announcement item while holding <see cref="_lock"/>.
+    /// </summary>
+    /// <param name="request">The enqueue request.</param>
+    /// <param name="itemId">The generated queue item identifier.</param>
+    /// <param name="now">The current UTC timestamp.</param>
+    /// <param name="toDispatch">Collector for overlay/coupled-chat dispatch work items.</param>
+    /// <param name="independentChats">Collector for independent outbound chat announcements.</param>
+    /// <returns>The resulting <see cref="AnnouncementEnqueueResult"/>.</returns>
+    private AnnouncementEnqueueResult EnqueueLocked(
+        AnnouncementEnqueueRequest request,
+        Guid itemId,
+        DateTimeOffset now,
+        List<DispatchWorkItem> toDispatch,
+        List<OutboundChatMessage> independentChats)
+    {
+        WorkspaceQueueState state = this.GetOrCreateWorkspaceLocked(request.WorkspaceId);
+        _ = ApplyExpirationsAndAutoApprovalsLocked(state, now, independentChats);
+
+        AnnouncementChatSyncMode syncMode = request.ChatSyncMode ?? state.Policy.DefaultChatSyncMode;
+        bool isFollow = string.Equals(request.EventCategory, "follow", StringComparison.OrdinalIgnoreCase);
+        string channelForHold = NormalizeChannelName(request.ChannelName ?? request.ChannelId);
+
+        if (request.IsModerationHeld)
+        {
+            QueuePauseReason followHolds = this.GetActiveHoldReasonsLocked(
+                request.WorkspaceId,
+                AnnouncementHoldScope.FollowAlerts,
+                channelForHold);
+
+            if (isFollow && (followHolds & QueuePauseReason.BurstShield) != 0)
+            {
+                MutableQueueItem dropped = CreateMutableItem(
+                    itemId,
+                    request,
+                    AnnouncementItemStatus.Dropped,
+                    syncMode,
+                    keepAcrossStreams: false,
+                    enqueuedAtUtc: now);
+                state.Items.Add(dropped);
+                PruneTerminalHistoryLocked(state);
+
+                return new AnnouncementEnqueueResult(
+                    itemId,
+                    AnnouncementItemStatus.Dropped,
+                    WasDropped: true,
+                    DispatchedImmediately: false,
+                    DropReason: "Follow alert failed moderation while BurstShield is active.",
+                    Item: dropped.ToSnapshot());
+            }
+
+            int currentHeldCount = state.Items.Count(static x => x.Status == AnnouncementItemStatus.HeldForModeration);
+            if (currentHeldCount >= Math.Max(1, state.Policy.MaxModerationHeldItemsPerWorkspace))
+            {
+                MutableQueueItem dropped = CreateMutableItem(
+                    itemId,
+                    request,
+                    AnnouncementItemStatus.Dropped,
+                    syncMode,
+                    keepAcrossStreams: false,
+                    enqueuedAtUtc: now);
+                state.Items.Add(dropped);
+                PruneTerminalHistoryLocked(state);
+
+                return new AnnouncementEnqueueResult(
+                    itemId,
+                    AnnouncementItemStatus.Dropped,
+                    WasDropped: true,
+                    DispatchedImmediately: false,
+                    DropReason: "Moderation hold queue capacity reached.",
+                    Item: dropped.ToSnapshot());
+            }
+
+            int ttlSeconds = Math.Max(1, state.Policy.ModerationHoldTtlSeconds);
+            DateTimeOffset moderationExpiresAt = now + TimeSpan.FromSeconds(ttlSeconds);
+            DateTimeOffset? offlineGraceExpiresAt = state.IsOffline ? state.OfflineGraceExpiresAtUtc : null;
+
+            MutableQueueItem heldItem = CreateMutableItem(
+                itemId,
+                request,
+                AnnouncementItemStatus.HeldForModeration,
+                syncMode,
+                keepAcrossStreams: false,
+                enqueuedAtUtc: now);
+            heldItem.ModerationExpiresAtUtc = moderationExpiresAt;
+            heldItem.OfflineGraceExpiresAtUtc = offlineGraceExpiresAt;
+
+            if (offlineGraceExpiresAt is not null && now >= offlineGraceExpiresAt.Value)
+            {
+                heldItem.Status = AnnouncementItemStatus.Expired;
+            }
+
+            state.Items.Add(heldItem);
+            PruneTerminalHistoryLocked(state);
+
+            return new AnnouncementEnqueueResult(
+                itemId,
+                heldItem.Status,
+                WasDropped: false,
+                DispatchedImmediately: false,
+                Item: heldItem.ToSnapshot());
+        }
+
+        if (state.IsOffline && state.Policy.StreamOfflinePolicy == StreamOfflinePolicy.AutoDiscardImmediately)
+        {
+            MutableQueueItem discarded = CreateMutableItem(
+                itemId,
+                request,
+                AnnouncementItemStatus.Dropped,
+                syncMode,
+                keepAcrossStreams: false,
+                enqueuedAtUtc: now);
+            state.Items.Add(discarded);
+            PruneTerminalHistoryLocked(state);
+
+            return new AnnouncementEnqueueResult(
+                itemId,
+                AnnouncementItemStatus.Dropped,
+                WasDropped: true,
+                DispatchedImmediately: false,
+                DropReason: "Stream is offline with AutoDiscardImmediately policy.",
+                Item: discarded.ToSnapshot());
+        }
+
+        int maxCleanItems = Math.Max(1, state.Policy.MaxQueuedItemsPerWorkspace);
+        int activeCleanCount = state.Items.Count(static x => x.Status is AnnouncementItemStatus.Queued or AnnouncementItemStatus.PendingReview);
+        if (activeCleanCount >= maxCleanItems)
+        {
+            MutableQueueItem? oldestQueued = state.Items.FirstOrDefault(static x => x.Status == AnnouncementItemStatus.Queued);
+            if (oldestQueued is not null)
+            {
+                oldestQueued.Status = AnnouncementItemStatus.Dropped;
+            }
+            else
+            {
+                MutableQueueItem dropped = CreateMutableItem(
+                    itemId,
+                    request,
+                    AnnouncementItemStatus.Dropped,
+                    syncMode,
+                    keepAcrossStreams: false,
+                    enqueuedAtUtc: now);
+                state.Items.Add(dropped);
+                PruneTerminalHistoryLocked(state);
+
+                return new AnnouncementEnqueueResult(
+                    itemId,
+                    AnnouncementItemStatus.Dropped,
+                    WasDropped: true,
+                    DispatchedImmediately: false,
+                    DropReason: "Announcement queue capacity reached.",
+                    Item: dropped.ToSnapshot());
+            }
+        }
+
+        bool effectiveKeepAcrossStreams = request.KeepAcrossStreams
+            || state.Policy.StreamOfflinePolicy == StreamOfflinePolicy.KeepAcrossStreams;
+        DateTimeOffset? cleanOfflineGrace = !effectiveKeepAcrossStreams && state.IsOffline
+            ? state.OfflineGraceExpiresAtUtc
+            : null;
+
+        bool requiresPreAirReview = state.Policy.PreAirReviewEnabled
+            && state.Policy.PreAirReviewDelaySeconds > 0
+            && MatchesPreAirReviewCategory(state.Policy.PreAirReviewCategories, request.EventCategory);
+
+        if (requiresPreAirReview)
+        {
+            MutableQueueItem pendingItem = CreateMutableItem(
+                itemId,
+                request,
+                AnnouncementItemStatus.PendingReview,
+                syncMode,
+                effectiveKeepAcrossStreams,
+                now);
+            pendingItem.ReviewExpiresAtUtc = now + TimeSpan.FromSeconds(state.Policy.PreAirReviewDelaySeconds);
+            pendingItem.OfflineGraceExpiresAtUtc = cleanOfflineGrace;
+            state.Items.Add(pendingItem);
+            PruneTerminalHistoryLocked(state);
+
+            return new AnnouncementEnqueueResult(
+                itemId,
+                AnnouncementItemStatus.PendingReview,
+                WasDropped: false,
+                DispatchedImmediately: false,
+                Item: pendingItem.ToSnapshot());
+        }
+
+        MutableQueueItem queuedItem = CreateMutableItem(
+            itemId,
+            request,
+            AnnouncementItemStatus.Queued,
+            syncMode,
+            effectiveKeepAcrossStreams,
+            now);
+        queuedItem.OfflineGraceExpiresAtUtc = cleanOfflineGrace;
+        state.Items.Add(queuedItem);
+
+        TryEnqueueIndependentChatLocked(queuedItem, independentChats);
+
+        AnnouncementHoldScope holdScope = isFollow ? AnnouncementHoldScope.FollowAlerts : AnnouncementHoldScope.All;
+        QueuePauseReason activeHolds = this.GetActiveHoldReasonsLocked(request.WorkspaceId, holdScope, channelForHold);
+
+        bool dispatchedImmediately = false;
+        if (activeHolds == QueuePauseReason.None)
+        {
+            queuedItem.Status = AnnouncementItemStatus.Completed;
+            queuedItem.DispatchedAtUtc = now;
+            RecordCurrentPlayingItemLocked(state, queuedItem, now);
+            toDispatch.Add(CreateDispatchWorkItem(queuedItem, includeCoupledChat: syncMode == AnnouncementChatSyncMode.Coupled));
+            dispatchedImmediately = true;
+        }
+
+        PruneTerminalHistoryLocked(state);
+
+        return new AnnouncementEnqueueResult(
+            itemId,
+            queuedItem.Status,
+            WasDropped: false,
+            DispatchedImmediately: dispatchedImmediately,
+            Item: queuedItem.ToSnapshot());
+    }
+
+    /// <summary>
+    /// Records the most recently dispatched item and its estimated playback window while holding <see cref="_lock"/>.
+    /// </summary>
+    /// <param name="state">The workspace queue state.</param>
+    /// <param name="item">The dispatched item.</param>
+    /// <param name="now">The dispatch UTC timestamp.</param>
+    private static void RecordCurrentPlayingItemLocked(
+        WorkspaceQueueState state,
+        MutableQueueItem item,
+        DateTimeOffset now)
+    {
+        state.CurrentPlayingItemId = item.ItemId;
+        state.CurrentPlayingExpiresAtUtc = now + TimeSpan.FromSeconds(Math.Max(0d, item.OverlayDurationSeconds));
+    }
+
+    /// <summary>
+    /// Publishes an <see cref="AnnouncementQueueUpdatedEvent"/> when an <see cref="IEventBus"/> is configured.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="updatedAtUtc">The UTC timestamp of the mutation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous publish operation.</returns>
+    private ValueTask PublishQueueUpdatedAsync(
+        Guid workspaceId,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken cancellationToken) =>
+        this._eventBus is null
+            ? ValueTask.CompletedTask
+            : this._eventBus.PublishAsync(new AnnouncementQueueUpdatedEvent(workspaceId, updatedAtUtc), cancellationToken);
 
     /// <summary>
     /// Gets or creates the mutable queue state for <paramref name="workspaceId"/> while holding <see cref="_lock"/>.
@@ -799,6 +1175,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
 
             item.Status = AnnouncementItemStatus.Completed;
             item.DispatchedAtUtc = now;
+            RecordCurrentPlayingItemLocked(state, item, now);
             toDispatch.Add(CreateDispatchWorkItem(item, includeCoupledChat: item.ChatSyncMode == AnnouncementChatSyncMode.Coupled));
         }
     }
@@ -1170,6 +1547,21 @@ public sealed partial class InMemoryAnnouncementQueueService(
         /// Gets or sets the UTC timestamp when the current post-stream offline grace window expires.
         /// </summary>
         public DateTimeOffset? OfflineGraceExpiresAtUtc { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether TTS playback is muted for this workspace.
+        /// </summary>
+        public bool IsTtsMuted { get; set; }
+
+        /// <summary>
+        /// Gets or sets the identifier of the most recently dispatched item while its playback window is active.
+        /// </summary>
+        public Guid? CurrentPlayingItemId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the estimated UTC timestamp when the currently active item finishes playing.
+        /// </summary>
+        public DateTimeOffset? CurrentPlayingExpiresAtUtc { get; set; }
 
         /// <summary>
         /// Gets the tracked queue items in enqueue order.

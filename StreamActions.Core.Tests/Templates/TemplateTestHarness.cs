@@ -394,6 +394,10 @@ internal static class TemplateTestHarness
             ValueTask.FromResult(strings.TryGetValue(key, out string? value) ? value : null);
 
         /// <inheritdoc />
+        public ValueTask<string> GetUiStringAsync(Guid? workspaceId, string module, string key, string? cultureOverride = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(strings.TryGetValue(key, out string? value) ? value : key);
+
+        /// <inheritdoc />
         public ValueTask<string?> GetResponseTemplateAsync(Guid workspaceId, string module, string key, string? cultureOverride = null, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<string?>(null);
 

@@ -25,11 +25,13 @@ namespace StreamActions.Web.Abstractions;
 /// <param name="QueryText">The raw search text entered by the operator.</param>
 /// <param name="MaxResults">The maximum number of results requested from each provider.</param>
 /// <param name="CategoryFilter">An optional category filter to narrow results.</param>
+/// <param name="IncludeRootScope">Whether root-admin global results may also be included alongside workspace-scoped hits.</param>
 public sealed record WorkspaceSearchQuery(
     Guid WorkspaceId,
     string QueryText,
     int MaxResults = 20,
-    string? CategoryFilter = null);
+    string? CategoryFilter = null,
+    bool IncludeRootScope = false);
 
 /// <summary>
 /// Represents a single search hit returned by an <see cref="IWorkspaceSearchProvider"/>.
@@ -41,6 +43,9 @@ public sealed record WorkspaceSearchQuery(
 /// <param name="Icon">Optional icon identifier.</param>
 /// <param name="Category">Optional result category label.</param>
 /// <param name="RelevanceScore">Relative relevance score for ordering results across providers.</param>
+/// <param name="BreadcrumbSegments">Optional ordered breadcrumb trail segments describing the item's location.</param>
+/// <param name="RequiredPermission">Optional permission key required to access the result target.</param>
+/// <param name="IsRootScope">Whether this search hit belongs to root/global administration scope rather than a single workspace.</param>
 public sealed record WorkspaceSearchResultItem(
     string ProviderId,
     string Title,
@@ -48,7 +53,10 @@ public sealed record WorkspaceSearchResultItem(
     string? Route = null,
     string? Icon = null,
     string? Category = null,
-    double RelevanceScore = 1.0d);
+    double RelevanceScore = 1.0d,
+    IReadOnlyList<string>? BreadcrumbSegments = null,
+    string? RequiredPermission = null,
+    bool IsRootScope = false);
 
 /// <summary>
 /// Contributes searchable workspace items to the web panel command palette and search bar.
@@ -70,4 +78,3 @@ public interface IWorkspaceSearchProvider
         WorkspaceSearchQuery query,
         CancellationToken cancellationToken = default);
 }
-

@@ -18,23 +18,28 @@
 
 @typeparam TItem
 @using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Localization
 
-<div class="sa-datatable-grid" data-datatable-grid="@GridId">
+@inject IServiceProvider ServiceProvider
+
+<div class="sa-datatable-grid @(MobileCardTemplate is not null ? "sa-datatable-has-mobile-cards" : null)" data-datatable-grid="@GridId">
     <div class="sa-datatable-controls" data-datatable-controls="true">
         <div class="sa-datatable-page-size">
             <label>
-                Show
-                <select data-datatable-page-size="true"
-                        aria-label="Entries per page"
+                @GetLocalized("ui.grid.showLabel", "Show")
+                <select class="sa-select"
+                        data-datatable-page-size="true"
+                        aria-label="@GetLocalized("ui.grid.rowsPerPage", "Entries per page")"
                         value="@_pageSize.ToString(CultureInfo.InvariantCulture)"
                         @onchange="OnPageSizeChangedAsync">
                     <option value="10">10</option>
                     <option value="25">25</option>
                     <option value="50">50</option>
                     <option value="100">100</option>
-                    <option value="@PagedRequest.ShowAllPageSize.ToString(CultureInfo.InvariantCulture)">All</option>
+                    <option value="@PagedRequest.ShowAllPageSize.ToString(CultureInfo.InvariantCulture)">@GetLocalized("ui.grid.allOption", "All")</option>
                 </select>
-                entries
+                @GetLocalized("ui.grid.entriesLabel", "entries")
             </label>
         </div>
 
@@ -42,12 +47,13 @@
         {
             <div class="sa-datatable-search">
                 <label>
-                    Search:
+                    @GetLocalized("ui.grid.searchLabel", "Search:")
                     <input type="search"
+                           class="sa-input"
                            data-datatable-search="true"
-                           aria-label="@SearchPlaceholder"
+                           aria-label="@EffectiveSearchPlaceholder"
                            value="@CurrentSearchQuery"
-                           placeholder="@SearchPlaceholder"
+                           placeholder="@EffectiveSearchPlaceholder"
                            @oninput="OnSearchInputAsync" />
                 </label>
             </div>
@@ -77,15 +83,14 @@
             }
             else
             {
-                <p>No matching entries found.</p>
+                <p>@GetLocalized("ui.grid.noRows", "No matching entries found.")</p>
             }
         </div>
     }
     else
     {
-        <div class="sa-datatable-table-container"
-             data-datatable-infinite-scroll="@(IsInfiniteScroll ? "true" : "false")"
-             style="@(IsInfiniteScroll ? "max-height: 70vh; overflow-y: auto;" : string.Empty)">
+        <div class="sa-datatable-table-container @(IsInfiniteScroll ? "sa-datatable-scroll-infinite" : null)"
+             data-datatable-infinite-scroll="@(IsInfiniteScroll ? "true" : "false")">
             <table class="sa-datatable-table">
                 @if (HeaderContent is not null)
                 {
@@ -99,6 +104,7 @@
                         <Virtualize @ref="_virtualizeComponent"
                                     TItem="TItem"
                                     ItemsProvider="ProvideVirtualizedItemsAsync"
+                                    ItemSize="48"
                                     OverscanCount="10">
                             <ItemContent Context="item">
                                 @if (RowTemplate is not null)
@@ -139,32 +145,32 @@
         <div class="sa-datatable-status" data-datatable-status="true">
             @if (IsInfiniteScroll)
             {
-                <span>Showing all @_totalFilteredCount matching entries (infinite scroll)</span>
+                <span>@string.Format(CultureInfo.CurrentCulture, GetLocalized("ui.grid.showingAllFormat", "Showing all {0} matching entries (infinite scroll)"), _totalFilteredCount)</span>
             }
             else
             {
-                <span>Showing @ShowingStart to @ShowingEnd of @_totalFilteredCount entries</span>
+                <span>@string.Format(CultureInfo.CurrentCulture, GetLocalized("ui.grid.showingRangeFormat", "Showing {0} to {1} of {2} entries"), ShowingStart, ShowingEnd, _totalFilteredCount)</span>
             }
             @if (IsFiltered)
             {
-                <span> (filtered from @_totalUnfilteredCount total entries)</span>
+                <span> @string.Format(CultureInfo.CurrentCulture, GetLocalized("ui.grid.filteredFromFormat", "(filtered from {0} total entries)"), _totalUnfilteredCount)</span>
             }
         </div>
 
         @if (!IsInfiniteScroll)
         {
-            <nav class="sa-datatable-pagination" aria-label="Table pagination" data-datatable-pagination="true">
+            <nav class="sa-datatable-pagination" aria-label="@GetLocalized("ui.grid.paginationLabel", "Table pagination")" data-datatable-pagination="true">
                 <button type="button"
                         data-datatable-page-first="true"
                         disabled="@(_pageNumber <= 1)"
                         @onclick="() => GoToPageAsync(1)">
-                    First
+                    @GetLocalized("ui.grid.firstPage", "First")
                 </button>
                 <button type="button"
                         data-datatable-page-prev="true"
                         disabled="@(_pageNumber <= 1)"
                         @onclick="() => GoToPageAsync(_pageNumber - 1)">
-                    Previous
+                    @GetLocalized("ui.grid.previousPage", "Previous")
                 </button>
                 @foreach (int pageIndex in GetWindowedPageNumbers())
                 {
@@ -181,13 +187,13 @@
                         data-datatable-page-next="true"
                         disabled="@(_pageNumber >= TotalPages)"
                         @onclick="() => GoToPageAsync(_pageNumber + 1)">
-                    Next
+                    @GetLocalized("ui.grid.nextPage", "Next")
                 </button>
                 <button type="button"
                         data-datatable-page-last="true"
                         disabled="@(_pageNumber >= TotalPages)"
                         @onclick="() => GoToPageAsync(TotalPages)">
-                    Last
+                    @GetLocalized("ui.grid.lastPage", "Last")
                 </button>
             </nav>
         }
@@ -341,6 +347,32 @@
     /// </summary>
     [Parameter]
     public RenderFragment? FilterContent { get; set; }
+
+    /// <summary>
+    /// Gets the resolved search placeholder text using localization when default is unchanged.
+    /// </summary>
+    private string EffectiveSearchPlaceholder =>
+        string.Equals(SearchPlaceholder, "Filter entries...", StringComparison.Ordinal)
+            ? GetLocalized("ui.grid.searchPlaceholder", SearchPlaceholder)
+            : SearchPlaceholder;
+
+    /// <summary>
+    /// Resolves a localized UI string via <see cref="IStringLocalizer"/> with literal fallback.
+    /// </summary>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback literal text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private string GetLocalized(string key, string fallback)
+    {
+        IStringLocalizer? localizer = ServiceProvider.GetService<IStringLocalizer>();
+        if (localizer is null || string.Equals(localizer.GetType().Name, "PlaceholderStringLocalization", StringComparison.Ordinal))
+        {
+            return fallback;
+        }
+
+        LocalizedString entry = localizer[$"core:{key}"];
+        return entry.ResourceNotFound ? fallback : entry.Value;
+    }
 
     /// <summary>
     /// Gets a value indicating whether the table is currently in virtualized infinite-scroll mode (<c>PageSize == -1</c>).

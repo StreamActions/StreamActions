@@ -16,6 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Core.Entities.Configuration;
+
 namespace StreamActions.Core.Entities.Auth;
 
 /// <summary>
@@ -47,6 +49,16 @@ public sealed class PanelUser
     /// Gets or sets a value indicating whether an instance administrator removed this user's MFA credentials and a notice banner is pending.
     /// </summary>
     public bool MfaResetByAdminNoticePending { get; set; }
+
+    /// <summary>
+    /// Gets or sets the user's preferred web panel UI theme mode, or <see langword="null"/> to inherit the instance default.
+    /// </summary>
+    public UiThemeMode? PreferredTheme { get; set; }
+
+    /// <summary>
+    /// Gets or sets the user's preferred BCP-47 UI culture code, or <see langword="null"/> to inherit the instance default.
+    /// </summary>
+    public string? PreferredCulture { get; set; }
 
     /// <summary>
     /// Gets or sets the UTC timestamp when the user was created.

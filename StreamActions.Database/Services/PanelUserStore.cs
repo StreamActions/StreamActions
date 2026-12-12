@@ -166,6 +166,8 @@ public sealed class PanelUserStore : IPanelUserStore
             IsRoot = user.IsRoot,
             IsGlobalAdmin = user.IsGlobalAdmin,
             MfaResetByAdminNoticePending = user.MfaResetByAdminNoticePending,
+            PreferredTheme = user.PreferredTheme,
+            PreferredCulture = NormalizeOptionalCulture(user.PreferredCulture),
             CreatedAtUtc = user.CreatedAtUtc == default ? this._timeProvider.GetUtcNow() : user.CreatedAtUtc,
         };
 
@@ -223,6 +225,8 @@ public sealed class PanelUserStore : IPanelUserStore
             existing.IsRoot = user.IsRoot;
             existing.IsGlobalAdmin = user.IsGlobalAdmin;
             existing.MfaResetByAdminNoticePending = user.MfaResetByAdminNoticePending;
+            existing.PreferredTheme = user.PreferredTheme;
+            existing.PreferredCulture = NormalizeOptionalCulture(user.PreferredCulture);
 
             _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return existing;
@@ -329,4 +333,12 @@ public sealed class PanelUserStore : IPanelUserStore
     /// <param name="value">The input string.</param>
     /// <returns>The normalized string.</returns>
     private static string NormalizeValue(string value) => value.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// Trims an optional BCP-47 culture string or normalizes blank values to <see langword="null"/>.
+    /// </summary>
+    /// <param name="culture">The optional culture string.</param>
+    /// <returns>The trimmed culture string, or <see langword="null"/>.</returns>
+    private static string? NormalizeOptionalCulture(string? culture) =>
+        string.IsNullOrWhiteSpace(culture) ? null : culture.Trim();
 }

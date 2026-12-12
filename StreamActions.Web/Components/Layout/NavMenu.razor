@@ -1,0 +1,640 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IAsyncDisposable
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Workspaces
+@using StreamActions.Web.Navigation
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<nav id="sa-sidebar-nav"
+     class="sa-nav"
+     aria-label="@_mainNavLabel"
+     data-nav-menu="true"
+     data-collapsed="@(IsCollapsed ? "true" : "false")">
+    <div class="sa-nav-header">
+        <button type="button"
+                class="sa-btn sa-btn-ghost sa-btn-sm sa-nav-collapse-btn"
+                data-nav-collapse-toggle="true"
+                aria-expanded="@(!IsCollapsed)"
+                aria-label="@(IsCollapsed ? _expandSidebarLabel : _collapseSidebarLabel)"
+                @onclick="OnToggleCollapse">
+            @(IsCollapsed ? "»" : "«")
+        </button>
+        @if (IsMobileOpen)
+        {
+            <button type="button"
+                    class="sa-btn sa-btn-ghost sa-btn-sm sa-nav-mobile-close"
+                    data-nav-mobile-close="true"
+                    aria-label="@_closeLabel"
+                    @onclick="OnCloseMobile">
+                ✕
+            </button>
+        }
+    </div>
+
+    @if (_renderedCategories.Count == 0)
+    {
+        <div class="sa-nav-group">
+            <ul class="sa-nav-list">
+                <li class="sa-nav-item">
+                    <NavLink class="sa-nav-link" href="/" Match="NavLinkMatch.All">
+                        <span class="sa-nav-link-text">@_dashboardFallbackLabel</span>
+                    </NavLink>
+                </li>
+                @if (!_isAuthenticated)
+                {
+                    <li class="sa-nav-item">
+                        <NavLink class="sa-nav-link" href="/login">
+                            <span class="sa-nav-link-text">Sign In</span>
+                        </NavLink>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+    else
+    {
+        @foreach (RenderedNavCategory category in _renderedCategories)
+        {
+            bool expanded = IsCategoryExpanded(category);
+            string groupBodyId = $"sa-nav-group-{category.Id}";
+            <div class="sa-nav-group" data-nav-category="@category.Id">
+                <button type="button"
+                        class="sa-nav-category-toggle"
+                        data-nav-category-toggle="@category.Id"
+                        aria-expanded="@expanded"
+                        aria-controls="@groupBodyId"
+                        @onclick="() => ToggleCategory(category.Id)">
+                    <span class="sa-nav-category-title">@category.Title</span>
+                    <span class="sa-nav-chevron" aria-hidden="true">@(expanded ? "▾" : "▸")</span>
+                </button>
+                @if (expanded)
+                {
+                    <ul id="@groupBodyId" class="sa-nav-list">
+                        @foreach (RenderedNavItem item in category.Items)
+                        {
+                            NavLinkMatch matchMode = string.Equals(item.Route, "/", StringComparison.Ordinal)
+                                ? NavLinkMatch.All
+                                : NavLinkMatch.Prefix;
+                            <li class="sa-nav-item">
+                                <NavLink class="sa-nav-link" href="@item.Route" Match="matchMode" @onclick="HandleLinkClickedAsync">
+                                    <span class="sa-nav-link-text">@item.Title</span>
+                                    @if (!string.IsNullOrWhiteSpace(item.BadgeText))
+                                    {
+                                        <span class="sa-badge sa-badge-info" data-nav-badge="true">@item.BadgeText</span>
+                                    }
+                                </NavLink>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+    }
+
+    @if (_isRootOrGlobalAdmin && _availableUpdateCount > 0)
+    {
+        <div class="sa-nav-update-footer" data-nav-plugin-update-badge="true">
+            <a class="sa-badge sa-badge-warning" href="/admin/auth">
+                Plugin Update Available (@_availableUpdateCount)
+            </a>
+        </div>
+    }
+</nav>
+
+@code {
+    /// <summary>
+    /// Tracks user-toggled expansion state keyed by navigation category identifier.
+    /// </summary>
+    private readonly Dictionary<string, bool> _expandedOverrides = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Currently visible permission-filtered and localized navigation categories.
+    /// </summary>
+    private IReadOnlyList<RenderedNavCategory> _renderedCategories = [];
+
+    /// <summary>
+    /// Whether the current principal is authenticated.
+    /// </summary>
+    private bool _isAuthenticated;
+
+    /// <summary>
+    /// Whether the current principal holds Root or GlobalAdmin privilege.
+    /// </summary>
+    private bool _isRootOrGlobalAdmin;
+
+    /// <summary>
+    /// Number of available plugin updates reported by <see cref="IPluginRepositoryUpdateScanner"/>.
+    /// </summary>
+    private int _availableUpdateCount;
+
+    /// <summary>
+    /// Localized accessible label for the main navigation landmark.
+    /// </summary>
+    private string _mainNavLabel = "Main navigation";
+
+    /// <summary>
+    /// Localized label for collapsing the sidebar.
+    /// </summary>
+    private string _collapseSidebarLabel = "Collapse sidebar";
+
+    /// <summary>
+    /// Localized label for expanding the sidebar.
+    /// </summary>
+    private string _expandSidebarLabel = "Expand sidebar";
+
+    /// <summary>
+    /// Localized label for closing the mobile drawer.
+    /// </summary>
+    private string _closeLabel = "Close";
+
+    /// <summary>
+    /// Localized label for the dashboard fallback link.
+    /// </summary>
+    private string _dashboardFallbackLabel = "Home";
+
+    /// <summary>
+    /// Active JS interop focus-trap handle identifier for mobile drawer mode.
+    /// </summary>
+    private string? _focusTrapId;
+
+    /// <summary>
+    /// DotNet object reference used for JS interop Escape dismissal callbacks.
+    /// </summary>
+    private DotNetObjectReference<NavMenu>? _dotNetRef;
+
+    /// <summary>
+    /// Optional workspace session subscription target.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the desktop sidebar is collapsed into icon-rail mode.
+    /// </summary>
+    [Parameter]
+    public bool IsCollapsed { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the smartphone off-canvas navigation drawer is open.
+    /// </summary>
+    [Parameter]
+    public bool IsMobileOpen { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the collapse toggle button is clicked.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnToggleCollapse { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the mobile navigation drawer should close.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnCloseMobile { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        }
+
+        await ReloadNavigationAsync();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsMobileOpen && _focusTrapId is null)
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                _focusTrapId = await jsRuntime.InvokeAsync<string?>(
+                    "streamActionsShell.activateFocusTrap",
+                    "#sa-sidebar",
+                    _dotNetRef,
+                    nameof(CloseMobileFromEscapeAsync));
+            }
+            else if (!IsMobileOpen && _focusTrapId is not null)
+            {
+                string trapId = _focusTrapId;
+                _focusTrapId = null;
+                await jsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", trapId);
+            }
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Closes the mobile navigation drawer when triggered by pressing Escape in JS focus-trap mode.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous close callback.</returns>
+    [JSInvokable]
+    public async Task CloseMobileFromEscapeAsync()
+    {
+        if (IsMobileOpen && OnCloseMobile.HasDelegate)
+        {
+            await OnCloseMobile.InvokeAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+
+        if (_focusTrapId is not null)
+        {
+            IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+            if (jsRuntime is not null)
+            {
+                try
+                {
+                    await jsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", _focusTrapId);
+                }
+                catch (JSException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                catch (JSDisconnectedException)
+                {
+                }
+            }
+
+            _focusTrapId = null;
+        }
+
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
+
+    /// <summary>
+    /// Reloads localized labels, platform UI modules, plugin update badges, and permission-filtered navigation categories.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous reload operation.</returns>
+    private async Task ReloadNavigationAsync()
+    {
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        IPluginRepositoryUpdateScanner? updateScanner = ServiceProvider.GetService<IPluginRepositoryUpdateScanner>();
+        IEnumerable<IPlatformUiModule> platformModules = ServiceProvider.GetServices<IPlatformUiModule>();
+
+        ClaimsPrincipal? user = null;
+        if (authProvider is not null)
+        {
+            AuthenticationState state = await authProvider.GetAuthenticationStateAsync();
+            user = state.User;
+        }
+
+        bool isAuthenticated = user?.Identity?.IsAuthenticated == true;
+        bool isMfaPending = AuthClaims.HasTrueClaim(user, AuthClaims.MfaPendingClaimType);
+        bool isRootOrGlobalAdmin = isAuthenticated
+            && !isMfaPending
+            && (AuthClaims.HasTrueClaim(user, AuthClaims.IsRootClaimType)
+                || AuthClaims.HasTrueClaim(user, AuthClaims.IsGlobalAdminClaimType));
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? activeWorkspaceId = _workspaceSession?.ActiveWorkspaceId;
+
+        string mainNavLabel = await ResolveUiStringAsync(localizer, activeWorkspaceId, "core", "ui.shell.mainNavigation", "Main navigation");
+        string collapseLabel = await ResolveUiStringAsync(localizer, activeWorkspaceId, "core", "ui.shell.collapseSidebar", "Collapse sidebar");
+        string expandLabel = await ResolveUiStringAsync(localizer, activeWorkspaceId, "core", "ui.shell.expandSidebar", "Expand sidebar");
+        string closeLabel = await ResolveUiStringAsync(localizer, activeWorkspaceId, "core", "ui.shell.close", "Close");
+        string dashboardLabel = await ResolveUiStringAsync(localizer, activeWorkspaceId, "core", "ui.nav.dashboard", "Home");
+
+        int updateCount = 0;
+        if (isRootOrGlobalAdmin && updateScanner is not null)
+        {
+            PluginUpdateAvailabilitySnapshot snapshot = await updateScanner.GetLatestSnapshotAsync();
+            updateCount = snapshot.AvailableUpdates.Count;
+        }
+
+        if (!isAuthenticated || isMfaPending)
+        {
+            _isAuthenticated = isAuthenticated;
+            _isRootOrGlobalAdmin = isRootOrGlobalAdmin;
+            _availableUpdateCount = updateCount;
+            _mainNavLabel = mainNavLabel;
+            _collapseSidebarLabel = collapseLabel;
+            _expandSidebarLabel = expandLabel;
+            _closeLabel = closeLabel;
+            _dashboardFallbackLabel = dashboardLabel;
+            _renderedCategories = [];
+            return;
+        }
+
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            user,
+            activeWorkspace,
+            panelUserStore);
+
+        List<(string LocalizationModule, UiNavCategory Category)> candidateCategories = [];
+        foreach (UiNavCategory coreCategory in ShellNavigationCatalog.CoreCategories)
+        {
+            candidateCategories.Add(("core", coreCategory));
+        }
+
+        // Dynamic platform module navigation categories for Primary, SimulcastPeer, and Addon workspace platforms.
+        IReadOnlyList<WorkspacePlatform> workspacePlatforms = activeWorkspace?.Platforms ?? [];
+        if (workspacePlatforms.Count == 0 && activeWorkspaceId.HasValue && workspaceStore is not null)
+        {
+            workspacePlatforms = await workspaceStore.GetPlatformsAsync(activeWorkspaceId.Value);
+        }
+
+        if (workspacePlatforms.Count > 0)
+        {
+            IEnumerable<WorkspacePlatform> orderedPlatforms = workspacePlatforms
+                .Where(static p => p.Role is PlatformRole.Primary or PlatformRole.SimulcastPeer or PlatformRole.Addon)
+                .OrderBy(static p => p.Role);
+
+            foreach (WorkspacePlatform wp in orderedPlatforms)
+            {
+                IPlatformUiModule? module = platformModules.FirstOrDefault(m =>
+                    string.Equals(m.PlatformId, wp.PlatformId, StringComparison.OrdinalIgnoreCase));
+                if (module is null)
+                {
+                    continue;
+                }
+
+                string locModule = string.IsNullOrWhiteSpace(module.LocalizationModule) ? "core" : module.LocalizationModule;
+                foreach (UiNavCategory modCategory in module.GetNavigationCategories(wp.Role))
+                {
+                    candidateCategories.Add((locModule, modCategory));
+                }
+            }
+        }
+
+        if (isRootOrGlobalAdmin)
+        {
+            candidateCategories.Add(("core", ShellNavigationCatalog.InstanceAdminCategory));
+        }
+
+        List<RenderedNavCategory> filteredCategories = [];
+        foreach ((string locModule, UiNavCategory category) in candidateCategories.OrderBy(static c => c.Category.SortOrder))
+        {
+            List<RenderedNavItem> visibleItems = [];
+            foreach (UiNavItem item in category.Items.OrderBy(static i => i.SortOrder))
+            {
+                if (!string.IsNullOrWhiteSpace(item.RequiredPermission) && permissionService is not null)
+                {
+                    if (!activeWorkspaceId.HasValue)
+                    {
+                        continue;
+                    }
+
+                    bool allowed = await PanelActorResolver.IsAnyActorAllowedAsync(
+                        permissionService,
+                        activeWorkspaceId.Value,
+                        actors,
+                        item.RequiredPermission);
+                    if (!allowed)
+                    {
+                        continue;
+                    }
+                }
+
+                string title = await ResolveUiStringAsync(
+                    localizer,
+                    activeWorkspaceId,
+                    locModule,
+                    item.TitleKey,
+                    item.Title);
+
+                string? badge = item.BadgeText;
+                if (isRootOrGlobalAdmin
+                    && updateCount > 0
+                    && string.Equals(item.Route, "/admin/auth", StringComparison.OrdinalIgnoreCase))
+                {
+                    badge ??= $"Plugin Update Available ({updateCount})";
+                }
+
+                visibleItems.Add(new RenderedNavItem(title, item.Route, item.Icon, badge));
+            }
+
+            if (visibleItems.Count == 0)
+            {
+                continue;
+            }
+
+            string categoryTitle = await ResolveUiStringAsync(
+                localizer,
+                activeWorkspaceId,
+                locModule,
+                category.CategoryNameKey,
+                category.Title);
+
+            filteredCategories.Add(new RenderedNavCategory(
+                category.Id,
+                categoryTitle,
+                category.Icon,
+                category.DefaultExpanded,
+                visibleItems));
+        }
+
+        _isAuthenticated = isAuthenticated;
+        _isRootOrGlobalAdmin = isRootOrGlobalAdmin;
+        _availableUpdateCount = updateCount;
+        _mainNavLabel = mainNavLabel;
+        _collapseSidebarLabel = collapseLabel;
+        _expandSidebarLabel = expandLabel;
+        _closeLabel = closeLabel;
+        _dashboardFallbackLabel = dashboardLabel;
+        _renderedCategories = filteredCategories;
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback when no catalog entry exists.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional active workspace identifier.</param>
+    /// <param name="module">Catalog module name.</param>
+    /// <param name="key">Optional localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string module,
+        string? key,
+        string fallback)
+    {
+        if (localizer is null || string.IsNullOrWhiteSpace(key))
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, module, key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Determines whether a navigation category should render expanded, auto-expanding any category matching the active route.
+    /// </summary>
+    /// <param name="category">The rendered navigation category.</param>
+    /// <returns><see langword="true"/> if expanded; otherwise, <see langword="false"/>.</returns>
+    private bool IsCategoryExpanded(RenderedNavCategory category)
+    {
+        if (_expandedOverrides.TryGetValue(category.Id, out bool explicitState))
+        {
+            return explicitState;
+        }
+
+        if (ContainsActiveRoute(category))
+        {
+            return true;
+        }
+
+        return category.DefaultExpanded;
+    }
+
+    /// <summary>
+    /// Determines whether any item in <paramref name="category"/> matches the current browser URI path.
+    /// </summary>
+    /// <param name="category">The category to check.</param>
+    /// <returns><see langword="true"/> if an item route matches the current route; otherwise, <see langword="false"/>.</returns>
+    private bool ContainsActiveRoute(RenderedNavCategory category)
+    {
+        string currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].Trim('/');
+        foreach (RenderedNavItem item in category.Items)
+        {
+            string itemPath = "/" + item.Route.Trim('/');
+            if (string.Equals(itemPath, "/", StringComparison.Ordinal))
+            {
+                if (string.Equals(currentPath, "/", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            else if (currentPath.StartsWith(itemPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Toggles the expanded/collapsed state of a navigation category.
+    /// </summary>
+    /// <param name="categoryId">The category identifier.</param>
+    private void ToggleCategory(string categoryId)
+    {
+        RenderedNavCategory? category = _renderedCategories.FirstOrDefault(c =>
+            string.Equals(c.Id, categoryId, StringComparison.OrdinalIgnoreCase));
+        bool current = category is not null && IsCategoryExpanded(category);
+        _expandedOverrides[categoryId] = !current;
+    }
+
+    /// <summary>
+    /// Closes the mobile drawer after selecting a navigation link.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous callback.</returns>
+    private async Task HandleLinkClickedAsync()
+    {
+        if (IsMobileOpen && OnCloseMobile.HasDelegate)
+        {
+            await OnCloseMobile.InvokeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Re-evaluates active category expansion when navigation occurs.
+    /// </summary>
+    /// <param name="sender">The navigation manager.</param>
+    /// <param name="args">Location change event arguments.</param>
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+        _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Reloads platform navigation categories when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await ReloadNavigationAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Internal view model for a rendered navigation category.
+    /// </summary>
+    /// <param name="Id">The category identifier.</param>
+    /// <param name="Title">The localized category title.</param>
+    /// <param name="Icon">The optional icon identifier.</param>
+    /// <param name="DefaultExpanded">Whether the category starts expanded by default.</param>
+    /// <param name="Items">The visible items in the category.</param>
+    private sealed record RenderedNavCategory(
+        string Id,
+        string Title,
+        string? Icon,
+        bool DefaultExpanded,
+        IReadOnlyList<RenderedNavItem> Items);
+
+    /// <summary>
+    /// Internal view model for a rendered navigation link.
+    /// </summary>
+    /// <param name="Title">The localized link title.</param>
+    /// <param name="Route">The target route.</param>
+    /// <param name="Icon">The optional icon identifier.</param>
+    /// <param name="BadgeText">Optional badge text.</param>
+    private sealed record RenderedNavItem(
+        string Title,
+        string Route,
+        string? Icon,
+        string? BadgeText);
+}

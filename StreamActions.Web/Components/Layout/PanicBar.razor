@@ -1,0 +1,434 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IDisposable
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+@if (_canUsePanicBar && _workspaceId.HasValue)
+{
+    <div class="sa-panic-bar" role="region" aria-label="@_panicRegionLabel" data-panic-bar="true">
+        <div class="sa-panic-badges">
+            @if (_activeHolds != QueuePauseReason.None)
+            {
+                <span class="sa-badge sa-badge-danger" data-panic-paused-summary="true">
+                    Paused · @_queuedCount queued
+                </span>
+            }
+            else if (_queuedCount > 0)
+            {
+                <span class="sa-badge sa-badge-neutral" data-panic-queued-count="true">
+                    @_queuedCount queued
+                </span>
+            }
+
+            @if (_activeHolds.HasFlag(QueuePauseReason.Manual))
+            {
+                <span class="sa-badge sa-badge-danger" data-panic-reason="Manual">Manual</span>
+            }
+
+            @if (_activeHolds.HasFlag(QueuePauseReason.NoVisibleRenderer))
+            {
+                <span class="sa-badge sa-badge-warning" data-panic-reason="OverlayHidden">Overlay Hidden</span>
+            }
+
+            @if (_activeHolds.HasFlag(QueuePauseReason.BurstShield))
+            {
+                <span class="sa-badge sa-badge-warning" data-panic-reason="BurstShield">Burst Shield</span>
+            }
+
+            @if (_activeHolds.HasFlag(QueuePauseReason.SceneRule))
+            {
+                <span class="sa-badge sa-badge-info" data-panic-reason="SceneRule">Scene Rule</span>
+            }
+
+            @if (_pendingReviewCount > 0)
+            {
+                <span class="sa-badge sa-badge-info" data-panic-pending-review="@_pendingReviewCount">
+                    Pending Review: @_pendingReviewCount
+                </span>
+            }
+
+            @if (_heldForModerationCount > 0)
+            {
+                <span class="sa-badge sa-badge-danger" data-panic-held-moderation="@_heldForModerationCount">
+                    Held for Moderation: @_heldForModerationCount
+                </span>
+            }
+        </div>
+
+        <div class="sa-panic-actions">
+            <button type="button"
+                    class="sa-btn sa-btn-sm @(IsManuallyPaused ? "sa-btn-warning" : "sa-btn-danger")"
+                    data-panic-toggle-pause="true"
+                    aria-pressed="@IsManuallyPaused"
+                    @onclick="ToggleManualPauseAsync">
+                @(IsManuallyPaused ? _resumeLabel : _pauseLabel)
+            </button>
+
+            <button type="button"
+                    class="sa-btn sa-btn-sm sa-btn-secondary"
+                    data-panic-skip="true"
+                    @onclick="SkipCurrentAsync">
+                @_skipLabel
+            </button>
+
+            <button type="button"
+                    class="sa-btn sa-btn-sm @( _isTtsMuted ? "sa-btn-warning" : "sa-btn-secondary")"
+                    data-panic-toggle-tts="true"
+                    aria-pressed="@_isTtsMuted"
+                    @onclick="ToggleTtsMuteAsync">
+                @(_isTtsMuted ? _unmuteTtsLabel : _muteTtsLabel)
+            </button>
+
+            @if (OnOpenQueueDrawer.HasDelegate)
+            {
+                <button type="button"
+                        class="sa-btn sa-btn-sm sa-btn-primary"
+                        data-open-queue-drawer="true"
+                        @onclick="OnOpenQueueDrawer">
+                    @_openQueueLabel
+                </button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Indicates whether the authenticated user has <see cref="BuiltInPermissionKeys.UiOverlaysPanic"/> in the active workspace.
+    /// </summary>
+    private bool _canUsePanicBar;
+
+    /// <summary>
+    /// Active workspace identifier, if available.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active queue hold reasons bitmask.
+    /// </summary>
+    private QueuePauseReason _activeHolds = QueuePauseReason.None;
+
+    /// <summary>
+    /// Indicates whether text-to-speech playback is muted.
+    /// </summary>
+    private bool _isTtsMuted;
+
+    /// <summary>
+    /// Count of queued announcement items.
+    /// </summary>
+    private int _queuedCount;
+
+    /// <summary>
+    /// Count of announcement items in <see cref="AnnouncementItemStatus.PendingReview"/>.
+    /// </summary>
+    private int _pendingReviewCount;
+
+    /// <summary>
+    /// Count of announcement items in <see cref="AnnouncementItemStatus.HeldForModeration"/>.
+    /// </summary>
+    private int _heldForModerationCount;
+
+    /// <summary>
+    /// Localized accessible label for the panic bar region.
+    /// </summary>
+    private string _panicRegionLabel = "Panic Controls";
+
+    /// <summary>
+    /// Localized label for pausing alerts.
+    /// </summary>
+    private string _pauseLabel = "Pause Alerts";
+
+    /// <summary>
+    /// Localized label for resuming alerts.
+    /// </summary>
+    private string _resumeLabel = "Resume Alerts";
+
+    /// <summary>
+    /// Localized label for skipping the active alert.
+    /// </summary>
+    private string _skipLabel = "Skip Current";
+
+    /// <summary>
+    /// Localized label for muting TTS.
+    /// </summary>
+    private string _muteTtsLabel = "Mute TTS";
+
+    /// <summary>
+    /// Localized label for unmuting TTS.
+    /// </summary>
+    private string _unmuteTtsLabel = "Unmute TTS";
+
+    /// <summary>
+    /// Localized label for opening the Live Queue drawer.
+    /// </summary>
+    private string _openQueueLabel = "Live Queue";
+
+    /// <summary>
+    /// Subscription handle for <see cref="AnnouncementQueueUpdatedEvent"/> notifications.
+    /// </summary>
+    private IDisposable? _queueUpdatedSubscription;
+
+    /// <summary>
+    /// Optional workspace session subscription target.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the user clicks the button to open the Live Queue drawer.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnOpenQueueDrawer { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the manual pause hold flag is currently active.
+    /// </summary>
+    private bool IsManuallyPaused => _activeHolds.HasFlag(QueuePauseReason.Manual);
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        }
+
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _queueUpdatedSubscription = eventBus.Subscribe<AnnouncementQueueUpdatedEvent>(HandleQueueUpdatedAsync);
+        }
+
+        await RefreshStateAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+
+        _queueUpdatedSubscription?.Dispose();
+        _queueUpdatedSubscription = null;
+    }
+
+    /// <summary>
+    /// Loads permissions, hold flags, TTS mute state, and queue counts for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshStateAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId;
+
+        if (queueService is null || !workspaceId.HasValue || authProvider is null)
+        {
+            _canUsePanicBar = false;
+            _workspaceId = workspaceId;
+            return;
+        }
+
+        AuthenticationState authState = await authProvider.GetAuthenticationStateAsync();
+        ClaimsPrincipal user = authState.User;
+        if (user.Identity?.IsAuthenticated != true || AuthClaims.HasTrueClaim(user, AuthClaims.MfaPendingClaimType))
+        {
+            _canUsePanicBar = false;
+            _workspaceId = workspaceId;
+            return;
+        }
+
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            user,
+            activeWorkspace,
+            panelUserStore);
+
+        bool canPanic = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiOverlaysPanic);
+
+        if (!canPanic)
+        {
+            _canUsePanicBar = false;
+            _workspaceId = workspaceId;
+            return;
+        }
+
+        QueuePauseReason activeHolds = await queueService.GetActiveHoldReasonsAsync(workspaceId.Value);
+        bool isTtsMuted = await queueService.IsTtsMutedAsync(workspaceId.Value);
+        IReadOnlyList<AnnouncementQueueItem> items = await queueService.GetItemsAsync(workspaceId.Value);
+
+        int queuedCount = items.Count(static i => i.Status == AnnouncementItemStatus.Queued);
+        int pendingReviewCount = items.Count(static i => i.Status == AnnouncementItemStatus.PendingReview);
+        int heldCount = items.Count(static i => i.Status == AnnouncementItemStatus.HeldForModeration);
+
+        string panicLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.label", "Panic Controls");
+        string pauseLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.pauseAll", "Pause Alerts");
+        string resumeLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.resumeAll", "Resume Alerts");
+        string skipLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.skipCurrent", "Skip Current");
+        string muteLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.muteTts", "Mute TTS");
+        string unmuteLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.unmuteTts", "Unmute TTS");
+        string openQueueLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.nav.overlayQueue", "Live Queue");
+
+        _canUsePanicBar = true;
+        _workspaceId = workspaceId;
+        _activeHolds = activeHolds;
+        _isTtsMuted = isTtsMuted;
+        _queuedCount = queuedCount;
+        _pendingReviewCount = pendingReviewCount;
+        _heldForModerationCount = heldCount;
+        _panicRegionLabel = panicLabel;
+        _pauseLabel = pauseLabel;
+        _resumeLabel = resumeLabel;
+        _skipLabel = skipLabel;
+        _muteTtsLabel = muteLabel;
+        _unmuteTtsLabel = unmuteLabel;
+        _openQueueLabel = openQueueLabel;
+    }
+
+    /// <summary>
+    /// Toggles the <see cref="QueuePauseReason.Manual"/> hold flag on the active workspace announcement queue.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous toggle operation.</returns>
+    private async Task ToggleManualPauseAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canUsePanicBar)
+        {
+            return;
+        }
+
+        if (IsManuallyPaused)
+        {
+            await queueService.ClearHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual);
+        }
+        else
+        {
+            await queueService.SetHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual);
+        }
+
+        await RefreshStateAsync();
+    }
+
+    /// <summary>
+    /// Skips the currently playing announcement item in the active workspace queue.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous skip operation.</returns>
+    private async Task SkipCurrentAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canUsePanicBar)
+        {
+            return;
+        }
+
+        _ = await queueService.SkipCurrentAsync(_workspaceId.Value);
+        await RefreshStateAsync();
+    }
+
+    /// <summary>
+    /// Toggles text-to-speech mute state for the active workspace announcement queue.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous mute update.</returns>
+    private async Task ToggleTtsMuteAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canUsePanicBar)
+        {
+            return;
+        }
+
+        await queueService.SetTtsMutedAsync(_workspaceId.Value, !_isTtsMuted);
+        await RefreshStateAsync();
+    }
+
+    /// <summary>
+    /// Handles <see cref="AnnouncementQueueUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    /// <param name="evt">The queue update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous handler.</returns>
+    private async ValueTask HandleQueueUpdatedAsync(
+        AnnouncementQueueUpdatedEvent evt,
+        CancellationToken cancellationToken)
+    {
+        if (!_workspaceId.HasValue || evt.WorkspaceId != _workspaceId.Value)
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            await RefreshStateAsync();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Reloads panic bar state when the active workspace selection changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshStateAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Workspace identifier.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

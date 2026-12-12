@@ -1,0 +1,127 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-nav {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    padding: var(--sa-space-3);
+    height: 100%;
+}
+
+.sa-nav-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--sa-space-2);
+    padding-block-end: var(--sa-space-2);
+    border-block-end: 1px solid var(--sa-border-subtle);
+}
+
+.sa-nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}
+
+.sa-nav-category-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: var(--sa-space-2) var(--sa-space-2);
+    background: transparent;
+    border: none;
+    border-radius: var(--sa-radius-sm);
+    color: var(--sa-text-muted);
+    font-size: var(--sa-text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    text-align: start;
+}
+
+.sa-nav-category-toggle:hover {
+    background-color: var(--sa-bg-surface-muted);
+    color: var(--sa-text-primary);
+}
+
+.sa-nav-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.sa-nav-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    padding: var(--sa-space-2) var(--sa-space-3);
+    border-radius: var(--sa-radius-md);
+    color: var(--sa-text-secondary);
+    text-decoration: none;
+    font-size: var(--sa-text-sm);
+    font-weight: 500;
+}
+
+.sa-nav-link:hover {
+    background-color: var(--sa-bg-surface-muted);
+    color: var(--sa-text-primary);
+}
+
+.sa-nav-link.active {
+    background-color: var(--sa-accent-subtle);
+    color: var(--sa-accent-text);
+    font-weight: 600;
+}
+
+.sa-nav-link-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sa-nav-update-footer {
+    margin-block-start: auto;
+    padding-block-start: var(--sa-space-3);
+    border-block-start: 1px solid var(--sa-border-subtle);
+}
+
+.sa-nav[data-collapsed="true"] .sa-nav-category-title,
+.sa-nav[data-collapsed="true"] .sa-nav-link-text,
+.sa-nav[data-collapsed="true"] .sa-nav-update-footer {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (max-width: 1023px) and (min-width: 768px) {
+    .sa-nav-collapse-btn {
+        display: inline-flex;
+    }
+}
+
+@media (min-width: 768px) {
+    .sa-nav-mobile-close {
+        display: none;
+    }
+}

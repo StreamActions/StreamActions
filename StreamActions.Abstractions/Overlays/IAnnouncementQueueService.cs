@@ -168,4 +168,84 @@ public interface IAnnouncementQueueService
         Guid workspaceId,
         Guid itemId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets a value indicating whether text-to-speech playback for the workspace announcement queue is currently muted.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if TTS playback is muted; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> IsTtsMutedAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Mutes or unmutes text-to-speech playback for the workspace announcement queue.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="isMuted"><see langword="true"/> to mute TTS playback; <see langword="false"/> to unmute.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous mute update.</returns>
+    ValueTask SetTtsMutedAsync(
+        Guid workspaceId,
+        bool isMuted,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Skips the currently active announcement item for the workspace, if one is playing.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if an active announcement was skipped; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> SkipCurrentAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Drops all currently queued (non-held) announcement items for the workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The number of queued items that were cleared.</returns>
+    ValueTask<int> ClearQueuedAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reorders a queued announcement item to the specified zero-based position within the queued items list.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="itemId">The announcement item identifier.</param>
+    /// <param name="newIndex">The zero-based target index within the queued items.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the item was found in a queued state and reordered; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> ReorderItemAsync(
+        Guid workspaceId,
+        Guid itemId,
+        int newIndex,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Immediately dispatches a queued or pending-review announcement item ahead of any active queue holds.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="itemId">The announcement item identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the item was found in a playable state and dispatched; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> PlayNextNowAsync(
+        Guid workspaceId,
+        Guid itemId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replays a previously completed announcement item immediately on the overlay and any coupled chat channel.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="itemId">The announcement item identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the completed item was found and replayed; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> ReplayItemAsync(
+        Guid workspaceId,
+        Guid itemId,
+        CancellationToken cancellationToken = default);
 }

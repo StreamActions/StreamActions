@@ -1,0 +1,235 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/search"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Workspaces
+@using StreamActions.Web.Search
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>Search - StreamActions</PageTitle>
+
+<section class="sa-card" data-search-page="true">
+    <h1>Search</h1>
+
+    <div class="sa-search-form">
+        <input type="search"
+               class="sa-input sa-search-input"
+               data-search-page-input="true"
+               aria-label="Search workspace"
+               placeholder="Search pages, settings, commands, viewers, permissions, datastore..."
+               value="@_activeQuery"
+               @oninput="OnQueryInputAsync" />
+    </div>
+
+    <div class="sa-filter-pills" role="tablist" aria-label="Search result categories" data-search-filter-pills="true">
+        @foreach (string filter in GetAvailableCategories())
+        {
+            bool active = string.Equals(_activeType, filter, StringComparison.OrdinalIgnoreCase);
+            <button type="button"
+                    role="tab"
+                    aria-selected="@active"
+                    class="sa-btn sa-btn-sm @(active ? "sa-filter-pill-active" : "sa-btn-secondary")"
+                    data-search-filter-pill="@filter"
+                    @onclick="() => SelectCategoryAsync(filter)">
+                @filter
+            </button>
+        }
+    </div>
+
+    <DataTableGrid TItem="GlobalSearchResult"
+                   GridId="global-search-results-grid"
+                   Items="_results"
+                   ShowSearchInput="false"
+                   PageSize="25">
+        <HeaderContent>
+            <tr>
+                <th>Title</th>
+                <th class="sa-col-hide-sm">Category</th>
+                <th>Location</th>
+                <th class="sa-col-hide-md">Details</th>
+            </tr>
+        </HeaderContent>
+        <RowTemplate Context="hit">
+            <tr data-search-result-row="true">
+                <td>
+                    <a href="@(hit.Item.Route ?? "/")">@hit.Item.Title</a>
+                </td>
+                <td class="sa-col-hide-sm">
+                    <span class="sa-badge @(hit.Item.IsRootScope ? "sa-badge-warning" : "sa-badge-info")">@hit.CategoryBucket</span>
+                </td>
+                <td>
+                    <span class="sa-breadcrumbs" data-search-breadcrumb="true">@hit.BreadcrumbDisplay</span>
+                </td>
+                <td class="sa-col-hide-md">@hit.Item.Subtitle</td>
+            </tr>
+        </RowTemplate>
+        <MobileCardTemplate Context="hit">
+            <div data-search-mobile-card="true">
+                <div>
+                    <a href="@(hit.Item.Route ?? "/")"><strong>@hit.Item.Title</strong></a>
+                </div>
+                <div class="sa-breadcrumbs">@hit.BreadcrumbDisplay</div>
+                @if (!string.IsNullOrWhiteSpace(hit.Item.Subtitle))
+                {
+                    <div>@hit.Item.Subtitle</div>
+                }
+            </div>
+        </MobileCardTemplate>
+    </DataTableGrid>
+</section>
+
+@code {
+    /// <summary>
+    /// Standard category filter pills displayed on the search page.
+    /// </summary>
+    private static readonly string[] _standardCategories =
+    [
+        "All",
+        "Pages",
+        "Settings",
+        "Commands",
+        "Viewers & Moderators",
+        "Virtual Files & DataStore",
+        "Permissions",
+    ];
+
+    /// <summary>
+    /// Active search query text.
+    /// </summary>
+    private string _activeQuery = string.Empty;
+
+    /// <summary>
+    /// Active category filter pill label.
+    /// </summary>
+    private string _activeType = "All";
+
+    /// <summary>
+    /// Whether the current user holds Root privilege and can view Root Admin results.
+    /// </summary>
+    private bool _isRoot;
+
+    /// <summary>
+    /// Current permission-filtered search results.
+    /// </summary>
+    private IReadOnlyList<GlobalSearchResult> _results = [];
+
+    /// <summary>
+    /// Gets or sets the query text supplied via the <c>q</c> query string parameter.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? Query { get; set; }
+
+    /// <summary>
+    /// Gets or sets the category filter supplied via the <c>type</c> query string parameter.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "type")]
+    public string? Type { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        _activeQuery = Query ?? string.Empty;
+        _activeType = string.IsNullOrWhiteSpace(Type) ? "All" : Type.Trim();
+        await ExecuteSearchAsync();
+    }
+
+    /// <summary>
+    /// Returns the category filter pills permitted for the current user.
+    /// </summary>
+    /// <returns>An ordered sequence of category filter names.</returns>
+    private IEnumerable<string> GetAvailableCategories()
+    {
+        foreach (string category in _standardCategories)
+        {
+            yield return category;
+        }
+
+        if (_isRoot)
+        {
+            yield return "Root Admin";
+        }
+    }
+
+    /// <summary>
+    /// Updates the search query and executes a fresh search.
+    /// </summary>
+    /// <param name="args">The input change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous search operation.</returns>
+    private async Task OnQueryInputAsync(ChangeEventArgs args)
+    {
+        _activeQuery = args.Value?.ToString() ?? string.Empty;
+        await ExecuteSearchAsync();
+    }
+
+    /// <summary>
+    /// Selects a category filter pill and re-executes the search.
+    /// </summary>
+    /// <param name="category">The selected category name.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous search operation.</returns>
+    private async Task SelectCategoryAsync(string category)
+    {
+        _activeType = category;
+        await ExecuteSearchAsync();
+    }
+
+    /// <summary>
+    /// Executes the search through <see cref="IGlobalSearchService"/> and updates <see cref="_results"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous search operation.</returns>
+    private async Task ExecuteSearchAsync()
+    {
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IGlobalSearchService? searchService = ServiceProvider.GetService<IGlobalSearchService>();
+        IWorkspaceSessionContext? workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+
+        if (authProvider is null)
+        {
+            return;
+        }
+
+        AuthenticationState authState = await authProvider.GetAuthenticationStateAsync();
+        ClaimsPrincipal user = authState.User;
+        bool isRoot = AuthClaims.HasTrueClaim(user, AuthClaims.IsRootClaimType);
+        _isRoot = isRoot;
+
+        if (searchService is null || string.IsNullOrWhiteSpace(_activeQuery))
+        {
+            _results = [];
+            return;
+        }
+
+        IReadOnlyList<GlobalSearchResult> hits = await searchService.SearchAsync(new GlobalSearchRequest(
+            WorkspaceId: workspaceSession?.ActiveWorkspaceId ?? Guid.Empty,
+            WorkspaceName: workspaceSession?.ActiveWorkspace?.Workspace.Name,
+            QueryText: _activeQuery,
+            User: user,
+            MaxResults: 50,
+            CategoryFilter: _activeType,
+            IncludeRootScope: isRoot));
+
+        _results = hits;
+    }
+}

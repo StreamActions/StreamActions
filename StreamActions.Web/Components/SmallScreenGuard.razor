@@ -16,7 +16,9 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  *@
 
+@implements IAsyncDisposable
 @using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Localization
 @using Microsoft.JSInterop
 
 @inject IServiceProvider ServiceProvider
@@ -27,27 +29,26 @@
              role="region"
              aria-labelledby="small-screen-guard-heading"
              data-small-screen-guard="true"
-             data-min-width-px="@MinWidthPx"
-             style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
+             data-min-width-px="@MinWidthPx">
         <h2 id="small-screen-guard-heading">@EffectiveTitle</h2>
-        @if (!string.IsNullOrWhiteSpace(Description))
+        @if (!string.IsNullOrWhiteSpace(EffectiveDescription))
         {
-            <p data-small-screen-description="true">@Description</p>
+            <p data-small-screen-description="true">@EffectiveDescription</p>
         }
 
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.75rem;">
+        <div class="sa-small-screen-guard-actions">
             @if (QuickActions is not null)
             {
-                <div data-small-screen-quick-actions="true" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <div class="sa-small-screen-guard-quick-actions" data-small-screen-quick-actions="true">
                     @QuickActions
                 </div>
             }
 
             <button type="button"
+                    class="sa-btn sa-btn-primary sa-small-screen-guard-continue sa-touch-target"
                     data-small-screen-continue="true"
-                    style="min-width: 44px; min-height: 44px;"
                     @onclick="ContinueAnyway">
-                Continue anyway
+                @GetLocalized("ui.smallScreenGuard.continueAnyway", "Continue anyway")
             </button>
         </div>
     </section>
@@ -105,10 +106,30 @@ else
     private int? _measuredWidthPx;
 
     /// <summary>
+    /// Registered <c>shell.js</c> viewport watcher identifier for clean listener disposal.
+    /// </summary>
+    private string? _viewportWatcherId;
+
+    /// <summary>
+    /// DotNet object reference used for JS interop resize callbacks.
+    /// </summary>
+    private DotNetObjectReference<SmallScreenGuard>? _dotNetRef;
+
+    /// <summary>
     /// Gets the resolved banner heading.
     /// </summary>
     private string EffectiveTitle =>
-        string.IsNullOrWhiteSpace(Title) ? "Larger Screen Recommended" : Title;
+        string.IsNullOrWhiteSpace(Title)
+            ? GetLocalized("ui.smallScreenGuard.title", "Larger Screen Recommended")
+            : Title;
+
+    /// <summary>
+    /// Gets the resolved banner description.
+    /// </summary>
+    private string? EffectiveDescription =>
+        string.IsNullOrWhiteSpace(Description)
+            ? null
+            : Description;
 
     /// <summary>
     /// Gets the effective viewport width in pixels.
@@ -123,7 +144,7 @@ else
         !_continuedAnyway && EffectiveViewportWidthPx < MinWidthPx;
 
     /// <summary>
-    /// Measures the browser viewport width after initial interactive render when <see cref="ViewportWidthPx"/> is unset.
+    /// Measures the browser viewport width and subscribes to <c>matchMedia</c> / resize updates when <see cref="ViewportWidthPx"/> is unset.
     /// </summary>
     /// <param name="firstRender">Whether this is the initial client render.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous measurement.</returns>
@@ -142,7 +163,25 @@ else
 
         try
         {
-            int width = await jsRuntime.InvokeAsync<int>("streamActionsSongs.getViewportWidth");
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            ViewportWatcherRegistration? registration = await jsRuntime.InvokeAsync<ViewportWatcherRegistration?>(
+                "streamActionsShell.registerViewportWatcher",
+                _dotNetRef,
+                MinWidthPx);
+
+            if (registration is not null)
+            {
+                _viewportWatcherId = registration.Id;
+                if (registration.Width > 0 && registration.Width != _measuredWidthPx)
+                {
+                    _measuredWidthPx = registration.Width;
+                    StateHasChanged();
+                }
+
+                return;
+            }
+
+            int width = await jsRuntime.InvokeAsync<int>("streamActionsShell.getViewportWidth");
             if (width > 0 && width != _measuredWidthPx)
             {
                 _measuredWidthPx = width;
@@ -157,10 +196,89 @@ else
         {
             // Prerendering or unconfigured JS interop; keep safe default.
         }
+        catch (JSDisconnectedException)
+        {
+            // Circuit disconnected before interop completed.
+        }
+    }
+
+    /// <summary>
+    /// Receives live viewport width updates from <c>shell.js</c> <c>matchMedia</c> and resize listeners.
+    /// </summary>
+    /// <param name="widthPx">The measured viewport width in pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous UI update.</returns>
+    [JSInvokable]
+    public Task OnViewportWidthChanged(int widthPx)
+    {
+        if (ViewportWidthPx.HasValue || widthPx <= 0 || widthPx == _measuredWidthPx)
+        {
+            return Task.CompletedTask;
+        }
+
+        _measuredWidthPx = widthPx;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// Disposes the <c>shell.js</c> viewport watcher listener and interop reference.
+    /// </summary>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous disposal operation.</returns>
+    public async ValueTask DisposeAsync()
+    {
+        if (_viewportWatcherId is not null)
+        {
+            IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+            if (jsRuntime is not null)
+            {
+                try
+                {
+                    await jsRuntime.InvokeVoidAsync("streamActionsShell.unregisterViewportWatcher", _viewportWatcherId);
+                }
+                catch (JSException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                catch (JSDisconnectedException)
+                {
+                }
+            }
+
+            _viewportWatcherId = null;
+        }
+
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
     }
 
     /// <summary>
     /// Dismisses the non-blocking soft guard and reveals <see cref="ChildContent"/>.
     /// </summary>
     private void ContinueAnyway() => _continuedAnyway = true;
+
+    /// <summary>
+    /// Resolves a localized UI string via <see cref="IStringLocalizer"/> with literal fallback.
+    /// </summary>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback literal text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private string GetLocalized(string key, string fallback)
+    {
+        IStringLocalizer? localizer = ServiceProvider.GetService<IStringLocalizer>();
+        if (localizer is null || string.Equals(localizer.GetType().Name, "PlaceholderStringLocalization", StringComparison.Ordinal))
+        {
+            return fallback;
+        }
+
+        LocalizedString entry = localizer[$"core:{key}"];
+        return entry.ResourceNotFound ? fallback : entry.Value;
+    }
+
+    /// <summary>
+    /// Interop payload returned by <c>streamActionsShell.registerViewportWatcher</c>.
+    /// </summary>
+    /// <param name="Id">The registered watcher identifier.</param>
+    /// <param name="Width">The initial measured viewport width in pixels.</param>
+    internal sealed record ViewportWatcherRegistration(string Id, int Width);
 }

@@ -161,6 +161,18 @@ public sealed class StreamActionsDbContextTests
         _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.LurkMessageTemplate)).Should().NotBeNull();
         _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.UnlurkMessageTemplate)).Should().NotBeNull();
         _ = eventSettingsType.FindProperty(nameof(WorkspaceEventSettings.TriggerClipOnRaidShoutout)).Should().NotBeNull();
+
+        IEntityType instanceSettingsType = designTimeModel.FindEntityType(typeof(InstanceSettings))!;
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.DefaultTheme)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.DefaultUiCulture)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.BroadcastMessage)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.BroadcastSeverity)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.BroadcastExpiresAtUtc)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.DismissedUnsignedPluginFingerprint)).Should().NotBeNull();
+
+        IEntityType panelUserType = designTimeModel.FindEntityType(typeof(PanelUser))!;
+        _ = panelUserType.FindProperty(nameof(PanelUser.PreferredTheme)).Should().NotBeNull();
+        _ = panelUserType.FindProperty(nameof(PanelUser.PreferredCulture)).Should().NotBeNull();
     }
 
     [Fact]

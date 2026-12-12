@@ -17,9 +17,12 @@
  */
 
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Events;
+using StreamActions.Core.Workspaces;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -88,6 +91,81 @@ public sealed class InstanceSettingsServiceTests
         _ = afterBlank.MaxGlobalClearScriptRamBytes.Should().BeNull();
         _ = afterBlank.MaxGlobalClearScriptRamPercent.Should().Be(90);
         _ = afterBlank.ClearScriptMemoryPressureHighWatermarkPercent.Should().Be(50);
+    }
+
+    [Fact]
+    [Trait("Member", "UpdateAsync")]
+    public async Task UpdateAsync_WhenBroadcastPropertiesChange_PublishesInstanceBroadcastUpdatedEventAndPersistsUiFields()
+    {
+        using TestSqliteContextFactory factory = new();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero));
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        using InstanceSettingsService service = new(factory, timeProvider, eventBus);
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        List<InstanceBroadcastUpdatedEvent> broadcastEvents = [];
+        TaskCompletionSource firstBroadcastReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource secondBroadcastReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using IDisposable sub = eventBus.Subscribe<InstanceBroadcastUpdatedEvent>((evt, cancellationToken) =>
+        {
+            broadcastEvents.Add(evt);
+            if (broadcastEvents.Count == 1)
+            {
+                _ = firstBroadcastReceived.TrySetResult();
+            }
+            else if (broadcastEvents.Count == 2)
+            {
+                _ = secondBroadcastReceived.TrySetResult();
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        InstanceSettings settings = await service.GetAsync(ct);
+        _ = settings.DefaultTheme.Should().Be(UiThemeMode.SystemDefault);
+        _ = settings.DefaultUiCulture.Should().Be("en-US");
+        _ = settings.BroadcastMessage.Should().BeNull();
+        _ = settings.BroadcastSeverity.Should().Be(InstanceBroadcastSeverity.Info);
+        _ = settings.BroadcastExpiresAtUtc.Should().BeNull();
+        _ = settings.DismissedUnsignedPluginFingerprint.Should().BeNull();
+
+        DateTimeOffset expiresAt = timeProvider.GetUtcNow().AddHours(2);
+        settings.DefaultTheme = UiThemeMode.Dark;
+        settings.DefaultUiCulture = "fr-CA";
+        settings.DismissedUnsignedPluginFingerprint = "abc123fingerprint";
+        settings.BroadcastMessage = "Planned maintenance at 02:00 UTC";
+        settings.BroadcastSeverity = InstanceBroadcastSeverity.Warning;
+        settings.BroadcastExpiresAtUtc = expiresAt;
+
+        await service.UpdateAsync(settings, ct);
+        await firstBroadcastReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        _ = broadcastEvents.Should().ContainSingle();
+        _ = broadcastEvents[0].Message.Should().Be("Planned maintenance at 02:00 UTC");
+        _ = broadcastEvents[0].Severity.Should().Be(InstanceBroadcastSeverity.Warning);
+        _ = broadcastEvents[0].ExpiresAtUtc.Should().Be(expiresAt);
+
+        // Updating non-broadcast settings must not publish a duplicate broadcast event.
+        settings.DefaultTheme = UiThemeMode.Light;
+        await service.UpdateAsync(settings, ct);
+
+        // Clearing the broadcast must publish a second update event.
+        settings.BroadcastMessage = null;
+        settings.BroadcastSeverity = InstanceBroadcastSeverity.Critical;
+        await service.UpdateAsync(settings, ct);
+        await secondBroadcastReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        _ = broadcastEvents.Should().HaveCount(2);
+        _ = broadcastEvents[1].Message.Should().BeNull();
+        _ = broadcastEvents[1].Severity.Should().Be(InstanceBroadcastSeverity.Critical);
+
+        using InstanceSettingsService reloaded = new(factory, timeProvider);
+        InstanceSettings persisted = await reloaded.GetAsync(ct);
+        _ = persisted.DefaultTheme.Should().Be(UiThemeMode.Light);
+        _ = persisted.DefaultUiCulture.Should().Be("fr-CA");
+        _ = persisted.DismissedUnsignedPluginFingerprint.Should().Be("abc123fingerprint");
+        _ = persisted.BroadcastMessage.Should().BeNull();
     }
     #endregion
 }

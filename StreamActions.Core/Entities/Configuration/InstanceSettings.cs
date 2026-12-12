@@ -166,6 +166,36 @@ public sealed class InstanceSettings
     public int ClearScriptMemoryPressureHighWatermarkPercent { get; set; } = 85;
 
     /// <summary>
+    /// Gets or sets the instance-wide default UI color theme mode for panel users without an explicit preference.
+    /// </summary>
+    public UiThemeMode DefaultTheme { get; set; } = UiThemeMode.SystemDefault;
+
+    /// <summary>
+    /// Gets or sets the instance-wide default BCP-47 UI culture code for pre-workspace and fallback localization.
+    /// </summary>
+    public string DefaultUiCulture { get; set; } = "en-US";
+
+    /// <summary>
+    /// Gets or sets the optional instance-wide operator broadcast banner message displayed across panel layouts.
+    /// </summary>
+    public string? BroadcastMessage { get; set; }
+
+    /// <summary>
+    /// Gets or sets the severity level of <see cref="BroadcastMessage"/>.
+    /// </summary>
+    public InstanceBroadcastSeverity BroadcastSeverity { get; set; } = InstanceBroadcastSeverity.Info;
+
+    /// <summary>
+    /// Gets or sets the optional UTC timestamp after which <see cref="BroadcastMessage"/> automatically expires.
+    /// </summary>
+    public DateTimeOffset? BroadcastExpiresAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the SHA-256 fingerprint of the active unsigned plugin set whose warning banner was acknowledged by a root operator.
+    /// </summary>
+    public string? DismissedUnsignedPluginFingerprint { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when settings were last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }

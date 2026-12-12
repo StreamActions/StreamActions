@@ -24,6 +24,7 @@ using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Workspaces;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 
 namespace StreamActions.Core.Localization;
@@ -79,9 +80,29 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     private readonly string _defaultCulture;
 
     /// <summary>
+    /// The localization options holding additional locale directories and plugin assemblies.
+    /// </summary>
+    private readonly LocalizationOptions _options;
+
+    /// <summary>
+    /// Optional normalized full path to the host plugins root directory scanned for per-plugin locales.
+    /// </summary>
+    private readonly string? _pluginsDirectoryFullPath;
+
+    /// <summary>
+    /// Optional lazy accessor for the active plugin manager whose loaded plugin assemblies are scanned for embedded locale catalogs.
+    /// </summary>
+    private readonly Func<IPluginManager?>? _pluginManagerAccessor;
+
+    /// <summary>
     /// Lock used to serialize catalog reloads and version increments.
     /// </summary>
     private readonly Lock _reloadLock = new();
+
+    /// <summary>
+    /// Indicates whether <see cref="_pluginManagerAccessor"/> has been queried after DI construction (<c>0</c> = no, <c>1</c> = yes).
+    /// </summary>
+    private int _pluginAssembliesLoaded;
 
     /// <summary>
     /// The monotonically increasing catalog snapshot version used in cache keys.
@@ -101,12 +122,16 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     /// <param name="logger">The logger instance.</param>
     /// <param name="workspaceStore">The optional workspace store for resolving <see cref="Workspace.BotCulture"/>.</param>
     /// <param name="keyValueStore">The optional workspace key-value store for per-workspace overrides.</param>
+    /// <param name="bootstrapOptions">Optional host bootstrap options providing the plugins root directory.</param>
+    /// <param name="pluginManagerAccessor">Optional lazy accessor for the plugin manager whose loaded plugin assemblies are scanned for embedded locales.</param>
     public StreamActionsLocalizer(
         HybridCache cache,
         IOptions<LocalizationOptions> options,
         ILogger<StreamActionsLocalizer> logger,
         IWorkspaceStore? workspaceStore = null,
-        IWorkspaceKeyValueStore? keyValueStore = null)
+        IWorkspaceKeyValueStore? keyValueStore = null,
+        IOptions<BootstrapOptions>? bootstrapOptions = null,
+        Func<IPluginManager?>? pluginManagerAccessor = null)
     {
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(options);
@@ -121,12 +146,17 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
         this._logger = logger;
         this._workspaceStore = workspaceStore;
         this._keyValueStore = keyValueStore;
+        this._options = resolvedOptions;
+        this._pluginManagerAccessor = pluginManagerAccessor;
         this._localesDirectoryFullPath = Path.GetFullPath(configuredDirectory);
+        this._pluginsDirectoryFullPath = !string.IsNullOrWhiteSpace(bootstrapOptions?.Value.Paths.PluginsDir)
+            ? Path.GetFullPath(bootstrapOptions.Value.Paths.PluginsDir)
+            : null;
         this._defaultCulture = string.IsNullOrWhiteSpace(resolvedOptions.DefaultCulture)
             ? _canonicalFallbackCulture
             : resolvedOptions.DefaultCulture.Trim();
 
-        this._snapshot = this.LoadCatalogSnapshot(1L);
+        this._snapshot = this.LoadCatalogSnapshot(1L, includePluginManager: false);
         this._catalogVersion = 1L;
     }
 
@@ -169,7 +199,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     /// <inheritdoc/>
     public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures)
     {
-        CatalogSnapshot snapshot = this._snapshot;
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
         List<string> cultureChain = includeParentCultures
             ? this.BuildCultureChain(CultureInfo.CurrentUICulture.Name, includeCanonicalFallback: false)
             : [CultureInfo.CurrentUICulture.Name];
@@ -209,7 +239,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
         this.ValidateModuleAndKey(module, key, cultureOverride);
 
         string effectiveCulture = await this.ResolveEffectiveCultureAsync(workspaceId, cultureOverride, cancellationToken).ConfigureAwait(false);
-        CatalogSnapshot snapshot = this._snapshot;
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
         string cacheKey = $"i18n:str:{snapshot.Version}:{workspaceId:N}:{effectiveCulture}:{module}:{key}";
         string[] tags = [GetWorkspaceCacheTag(workspaceId)];
 
@@ -234,6 +264,38 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     }
 
     /// <inheritdoc/>
+    public async ValueTask<string> GetUiStringAsync(
+        Guid? workspaceId,
+        string module,
+        string key,
+        string? cultureOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        this.ValidateModuleAndKey(module, key, cultureOverride);
+
+        if (workspaceId.HasValue)
+        {
+            string? resolved = await this.GetStringAsync(
+                workspaceId.Value,
+                module,
+                key,
+                cultureOverride,
+                cancellationToken).ConfigureAwait(false);
+
+            return resolved ?? key;
+        }
+
+        string effectiveCulture = !string.IsNullOrWhiteSpace(cultureOverride)
+            ? cultureOverride.Trim()
+            : !string.IsNullOrWhiteSpace(CultureInfo.CurrentUICulture.Name)
+                ? CultureInfo.CurrentUICulture.Name
+                : this._defaultCulture;
+
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
+        return this.ResolveCatalogString(snapshot, module, key, effectiveCulture) ?? key;
+    }
+
+    /// <inheritdoc/>
     public async ValueTask<string?> GetResponseTemplateAsync(
         Guid workspaceId,
         string module,
@@ -249,7 +311,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
         }
 
         string effectiveCulture = await this.ResolveEffectiveCultureAsync(workspaceId, cultureOverride, cancellationToken).ConfigureAwait(false);
-        CatalogSnapshot snapshot = this._snapshot;
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
         string cacheKey = $"i18n:resp:{snapshot.Version}:{workspaceId:N}:{effectiveCulture}:{module}:{key}";
         string[] tags = [GetWorkspaceCacheTag(workspaceId)];
 
@@ -403,7 +465,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     public ValueTask<IReadOnlyList<string>> GetAvailableCulturesAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(this._snapshot.AvailableCultures);
+        return ValueTask.FromResult(this.GetCurrentSnapshot().AvailableCultures);
     }
 
     /// <inheritdoc/>
@@ -411,9 +473,36 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     {
         lock (this._reloadLock)
         {
+            Volatile.Write(ref this._pluginAssembliesLoaded, 1);
             long nextVersion = Interlocked.Increment(ref this._catalogVersion);
-            this._snapshot = this.LoadCatalogSnapshot(nextVersion);
+            this._snapshot = this.LoadCatalogSnapshot(nextVersion, includePluginManager: true);
         }
+    }
+
+    /// <summary>
+    /// Returns the active catalog snapshot, lazily loading embedded plugin assembly catalogs on first use.
+    /// </summary>
+    /// <returns>The current immutable <see cref="CatalogSnapshot"/>.</returns>
+    private CatalogSnapshot GetCurrentSnapshot()
+    {
+        if (Volatile.Read(ref this._pluginAssembliesLoaded) == 0 && this._pluginManagerAccessor is not null)
+        {
+            lock (this._reloadLock)
+            {
+                if (this._pluginAssembliesLoaded == 0)
+                {
+                    Volatile.Write(ref this._pluginAssembliesLoaded, 1);
+                    IPluginManager? pluginManager = this._pluginManagerAccessor();
+                    if (pluginManager is not null && pluginManager.Plugins.Count > 0)
+                    {
+                        long nextVersion = Interlocked.Increment(ref this._catalogVersion);
+                        this._snapshot = this.LoadCatalogSnapshot(nextVersion, includePluginManager: true);
+                    }
+                }
+            }
+        }
+
+        return this._snapshot;
     }
 
     /// <summary>
@@ -617,33 +706,177 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     }
 
     /// <summary>
-    /// Loads and parses all JSON localization catalogs under the configured root locales directory.
+    /// Loads and parses all JSON localization catalogs from embedded plugin assemblies, plugin locale folders,
+    /// additional configured locale directories, and the root locales directory.
     /// </summary>
     /// <param name="version">The snapshot version number to assign.</param>
+    /// <param name="includePluginManager">Whether to query <see cref="_pluginManagerAccessor"/> for active plugin assemblies.</param>
     /// <returns>An immutable <see cref="CatalogSnapshot"/> containing all loaded cultures and modules.</returns>
-    private CatalogSnapshot LoadCatalogSnapshot(long version)
+    private CatalogSnapshot LoadCatalogSnapshot(long version, bool includePluginManager)
     {
-        Dictionary<string, CultureCatalog> cultures = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, Dictionary<string, ModuleCatalog>> cultureModules = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (Assembly assembly in this.CollectPluginLocaleAssemblies(includePluginManager))
+        {
+            this.LoadEmbeddedAssemblyCatalogs(assembly, cultureModules);
+        }
+
+        if (!string.IsNullOrWhiteSpace(this._pluginsDirectoryFullPath) &&
+            Directory.Exists(this._pluginsDirectoryFullPath))
+        {
+            foreach (string pluginDir in Directory.EnumerateDirectories(this._pluginsDirectoryFullPath))
+            {
+                string fullPluginDir = Path.GetFullPath(pluginDir);
+                if (!IsPathWithinDirectory(this._pluginsDirectoryFullPath, fullPluginDir))
+                {
+                    LogUnsafeCatalogPathSkipped(this._logger, fullPluginDir);
+                    continue;
+                }
+
+                string pluginLocalesDir = Path.GetFullPath(Path.Combine(fullPluginDir, "locales"));
+                if (IsPathWithinDirectory(fullPluginDir, pluginLocalesDir) && Directory.Exists(pluginLocalesDir))
+                {
+                    this.LoadDirectoryCatalogs(pluginLocalesDir, cultureModules);
+                }
+            }
+        }
+
+        foreach (string additionalDirectory in this._options.AdditionalLocalesDirectories)
+        {
+            if (string.IsNullOrWhiteSpace(additionalDirectory))
+            {
+                continue;
+            }
+
+            string fullAdditionalDir = Path.GetFullPath(additionalDirectory);
+            if (Directory.Exists(fullAdditionalDir))
+            {
+                this.LoadDirectoryCatalogs(fullAdditionalDir, cultureModules);
+            }
+        }
 
         if (!Directory.Exists(this._localesDirectoryFullPath))
         {
             LogLocalesDirectoryMissing(this._logger, this._localesDirectoryFullPath);
-            return new(version, cultures, []);
+        }
+        else
+        {
+            this.LoadDirectoryCatalogs(this._localesDirectoryFullPath, cultureModules);
         }
 
-        foreach (string cultureDir in Directory.EnumerateDirectories(this._localesDirectoryFullPath))
+        Dictionary<string, CultureCatalog> cultures = new(StringComparer.OrdinalIgnoreCase);
+        foreach ((string cultureName, Dictionary<string, ModuleCatalog> modules) in cultureModules)
+        {
+            if (modules.Count == 0)
+            {
+                continue;
+            }
+
+            List<string> orderedModules = [.. modules.Keys.OrderBy(static m => m, StringComparer.OrdinalIgnoreCase)];
+            int coreIndex = orderedModules.FindIndex(static m => string.Equals(m, "core", StringComparison.OrdinalIgnoreCase));
+            if (coreIndex > 0)
+            {
+                string coreName = orderedModules[coreIndex];
+                orderedModules.RemoveAt(coreIndex);
+                orderedModules.Insert(0, coreName);
+            }
+
+            cultures[cultureName] = new(modules, orderedModules);
+        }
+
+        List<string> availableCultures = [.. cultures.Keys.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)];
+        return new(version, cultures, availableCultures);
+    }
+
+    /// <summary>
+    /// Collects distinct assemblies configured or registered via plugins for embedded locale resource discovery.
+    /// </summary>
+    /// <param name="includePluginManager">Whether to query <see cref="_pluginManagerAccessor"/> for active plugin assemblies.</param>
+    /// <returns>A deduplicated list of assemblies to inspect.</returns>
+    private List<Assembly> CollectPluginLocaleAssemblies(bool includePluginManager)
+    {
+        List<Assembly> assemblies = [];
+        HashSet<Assembly> seen = [];
+
+        foreach (Assembly assembly in this._options.PluginLocaleAssemblies)
+        {
+            if (assembly is not null && seen.Add(assembly))
+            {
+                assemblies.Add(assembly);
+            }
+        }
+
+        IPluginManager? pluginManager = includePluginManager ? this._pluginManagerAccessor?.Invoke() : null;
+        if (pluginManager is not null)
+        {
+            foreach (IPlugin plugin in pluginManager.Plugins)
+            {
+                Assembly assembly = plugin.GetType().Assembly;
+                if (seen.Add(assembly))
+                {
+                    assemblies.Add(assembly);
+                }
+            }
+        }
+
+        return assemblies;
+    }
+
+    /// <summary>
+    /// Scans an assembly for embedded <c>locales/{culture}/*.json</c> manifest resources and merges them into <paramref name="cultureModules"/>.
+    /// </summary>
+    /// <param name="assembly">The assembly to inspect.</param>
+    /// <param name="cultureModules">The mutable culture-to-module map.</param>
+    private void LoadEmbeddedAssemblyCatalogs(
+        Assembly assembly,
+        Dictionary<string, Dictionary<string, ModuleCatalog>> cultureModules)
+    {
+        string[] resourceNames = assembly.GetManifestResourceNames();
+        foreach (string resourceName in resourceNames)
+        {
+            if (!TryParseEmbeddedLocaleResourceName(resourceName, out string cultureName, out string moduleName))
+            {
+                continue;
+            }
+
+            try
+            {
+                using Stream? stream = assembly.GetManifestResourceStream(resourceName);
+                if (stream is null)
+                {
+                    continue;
+                }
+
+                using JsonDocument document = JsonDocument.Parse(stream);
+                MergeCatalogDocument(cultureModules, cultureName, moduleName, document, this._logger);
+            }
+            catch (Exception ex) when (ex is JsonException or IOException)
+            {
+                LogCatalogLoadFailed(this._logger, $"{assembly.GetName().Name}:{resourceName}", ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Loads and parses all <c>{culture}/*.json</c> catalogs inside <paramref name="localesRootFullPath"/>.
+    /// </summary>
+    /// <param name="localesRootFullPath">The normalized full path of the locales root directory.</param>
+    /// <param name="cultureModules">The mutable culture-to-module map.</param>
+    private void LoadDirectoryCatalogs(
+        string localesRootFullPath,
+        Dictionary<string, Dictionary<string, ModuleCatalog>> cultureModules)
+    {
+        foreach (string cultureDir in Directory.EnumerateDirectories(localesRootFullPath))
         {
             string fullCultureDir = Path.GetFullPath(cultureDir);
             string cultureName = Path.GetFileName(fullCultureDir);
 
-            if (!IsPathWithinDirectory(this._localesDirectoryFullPath, fullCultureDir) ||
+            if (!IsPathWithinDirectory(localesRootFullPath, fullCultureDir) ||
                 !IsSafePathSegment(cultureName))
             {
                 LogUnsafeCatalogPathSkipped(this._logger, fullCultureDir);
                 continue;
             }
-
-            Dictionary<string, ModuleCatalog> modules = new(StringComparer.OrdinalIgnoreCase);
 
             foreach (string filePath in Directory.EnumerateFiles(fullCultureDir, "*.json", SearchOption.TopDirectoryOnly))
             {
@@ -661,37 +894,141 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
                 {
                     using FileStream stream = File.OpenRead(fullFilePath);
                     using JsonDocument document = JsonDocument.Parse(stream);
-
-                    Dictionary<string, string> strings = new(StringComparer.OrdinalIgnoreCase);
-                    FlattenJsonObject(document.RootElement, string.Empty, strings, isRoot: true);
-                    Dictionary<string, RawCommandDefinition> commands = ParseCommands(document.RootElement, moduleName);
-
-                    modules[moduleName] = new(strings, commands);
-                    LogCatalogLoaded(this._logger, cultureName, moduleName, strings.Count, commands.Count);
+                    MergeCatalogDocument(cultureModules, cultureName, moduleName, document, this._logger);
                 }
                 catch (Exception ex) when (ex is JsonException or IOException)
                 {
                     LogCatalogLoadFailed(this._logger, fullFilePath, ex);
                 }
             }
+        }
+    }
 
-            if (modules.Count > 0)
-            {
-                List<string> orderedModules = [.. modules.Keys.OrderBy(static m => m, StringComparer.OrdinalIgnoreCase)];
-                int coreIndex = orderedModules.FindIndex(static m => string.Equals(m, "core", StringComparison.OrdinalIgnoreCase));
-                if (coreIndex > 0)
-                {
-                    string coreName = orderedModules[coreIndex];
-                    orderedModules.RemoveAt(coreIndex);
-                    orderedModules.Insert(0, coreName);
-                }
-
-                cultures[cultureName] = new(modules, orderedModules);
-            }
+    /// <summary>
+    /// Merges flattened string entries and command definitions from a parsed JSON catalog document into <paramref name="cultureModules"/>.
+    /// </summary>
+    /// <param name="cultureModules">The mutable culture-to-module map.</param>
+    /// <param name="cultureName">The BCP-47 culture code.</param>
+    /// <param name="moduleName">The catalog module name.</param>
+    /// <param name="document">The parsed JSON document.</param>
+    /// <param name="logger">The logger instance.</param>
+    private static void MergeCatalogDocument(
+        Dictionary<string, Dictionary<string, ModuleCatalog>> cultureModules,
+        string cultureName,
+        string moduleName,
+        JsonDocument document,
+        ILogger logger)
+    {
+        if (!cultureModules.TryGetValue(cultureName, out Dictionary<string, ModuleCatalog>? modules))
+        {
+            modules = new Dictionary<string, ModuleCatalog>(StringComparer.OrdinalIgnoreCase);
+            cultureModules[cultureName] = modules;
         }
 
-        List<string> availableCultures = [.. cultures.Keys.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)];
-        return new(version, cultures, availableCultures);
+        Dictionary<string, string> strings = new(StringComparer.OrdinalIgnoreCase);
+        FlattenJsonObject(document.RootElement, string.Empty, strings, isRoot: true);
+        Dictionary<string, RawCommandDefinition> commands = ParseCommands(document.RootElement, moduleName);
+
+        if (modules.TryGetValue(moduleName, out ModuleCatalog? existing))
+        {
+            foreach ((string key, string value) in strings)
+            {
+                existing.Strings[key] = value;
+            }
+
+            foreach ((string commandId, RawCommandDefinition command) in commands)
+            {
+                existing.Commands[commandId] = command;
+            }
+        }
+        else
+        {
+            modules[moduleName] = new(strings, commands);
+        }
+
+        LogCatalogLoaded(logger, cultureName, moduleName, strings.Count, commands.Count);
+    }
+
+    /// <summary>
+    /// Attempts to parse a culture code and module name from an embedded manifest resource name representing <c>locales/{culture}/{module}.json</c>.
+    /// </summary>
+    /// <param name="resourceName">The manifest resource name.</param>
+    /// <param name="cultureName">When successful, the parsed BCP-47 culture code.</param>
+    /// <param name="moduleName">When successful, the parsed module name.</param>
+    /// <returns><see langword="true"/> if the resource name matches a locale catalog; otherwise, <see langword="false"/>.</returns>
+    private static bool TryParseEmbeddedLocaleResourceName(
+        string resourceName,
+        out string cultureName,
+        out string moduleName)
+    {
+        cultureName = string.Empty;
+        moduleName = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(resourceName) ||
+            !resourceName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (resourceName.Contains('/', StringComparison.Ordinal) || resourceName.Contains('\\', StringComparison.Ordinal))
+        {
+            string[] slashParts = resourceName.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < slashParts.Length - 2; i++)
+            {
+                if (string.Equals(slashParts[i], "locales", StringComparison.OrdinalIgnoreCase) && i + 2 == slashParts.Length - 1)
+                {
+                    string candidateCulture = slashParts[i + 1];
+                    string candidateModule = Path.GetFileNameWithoutExtension(slashParts[i + 2]);
+                    if (IsSafePathSegment(candidateCulture) && IsSafePathSegment(candidateModule))
+                    {
+                        cultureName = candidateCulture;
+                        moduleName = candidateModule;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        const string marker = ".locales.";
+        int markerIndex = resourceName.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        string remainder;
+        if (markerIndex >= 0)
+        {
+            remainder = resourceName[(markerIndex + marker.Length)..];
+        }
+        else if (resourceName.StartsWith("locales.", StringComparison.OrdinalIgnoreCase))
+        {
+            remainder = resourceName["locales.".Length..];
+        }
+        else
+        {
+            return false;
+        }
+
+        if (remainder.Length <= ".json".Length)
+        {
+            return false;
+        }
+
+        string withoutExtension = remainder[..^".json".Length];
+        int separatorIndex = withoutExtension.IndexOf('.', StringComparison.Ordinal);
+        if (separatorIndex <= 0 || separatorIndex >= withoutExtension.Length - 1)
+        {
+            return false;
+        }
+
+        string normalizedCulture = withoutExtension[..separatorIndex].Replace('_', '-');
+        string candidateModuleName = withoutExtension[(separatorIndex + 1)..];
+        if (!IsSafePathSegment(normalizedCulture) || !IsSafePathSegment(candidateModuleName))
+        {
+            return false;
+        }
+
+        cultureName = normalizedCulture;
+        moduleName = candidateModuleName;
+        return true;
     }
 
     /// <summary>
@@ -857,7 +1194,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     /// <returns>The resolved string if found; otherwise, <see langword="null"/>.</returns>
     private string? ResolveUiString(string name, CultureInfo uiCulture)
     {
-        CatalogSnapshot snapshot = this._snapshot;
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
         List<string> cultureChain = this.BuildCultureChain(uiCulture.Name, includeCanonicalFallback: false);
 
         int colonIndex = name.IndexOf(':', StringComparison.Ordinal);
@@ -913,7 +1250,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
         CancellationToken cancellationToken)
     {
         string effectiveCulture = await this.ResolveEffectiveCultureAsync(workspaceId, cultureOverride, cancellationToken).ConfigureAwait(false);
-        CatalogSnapshot snapshot = this._snapshot;
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
         string cacheKey = $"i18n:cmds:{snapshot.Version}:{workspaceId:N}:{effectiveCulture}";
         string[] tags = [GetWorkspaceCacheTag(workspaceId)];
 

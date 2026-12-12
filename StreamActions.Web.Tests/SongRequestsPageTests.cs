@@ -75,7 +75,7 @@ public sealed class SongRequestsPageTests
         _ = mobilePlayer.FindAll("[data-ytplayer-iframe]").Should().BeEmpty();
 
         AngleSharp.Dom.IElement continueButton = mobilePlayer.Find("[data-small-screen-continue='true']");
-        _ = continueButton.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = continueButton.ClassList.Should().Contain("sa-small-screen-guard-continue").And.Contain("sa-touch-target");
         await mobilePlayer.ClickElementAsync("[data-small-screen-continue='true']");
 
         _ = mobilePlayer.FindAll("[data-small-screen-guard='true']").Should().BeEmpty();

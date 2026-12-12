@@ -17,7 +17,10 @@
  *@
 
 @using System.Reflection
-@inject WebAssemblyRegistry AssemblyRegistry
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Localization
+
+@inject IServiceProvider ServiceProvider
 
 <CascadingAuthenticationState>
     <Router AppAssembly="typeof(Routes).Assembly" AdditionalAssemblies="AdditionalAssemblies">
@@ -26,19 +29,61 @@
                 <NotAuthorized>
                     @if (context.User.Identity?.IsAuthenticated != true)
                     {
-                        <p role="alert">Authentication required. <a href="/login">Sign in</a></p>
+                        <p class="sa-banner sa-banner-warning" role="alert">@GetLocalizedText("ui.errors.authRequired", "Authentication required.") <a href="/login">@GetLocalizedText("ui.errors.signIn", "Sign in")</a></p>
                     }
                     else
                     {
-                        <p role="alert">Access denied. <a href="/access-denied">View details</a></p>
+                        <p class="sa-banner sa-banner-danger" role="alert">@GetLocalizedText("ui.errors.accessDenied", "Access denied.") <a href="/access-denied">@GetLocalizedText("ui.errors.viewDetails", "View details")</a></p>
                     }
                 </NotAuthorized>
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="routeData" Selector="h1" />
         </Found>
+        <NotFound>
+            <PageTitle>@GetLocalizedText("ui.errors.notFoundTitle", "Page Not Found")</PageTitle>
+            <LayoutView Layout="typeof(MainLayout)">
+                <section class="sa-card sa-not-found" role="alert" data-route-not-found="true">
+                    <h1>@GetLocalizedText("ui.errors.notFoundTitle", "Page Not Found")</h1>
+                    <p>@GetLocalizedText("ui.errors.notFoundMessage", "The requested page could not be found.")</p>
+                    <a class="sa-btn sa-btn-primary sa-touch-target" href="/">@GetLocalizedText("ui.errors.backHome", "Return to Dashboard")</a>
+                </section>
+            </LayoutView>
+        </NotFound>
     </Router>
 </CascadingAuthenticationState>
 
 @code {
-    private IEnumerable<Assembly> AdditionalAssemblies => AssemblyRegistry.PluginAssemblies;
+    /// <summary>
+    /// Gets the deduplicated plugin and UI module assemblies scanned by the Blazor router.
+    /// </summary>
+    private IEnumerable<Assembly> AdditionalAssemblies
+    {
+        get
+        {
+            WebAssemblyRegistry? registry = ServiceProvider.GetService<WebAssemblyRegistry>();
+            IEnumerable<IPlatformUiModule> uiModules = ServiceProvider.GetServices<IPlatformUiModule>();
+
+            IEnumerable<Assembly> fromRegistry = registry?.PluginAssemblies ?? [];
+            IEnumerable<Assembly> fromModules = uiModules.Select(static m => m.ComponentAssembly);
+            return fromRegistry.Concat(fromModules).Distinct();
+        }
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string synchronously via <see cref="IStringLocalizer"/> with literal fallback.
+    /// </summary>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback text when the key is absent.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private string GetLocalizedText(string key, string fallback)
+    {
+        IStringLocalizer? localizer = ServiceProvider.GetService<IStringLocalizer>();
+        if (localizer is null || string.Equals(localizer.GetType().Name, "PlaceholderStringLocalization", StringComparison.Ordinal))
+        {
+            return fallback;
+        }
+
+        LocalizedString entry = localizer[$"core:{key}"];
+        return entry.ResourceNotFound ? fallback : entry.Value;
+    }
 }

@@ -1,0 +1,15 @@
+{
+  "ui": {
+    "twitch": {
+      "displayName": "Twitch",
+      "categories": {
+        "twitch": "Twitch"
+      },
+      "nav": {
+        "accounts": "Twitch Accounts",
+        "commandsAndTags": "Twitch Commands & Tags"
+      }
+    }
+  }
+}
+

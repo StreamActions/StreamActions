@@ -115,6 +115,11 @@ public static class BuiltInPermissionKeys
     public const string FeaturePublicViewerLogin = "feature.public.viewer_login";
 
     /// <summary>
+    /// Enables interactive viewer actions on the public workspace portal.
+    /// </summary>
+    public const string FeaturePublicViewerActions = "feature.public.viewer_actions";
+
+    /// <summary>
     /// Enables connecting the Discord add-on platform adapter within a workspace.
     /// </summary>
     public const string FeatureAddonDiscord = "feature.addon.discord";
@@ -243,6 +248,136 @@ public static class BuiltInPermissionKeys
     /// Allows terminating running Action Block flows and unloading ClearScript V8 script instances in the workspace Task Manager.
     /// </summary>
     public const string UiTaskManagerTerminate = "ui.task_manager.terminate";
+
+    /// <summary>
+    /// Allows viewing browser source overlay configuration and live status in the web panel.
+    /// </summary>
+    public const string UiOverlaysView = "ui.overlays.view";
+
+    /// <summary>
+    /// Allows triggering emergency overlay pause, TTS mute, and skip controls in the web panel.
+    /// </summary>
+    public const string UiOverlaysPanic = "ui.overlays.panic";
+
+    /// <summary>
+    /// Allows managing queued overlay announcements (reordering, replaying, playing next, or clearing) in the web panel.
+    /// </summary>
+    public const string UiOverlaysQueueManage = "ui.overlays.queue.manage";
+
+    /// <summary>
+    /// Allows approving or rejecting held overlay announcements in the moderation queue.
+    /// </summary>
+    public const string UiOverlaysQueueModerate = "ui.overlays.queue.moderate";
+
+    /// <summary>
+    /// Allows viewing localization strings and workspace overrides in the web panel.
+    /// </summary>
+    public const string UiLocalizationView = "ui.localization.view";
+
+    /// <summary>
+    /// Allows editing workspace localization overrides in the web panel.
+    /// </summary>
+    public const string UiLocalizationEdit = "ui.localization.edit";
+
+    /// <summary>
+    /// Allows viewing workspace key-value datastore entries in the web panel.
+    /// </summary>
+    public const string UiDatastoreView = "ui.datastore.view";
+
+    /// <summary>
+    /// Allows creating and updating workspace key-value datastore entries in the web panel.
+    /// </summary>
+    public const string UiDatastoreEdit = "ui.datastore.edit";
+
+    /// <summary>
+    /// Allows deleting workspace key-value datastore entries in the web panel.
+    /// </summary>
+    public const string UiDatastoreDelete = "ui.datastore.delete";
+
+    /// <summary>
+    /// Allows rolling back eligible configuration changes from the workspace audit log.
+    /// </summary>
+    public const string UiAuditLogRollback = "ui.audit_log.rollback";
+
+    /// <summary>
+    /// Allows exporting and importing portable workspace backup archives in the web panel.
+    /// </summary>
+    public const string UiWorkspaceBackup = "ui.workspace.backup";
+
+    /// <summary>
+    /// Allows viewing public commands on the public workspace portal.
+    /// </summary>
+    public const string UiPublicCommandsView = "ui.public.commands.view";
+
+    /// <summary>
+    /// Allows viewing polls on the public workspace portal.
+    /// </summary>
+    public const string UiPublicPollsView = "ui.public.polls.view";
+
+    /// <summary>
+    /// Allows voting in active polls on the public workspace portal.
+    /// </summary>
+    public const string UiPublicPollsVote = "ui.public.polls.vote";
+
+    /// <summary>
+    /// Allows viewing channel quotes on the public workspace portal.
+    /// </summary>
+    public const string UiPublicQuotesView = "ui.public.quotes.view";
+
+    /// <summary>
+    /// Allows viewing loyalty leaderboards on the public workspace portal.
+    /// </summary>
+    public const string UiPublicLeaderboardsView = "ui.public.leaderboards.view";
+
+    /// <summary>
+    /// Allows viewing viewer queues on the public workspace portal.
+    /// </summary>
+    public const string UiPublicQueueView = "ui.public.queue.view";
+
+    /// <summary>
+    /// Allows joining viewer queues on the public workspace portal.
+    /// </summary>
+    public const string UiPublicQueuesJoin = "ui.public.queues.join";
+
+    /// <summary>
+    /// Allows viewing active giveaways and raffles on the public workspace portal.
+    /// </summary>
+    public const string UiPublicGiveawayView = "ui.public.giveaway.view";
+
+    /// <summary>
+    /// Allows entering active raffles on the public workspace portal.
+    /// </summary>
+    public const string UiPublicRafflesEnter = "ui.public.raffles.enter";
+
+    /// <summary>
+    /// Allows viewing song request queues on the public workspace portal.
+    /// </summary>
+    public const string UiPublicSongsView = "ui.public.songs.view";
+
+    /// <summary>
+    /// Allows viewing loyalty store items on the public workspace portal.
+    /// </summary>
+    public const string UiPublicStoreView = "ui.public.store.view";
+
+    /// <summary>
+    /// Allows redeeming loyalty store items on the public workspace portal.
+    /// </summary>
+    public const string UiPublicStoreRedeem = "ui.public.store.redeem";
+
+    /// <summary>
+    /// Allows viewing viewer profiles on the public workspace portal.
+    /// </summary>
+    public const string UiPublicProfileView = "ui.public.profile.view";
+
+    /// <summary>
+    /// Allows linking platform accounts on the public workspace portal.
+    /// </summary>
+    public const string UiPublicProfileLink = "ui.public.profile.link";
+
+    /// <summary>
+    /// Allows transferring loyalty points on the public workspace portal.
+    /// </summary>
+    public const string UiPublicPointsTransfer = "ui.public.points.transfer";
 
     /// <summary>
     /// Allows timing out users in chat.

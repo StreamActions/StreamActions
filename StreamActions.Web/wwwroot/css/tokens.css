@@ -1,0 +1,239 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+:root {
+    color-scheme: light dark;
+
+    /* Typography */
+    --sa-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+    --sa-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sa-text-xs: 0.75rem;
+    --sa-text-sm: 0.875rem;
+    --sa-text-base: 1rem;
+    --sa-text-lg: 1.125rem;
+    --sa-text-xl: 1.25rem;
+    --sa-text-2xl: 1.5rem;
+    --sa-line-height-tight: 1.25;
+    --sa-line-height-base: 1.5;
+
+    /* Spacing Scale */
+    --sa-space-1: 0.25rem;
+    --sa-space-2: 0.5rem;
+    --sa-space-3: 0.75rem;
+    --sa-space-4: 1rem;
+    --sa-space-5: 1.25rem;
+    --sa-space-6: 1.5rem;
+    --sa-space-8: 2rem;
+    --sa-space-10: 2.5rem;
+    --sa-space-12: 3rem;
+
+    /* Radii */
+    --sa-radius-sm: 0.25rem;
+    --sa-radius-md: 0.5rem;
+    --sa-radius-lg: 0.75rem;
+    --sa-radius-full: 9999px;
+
+    /* Z-Index Layers */
+    --sa-z-sidebar: 30;
+    --sa-z-topbar: 40;
+    --sa-z-backdrop: 50;
+    --sa-z-drawer: 60;
+    --sa-z-modal: 70;
+    --sa-z-toast: 80;
+
+    /* Layout Dimensions */
+    --sa-sidebar-width: 260px;
+    --sa-sidebar-rail-width: 68px;
+    --sa-topbar-height: 56px;
+    --sa-touch-min: 44px;
+
+    /* Light Theme Palette (WCAG 2.2 AA contrast compliant) */
+    --sa-bg-canvas: #f5f7fa;
+    --sa-bg-surface: #ffffff;
+    --sa-bg-surface-elevated: #ffffff;
+    --sa-bg-surface-muted: #eef2f6;
+    --sa-bg-overlay: rgba(15, 23, 42, 0.55);
+
+    --sa-text-primary: #111827;
+    --sa-text-secondary: #374151;
+    --sa-text-muted: #4b5563;
+    --sa-text-inverse: #ffffff;
+
+    --sa-border-subtle: #d1d5db;
+    --sa-border-strong: #9ca3af;
+
+    --sa-accent: #1d4ed8;
+    --sa-accent-hover: #1e40af;
+    --sa-accent-subtle: #eff6ff;
+    --sa-accent-text: #1e3a8a;
+
+    --sa-success: #166534;
+    --sa-success-bg: #dcfce7;
+    --sa-success-border: #86efac;
+
+    --sa-warning: #854d0e;
+    --sa-warning-bg: #fef9c3;
+    --sa-warning-border: #fde047;
+
+    --sa-danger: #991b1b;
+    --sa-danger-bg: #fee2e2;
+    --sa-danger-border: #fca5a5;
+
+    --sa-info: #1e40af;
+    --sa-info-bg: #dbeafe;
+    --sa-info-border: #93c5fd;
+
+    --sa-focus-ring: #2563eb;
+
+    --sa-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+    --sa-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.1);
+    --sa-shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --sa-bg-canvas: #0f172a;
+        --sa-bg-surface: #1e293b;
+        --sa-bg-surface-elevated: #273449;
+        --sa-bg-surface-muted: #162032;
+        --sa-bg-overlay: rgba(2, 6, 23, 0.72);
+
+        --sa-text-primary: #f8fafc;
+        --sa-text-secondary: #e2e8f0;
+        --sa-text-muted: #94a3b8;
+        --sa-text-inverse: #0f172a;
+
+        --sa-border-subtle: #334155;
+        --sa-border-strong: #64748b;
+
+        --sa-accent: #60a5fa;
+        --sa-accent-hover: #93c5fd;
+        --sa-accent-subtle: rgba(59, 130, 246, 0.18);
+        --sa-accent-text: #bfdbfe;
+
+        --sa-success: #86efac;
+        --sa-success-bg: rgba(22, 101, 52, 0.35);
+        --sa-success-border: #16a34a;
+
+        --sa-warning: #fde047;
+        --sa-warning-bg: rgba(133, 77, 14, 0.38);
+        --sa-warning-border: #ca8a04;
+
+        --sa-danger: #fca5a5;
+        --sa-danger-bg: rgba(153, 27, 27, 0.42);
+        --sa-danger-border: #dc2626;
+
+        --sa-info: #93c5fd;
+        --sa-info-bg: rgba(30, 64, 175, 0.38);
+        --sa-info-border: #2563eb;
+
+        --sa-focus-ring: #93c5fd;
+
+        --sa-shadow-sm: 0 1px 2px rgba(2, 6, 23, 0.35);
+        --sa-shadow-md: 0 4px 12px rgba(2, 6, 23, 0.45);
+        --sa-shadow-lg: 0 12px 28px rgba(2, 6, 23, 0.65);
+    }
+}
+
+[data-theme="dark"] {
+    color-scheme: dark;
+    --sa-bg-canvas: #0f172a;
+    --sa-bg-surface: #1e293b;
+    --sa-bg-surface-elevated: #273449;
+    --sa-bg-surface-muted: #162032;
+    --sa-bg-overlay: rgba(2, 6, 23, 0.72);
+
+    --sa-text-primary: #f8fafc;
+    --sa-text-secondary: #e2e8f0;
+    --sa-text-muted: #94a3b8;
+    --sa-text-inverse: #0f172a;
+
+    --sa-border-subtle: #334155;
+    --sa-border-strong: #64748b;
+
+    --sa-accent: #60a5fa;
+    --sa-accent-hover: #93c5fd;
+    --sa-accent-subtle: rgba(59, 130, 246, 0.18);
+    --sa-accent-text: #bfdbfe;
+
+    --sa-success: #86efac;
+    --sa-success-bg: rgba(22, 101, 52, 0.35);
+    --sa-success-border: #16a34a;
+
+    --sa-warning: #fde047;
+    --sa-warning-bg: rgba(133, 77, 14, 0.38);
+    --sa-warning-border: #ca8a04;
+
+    --sa-danger: #fca5a5;
+    --sa-danger-bg: rgba(153, 27, 27, 0.42);
+    --sa-danger-border: #dc2626;
+
+    --sa-info: #93c5fd;
+    --sa-info-bg: rgba(30, 64, 175, 0.38);
+    --sa-info-border: #2563eb;
+
+    --sa-focus-ring: #93c5fd;
+
+    --sa-shadow-sm: 0 1px 2px rgba(2, 6, 23, 0.35);
+    --sa-shadow-md: 0 4px 12px rgba(2, 6, 23, 0.45);
+    --sa-shadow-lg: 0 12px 28px rgba(2, 6, 23, 0.65);
+}
+
+[data-theme="light"] {
+    color-scheme: light;
+    --sa-bg-canvas: #f5f7fa;
+    --sa-bg-surface: #ffffff;
+    --sa-bg-surface-elevated: #ffffff;
+    --sa-bg-surface-muted: #eef2f6;
+    --sa-bg-overlay: rgba(15, 23, 42, 0.55);
+
+    --sa-text-primary: #111827;
+    --sa-text-secondary: #374151;
+    --sa-text-muted: #4b5563;
+    --sa-text-inverse: #ffffff;
+
+    --sa-border-subtle: #d1d5db;
+    --sa-border-strong: #9ca3af;
+
+    --sa-accent: #1d4ed8;
+    --sa-accent-hover: #1e40af;
+    --sa-accent-subtle: #eff6ff;
+    --sa-accent-text: #1e3a8a;
+
+    --sa-success: #166534;
+    --sa-success-bg: #dcfce7;
+    --sa-success-border: #86efac;
+
+    --sa-warning: #854d0e;
+    --sa-warning-bg: #fef9c3;
+    --sa-warning-border: #fde047;
+
+    --sa-danger: #991b1b;
+    --sa-danger-bg: #fee2e2;
+    --sa-danger-border: #fca5a5;
+
+    --sa-info: #1e40af;
+    --sa-info-bg: #dbeafe;
+    --sa-info-border: #93c5fd;
+
+    --sa-focus-ring: #2563eb;
+
+    --sa-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+    --sa-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.1);
+    --sa-shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.18);
+}

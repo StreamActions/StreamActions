@@ -19,99 +19,279 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 
-@using StreamActions.Core.Auth
-@using StreamActions.Core.Entities.Auth
-@using StreamActions.Core.Entities.Configuration
-@using StreamActions.Core.Entities.Workspaces
-@using StreamActions.Core.Workspaces
+@using System.Globalization
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Http
 @using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Options
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Configuration
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Platforms
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Plugins
+@using StreamActions.Core.Workspaces
 
 @inject IWorkspaceSessionContext WorkspaceSession
 @inject IInstanceSettingsService InstanceSettingsService
 @inject NavigationManager Navigation
 @inject IServiceProvider ServiceProvider
 
-<div class="page">
-    <header class="top-nav px-4">
-        <a class="navbar-brand" href="/" data-instance-name="true">@_instanceName</a>
-        <nav aria-label="Main navigation">
-            <NavLink href="/" Match="NavLinkMatch.All">Home</NavLink>
-            <NavLink href="/workspace/platforms">Platforms</NavLink>
-            <NavLink href="/permissions">Permissions</NavLink>
-            <NavLink class="nav-link" href="/moderation">Moderation</NavLink>
-            <NavLink class="nav-link" href="/queues">Queues</NavLink>
-            <NavLink class="nav-link" href="/polls">Polls</NavLink>
-            <NavLink class="nav-link" href="/giveaways">Giveaways</NavLink>
-            <NavLink class="nav-link" href="/betting">Betting</NavLink>
-            <NavLink class="nav-link" href="/songs">Songs</NavLink>
-            <NavLink class="nav-link" href="/ytplayer">YT Player</NavLink>
-            <NavLink href="/admin/global-permissions">Global Permissions</NavLink>
-            <AuthorizeView Policy="@AuthClaims.RootOrGlobalAdminPolicy">
-                <Authorized>
-                    <NavLink href="/admin/auth">Auth Settings</NavLink>
-                </Authorized>
-            </AuthorizeView>
-            <AuthorizeView Policy="@AuthClaims.PanelAuthenticatedPolicy">
-                <Authorized>
-                    <NavLink href="/account/mfa">Security &amp; MFA</NavLink>
-                </Authorized>
-            </AuthorizeView>
-        </nav>
-        <div class="auth-status">
-            <AuthorizeView Policy="@AuthClaims.PanelAuthenticatedPolicy">
-                <Authorized>
-                    @if (WorkspaceSession.AccessibleWorkspaces.Count > 0)
-                    {
-                        <form method="post" action="/auth/workspace/select" data-workspace-switcher="true">
-                            <AntiforgeryToken />
-                            <input type="hidden" name="returnUrl" value="@GetCurrentLocalPath()" />
-                            <label for="workspace-switcher-select">Workspace:</label>
-                            <select id="workspace-switcher-select" name="workspaceId" onchange="this.form.submit()">
-                                @foreach (AccessibleWorkspace ws in WorkspaceSession.AccessibleWorkspaces)
-                                {
-                                    bool requiresReauth = ws.AuthStatus != WorkspaceSessionAuthStatus.Ready;
-                                    string optionLabel = requiresReauth
-                                        ? $"{ws.Workspace.Name} ({ws.Workspace.PrimaryPlatformId}) (reauthenticate)"
-                                        : $"{ws.Workspace.Name} ({ws.Workspace.PrimaryPlatformId})";
-                                    <option value="@ws.Workspace.Id.ToString("D")"
-                                            selected="@(ws.Workspace.Id == WorkspaceSession.ActiveWorkspaceId)"
-                                            class="@(requiresReauth ? "workspace-option-reauth" : null)"
-                                            style="@(requiresReauth ? "color: #6c757d;" : null)"
-                                            data-workspace-auth-status="@ws.AuthStatus">
-                                        @optionLabel
-                                    </option>
-                                }
-                            </select>
-                            <button type="submit">Switch</button>
-                        </form>
-                    }
-                    <span class="user-display-name">@context.User.Identity?.Name</span>
-                    <form method="post" action="/auth/logout">
-                        <AntiforgeryToken />
-                        <button type="submit">Sign Out</button>
-                    </form>
-                </Authorized>
-                <NotAuthorized>
-                    <NavLink href="/login">Sign In</NavLink>
-                </NotAuthorized>
-            </AuthorizeView>
-        </div>
-    </header>
-    <main>
-        <article class="content px-4">
-            @if (_showMfaAdminResetNotice)
-            {
-                <div role="alert" data-mfa-admin-reset-notice="true">
-                    Your multi-factor authentication credentials were removed by an instance administrator.
-                    <a href="/account/mfa">Manage MFA</a>
+<a class="sa-skip-link" href="#main-content">@_skipToContentLabel</a>
+
+<div class="sa-shell @(_sidebarCollapsed ? "sa-shell-sidebar-collapsed" : null) @(_tabletSidebarExpanded ? "sa-shell-sidebar-expanded" : null)"
+     data-shell="true">
+    <aside id="sa-sidebar"
+           class="sa-sidebar-region @(_mobileDrawerOpen ? "sa-sidebar-open" : null)"
+           data-sidebar-region="true">
+        <NavMenu IsCollapsed="_sidebarCollapsed"
+                 IsMobileOpen="_mobileDrawerOpen"
+                 OnToggleCollapse="ToggleSidebarCollapse"
+                 OnCloseMobile="CloseMobileDrawer" />
+    </aside>
+
+    <div class="sa-sidebar-backdrop @(_mobileDrawerOpen ? "sa-sidebar-backdrop-visible" : null)"
+         data-sidebar-backdrop="true"
+         @onclick="CloseMobileDrawer"></div>
+
+    <div class="sa-shell-body">
+        <header class="sa-topbar" data-topbar="true">
+            <div class="sa-topbar-start">
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target sa-mobile-nav-toggle"
+                        data-mobile-nav-toggle="true"
+                        aria-label="@_toggleSidebarLabel"
+                        aria-expanded="@(_mobileDrawerOpen || _tabletSidebarExpanded)"
+                        aria-controls="sa-sidebar"
+                        @onclick="ToggleMobileOrTabletSidebar">
+                    ☰
+                </button>
+                <a class="sa-brand" href="/" data-instance-name="true">@_instanceName</a>
+            </div>
+
+            <div class="sa-topbar-center">
+                <GlobalSearchBar />
+                <div class="sa-panic-desktop">
+                    <PanicBar OnOpenQueueDrawer="OpenQueueDrawer" />
                 </div>
-            }
-            @Body
-        </article>
-    </main>
+            </div>
+
+            <div class="sa-topbar-end">
+                <div class="sa-topbar-controls">
+                    <AuthorizeView Policy="@AuthClaims.PanelAuthenticatedPolicy">
+                        <Authorized>
+                            @if (WorkspaceSession.AccessibleWorkspaces.Count > 0)
+                            {
+                                <form class="sa-inline-form"
+                                      method="post"
+                                      action="/auth/workspace/select"
+                                      data-workspace-switcher="true">
+                                    @if (_hasAntiforgery)
+                                    {
+                                        <AntiforgeryToken />
+                                    }
+                                    <input type="hidden" name="returnUrl" value="@GetCurrentLocalPath()" />
+                                    <label class="sa-pref-label" for="workspace-switcher-select">Workspace:</label>
+                                    <select id="workspace-switcher-select"
+                                            class="sa-select sa-workspace-select"
+                                            name="workspaceId"
+                                            onchange="this.form.submit()">
+                                        @foreach (AccessibleWorkspace ws in WorkspaceSession.AccessibleWorkspaces)
+                                        {
+                                            bool requiresReauth = ws.AuthStatus != WorkspaceSessionAuthStatus.Ready;
+                                            string optionLabel = requiresReauth
+                                                ? $"{ws.Workspace.Name} ({ws.Workspace.PrimaryPlatformId}) (reauthenticate)"
+                                                : $"{ws.Workspace.Name} ({ws.Workspace.PrimaryPlatformId})";
+                                            <option value="@ws.Workspace.Id.ToString("D")"
+                                                    selected="@(ws.Workspace.Id == WorkspaceSession.ActiveWorkspaceId)"
+                                                    class="@(requiresReauth ? "workspace-option-reauth" : null)"
+                                                    data-workspace-auth-status="@ws.AuthStatus">
+                                                @optionLabel
+                                            </option>
+                                        }
+                                    </select>
+                                    <button class="sa-btn sa-btn-secondary sa-btn-sm" type="submit">Switch</button>
+                                </form>
+                            }
+                        </Authorized>
+                    </AuthorizeView>
+
+                    <form class="sa-inline-form" method="post" action="/theme/set" data-theme-switcher="true">
+                        @if (_hasAntiforgery)
+                        {
+                            <AntiforgeryToken />
+                        }
+                        <input type="hidden" name="returnUrl" value="@GetCurrentLocalPath()" />
+                        <label class="sa-pref-label" for="sa-theme-select">@_themeLabel</label>
+                        <select id="sa-theme-select"
+                                class="sa-select"
+                                name="theme"
+                                aria-label="@_themeLabel"
+                                onchange="this.form.submit()">
+                            <option value="system" selected="@(string.Equals(_currentTheme, "system", StringComparison.Ordinal))">@_themeSystemLabel</option>
+                            <option value="dark" selected="@(string.Equals(_currentTheme, "dark", StringComparison.Ordinal))">@_themeDarkLabel</option>
+                            <option value="light" selected="@(string.Equals(_currentTheme, "light", StringComparison.Ordinal))">@_themeLightLabel</option>
+                        </select>
+                    </form>
+
+                    <form class="sa-inline-form" method="post" action="/culture/set" data-culture-switcher="true">
+                        @if (_hasAntiforgery)
+                        {
+                            <AntiforgeryToken />
+                        }
+                        <input type="hidden" name="returnUrl" value="@GetCurrentLocalPath()" />
+                        <label class="sa-pref-label" for="sa-culture-select">@_languageLabel</label>
+                        <select id="sa-culture-select"
+                                class="sa-select"
+                                name="culture"
+                                aria-label="@_languageLabel"
+                                onchange="this.form.submit()">
+                            @foreach (string cultureCode in _availableCultures)
+                            {
+                                <option value="@cultureCode" selected="@(string.Equals(cultureCode, _currentCulture, StringComparison.OrdinalIgnoreCase))">
+                                    @FormatCultureDisplayName(cultureCode)
+                                </option>
+                            }
+                        </select>
+                    </form>
+
+                    <AuthorizeView Policy="@AuthClaims.PanelAuthenticatedPolicy">
+                        <Authorized>
+                            <div class="sa-user-menu">
+                                <span class="sa-user-display-name">@context.User.Identity?.Name</span>
+                                <form class="sa-inline-form" method="post" action="/auth/logout">
+                                    @if (_hasAntiforgery)
+                                    {
+                                        <AntiforgeryToken />
+                                    }
+                                    <button class="sa-btn sa-btn-secondary sa-btn-sm" type="submit">@_signOutLabel</button>
+                                </form>
+                            </div>
+                        </Authorized>
+                        <NotAuthorized>
+                            <NavLink class="sa-btn sa-btn-primary sa-btn-sm" href="/login">Sign In</NavLink>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </div>
+        </header>
+
+        <div class="sa-panic-mobile-strip" data-panic-mobile-strip="true">
+            <PanicBar OnOpenQueueDrawer="OpenQueueDrawer" />
+        </div>
+
+        @if (HasVisibleBanners)
+        {
+            <div class="sa-banners-stack" data-banners-stack="true">
+                @if (ShouldShowBroadcastBanner)
+                {
+                    <div class="sa-banner @GetBroadcastBannerClass(_broadcastSeverity)"
+                         role="status"
+                         data-broadcast-banner="true"
+                         data-broadcast-severity="@_broadcastSeverity">
+                        <div class="sa-banner-content">
+                            <span>@_broadcastMessage</span>
+                        </div>
+                        <div class="sa-banner-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                    data-broadcast-dismiss="true"
+                                    @onclick="DismissBroadcastBanner">
+                                @_dismissLabel
+                            </button>
+                        </div>
+                    </div>
+                }
+
+                @if (_isRootOrGlobalAdmin && ShouldShowUnsignedPluginsBanner)
+                {
+                    <div class="sa-banner sa-banner-warning" role="alert" data-unsigned-plugins-banner="true">
+                        <div class="sa-banner-content">
+                            <strong>@_unsignedPluginsTitle:</strong>
+                            <span>@_unsignedPluginsMessage</span>
+                        </div>
+                        <div class="sa-banner-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                    data-unsigned-plugins-dismiss="true"
+                                    @onclick="DismissUnsignedPluginsBannerAsync">
+                                @_unsignedPluginsDismissLabel
+                            </button>
+                        </div>
+                    </div>
+                }
+
+                @if (_isRootOrGlobalAdmin && _availablePluginUpdates.Count > 0 && !_pluginUpdatesDismissed)
+                {
+                    <div class="sa-banner sa-banner-info" role="status" data-plugin-updates-banner="true">
+                        <div class="sa-banner-content">
+                            <strong>@_updateAvailableTitle:</strong>
+                            <span>@string.Format(CultureInfo.CurrentCulture, _updateAvailableMessageFormat, _availablePluginUpdates.Count)</span>
+                            <a href="/admin/auth">@_updateDetailsLabel</a>
+                        </div>
+                        <div class="sa-banner-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                    data-plugin-updates-dismiss="true"
+                                    @onclick="DismissPluginUpdatesBanner">
+                                @_dismissLabel
+                            </button>
+                        </div>
+                    </div>
+                }
+
+                @if (_keyRingMismatchPlatforms.Count > 0)
+                {
+                    <div class="sa-banner sa-banner-danger" role="alert" data-keyring-mismatch-banner="true">
+                        <div class="sa-banner-content">
+                            <strong>Platform Re-Authentication Required:</strong>
+                            <span>
+                                Data Protection keys could not decrypt stored credentials for:
+                                @string.Join(", ", _keyRingMismatchPlatforms).
+                            </span>
+                            <a href="/workspace/platforms">Reconnect platforms</a>
+                        </div>
+                    </div>
+                }
+
+                @if (_missingScopeReports.Count > 0)
+                {
+                    <div class="sa-banner sa-banner-warning" role="alert" data-missing-scopes-banner="true">
+                        <div class="sa-banner-content">
+                            <strong>Missing Platform Scopes:</strong>
+                            <span>
+                                Additional OAuth permissions are required for:
+                                @string.Join(", ", _missingScopeReports.Select(static r => $"{r.PlatformId} ({string.Join(", ", r.MissingScopes)})")).
+                            </span>
+                            <a href="/workspace/platforms">Upgrade permissions</a>
+                        </div>
+                    </div>
+                }
+
+                @if (_showMfaAdminResetNotice)
+                {
+                    <div class="sa-banner sa-banner-warning" role="alert" data-mfa-admin-reset-notice="true">
+                        <div class="sa-banner-content">
+                            <span>Your multi-factor authentication credentials were removed by an instance administrator.</span>
+                            <a href="/account/mfa">Manage MFA</a>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        <main id="main-content" class="sa-main" tabindex="-1">
+            <article class="sa-content">
+                @Body
+            </article>
+        </main>
+    </div>
 </div>
+
+<LiveQueueDrawer IsOpen="_queueDrawerOpen" OnClose="CloseQueueDrawer" />
 
 @code {
     /// <summary>
@@ -125,12 +305,227 @@
     private bool _showMfaAdminResetNotice;
 
     /// <summary>
+    /// Indicates whether <see cref="AntiforgeryStateProvider"/> is registered in DI for form rendering.
+    /// </summary>
+    private bool _hasAntiforgery;
+
+    /// <summary>
+    /// Indicates whether the current authenticated user holds Root or GlobalAdmin privileges.
+    /// </summary>
+    private bool _isRootOrGlobalAdmin;
+
+    /// <summary>
+    /// Tracks desktop icon-rail collapse state.
+    /// </summary>
+    private bool _sidebarCollapsed;
+
+    /// <summary>
+    /// Tracks tablet sidebar expansion state.
+    /// </summary>
+    private bool _tabletSidebarExpanded;
+
+    /// <summary>
+    /// Tracks smartphone off-canvas drawer open state.
+    /// </summary>
+    private bool _mobileDrawerOpen;
+
+    /// <summary>
+    /// Tracks whether the Live Announcement Queue drawer is currently open.
+    /// </summary>
+    private bool _queueDrawerOpen;
+
+    /// <summary>
+    /// Current resolved theme attribute (<c>system</c>, <c>dark</c>, or <c>light</c>).
+    /// </summary>
+    private string _currentTheme = "system";
+
+    /// <summary>
+    /// Current resolved UI culture code.
+    /// </summary>
+    private string _currentCulture = UiCultureResolutionMiddleware.FallbackCulture;
+
+    /// <summary>
+    /// Available UI cultures offered in the language switcher dropdown.
+    /// </summary>
+    private IReadOnlyList<string> _availableCultures = [UiCultureResolutionMiddleware.FallbackCulture];
+
+    /// <summary>
+    /// Active instance broadcast banner message, if any.
+    /// </summary>
+    private string? _broadcastMessage;
+
+    /// <summary>
+    /// Active instance broadcast banner severity.
+    /// </summary>
+    private InstanceBroadcastSeverity _broadcastSeverity = InstanceBroadcastSeverity.Info;
+
+    /// <summary>
+    /// Optional UTC expiration timestamp for the broadcast banner.
+    /// </summary>
+    private DateTimeOffset? _broadcastExpiresAtUtc;
+
+    /// <summary>
+    /// Key of the broadcast banner locally dismissed in the current circuit.
+    /// </summary>
+    private string? _dismissedBroadcastKey;
+
+    /// <summary>
+    /// Computed SHA-256 fingerprint of active unsigned plugins, or <see langword="null"/> when none are active or disallowed.
+    /// </summary>
+    private string? _activeUnsignedPluginFingerprint;
+
+    /// <summary>
+    /// Persisted dismissed unsigned plugin fingerprint from <see cref="InstanceSettings"/>.
+    /// </summary>
+    private string? _dismissedUnsignedPluginFingerprint;
+
+    /// <summary>
+    /// Available plugin updates reported by <see cref="IPluginRepositoryUpdateScanner"/>.
+    /// </summary>
+    private IReadOnlyList<AvailablePluginUpdate> _availablePluginUpdates = [];
+
+    /// <summary>
+    /// Tracks local dismissal of the plugin update availability banner.
+    /// </summary>
+    private bool _pluginUpdatesDismissed;
+
+    /// <summary>
+    /// Platform identifiers in the active workspace whose stored credentials failed decryption due to a key-ring mismatch.
+    /// </summary>
+    private IReadOnlyList<string> _keyRingMismatchPlatforms = [];
+
+    /// <summary>
+    /// Scope drift reports for active workspace platforms missing required OAuth scopes.
+    /// </summary>
+    private IReadOnlyList<ScopeDriftReport> _missingScopeReports = [];
+
+    /// <summary>
+    /// Localized skip-to-content link text.
+    /// </summary>
+    private string _skipToContentLabel = "Skip to main content";
+
+    /// <summary>
+    /// Localized toggle-sidebar button label.
+    /// </summary>
+    private string _toggleSidebarLabel = "Toggle navigation sidebar";
+
+    /// <summary>
+    /// Localized theme selector label.
+    /// </summary>
+    private string _themeLabel = "Theme";
+
+    /// <summary>
+    /// Localized system default theme label.
+    /// </summary>
+    private string _themeSystemLabel = "System Default";
+
+    /// <summary>
+    /// Localized dark theme label.
+    /// </summary>
+    private string _themeDarkLabel = "Dark";
+
+    /// <summary>
+    /// Localized light theme label.
+    /// </summary>
+    private string _themeLightLabel = "Light";
+
+    /// <summary>
+    /// Localized language selector label.
+    /// </summary>
+    private string _languageLabel = "Language";
+
+    /// <summary>
+    /// Localized sign-out button label.
+    /// </summary>
+    private string _signOutLabel = "Sign Out";
+
+    /// <summary>
+    /// Localized dismiss button label.
+    /// </summary>
+    private string _dismissLabel = "Dismiss";
+
+    /// <summary>
+    /// Localized unsigned plugins banner heading.
+    /// </summary>
+    private string _unsignedPluginsTitle = "Unsigned Plugins Active";
+
+    /// <summary>
+    /// Localized unsigned plugins banner message.
+    /// </summary>
+    private string _unsignedPluginsMessage = "One or more unsigned external plugins are active on this instance. Review plugin trust settings before proceeding.";
+
+    /// <summary>
+    /// Localized unsigned plugins dismiss button label.
+    /// </summary>
+    private string _unsignedPluginsDismissLabel = "Acknowledge & Dismiss";
+
+    /// <summary>
+    /// Localized plugin updates banner heading.
+    /// </summary>
+    private string _updateAvailableTitle = "Plugin Updates Available";
+
+    /// <summary>
+    /// Localized plugin updates banner message format string.
+    /// </summary>
+    private string _updateAvailableMessageFormat = "{0} plugin update(s) available.";
+
+    /// <summary>
+    /// Localized plugin updates details link label.
+    /// </summary>
+    private string _updateDetailsLabel = "View Updates";
+
+    /// <summary>
     /// Active subscription handle for <see cref="UserSessionsRevokedEvent"/> notifications on <see cref="IEventBus"/>.
     /// </summary>
     private IDisposable? _sessionRevocationSubscription;
 
     /// <summary>
-    /// Initializes the workspace session context and instance branding for the layout.
+    /// Active subscription handle for <see cref="InstanceBroadcastUpdatedEvent"/> notifications on <see cref="IEventBus"/>.
+    /// </summary>
+    private IDisposable? _broadcastUpdatedSubscription;
+
+    /// <summary>
+    /// Gets a value indicating whether the instance broadcast banner should be displayed.
+    /// </summary>
+    private bool ShouldShowBroadcastBanner
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_broadcastMessage))
+            {
+                return false;
+            }
+
+            if (_broadcastExpiresAtUtc.HasValue && _broadcastExpiresAtUtc.Value <= DateTimeOffset.UtcNow)
+            {
+                return false;
+            }
+
+            string currentKey = BuildBroadcastKey(_broadcastMessage, _broadcastSeverity, _broadcastExpiresAtUtc);
+            return !string.Equals(_dismissedBroadcastKey, currentKey, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the unsigned local plugins warning banner should be displayed.
+    /// </summary>
+    private bool ShouldShowUnsignedPluginsBanner =>
+        !string.IsNullOrWhiteSpace(_activeUnsignedPluginFingerprint)
+        && !string.Equals(_activeUnsignedPluginFingerprint, _dismissedUnsignedPluginFingerprint, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Gets a value indicating whether any shell banner is currently visible.
+    /// </summary>
+    private bool HasVisibleBanners =>
+        ShouldShowBroadcastBanner
+        || (_isRootOrGlobalAdmin && ShouldShowUnsignedPluginsBanner)
+        || (_isRootOrGlobalAdmin && _availablePluginUpdates.Count > 0 && !_pluginUpdatesDismissed)
+        || _keyRingMismatchPlatforms.Count > 0
+        || _missingScopeReports.Count > 0
+        || _showMfaAdminResetNotice;
+
+    /// <summary>
+    /// Initializes the workspace session context, branding, preferences, and banners for the layout.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous initialization operation.</returns>
     protected override async Task OnInitializedAsync()
@@ -138,29 +533,123 @@
         WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
         InstanceSettingsService.SettingsChanged += OnSettingsChanged;
 
+        _hasAntiforgery = ServiceProvider.GetService<AntiforgeryStateProvider>() is not null;
+
         IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
         if (eventBus is not null)
         {
             _sessionRevocationSubscription = eventBus.Subscribe<UserSessionsRevokedEvent>(HandleUserSessionsRevokedAsync);
+            _broadcastUpdatedSubscription = eventBus.Subscribe<InstanceBroadcastUpdatedEvent>(HandleBroadcastUpdatedAsync);
         }
 
         InstanceSettings settings = await InstanceSettingsService.GetAsync();
-        _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        ApplySettingsSnapshot(settings);
 
         AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
         IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
-        if (authStateProvider is not null && panelUserStore is not null)
+        IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+
+        ClaimsPrincipal? principal = httpContextAccessor?.HttpContext?.User;
+        if (authStateProvider is not null)
         {
             AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
-            Guid? panelUserId = AuthClaims.GetPanelUserId(authState.User);
-            if (panelUserId.HasValue)
-            {
-                PanelUser? user = await panelUserStore.GetByIdAsync(panelUserId.Value);
-                _showMfaAdminResetNotice = user?.MfaResetByAdminNoticePending == true;
-            }
+            principal = authState.User;
+        }
+
+        bool isAuthenticated = principal?.Identity?.IsAuthenticated == true
+            && !AuthClaims.HasTrueClaim(principal, AuthClaims.MfaPendingClaimType);
+        bool isRootOrGlobalAdmin = isAuthenticated
+            && (AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType)
+                || AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType));
+
+        bool showMfaReset = false;
+        Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
+        if (panelUserId.HasValue && panelUserStore is not null)
+        {
+            PanelUser? user = await panelUserStore.GetByIdAsync(panelUserId.Value);
+            showMfaReset = user?.MfaResetByAdminNoticePending == true;
+        }
+
+        UiThemeMode resolvedTheme = await ThemePreferenceResolver.ResolveThemeAsync(
+            httpContextAccessor?.HttpContext,
+            principal,
+            panelUserStore,
+            InstanceSettingsService);
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        IReadOnlyList<string> cultures = localizer is not null
+            ? await localizer.GetAvailableCulturesAsync()
+            : [UiCultureResolutionMiddleware.FallbackCulture];
+        if (cultures.Count == 0)
+        {
+            cultures = [UiCultureResolutionMiddleware.FallbackCulture];
+        }
+
+        string currentCulture = string.IsNullOrWhiteSpace(CultureInfo.CurrentUICulture.Name)
+            ? UiCultureResolutionMiddleware.FallbackCulture
+            : CultureInfo.CurrentUICulture.Name;
+        if (!cultures.Contains(currentCulture, StringComparer.OrdinalIgnoreCase))
+        {
+            cultures = [currentCulture, .. cultures];
         }
 
         await WorkspaceSession.InitializeAsync();
+
+        Guid? activeWsId = WorkspaceSession.ActiveWorkspaceId;
+        string? unsignedFingerprint = ComputeActiveUnsignedPluginFingerprint();
+
+        IReadOnlyList<AvailablePluginUpdate> updates = [];
+        if (isRootOrGlobalAdmin)
+        {
+            IPluginRepositoryUpdateScanner? updateScanner = ServiceProvider.GetService<IPluginRepositoryUpdateScanner>();
+            if (updateScanner is not null)
+            {
+                PluginUpdateAvailabilitySnapshot snapshot = await updateScanner.GetLatestSnapshotAsync();
+                updates = snapshot.AvailableUpdates;
+            }
+        }
+
+        (IReadOnlyList<string> mismatchPlatforms, IReadOnlyList<ScopeDriftReport> driftReports) =
+            await EvaluateWorkspaceCredentialHealthAsync(WorkspaceSession.ActiveWorkspace);
+
+        string skipLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.shell.skipToContent", "Skip to main content");
+        string toggleSidebarLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.shell.toggleSidebar", "Toggle navigation sidebar");
+        string themeLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.theme.label", "Theme");
+        string themeSystemLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.theme.systemDefault", "System Default");
+        string themeDarkLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.theme.dark", "Dark");
+        string themeLightLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.theme.light", "Light");
+        string languageLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.language.label", "Language");
+        string signOutLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.shell.signOut", "Sign Out");
+        string unsignedTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.unsignedPluginsTitle", "Unsigned Plugins Active");
+        string unsignedMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.unsignedPluginsMessage", "One or more unsigned external plugins are active on this instance. Review plugin trust settings before proceeding.");
+        string unsignedDismiss = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.unsignedPluginsDismiss", "Acknowledge & Dismiss");
+        string updateTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateAvailableTitle", "Plugin Updates Available");
+        string updateMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateAvailableMessage", "{0} plugin update(s) available.");
+        string updateDetails = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateDetails", "View Updates");
+
+        _isRootOrGlobalAdmin = isRootOrGlobalAdmin;
+        _showMfaAdminResetNotice = showMfaReset;
+        _currentTheme = ThemePreferenceResolver.ToAttributeValue(resolvedTheme);
+        _currentCulture = currentCulture;
+        _availableCultures = cultures;
+        _activeUnsignedPluginFingerprint = unsignedFingerprint;
+        _availablePluginUpdates = updates;
+        _keyRingMismatchPlatforms = mismatchPlatforms;
+        _missingScopeReports = driftReports;
+        _skipToContentLabel = skipLabel;
+        _toggleSidebarLabel = toggleSidebarLabel;
+        _themeLabel = themeLabel;
+        _themeSystemLabel = themeSystemLabel;
+        _themeDarkLabel = themeDarkLabel;
+        _themeLightLabel = themeLightLabel;
+        _languageLabel = languageLabel;
+        _signOutLabel = signOutLabel;
+        _unsignedPluginsTitle = unsignedTitle;
+        _unsignedPluginsMessage = unsignedMsg;
+        _unsignedPluginsDismissLabel = unsignedDismiss;
+        _updateAvailableTitle = updateTitle;
+        _updateAvailableMessageFormat = updateMsg;
+        _updateDetailsLabel = updateDetails;
     }
 
     /// <summary>
@@ -172,6 +661,98 @@
         InstanceSettingsService.SettingsChanged -= OnSettingsChanged;
         _sessionRevocationSubscription?.Dispose();
         _sessionRevocationSubscription = null;
+        _broadcastUpdatedSubscription?.Dispose();
+        _broadcastUpdatedSubscription = null;
+    }
+
+    /// <summary>
+    /// Computes the active unsigned plugin fingerprint when <see cref="SecurityBootstrapOptions.AllowUnsignedLocalPlugins"/> is enabled.
+    /// </summary>
+    /// <returns>The active SHA-256 fingerprint, or <see langword="null"/> if disabled or no unsigned plugins are active.</returns>
+    private string? ComputeActiveUnsignedPluginFingerprint()
+    {
+        BootstrapOptions? bootstrap = ServiceProvider.GetService<IOptions<BootstrapOptions>>()?.Value;
+        if (bootstrap?.Security.EffectiveAllowUnsignedLocalPlugins != true)
+        {
+            return null;
+        }
+
+        IPluginManager? pluginManager = ServiceProvider.GetService<IPluginManager>();
+        if (pluginManager is PluginManager concreteManager)
+        {
+            return UnsignedPluginFingerprintCalculator.Compute(concreteManager);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Checks the active workspace's platform credentials for key-ring decryption failures or missing required OAuth scopes.
+    /// </summary>
+    /// <param name="activeWorkspace">The active accessible workspace, if any.</param>
+    /// <returns>Lists of affected platform identifiers and scope drift reports.</returns>
+    private async ValueTask<(IReadOnlyList<string> KeyRingMismatches, IReadOnlyList<ScopeDriftReport> MissingScopes)> EvaluateWorkspaceCredentialHealthAsync(
+        AccessibleWorkspace? activeWorkspace)
+    {
+        if (activeWorkspace is null)
+        {
+            return ([], []);
+        }
+
+        IPlatformCredentialStore? credentialStore = ServiceProvider.GetService<IPlatformCredentialStore>();
+        if (credentialStore is null)
+        {
+            return ([], []);
+        }
+
+        IScopeDriftDetector? scopeDriftDetector = ServiceProvider.GetService<IScopeDriftDetector>();
+        IReadOnlyList<PlatformCredential> credentials = await credentialStore
+            .GetCredentialsForWorkspaceAsync(activeWorkspace.Workspace.Id);
+
+        HashSet<string> mismatches = new(StringComparer.OrdinalIgnoreCase);
+        List<ScopeDriftReport> driftReports = [];
+
+        foreach (PlatformCredential cred in credentials)
+        {
+            if (cred.Status == CredentialStatus.KeyRingMismatchRequiresReauth)
+            {
+                _ = mismatches.Add(cred.PlatformId);
+                continue;
+            }
+
+            if (cred.TokenRole == TokenRole.Broadcaster && scopeDriftDetector is not null)
+            {
+                (bool found, CredentialStatus status, PlatformTokenPayload? payload) = await credentialStore
+                    .TryGetTokenAsync(activeWorkspace.Workspace.Id, cred.PlatformId, cred.TokenRole);
+                if (found && status == CredentialStatus.KeyRingMismatchRequiresReauth)
+                {
+                    _ = mismatches.Add(cred.PlatformId);
+                }
+                else if (found && payload is not null)
+                {
+                    ScopeDriftReport report = scopeDriftDetector.DetectDrift(cred.PlatformId, payload);
+                    if (report.HasDrift)
+                    {
+                        driftReports.Add(report);
+                    }
+                }
+            }
+        }
+
+        return ([.. mismatches], driftReports);
+    }
+
+    /// <summary>
+    /// Applies instance branding, broadcast banner, and dismissed unsigned fingerprint fields from <paramref name="settings"/>.
+    /// </summary>
+    /// <param name="settings">The updated instance settings.</param>
+    private void ApplySettingsSnapshot(InstanceSettings settings)
+    {
+        _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        _broadcastMessage = settings.BroadcastMessage;
+        _broadcastSeverity = settings.BroadcastSeverity;
+        _broadcastExpiresAtUtc = settings.BroadcastExpiresAtUtc;
+        _dismissedUnsignedPluginFingerprint = settings.DismissedUnsignedPluginFingerprint;
     }
 
     /// <summary>
@@ -203,26 +784,174 @@
     }
 
     /// <summary>
-    /// Updates the layout brand when instance settings change.
+    /// Updates the live instance broadcast banner when an <see cref="InstanceBroadcastUpdatedEvent"/> arrives.
     /// </summary>
-    /// <param name="sender">The event sender.</param>
-    /// <param name="args">The event arguments containing updated settings.</param>
-    private void OnSettingsChanged(object? sender, InstanceSettingsChangedEventArgs args)
+    /// <param name="evt">The broadcast update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous handler execution.</returns>
+    private async ValueTask HandleBroadcastUpdatedAsync(
+        InstanceBroadcastUpdatedEvent evt,
+        CancellationToken cancellationToken)
     {
-        _instanceName = AuthPolicyParser.ResolveInstanceName(args.Settings);
-        _ = InvokeAsync(StateHasChanged);
+        await InvokeAsync(() =>
+        {
+            _broadcastMessage = evt.Message;
+            _broadcastSeverity = evt.Severity;
+            _broadcastExpiresAtUtc = evt.ExpiresAtUtc;
+            StateHasChanged();
+        });
     }
 
     /// <summary>
-    /// Re-renders the layout when the active workspace selection changes.
+    /// Updates the layout brand and banners when instance settings change.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The event arguments containing updated settings.</param>
+    private void OnSettingsChanged(object? sender, InstanceSettingsChangedEventArgs args) =>
+        _ = InvokeAsync(() =>
+        {
+            ApplySettingsSnapshot(args.Settings);
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Re-renders the layout and refreshes workspace credential health when the active workspace selection changes.
     /// </summary>
     /// <param name="sender">The event sender.</param>
     /// <param name="args">The event arguments.</param>
     private void OnWorkspaceChanged(object? sender, EventArgs args) =>
-        _ = InvokeAsync(StateHasChanged);
+        _ = InvokeAsync(async () =>
+        {
+            (IReadOnlyList<string> mismatches, IReadOnlyList<ScopeDriftReport> drift) =
+                await EvaluateWorkspaceCredentialHealthAsync(WorkspaceSession.ActiveWorkspace);
+            _keyRingMismatchPlatforms = mismatches;
+            _missingScopeReports = drift;
+            StateHasChanged();
+        });
 
     /// <summary>
-    /// Returns the current relative local path for safe workspace-switch redirects.
+    /// Dismisses the active broadcast banner for the current circuit.
+    /// </summary>
+    private void DismissBroadcastBanner() =>
+        _dismissedBroadcastKey = BuildBroadcastKey(_broadcastMessage, _broadcastSeverity, _broadcastExpiresAtUtc);
+
+    /// <summary>
+    /// Persists acknowledgement of the active unsigned plugin set fingerprint to <see cref="InstanceSettings"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous persistence operation.</returns>
+    private async Task DismissUnsignedPluginsBannerAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeUnsignedPluginFingerprint))
+        {
+            return;
+        }
+
+        InstanceSettings current = await InstanceSettingsService.GetAsync();
+        current.DismissedUnsignedPluginFingerprint = _activeUnsignedPluginFingerprint;
+        await InstanceSettingsService.UpdateAsync(current);
+        _dismissedUnsignedPluginFingerprint = _activeUnsignedPluginFingerprint;
+    }
+
+    /// <summary>
+    /// Dismisses the plugin updates banner locally for the current circuit.
+    /// </summary>
+    private void DismissPluginUpdatesBanner() => _pluginUpdatesDismissed = true;
+
+    /// <summary>
+    /// Toggles desktop sidebar icon-rail collapse state.
+    /// </summary>
+    private void ToggleSidebarCollapse() => _sidebarCollapsed = !_sidebarCollapsed;
+
+    /// <summary>
+    /// Toggles the mobile navigation drawer or tablet expanded rail.
+    /// </summary>
+    private void ToggleMobileOrTabletSidebar()
+    {
+        _mobileDrawerOpen = !_mobileDrawerOpen;
+        _tabletSidebarExpanded = !_tabletSidebarExpanded;
+    }
+
+    /// <summary>
+    /// Closes the mobile off-canvas navigation drawer.
+    /// </summary>
+    private void CloseMobileDrawer() => _mobileDrawerOpen = false;
+
+    /// <summary>
+    /// Opens the responsive Live Announcement Queue drawer.
+    /// </summary>
+    private void OpenQueueDrawer() => _queueDrawerOpen = true;
+
+    /// <summary>
+    /// Closes the responsive Live Announcement Queue drawer.
+    /// </summary>
+    private void CloseQueueDrawer() => _queueDrawerOpen = false;
+
+    /// <summary>
+    /// Returns the CSS severity modifier class for an <see cref="InstanceBroadcastSeverity"/> value.
+    /// </summary>
+    /// <param name="severity">The broadcast severity level.</param>
+    /// <returns>The CSS class name.</returns>
+    private static string GetBroadcastBannerClass(InstanceBroadcastSeverity severity) => severity switch
+    {
+        InstanceBroadcastSeverity.Critical => "sa-banner-danger",
+        InstanceBroadcastSeverity.Warning => "sa-banner-warning",
+        _ => "sa-banner-info",
+    };
+
+    /// <summary>
+    /// Builds a composite key identifying a broadcast banner instance so updated messages re-appear after dismissal.
+    /// </summary>
+    /// <param name="message">The broadcast message.</param>
+    /// <param name="severity">The severity.</param>
+    /// <param name="expiresAtUtc">The expiration timestamp.</param>
+    /// <returns>A canonical banner key.</returns>
+    private static string BuildBroadcastKey(string? message, InstanceBroadcastSeverity severity, DateTimeOffset? expiresAtUtc) =>
+        $"{severity}|{expiresAtUtc?.ToUnixTimeSeconds() ?? 0}|{message}";
+
+    /// <summary>
+    /// Formats a BCP-47 culture code as its native display name.
+    /// </summary>
+    /// <param name="cultureCode">The BCP-47 culture code.</param>
+    /// <returns>The human-readable culture display name.</returns>
+    private static string FormatCultureDisplayName(string cultureCode)
+    {
+        try
+        {
+            return CultureInfo.GetCultureInfo(cultureCode).NativeName;
+        }
+        catch (CultureNotFoundException)
+        {
+            return cultureCode;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Workspace identifier.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Returns the current relative local path for safe workspace-switch and preference-change redirects.
     /// </summary>
     /// <returns>A safe relative local URL starting with <c>/</c>.</returns>
     private string GetCurrentLocalPath()

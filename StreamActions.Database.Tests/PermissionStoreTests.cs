@@ -124,7 +124,8 @@ public sealed class PermissionStoreTests
         IReadOnlyList<PermissionDescriptor> standardGlobal = [.. registry.GetAll().Where(static d => d.IsGloballyGated && !d.IsDangerousGlobalFeature)];
         IReadOnlyList<PermissionDescriptor> dangerousGlobal = [.. registry.GetAll().Where(static d => d.IsGloballyGated && d.IsDangerousGlobalFeature)];
 
-        _ = standardGlobal.Should().HaveCount(12);
+        _ = standardGlobal.Should().HaveCount(13);
+        _ = standardGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeaturePublicViewerActions);
         _ = dangerousGlobal.Should().HaveCount(7);
 
         foreach (PermissionDescriptor standard in standardGlobal)

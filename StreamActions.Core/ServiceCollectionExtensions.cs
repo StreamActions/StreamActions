@@ -16,11 +16,14 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Betting;
@@ -87,6 +90,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<INodeTopology, DefaultNodeTopology>();
         services.TryAddSingleton<IWorkspaceShardRouter, DefaultWorkspaceShardRouter>();
         services.TryAddSingleton<IPluginManager, PluginManager>();
+        services.TryAddSingleton<IPluginRepositoryUpdateScanner, NullPluginRepositoryUpdateScanner>();
         services.TryAddSingleton<IPermissionRegistry, PermissionRegistry>();
         services.TryAddScoped<IPermissionService, PermissionService>();
         services.TryAddScoped<IOAuthClientConfigResolver, OAuthClientConfigResolver>();
@@ -97,7 +101,14 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IWorkspaceAccessService, WorkspaceAccessService>();
         services.TryAddSingleton<ITotpService, TotpService>();
         services.TryAddScoped<IMfaPolicyService, MfaPolicyService>();
-        services.TryAddSingleton<IStreamActionsLocalizer, StreamActionsLocalizer>();
+        services.TryAddSingleton<IStreamActionsLocalizer>(static sp => new StreamActionsLocalizer(
+            sp.GetRequiredService<HybridCache>(),
+            sp.GetRequiredService<IOptions<LocalizationOptions>>(),
+            sp.GetRequiredService<ILogger<StreamActionsLocalizer>>(),
+            sp.GetService<IWorkspaceStore>(),
+            sp.GetService<IWorkspaceKeyValueStore>(),
+            sp.GetService<IOptions<BootstrapOptions>>(),
+            sp.GetService<IPluginManager>));
         services.TryAddSingleton<IStringLocalizer>(static sp => sp.GetRequiredService<IStreamActionsLocalizer>());
         services.TryAddSingleton<ISafeExternalHttpClient, SafeExternalHttpClient>();
         services.TryAddSingleton<DefaultStreamStatusProvider>();

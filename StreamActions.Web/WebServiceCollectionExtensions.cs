@@ -19,6 +19,8 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -34,6 +36,8 @@ using StreamActions.Web.Components;
 using StreamActions.Web.Endpoints;
 using StreamActions.Web.Health;
 using StreamActions.Web.Hubs;
+using StreamActions.Web.Localization;
+using StreamActions.Web.Search;
 using StreamActions.Web.Security;
 using StreamActions.Web.Services;
 using System.Reflection;
@@ -155,8 +159,22 @@ public static class WebServiceCollectionExtensions
         _ = services.AddHttpContextAccessor();
         services.TryAddScoped<IWorkspaceSessionContext, WorkspaceSessionContext>();
         _ = services.AddRazorComponents()
-            .AddInteractiveServerComponents();
-        _ = services.AddSignalR();
+            .AddInteractiveServerComponents(static options =>
+            {
+                options.DisconnectedCircuitMaxRetained = 100;
+                options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(3);
+            });
+        _ = services.AddScoped<RevalidatingPanelAuthenticationStateProvider>();
+        _ = services.Replace(ServiceDescriptor.Scoped<AuthenticationStateProvider, RevalidatingPanelAuthenticationStateProvider>(
+            static sp => sp.GetRequiredService<RevalidatingPanelAuthenticationStateProvider>()));
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, PermissionRevocationCircuitHandler>());
+        _ = services.AddSignalR(static options => options.MaximumReceiveMessageSize = 32 * 1024);
+        services.TryAddScoped<IGlobalSearchService, GlobalSearchService>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, NavigationSearchProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, SettingsSearchProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, CommandsSearchProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, ViewersAndPermissionsSearchProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, DataStoreSearchProvider>());
         _ = services.AddHostedService<PermissionHubEventBridge>();
         _ = services.AddHostedService<CommandHubEventBridge>();
         _ = services.AddHostedService<ModerationHubEventBridge>();
@@ -194,8 +212,10 @@ public static class WebServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(app);
 
+        _ = app.UseMiddleware<SecurityHeadersMiddleware>();
         _ = app.UseRateLimiter();
         _ = app.UseAuthentication();
+        _ = app.UseMiddleware<UiCultureResolutionMiddleware>();
         _ = app.UseAuthorization();
         _ = app.UseAntiforgery();
         _ = app.MapStaticAssets();
@@ -218,6 +238,7 @@ public static class WebServiceCollectionExtensions
         _ = app.MapSetupEndpoints();
         _ = app.MapAuthEndpoints();
         _ = app.MapMfaEndpoints();
+        _ = app.MapUiPreferenceEndpoints();
         _ = app.MapHub<BotStatusHub>("/hubs/bot-status");
         _ = app.MapHub<ModerationHub>("/hubs/moderation");
         _ = app.MapHub<CommandHub>("/hubs/commands");
@@ -229,13 +250,24 @@ public static class WebServiceCollectionExtensions
             endpointMapper.MapEndpoints(app);
         }
 
+        foreach (IPlatformUiModule uiModule in app.Services.GetServices<IPlatformUiModule>())
+        {
+            uiModule.MapEndpoints(app);
+        }
+
         RazorComponentsEndpointConventionBuilder razorComponents = app.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode();
 
         WebAssemblyRegistry assemblyRegistry = app.Services.GetRequiredService<WebAssemblyRegistry>();
-        if (assemblyRegistry.PluginAssemblies.Count > 0)
+        Assembly[] additionalAssemblies =
+        [
+            .. assemblyRegistry.PluginAssemblies
+                .Concat(app.Services.GetServices<IPlatformUiModule>().Select(static m => m.ComponentAssembly))
+                .Distinct(),
+        ];
+        if (additionalAssemblies.Length > 0)
         {
-            _ = razorComponents.AddAdditionalAssemblies([.. assemblyRegistry.PluginAssemblies]);
+            _ = razorComponents.AddAdditionalAssemblies(additionalAssemblies);
         }
 
         return app;

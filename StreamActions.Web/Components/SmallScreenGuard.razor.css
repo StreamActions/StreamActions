@@ -1,0 +1,45 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-small-screen-guard {
+    border: 1px solid var(--sa-border-subtle);
+    border-inline-start: 4px solid var(--sa-warning);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface);
+    padding: var(--sa-space-4);
+    margin-block-end: var(--sa-space-4);
+}
+
+.sa-small-screen-guard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-3);
+    margin-block-start: var(--sa-space-3);
+}
+
+.sa-small-screen-guard-quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-2);
+}
+
+.sa-small-screen-guard-continue {
+    min-width: 44px;
+    min-height: 44px;
+}

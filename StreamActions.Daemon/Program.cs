@@ -101,6 +101,22 @@ public partial class Program
                 ];
 
                 _ = services.AddStreamActionsWeb(webPluginAssemblies);
+                _ = services.Configure<LocalizationOptions>(locOptions =>
+                {
+                    if (!string.IsNullOrWhiteSpace(bootstrap.Paths.PluginsDir)
+                        && !locOptions.AdditionalLocalesDirectories.Contains(bootstrap.Paths.PluginsDir, StringComparer.OrdinalIgnoreCase))
+                    {
+                        locOptions.AdditionalLocalesDirectories.Add(bootstrap.Paths.PluginsDir);
+                    }
+
+                    foreach (Assembly pluginAssembly in webPluginAssemblies)
+                    {
+                        if (!locOptions.PluginLocaleAssemblies.Contains(pluginAssembly))
+                        {
+                            locOptions.PluginLocaleAssemblies.Add(pluginAssembly);
+                        }
+                    }
+                });
                 _ = PluginStartupHost.DiscoverAndConfigure(services, pluginStartupAssemblies, bootstrap);
                 services.TryAddSingleton<ITwitchSessionLeaseProvider, TwitchUiSessionLeaseProvider>();
                 _ = services.AddStreamActionsScripting();

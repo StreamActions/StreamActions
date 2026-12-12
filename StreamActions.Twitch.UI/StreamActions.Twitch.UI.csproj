@@ -30,6 +30,7 @@
       <PackagePath></PackagePath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <EmbeddedResource Include="locales\**\*.json" />
   </ItemGroup>
 
   <ItemGroup>

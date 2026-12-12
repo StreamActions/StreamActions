@@ -1,0 +1,743 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IAsyncDisposable
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+@if (IsOpen && (_canManage || _canModerate))
+{
+    <div class="sa-drawer-backdrop" data-live-queue-backdrop="true" @onclick="CloseAsync">
+        <aside id="sa-live-queue-drawer"
+               class="sa-drawer"
+               role="dialog"
+               aria-modal="true"
+               aria-labelledby="sa-live-queue-title"
+               data-live-queue-drawer="true"
+               @onclick:stopPropagation="true">
+            <header class="sa-drawer-header">
+                <h2 id="sa-live-queue-title">@_drawerTitle</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        data-queue-drawer-close="true"
+                        aria-label="@_closeLabel"
+                        @onclick="CloseAsync">
+                    ✕
+                </button>
+            </header>
+
+            <div class="sa-drawer-body">
+                @if (_canModerate && _heldForModerationItems.Count > 0)
+                {
+                    <section class="sa-queue-section" data-queue-section="held-moderation">
+                        <h3>@_heldForModerationTitle (@_heldForModerationItems.Count)</h3>
+                        @foreach (AnnouncementQueueItem item in _heldForModerationItems)
+                        {
+                            <article class="sa-queue-item" data-queue-item="@item.ItemId">
+                                <div>
+                                    <strong>@FormatItemSummary(item)</strong>
+                                    @if (!string.IsNullOrWhiteSpace(item.ModerationHoldReason))
+                                    {
+                                        <span class="sa-badge sa-badge-danger">@item.ModerationHoldReason</span>
+                                    }
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(item.ViewerMessageText))
+                                {
+                                    <p>@item.ViewerMessageText</p>
+                                }
+                                <div class="sa-queue-item-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                            data-queue-override-approve="@item.ItemId"
+                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: false)">
+                                        Override &amp; Approve
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-queue-approve-clean="@item.ItemId"
+                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: true)">
+                                        Approve Without Viewer Message
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-queue-reject="@item.ItemId"
+                                            @onclick="() => RejectItemAsync(item.ItemId)">
+                                        @_rejectLabel
+                                    </button>
+                                </div>
+                            </article>
+                        }
+                    </section>
+                }
+
+                @if (_canModerate && _pendingReviewItems.Count > 0)
+                {
+                    <section class="sa-queue-section" data-queue-section="pending-review">
+                        <h3>@_pendingReviewTitle (@_pendingReviewItems.Count)</h3>
+                        @foreach (AnnouncementQueueItem item in _pendingReviewItems)
+                        {
+                            <article class="sa-queue-item" data-queue-item="@item.ItemId">
+                                <div>
+                                    <strong>@FormatItemSummary(item)</strong>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(item.ViewerMessageText))
+                                {
+                                    <p>@item.ViewerMessageText</p>
+                                }
+                                <div class="sa-queue-item-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                            data-queue-approve="@item.ItemId"
+                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: false)">
+                                        Approve Now
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-queue-approve-clean="@item.ItemId"
+                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: true)">
+                                        Approve Without Viewer Message
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-queue-reject="@item.ItemId"
+                                            @onclick="() => RejectItemAsync(item.ItemId)">
+                                        @_rejectLabel
+                                    </button>
+                                </div>
+                            </article>
+                        }
+                    </section>
+                }
+
+                @if (_canManage)
+                {
+                    <section class="sa-queue-section" data-queue-section="queued">
+                        <h3>@_queuedTitle (@_queuedItems.Count)</h3>
+                        @if (_queuedItems.Count == 0)
+                        {
+                            <p>@_emptyLabel</p>
+                        }
+                        else
+                        {
+                            @for (int idx = 0; idx < _queuedItems.Count; idx++)
+                            {
+                                AnnouncementQueueItem item = _queuedItems[idx];
+                                int currentIndex = idx;
+                                <article class="sa-queue-item" data-queue-item="@item.ItemId">
+                                    <div>
+                                        <strong>@FormatItemSummary(item)</strong>
+                                    </div>
+                                    <div class="sa-queue-item-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-queue-move-up="@item.ItemId"
+                                                disabled="@(currentIndex == 0)"
+                                                @onclick="() => ReorderItemAsync(item.ItemId, currentIndex - 1)">
+                                            Up
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-queue-move-down="@item.ItemId"
+                                                disabled="@(currentIndex >= _queuedItems.Count - 1)"
+                                                @onclick="() => ReorderItemAsync(item.ItemId, currentIndex + 1)">
+                                            Down
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                data-queue-play-next="@item.ItemId"
+                                                @onclick="() => PlayNextNowAsync(item.ItemId)">
+                                            Play Next Now
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-queue-remove="@item.ItemId"
+                                                @onclick="() => RejectItemAsync(item.ItemId)">
+                                            Remove
+                                        </button>
+                                    </div>
+                                </article>
+                            }
+                        }
+                    </section>
+
+                    @if (_completedItems.Count > 0)
+                    {
+                        <section class="sa-queue-section" data-queue-section="completed">
+                            <h3>@_completedTitle (@_completedItems.Count)</h3>
+                            @foreach (AnnouncementQueueItem item in _completedItems)
+                            {
+                                <article class="sa-queue-item" data-queue-item="@item.ItemId">
+                                    <div>
+                                        <strong>@FormatItemSummary(item)</strong>
+                                    </div>
+                                    <div class="sa-queue-item-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-queue-replay="@item.ItemId"
+                                                @onclick="() => ReplayItemAsync(item.ItemId)">
+                                            @_replayLabel
+                                        </button>
+                                    </div>
+                                </article>
+                            }
+                        </section>
+                    }
+                }
+            </div>
+
+            <footer class="sa-drawer-footer">
+                @if (_canManage)
+                {
+                    <button type="button"
+                            class="sa-btn sa-btn-danger sa-touch-target"
+                            data-queue-clear-all="true"
+                            disabled="@(_queuedItems.Count == 0)"
+                            @onclick="ClearQueuedAsync">
+                        @_clearQueuedLabel
+                    </button>
+                }
+
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-queue-drawer-done="true"
+                        @onclick="CloseAsync">
+                    @_closeLabel
+                </button>
+            </footer>
+        </aside>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the current user holds <see cref="BuiltInPermissionKeys.UiOverlaysQueueManage"/>.
+    /// </summary>
+    private bool _canManage;
+
+    /// <summary>
+    /// Whether the current user holds <see cref="BuiltInPermissionKeys.UiOverlaysQueueModerate"/>.
+    /// </summary>
+    private bool _canModerate;
+
+    /// <summary>
+    /// Queued announcement items ready for playback.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> _queuedItems = [];
+
+    /// <summary>
+    /// Items awaiting pre-air operator review.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> _pendingReviewItems = [];
+
+    /// <summary>
+    /// Items held fail-closed for moderation review.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> _heldForModerationItems = [];
+
+    /// <summary>
+    /// Recently completed announcement items eligible for replay.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> _completedItems = [];
+
+    /// <summary>
+    /// Localized drawer title.
+    /// </summary>
+    private string _drawerTitle = "Live Announcement Queue";
+
+    /// <summary>
+    /// Localized empty-queue message.
+    /// </summary>
+    private string _emptyLabel = "No announcements in the queue.";
+
+    /// <summary>
+    /// Localized queued section heading.
+    /// </summary>
+    private string _queuedTitle = "Queued";
+
+    /// <summary>
+    /// Localized pending review heading.
+    /// </summary>
+    private string _pendingReviewTitle = "Pending Review";
+
+    /// <summary>
+    /// Localized moderation-held heading.
+    /// </summary>
+    private string _heldForModerationTitle = "Held for Moderation";
+
+    /// <summary>
+    /// Localized completed history heading.
+    /// </summary>
+    private string _completedTitle = "Recent History";
+
+    /// <summary>
+    /// Localized reject button label.
+    /// </summary>
+    private string _rejectLabel = "Reject";
+
+    /// <summary>
+    /// Localized clear-queued button label.
+    /// </summary>
+    private string _clearQueuedLabel = "Clear Queued";
+
+    /// <summary>
+    /// Localized replay button label.
+    /// </summary>
+    private string _replayLabel = "Replay";
+
+    /// <summary>
+    /// Localized close button label.
+    /// </summary>
+    private string _closeLabel = "Close";
+
+    /// <summary>
+    /// Subscription handle for <see cref="AnnouncementQueueUpdatedEvent"/> notifications.
+    /// </summary>
+    private IDisposable? _queueUpdatedSubscription;
+
+    /// <summary>
+    /// Optional workspace session context subscription target.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Active JS interop focus-trap handle identifier.
+    /// </summary>
+    private string? _focusTrapId;
+
+    /// <summary>
+    /// DotNet object reference used for JS interop Escape dismissal callbacks.
+    /// </summary>
+    private DotNetObjectReference<LiveQueueDrawer>? _dotNetRef;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the Live Queue drawer is open.
+    /// </summary>
+    [Parameter]
+    public bool IsOpen { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the drawer is dismissed.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        }
+
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _queueUpdatedSubscription = eventBus.Subscribe<AnnouncementQueueUpdatedEvent>(HandleQueueUpdatedAsync);
+        }
+
+        await RefreshQueueAsync();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsOpen)
+        {
+            await RefreshQueueAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return;
+        }
+
+        try
+        {
+            bool shouldBeTrapped = IsOpen && (_canManage || _canModerate);
+            if (shouldBeTrapped && _focusTrapId is null)
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                _focusTrapId = await jsRuntime.InvokeAsync<string?>(
+                    "streamActionsShell.activateFocusTrap",
+                    "#sa-live-queue-drawer",
+                    _dotNetRef,
+                    nameof(CloseFromEscapeAsync));
+            }
+            else if (!shouldBeTrapped && _focusTrapId is not null)
+            {
+                string trapId = _focusTrapId;
+                _focusTrapId = null;
+                await jsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", trapId);
+            }
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Closes the drawer when the user presses Escape in the active focus trap.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous close callback.</returns>
+    [JSInvokable]
+    public Task CloseFromEscapeAsync() => CloseAsync();
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+
+        _queueUpdatedSubscription?.Dispose();
+        _queueUpdatedSubscription = null;
+
+        if (_focusTrapId is not null)
+        {
+            IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+            if (jsRuntime is not null)
+            {
+                try
+                {
+                    await jsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", _focusTrapId);
+                }
+                catch (JSException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                catch (JSDisconnectedException)
+                {
+                }
+            }
+
+            _focusTrapId = null;
+        }
+
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
+
+    /// <summary>
+    /// Loads queue items and evaluates queue manage/moderate permissions for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshQueueAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId;
+
+        if (queueService is null || !workspaceId.HasValue || authProvider is null)
+        {
+            _canManage = false;
+            _canModerate = false;
+            _workspaceId = workspaceId;
+            return;
+        }
+
+        AuthenticationState authState = await authProvider.GetAuthenticationStateAsync();
+        ClaimsPrincipal user = authState.User;
+        if (user.Identity?.IsAuthenticated != true || AuthClaims.HasTrueClaim(user, AuthClaims.MfaPendingClaimType))
+        {
+            _canManage = false;
+            _canModerate = false;
+            _workspaceId = workspaceId;
+            return;
+        }
+
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            user,
+            activeWorkspace,
+            panelUserStore);
+
+        bool canManage = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiOverlaysQueueManage);
+        bool canModerate = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiOverlaysQueueModerate);
+
+        if (!canManage && !canModerate)
+        {
+            _canManage = false;
+            _canModerate = false;
+            _workspaceId = workspaceId;
+            return;
+        }
+
+        IReadOnlyList<AnnouncementQueueItem> allItems = await queueService.GetItemsAsync(workspaceId.Value);
+
+        List<AnnouncementQueueItem> queued = [.. allItems.Where(static i => i.Status == AnnouncementItemStatus.Queued)];
+        List<AnnouncementQueueItem> pendingReview = [.. allItems.Where(static i => i.Status == AnnouncementItemStatus.PendingReview)];
+        List<AnnouncementQueueItem> held = [.. allItems.Where(static i => i.Status == AnnouncementItemStatus.HeldForModeration)];
+        List<AnnouncementQueueItem> completed = [.. allItems.Where(static i => i.Status == AnnouncementItemStatus.Completed).Take(20)];
+
+        string drawerTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.title", "Live Announcement Queue");
+        string emptyLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.empty", "No announcements in the queue.");
+        string queuedTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.queued", "Queued");
+        string pendingTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.pendingReview", "Pending Review");
+        string heldTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.heldForModeration", "Held for Moderation");
+        string completedTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.completed", "Recent History");
+        string rejectLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.reject", "Reject");
+        string clearLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.clearQueued", "Clear Queued");
+        string replayLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.queue.replay", "Replay");
+        string closeLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.shell.close", "Close");
+
+        _workspaceId = workspaceId;
+        _canManage = canManage;
+        _canModerate = canModerate;
+        _queuedItems = queued;
+        _pendingReviewItems = pendingReview;
+        _heldForModerationItems = held;
+        _completedItems = completed;
+        _drawerTitle = drawerTitle;
+        _emptyLabel = emptyLabel;
+        _queuedTitle = queuedTitle;
+        _pendingReviewTitle = pendingTitle;
+        _heldForModerationTitle = heldTitle;
+        _completedTitle = completedTitle;
+        _rejectLabel = rejectLabel;
+        _clearQueuedLabel = clearLabel;
+        _replayLabel = replayLabel;
+        _closeLabel = closeLabel;
+    }
+
+    /// <summary>
+    /// Approves a pending-review or moderation-held item.
+    /// </summary>
+    /// <param name="itemId">The item identifier.</param>
+    /// <param name="stripViewerMessage">Whether to strip the viewer message text before playback.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ApproveItemAsync(Guid itemId, bool stripViewerMessage)
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canModerate)
+        {
+            return;
+        }
+
+        _ = await queueService.ApproveItemAsync(_workspaceId.Value, itemId, stripViewerMessage);
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Rejects or removes an announcement item from the queue.
+    /// </summary>
+    /// <param name="itemId">The item identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task RejectItemAsync(Guid itemId)
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || (!_canModerate && !_canManage))
+        {
+            return;
+        }
+
+        _ = await queueService.RejectItemAsync(_workspaceId.Value, itemId);
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Reorders a queued item to the target zero-based index.
+    /// </summary>
+    /// <param name="itemId">The item identifier.</param>
+    /// <param name="newIndex">The new zero-based index.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ReorderItemAsync(Guid itemId, int newIndex)
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canManage || newIndex < 0)
+        {
+            return;
+        }
+
+        _ = await queueService.ReorderItemAsync(_workspaceId.Value, itemId, newIndex);
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Immediately dispatches a queued item ahead of active holds.
+    /// </summary>
+    /// <param name="itemId">The item identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task PlayNextNowAsync(Guid itemId)
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canManage)
+        {
+            return;
+        }
+
+        _ = await queueService.PlayNextNowAsync(_workspaceId.Value, itemId);
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Clears all queued clean items for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ClearQueuedAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canManage)
+        {
+            return;
+        }
+
+        _ = await queueService.ClearQueuedAsync(_workspaceId.Value);
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Replays a previously completed announcement item.
+    /// </summary>
+    /// <param name="itemId">The item identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ReplayItemAsync(Guid itemId)
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canManage)
+        {
+            return;
+        }
+
+        _ = await queueService.ReplayItemAsync(_workspaceId.Value, itemId);
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Invokes <see cref="OnClose"/> to dismiss the drawer.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous close callback.</returns>
+    private async Task CloseAsync()
+    {
+        if (OnClose.HasDelegate)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Formats a concise display summary for an <see cref="AnnouncementQueueItem"/>.
+    /// </summary>
+    /// <param name="item">The queue item.</param>
+    /// <returns>A human-readable summary string.</returns>
+    private static string FormatItemSummary(AnnouncementQueueItem item)
+    {
+        string actor = string.IsNullOrWhiteSpace(item.ActorDisplayName) ? "System" : item.ActorDisplayName;
+        string message = !string.IsNullOrWhiteSpace(item.OverlayMessage)
+            ? item.OverlayMessage
+            : !string.IsNullOrWhiteSpace(item.ChatMessageText)
+                ? item.ChatMessageText
+                : item.EventCategory;
+        return $"[{item.EventCategory}] {actor}: {message}";
+    }
+
+    /// <summary>
+    /// Handles <see cref="AnnouncementQueueUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    /// <param name="evt">The queue update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous handler.</returns>
+    private async ValueTask HandleQueueUpdatedAsync(
+        AnnouncementQueueUpdatedEvent evt,
+        CancellationToken cancellationToken)
+    {
+        if (!_workspaceId.HasValue || evt.WorkspaceId != _workspaceId.Value || !IsOpen)
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            await RefreshQueueAsync();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Reloads queue data when the active workspace selection changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshQueueAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Workspace identifier.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}
