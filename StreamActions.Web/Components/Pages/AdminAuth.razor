@@ -41,232 +41,253 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-admin-auth-status="true">@_statusMessage</p>
+    <p class="sa-banner sa-banner-info sa-page-section" role="status" data-admin-auth-status="true">@_statusMessage</p>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-admin-auth-error="true">@_errorMessage</p>
+    <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-admin-auth-error="true">@_errorMessage</p>
 }
 
 <StepUpMfaGuard OperationDescription="Confirm MFA verification to modify instance authentication policies, OAuth credentials, or external OIDC providers.">
-<section aria-labelledby="auth-policies-heading">
+<section class="sa-card sa-page-section" aria-labelledby="auth-policies-heading">
     <h2 id="auth-policies-heading">Instance Authentication Policies</h2>
-    <div>
-        <label for="instance-name">Instance Name</label>
-        <input id="instance-name" type="text" @bind="_instanceName" autocomplete="off" />
-    </div>
-    <div>
-        <label for="totp-issuer-name">TOTP Issuer Name</label>
-        <input id="totp-issuer-name" type="text" @bind="_totpIssuerName" autocomplete="off" />
-    </div>
-    <div>
-        <label for="oauth-app-policy">Instance OAuth App Policy</label>
-        <select id="oauth-app-policy" @bind="_oauthAppPolicy">
-            <option value="@InstanceOAuthAppPolicy.InstanceOnly">Instance Only</option>
-            <option value="@InstanceOAuthAppPolicy.InstanceWithOptionalOverride">Instance With Optional Override</option>
-            <option value="@InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth">Instance Login With Streamer API OAuth</option>
-            <option value="@InstanceOAuthAppPolicy.RequireStreamerOAuthApp">Require Streamer OAuth App</option>
-        </select>
-    </div>
-    <fieldset>
-        <legend>Per-Platform OAuth App Policy Overrides</legend>
-        @foreach (string platformId in _availablePlatforms)
-        {
-            <div>
-                <label for="platform-oauth-policy-@platformId">@platformId</label>
-                <select id="platform-oauth-policy-@platformId"
-                        value="@GetPlatformOAuthPolicyOverrideValue(platformId)"
-                        @onchange="(ChangeEventArgs args) => SetPlatformOAuthPolicyOverride(platformId, args.Value?.ToString())">
-                    <option value="">Use Instance Default</option>
-                    <option value="@InstanceOAuthAppPolicy.InstanceOnly">Instance Only</option>
-                    <option value="@InstanceOAuthAppPolicy.InstanceWithOptionalOverride">Instance With Optional Override</option>
-                    <option value="@InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth">Instance Login With Streamer API OAuth</option>
-                    <option value="@InstanceOAuthAppPolicy.RequireStreamerOAuthApp">Require Streamer OAuth App</option>
-                </select>
+    <div class="sa-form-grid">
+        <div class="sa-form-field">
+            <label for="instance-name">Instance Name</label>
+            <input id="instance-name" class="sa-input" type="text" @bind="_instanceName" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="totp-issuer-name">TOTP Issuer Name</label>
+            <input id="totp-issuer-name" class="sa-input" type="text" @bind="_totpIssuerName" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="oauth-app-policy">Instance OAuth App Policy</label>
+            <select id="oauth-app-policy" class="sa-select" @bind="_oauthAppPolicy">
+                <option value="@InstanceOAuthAppPolicy.InstanceOnly">Instance Only</option>
+                <option value="@InstanceOAuthAppPolicy.InstanceWithOptionalOverride">Instance With Optional Override</option>
+                <option value="@InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth">Instance Login With Streamer API OAuth</option>
+                <option value="@InstanceOAuthAppPolicy.RequireStreamerOAuthApp">Require Streamer OAuth App</option>
+            </select>
+        </div>
+        <fieldset class="sa-credential-card">
+            <legend>Per-Platform OAuth App Policy Overrides</legend>
+            <div class="sa-form-grid">
+                @foreach (string platformId in _availablePlatforms)
+                {
+                    <div class="sa-form-field">
+                        <label for="platform-oauth-policy-@platformId">@platformId</label>
+                        <select id="platform-oauth-policy-@platformId"
+                                class="sa-select"
+                                value="@GetPlatformOAuthPolicyOverrideValue(platformId)"
+                                @onchange="(ChangeEventArgs args) => SetPlatformOAuthPolicyOverride(platformId, args.Value?.ToString())">
+                            <option value="">Use Instance Default</option>
+                            <option value="@InstanceOAuthAppPolicy.InstanceOnly">Instance Only</option>
+                            <option value="@InstanceOAuthAppPolicy.InstanceWithOptionalOverride">Instance With Optional Override</option>
+                            <option value="@InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth">Instance Login With Streamer API OAuth</option>
+                            <option value="@InstanceOAuthAppPolicy.RequireStreamerOAuthApp">Require Streamer OAuth App</option>
+                        </select>
+                    </div>
+                }
             </div>
-        }
-    </fieldset>
-    <div>
-        <label for="bot-account-policy">Instance Bot Account Policy</label>
-        <select id="bot-account-policy" @bind="_botAccountPolicy">
-            <option value="@InstanceBotAccountPolicy.DefaultOnly">Default Only</option>
-            <option value="@InstanceBotAccountPolicy.DefaultWithOptionalOverride">Default With Optional Override</option>
-            <option value="@InstanceBotAccountPolicy.RequireStreamerBotAccount">Require Streamer Bot Account</option>
-        </select>
-    </div>
-    <div>
-        <label for="oidc-login-mode">External OIDC Login Mode</label>
-        <select id="oidc-login-mode" @bind="_oidcLoginMode">
-            <option value="@ExternalOidcLoginMode.Allowed">Allowed</option>
-            <option value="@ExternalOidcLoginMode.Disabled">Disabled</option>
-            <option value="@ExternalOidcLoginMode.Required">Required</option>
-        </select>
-    </div>
-    <div>
-        <label for="allow-open-registration">
-            <input id="allow-open-registration" type="checkbox" @bind="_allowOpenRegistration" />
-            Allow Open Self-Registration
-        </label>
-    </div>
-    <div>
-        <label for="mfa-passkey-availability">Passkey (WebAuthn) Availability</label>
-        <select id="mfa-passkey-availability" @bind="_mfaPasskeyAvailability">
-            <option value="@MfaMethodAvailability.Allowed">Allowed</option>
-            <option value="@MfaMethodAvailability.Disabled">Disabled</option>
-            <option value="@MfaMethodAvailability.Required">Required</option>
-        </select>
-    </div>
-    <div>
-        <label for="mfa-totp-availability">Authenticator App (TOTP) Availability</label>
-        <select id="mfa-totp-availability" @bind="_mfaTotpAvailability">
-            <option value="@MfaMethodAvailability.Allowed">Allowed</option>
-            <option value="@MfaMethodAvailability.Disabled">Disabled</option>
-            <option value="@MfaMethodAvailability.Required">Required</option>
-        </select>
-    </div>
-    <div>
-        <label for="login-mfa-requirement">Panel Login MFA Requirement</label>
-        <select id="login-mfa-requirement" @bind="_loginMfaRequirement">
-            <option value="@PanelLoginMfaRequirement.Optional">Optional</option>
-            <option value="@PanelLoginMfaRequirement.RequiredForRootAndStreamers">Required for Root &amp; Streamers</option>
-            <option value="@PanelLoginMfaRequirement.RequiredForModerators">Required for Moderators</option>
-            <option value="@PanelLoginMfaRequirement.RequiredForAll">Required for All Users</option>
-        </select>
-    </div>
-    <div>
-        <label for="step-up-sudo-policy">Step-Up MFA Policy (Sudo Mode)</label>
-        <select id="step-up-sudo-policy" @bind="_stepUpSudoPolicy">
-            <option value="@StepUpSudoPolicy.Optional">Optional</option>
-            <option value="@StepUpSudoPolicy.Required">Required</option>
-        </select>
-    </div>
-    <button type="button" @onclick="SavePoliciesAsync">Save Policies</button>
-</section>
-
-<section aria-labelledby="platform-oauth-heading">
-    <h2 id="platform-oauth-heading">Platform OAuth Application</h2>
-    <div>
-        <label for="platform-oauth-select">Platform</label>
-        <select id="platform-oauth-select" @bind="_selectedPlatformId" @bind:after="LoadSelectedPlatformOAuthAsync">
-            @foreach (string platformId in _availablePlatforms)
-            {
-                <option value="@platformId">@platformId</option>
-            }
-        </select>
-    </div>
-    <p data-platform-oauth-mode="true">
-        @if (_hasExistingPlatformSecret)
-        {
-            <span>Mode: <strong>Confidential</strong> (client secret stored + PKCE)</span>
-        }
-        else if (_hasExistingPlatformConfig)
-        {
-            <span>Mode: <strong>Public PKCE</strong> (no client secret stored)</span>
-        }
-        else
-        {
-            <span>Mode: <strong>Not configured</strong> (leave Client Secret blank for a Public PKCE client)</span>
-        }
-    </p>
-    <div>
-        <label for="platform-client-id">Client ID</label>
-        <input id="platform-client-id" type="text" @bind="_platformClientId" autocomplete="off" />
-    </div>
-    <div>
-        <label for="platform-client-secret">
-            Client Secret (@(_hasExistingPlatformSecret ? "configured; leave blank to keep existing" : "optional for Public PKCE clients; write-only"))
-        </label>
-        <input id="platform-client-secret"
-               type="password"
-               @bind="_platformClientSecret"
-               placeholder="@(_hasExistingPlatformSecret ? "Leave blank to keep existing secret" : "Optional for Public PKCE clients")"
-               autocomplete="new-password" />
-    </div>
-    @if (_hasExistingPlatformSecret)
-    {
+        </fieldset>
+        <div class="sa-form-field">
+            <label for="bot-account-policy">Instance Bot Account Policy</label>
+            <select id="bot-account-policy" class="sa-select" @bind="_botAccountPolicy">
+                <option value="@InstanceBotAccountPolicy.DefaultOnly">Default Only</option>
+                <option value="@InstanceBotAccountPolicy.DefaultWithOptionalOverride">Default With Optional Override</option>
+                <option value="@InstanceBotAccountPolicy.RequireStreamerBotAccount">Require Streamer Bot Account</option>
+            </select>
+        </div>
+        <div class="sa-form-field">
+            <label for="oidc-login-mode">External OIDC Login Mode</label>
+            <select id="oidc-login-mode" class="sa-select" @bind="_oidcLoginMode">
+                <option value="@ExternalOidcLoginMode.Allowed">Allowed</option>
+                <option value="@ExternalOidcLoginMode.Disabled">Disabled</option>
+                <option value="@ExternalOidcLoginMode.Required">Required</option>
+            </select>
+        </div>
         <div>
-            <label for="platform-clear-client-secret">
-                <input id="platform-clear-client-secret" type="checkbox" @bind="_clearPlatformClientSecret" />
-                Clear stored client secret (switch to Public PKCE client)
+            <label for="allow-open-registration">
+                <input id="allow-open-registration" type="checkbox" @bind="_allowOpenRegistration" />
+                Allow Open Self-Registration
             </label>
         </div>
-    }
-    <div>
-        <button type="button" @onclick="SavePlatformOAuthAsync">Save Platform OAuth</button>
-        <button type="button" @onclick="ClearPlatformOAuthAsync">Remove Platform OAuth</button>
-        <a href="/auth/@_selectedPlatformId/login?flow=instance-bot">Connect Instance Bot Account</a>
+        <div class="sa-form-field">
+            <label for="mfa-passkey-availability">Passkey (WebAuthn) Availability</label>
+            <select id="mfa-passkey-availability" class="sa-select" @bind="_mfaPasskeyAvailability">
+                <option value="@MfaMethodAvailability.Allowed">Allowed</option>
+                <option value="@MfaMethodAvailability.Disabled">Disabled</option>
+                <option value="@MfaMethodAvailability.Required">Required</option>
+            </select>
+        </div>
+        <div class="sa-form-field">
+            <label for="mfa-totp-availability">Authenticator App (TOTP) Availability</label>
+            <select id="mfa-totp-availability" class="sa-select" @bind="_mfaTotpAvailability">
+                <option value="@MfaMethodAvailability.Allowed">Allowed</option>
+                <option value="@MfaMethodAvailability.Disabled">Disabled</option>
+                <option value="@MfaMethodAvailability.Required">Required</option>
+            </select>
+        </div>
+        <div class="sa-form-field">
+            <label for="login-mfa-requirement">Panel Login MFA Requirement</label>
+            <select id="login-mfa-requirement" class="sa-select" @bind="_loginMfaRequirement">
+                <option value="@PanelLoginMfaRequirement.Optional">Optional</option>
+                <option value="@PanelLoginMfaRequirement.RequiredForRootAndStreamers">Required for Root &amp; Streamers</option>
+                <option value="@PanelLoginMfaRequirement.RequiredForModerators">Required for Moderators</option>
+                <option value="@PanelLoginMfaRequirement.RequiredForAll">Required for All Users</option>
+            </select>
+        </div>
+        <div class="sa-form-field">
+            <label for="step-up-sudo-policy">Step-Up MFA Policy (Sudo Mode)</label>
+            <select id="step-up-sudo-policy" class="sa-select" @bind="_stepUpSudoPolicy">
+                <option value="@StepUpSudoPolicy.Optional">Optional</option>
+                <option value="@StepUpSudoPolicy.Required">Required</option>
+            </select>
+        </div>
+        <div class="sa-form-actions">
+            <button type="button" class="sa-btn sa-btn-primary sa-touch-target" @onclick="SavePoliciesAsync">Save Policies</button>
+        </div>
     </div>
 </section>
 
-<section aria-labelledby="oidc-providers-heading">
+<section class="sa-card sa-page-section" aria-labelledby="platform-oauth-heading">
+    <h2 id="platform-oauth-heading">Platform OAuth Application</h2>
+    <div class="sa-form-grid">
+        <div class="sa-form-field">
+            <label for="platform-oauth-select">Platform</label>
+            <select id="platform-oauth-select" class="sa-select" @bind="_selectedPlatformId" @bind:after="LoadSelectedPlatformOAuthAsync">
+                @foreach (string platformId in _availablePlatforms)
+                {
+                    <option value="@platformId">@platformId</option>
+                }
+            </select>
+        </div>
+        <p class="sa-policy-notice" data-platform-oauth-mode="true">
+            @if (_hasExistingPlatformSecret)
+            {
+                <span>Mode: <strong>Confidential</strong> (client secret stored + PKCE)</span>
+            }
+            else if (_hasExistingPlatformConfig)
+            {
+                <span>Mode: <strong>Public PKCE</strong> (no client secret stored)</span>
+            }
+            else
+            {
+                <span>Mode: <strong>Not configured</strong> (leave Client Secret blank for a Public PKCE client)</span>
+            }
+        </p>
+        <div class="sa-form-field">
+            <label for="platform-client-id">Client ID</label>
+            <input id="platform-client-id" class="sa-input" type="text" @bind="_platformClientId" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="platform-client-secret">
+                Client Secret (@(_hasExistingPlatformSecret ? "configured; leave blank to keep existing" : "optional for Public PKCE clients; write-only"))
+            </label>
+            <input id="platform-client-secret"
+                   class="sa-input"
+                   type="password"
+                   @bind="_platformClientSecret"
+                   placeholder="@(_hasExistingPlatformSecret ? "Leave blank to keep existing secret" : "Optional for Public PKCE clients")"
+                   autocomplete="new-password" />
+        </div>
+        @if (_hasExistingPlatformSecret)
+        {
+            <div>
+                <label for="platform-clear-client-secret">
+                    <input id="platform-clear-client-secret" type="checkbox" @bind="_clearPlatformClientSecret" />
+                    Clear stored client secret (switch to Public PKCE client)
+                </label>
+            </div>
+        }
+        <div class="sa-form-actions">
+            <button type="button" class="sa-btn sa-btn-primary sa-touch-target" @onclick="SavePlatformOAuthAsync">Save Platform OAuth</button>
+            <button type="button" class="sa-btn sa-btn-danger sa-touch-target" @onclick="ClearPlatformOAuthAsync">Remove Platform OAuth</button>
+            <a class="sa-btn sa-btn-secondary sa-touch-target" href="/auth/@_selectedPlatformId/login?flow=instance-bot">Connect Instance Bot Account</a>
+        </div>
+    </div>
+</section>
+
+<section class="sa-card sa-page-section" aria-labelledby="oidc-providers-heading">
     <h2 id="oidc-providers-heading">External OIDC Providers</h2>
 
     @if (_oidcProviders.Count == 0)
     {
-        <p>No instance external OIDC providers configured.</p>
+        <p class="sa-policy-notice">No instance external OIDC providers configured.</p>
     }
     else
     {
-        <ul>
+        <ul class="sa-credential-list">
             @foreach (ExternalOidcProvider provider in _oidcProviders)
             {
-                <li>
-                    <strong>@provider.DisplayName</strong> (<code>@provider.Slug</code>) — @provider.AuthorityUrl
-                    <span>[@(provider.IsEnabled ? "Enabled" : "Disabled")]</span>
-                    <button type="button" @onclick="() => BeginEditOidcProvider(provider)">Edit</button>
-                    <button type="button" @onclick="() => DeleteOidcProviderAsync(provider.Id)">Delete</button>
+                <li class="sa-credential-card">
+                    <div class="sa-mobile-card-header">
+                        <div>
+                            <strong>@provider.DisplayName</strong> (<code class="sa-code-wrap">@provider.Slug</code>)
+                        </div>
+                        <span class="sa-badge @(provider.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">[@(provider.IsEnabled ? "Enabled" : "Disabled")]</span>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span class="sa-code-wrap">@provider.AuthorityUrl</span>
+                    </div>
+                    <div class="sa-mobile-card-actions">
+                        <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" @onclick="() => BeginEditOidcProvider(provider)">Edit</button>
+                        <button type="button" class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target" @onclick="() => DeleteOidcProviderAsync(provider.Id)">Delete</button>
+                    </div>
                 </li>
             }
         </ul>
     }
 
     <h3>@(_editingOidcProviderId is null ? "Add External OIDC Provider" : "Edit External OIDC Provider")</h3>
-    <div>
-        <label for="oidc-slug">Slug</label>
-        <input id="oidc-slug" type="text" @bind="_oidcSlug" autocomplete="off" />
-    </div>
-    <div>
-        <label for="oidc-display-name">Display Name</label>
-        <input id="oidc-display-name" type="text" @bind="_oidcDisplayName" autocomplete="off" />
-    </div>
-    <div>
-        <label for="oidc-authority-url">Authority URL</label>
-        <input id="oidc-authority-url" type="url" @bind="_oidcAuthorityUrl" autocomplete="off" />
-    </div>
-    <div>
-        <label for="oidc-client-id">Client ID</label>
-        <input id="oidc-client-id" type="text" @bind="_oidcClientId" autocomplete="off" />
-    </div>
-    <div>
-        <label for="oidc-client-secret">
-            Client Secret (@(_editingOidcProviderId is not null ? "leave blank to preserve existing" : "required"))
-        </label>
-        <input id="oidc-client-secret" type="password" @bind="_oidcClientSecret" autocomplete="new-password" />
-    </div>
-    <div>
-        <label for="oidc-scopes">Scopes (comma-separated)</label>
-        <input id="oidc-scopes" type="text" @bind="_oidcScopesInput" autocomplete="off" />
-    </div>
-    <div>
-        <label for="oidc-group-claim">Group Claim Type</label>
-        <input id="oidc-group-claim" type="text" @bind="_oidcGroupClaimType" autocomplete="off" />
-    </div>
-    <div>
-        <label for="oidc-enabled">
-            <input id="oidc-enabled" type="checkbox" @bind="_oidcIsEnabled" />
-            Enabled
-        </label>
-    </div>
-    <div>
-        <button type="button" @onclick="SaveOidcProviderAsync">Save OIDC Provider</button>
-        <button type="button" @onclick="ResetOidcForm">Reset Form</button>
+    <div class="sa-form-grid">
+        <div class="sa-form-field">
+            <label for="oidc-slug">Slug</label>
+            <input id="oidc-slug" class="sa-input" type="text" @bind="_oidcSlug" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="oidc-display-name">Display Name</label>
+            <input id="oidc-display-name" class="sa-input" type="text" @bind="_oidcDisplayName" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="oidc-authority-url">Authority URL</label>
+            <input id="oidc-authority-url" class="sa-input" type="url" @bind="_oidcAuthorityUrl" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="oidc-client-id">Client ID</label>
+            <input id="oidc-client-id" class="sa-input" type="text" @bind="_oidcClientId" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="oidc-client-secret">
+                Client Secret (@(_editingOidcProviderId is not null ? "leave blank to preserve existing" : "required"))
+            </label>
+            <input id="oidc-client-secret" class="sa-input" type="password" @bind="_oidcClientSecret" autocomplete="new-password" />
+        </div>
+        <div class="sa-form-field">
+            <label for="oidc-scopes">Scopes (comma-separated)</label>
+            <input id="oidc-scopes" class="sa-input" type="text" @bind="_oidcScopesInput" autocomplete="off" />
+        </div>
+        <div class="sa-form-field">
+            <label for="oidc-group-claim">Group Claim Type</label>
+            <input id="oidc-group-claim" class="sa-input" type="text" @bind="_oidcGroupClaimType" autocomplete="off" />
+        </div>
+        <div>
+            <label for="oidc-enabled">
+                <input id="oidc-enabled" type="checkbox" @bind="_oidcIsEnabled" />
+                Enabled
+            </label>
+        </div>
+        <div class="sa-form-actions">
+            <button type="button" class="sa-btn sa-btn-primary sa-touch-target" @onclick="SaveOidcProviderAsync">Save OIDC Provider</button>
+            <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" @onclick="ResetOidcForm">Reset Form</button>
+        </div>
     </div>
 </section>
 
 @if (_hasUserManagementStores)
 {
-    <section aria-labelledby="panel-users-mfa-heading" data-admin-users-mfa="true">
+    <section class="sa-card sa-page-section" aria-labelledby="panel-users-mfa-heading" data-admin-users-mfa="true">
         <h2 id="panel-users-mfa-heading">Panel Users &amp; MFA Management</h2>
         <DataTableGrid TItem="PanelUserMfaEntry"
                        GridId="admin-panel-users-grid"
@@ -279,7 +300,7 @@
             <HeaderContent>
                 <tr>
                     <th>User</th>
-                    <th>Roles</th>
+                    <th class="sa-col-hide-sm">Roles</th>
                     <th>MFA Status</th>
                     <th>Actions</th>
                 </tr>
@@ -287,13 +308,49 @@
             <RowTemplate Context="entry">
                 <tr @key="entry.User.Id" data-admin-user-row="@entry.User.Id.ToString("D")">
                     <td>@entry.User.DisplayName</td>
-                    <td>@FormatUserRoles(entry.User)</td>
+                    <td class="sa-col-hide-sm">@FormatUserRoles(entry.User)</td>
                     <td>@(entry.CredentialCount > 0 ? $"Enrolled ({entry.CredentialCount})" : "Not Enrolled")</td>
                     <td>
+                        <div class="sa-form-actions">
+                            @if (entry.CredentialCount > 0 && (!entry.User.IsRoot || _currentUserIsRoot))
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                        data-admin-reset-mfa="@entry.User.Id.ToString("D")"
+                                        @onclick="() => RemoveUserMfaAsync(entry.User.Id)">
+                                    Remove MFA
+                                </button>
+                            }
+                            @if (!entry.User.IsRoot || _currentUserIsRoot)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-admin-force-logout="@entry.User.Id.ToString("D")"
+                                        @onclick="() => ForceLogoutAllSessionsAsync(entry.User.Id)">
+                                    Force Logout All Sessions
+                                </button>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="entry">
+                <div data-mobile-admin-user-row="@entry.User.Id.ToString("D")">
+                    <div class="sa-mobile-card-header">
+                        <strong>@entry.User.DisplayName</strong>
+                        <span class="sa-badge @(entry.CredentialCount > 0 ? "sa-badge-success" : "sa-badge-neutral")">
+                            @(entry.CredentialCount > 0 ? $"Enrolled ({entry.CredentialCount})" : "Not Enrolled")
+                        </span>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>Roles: @FormatUserRoles(entry.User)</span>
+                    </div>
+                    <div class="sa-mobile-card-actions">
                         @if (entry.CredentialCount > 0 && (!entry.User.IsRoot || _currentUserIsRoot))
                         {
                             <button type="button"
-                                    data-admin-reset-mfa="@entry.User.Id.ToString("D")"
+                                    class="sa-btn sa-btn-warning sa-touch-target"
+                                    data-mobile-admin-reset-mfa="@entry.User.Id.ToString("D")"
                                     @onclick="() => RemoveUserMfaAsync(entry.User.Id)">
                                 Remove MFA
                             </button>
@@ -301,14 +358,15 @@
                         @if (!entry.User.IsRoot || _currentUserIsRoot)
                         {
                             <button type="button"
-                                    data-admin-force-logout="@entry.User.Id.ToString("D")"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-mobile-admin-force-logout="@entry.User.Id.ToString("D")"
                                     @onclick="() => ForceLogoutAllSessionsAsync(entry.User.Id)">
                                 Force Logout All Sessions
                             </button>
                         }
-                    </td>
-                </tr>
-            </RowTemplate>
+                    </div>
+                </div>
+            </MobileCardTemplate>
         </DataTableGrid>
     </section>
 }

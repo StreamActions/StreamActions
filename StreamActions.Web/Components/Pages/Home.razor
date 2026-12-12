@@ -17,18 +17,51 @@
  *@
 
 @page "/"
+@implements IDisposable
 
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Permissions
 @using StreamActions.Core.Workspaces
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.DependencyInjection
 
 @inject IServiceProvider ServiceProvider
 
 <PageTitle>@AuthPolicyParser.FormatPageTitle(null, _instanceName)</PageTitle>
 
-<h1>@_instanceName</h1>
-<p>Bot engine and plugin host is running.</p>
+<section class="sa-page-section" aria-labelledby="home-heading">
+    <h1 id="home-heading">@_instanceName</h1>
+    <p class="sa-policy-notice">Bot engine and plugin host is running.</p>
+</section>
+
+@if (_renderedWidgets.Count > 0)
+{
+    <section class="sa-page-section" aria-labelledby="dashboard-widgets-heading">
+        <h2 id="dashboard-widgets-heading" class="sa-sr-only">@_widgetsHeading</h2>
+        <div class="sa-widget-grid-container" data-dashboard-widget-grid="true">
+            <div class="sa-widget-grid">
+                @foreach (RenderedDashboardWidget widget in _renderedWidgets)
+                {
+                    <article class="sa-card sa-widget-card" data-dashboard-widget="@widget.WidgetId" @key="widget.WidgetId">
+                        <header class="sa-widget-card-header">
+                            <h3 class="sa-widget-card-title">@widget.Title</h3>
+                            @if (!string.IsNullOrWhiteSpace(widget.Description))
+                            {
+                                <p class="sa-widget-card-description">@widget.Description</p>
+                            }
+                        </header>
+                        <div class="sa-widget-card-body">
+                            <DynamicComponent Type="@widget.ComponentType" />
+                        </div>
+                    </article>
+                }
+            </div>
+        </div>
+    </section>
+}
 
 @code {
     /// <summary>
@@ -37,7 +70,22 @@
     private string _instanceName = AuthPolicyParser.DefaultInstanceName;
 
     /// <summary>
-    /// Loads the configured instance display name for the home page title.
+    /// Localized accessible heading for the dashboard widget grid.
+    /// </summary>
+    private string _widgetsHeading = "Dashboard Widgets";
+
+    /// <summary>
+    /// Optional workspace session context subscribed for active workspace switches.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Permitted dashboard widgets resolved for the active workspace and user.
+    /// </summary>
+    private IReadOnlyList<RenderedDashboardWidget> _renderedWidgets = [];
+
+    /// <summary>
+    /// Loads the configured instance display name and active workspace dashboard widgets.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous initialization operation.</returns>
     protected override async Task OnInitializedAsync()
@@ -48,5 +96,209 @@
             InstanceSettings settings = await settingsService.GetAsync();
             _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
         }
+
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        }
+
+        await ReloadWidgetsAsync();
     }
+
+    /// <summary>
+    /// Unsubscribes from workspace change notifications when the component is disposed.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads permitted, localized dashboard widgets for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous reload operation.</returns>
+    private async Task ReloadWidgetsAsync()
+    {
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        IEnumerable<IPlatformUiModule> platformModules = ServiceProvider.GetServices<IPlatformUiModule>();
+        List<IPlatformUiModule> moduleList = [.. platformModules];
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? activeWorkspaceId = _workspaceSession?.ActiveWorkspaceId ?? activeWorkspace?.Workspace.Id;
+
+        string widgetsHeading = await ResolveUiStringAsync(
+            localizer,
+            activeWorkspaceId,
+            "core",
+            "ui.dashboard.widgetsHeading",
+            "Dashboard Widgets");
+
+        IReadOnlyList<WorkspacePlatform> workspacePlatforms = activeWorkspace?.Platforms ?? [];
+        if (workspacePlatforms.Count == 0 && activeWorkspaceId.HasValue && workspaceStore is not null)
+        {
+            workspacePlatforms = await workspaceStore.GetPlatformsAsync(activeWorkspaceId.Value);
+        }
+
+        if (moduleList.Count == 0 || workspacePlatforms.Count == 0)
+        {
+            _widgetsHeading = widgetsHeading;
+            _renderedWidgets = [];
+            return;
+        }
+
+        ClaimsPrincipal? user = null;
+        if (authProvider is not null)
+        {
+            AuthenticationState state = await authProvider.GetAuthenticationStateAsync();
+            user = state.User;
+
+            bool isAuthenticated = user?.Identity?.IsAuthenticated == true;
+            bool isMfaPending = AuthClaims.HasTrueClaim(user, AuthClaims.MfaPendingClaimType);
+            if (!isAuthenticated || isMfaPending)
+            {
+                _widgetsHeading = widgetsHeading;
+                _renderedWidgets = [];
+                return;
+            }
+        }
+
+        IReadOnlyList<PlatformUserIdentity> actors = user is not null
+            ? await PanelActorResolver.ResolveActorsAsync(user, activeWorkspace, panelUserStore)
+            : [];
+
+        List<(string LocalizationModule, UiDashboardWidgetDescriptor Descriptor)> candidates = [];
+        HashSet<string> seenWidgetIds = new(StringComparer.OrdinalIgnoreCase);
+
+        IEnumerable<WorkspacePlatform> orderedPlatforms = workspacePlatforms
+            .Where(static p => p.Role is PlatformRole.Primary or PlatformRole.SimulcastPeer or PlatformRole.Addon)
+            .OrderBy(static p => p.Role);
+
+        foreach (WorkspacePlatform wp in orderedPlatforms)
+        {
+            IPlatformUiModule? module = moduleList.FirstOrDefault(m =>
+                string.Equals(m.PlatformId, wp.PlatformId, StringComparison.OrdinalIgnoreCase));
+            if (module is null)
+            {
+                continue;
+            }
+
+            string locModule = string.IsNullOrWhiteSpace(module.LocalizationModule) ? "core" : module.LocalizationModule;
+            foreach (UiDashboardWidgetDescriptor descriptor in module.GetDashboardWidgets(wp.Role))
+            {
+                if (seenWidgetIds.Add(descriptor.WidgetId))
+                {
+                    candidates.Add((locModule, descriptor));
+                }
+            }
+        }
+
+        List<RenderedDashboardWidget> visibleWidgets = [];
+        foreach ((string locModule, UiDashboardWidgetDescriptor descriptor) in candidates.OrderBy(static c => c.Descriptor.SortOrder))
+        {
+            if (!string.IsNullOrWhiteSpace(descriptor.RequiredPermission))
+            {
+                if (permissionService is not null)
+                {
+                    if (!activeWorkspaceId.HasValue)
+                    {
+                        continue;
+                    }
+
+                    bool allowed = await PanelActorResolver.IsAnyActorAllowedAsync(
+                        permissionService,
+                        activeWorkspaceId.Value,
+                        actors,
+                        descriptor.RequiredPermission);
+                    if (!allowed)
+                    {
+                        continue;
+                    }
+                }
+                else if (authProvider is not null)
+                {
+                    bool allowed = actors.Any(static a => a.IsRoot || a.IsGlobalAdmin);
+                    if (!allowed)
+                    {
+                        continue;
+                    }
+                }
+            }
+
+            string title = await ResolveUiStringAsync(
+                localizer,
+                activeWorkspaceId,
+                locModule,
+                descriptor.TitleKey,
+                descriptor.Title);
+
+            visibleWidgets.Add(new RenderedDashboardWidget(
+                descriptor.WidgetId,
+                title,
+                descriptor.Description,
+                descriptor.ComponentType));
+        }
+
+        _widgetsHeading = widgetsHeading;
+        _renderedWidgets = visibleWidgets;
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback when no catalog entry exists.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional active workspace identifier.</param>
+    /// <param name="module">Catalog module name.</param>
+    /// <param name="key">Optional localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string module,
+        string? key,
+        string fallback)
+    {
+        if (localizer is null || string.IsNullOrWhiteSpace(key))
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, module, key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Reloads dashboard widgets when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await ReloadWidgetsAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Internal view model for a rendered dashboard widget card.
+    /// </summary>
+    /// <param name="WidgetId">The unique widget identifier.</param>
+    /// <param name="Title">The localized widget title.</param>
+    /// <param name="Description">Optional widget description.</param>
+    /// <param name="ComponentType">The Blazor component type rendered via <see cref="DynamicComponent"/>.</param>
+    private sealed record RenderedDashboardWidget(
+        string WidgetId,
+        string Title,
+        string? Description,
+        Type ComponentType);
 }

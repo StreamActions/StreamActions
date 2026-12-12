@@ -47,21 +47,21 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-platforms-status="true">@_statusMessage</p>
+    <p class="sa-banner sa-banner-info sa-page-section" role="status" data-platforms-status="true">@_statusMessage</p>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-platforms-error="true">@_errorMessage</p>
+    <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-platforms-error="true">@_errorMessage</p>
 }
 
 @if (_activeWorkspace is null)
 {
-    <p>No accessible workspace is currently selected.</p>
+    <p class="sa-banner sa-banner-info sa-page-section">No accessible workspace is currently selected.</p>
 }
 else
 {
-    <section aria-labelledby="workspace-overview-heading">
+    <section class="sa-card sa-page-section" aria-labelledby="workspace-overview-heading">
         <h2 id="workspace-overview-heading">@_activeWorkspace.Workspace.Name</h2>
         <p>Primary Platform: <strong>@_activeWorkspace.Workspace.PrimaryPlatformId</strong></p>
         <p>Bot Account Policy: <strong>@_botPolicy</strong> | OAuth App Policy: <strong>@_oauthPolicy</strong></p>
@@ -69,7 +69,7 @@ else
         @if (_botPolicy != InstanceBotAccountPolicy.RequireStreamerBotAccount)
         {
             bool customBotBlocked = IsCustomBotOverrideBlockedByRoot();
-            <div>
+            <div class="sa-form-field">
                 <label for="allow-custom-bot-override">
                     <input id="allow-custom-bot-override"
                            type="checkbox"
@@ -84,297 +84,335 @@ else
 
     <StepUpMfaGuard WorkspaceId="@_activeWorkspace.Workspace.Id"
                     OperationDescription="Confirm MFA verification to manage workspace MFA policies, custom OAuth credentials, or broadcaster and bot accounts.">
-    <section aria-labelledby="workspace-mfa-policy-heading" data-workspace-mfa-policy="true">
+    <section class="sa-card sa-page-section" aria-labelledby="workspace-mfa-policy-heading" data-workspace-mfa-policy="true">
         <h2 id="workspace-mfa-policy-heading">Workspace MFA Policies</h2>
-        <p>Workspace policies can enforce stricter rules than instance defaults (strictest setting always wins).</p>
-        <div>
-            <label for="ws-mfa-passkey-availability">Passkey (WebAuthn) Availability</label>
-            <select id="ws-mfa-passkey-availability" disabled="@IsPasskeyPolicyFixedByRoot()" @bind="_wsMfaPasskeyAvailability">
-                <option value="@MfaMethodAvailability.Allowed" disabled="@IsPasskeyOptionBlocked(MfaMethodAvailability.Allowed)">@FormatOptionLabel("Allowed", IsPasskeyOptionBlocked(MfaMethodAvailability.Allowed))</option>
-                <option value="@MfaMethodAvailability.Disabled" disabled="@IsPasskeyOptionBlocked(MfaMethodAvailability.Disabled)">@FormatOptionLabel("Disabled", IsPasskeyOptionBlocked(MfaMethodAvailability.Disabled))</option>
-                <option value="@MfaMethodAvailability.Required" disabled="@IsPasskeyOptionBlocked(MfaMethodAvailability.Required)">@FormatOptionLabel("Required", IsPasskeyOptionBlocked(MfaMethodAvailability.Required))</option>
-            </select>
-            @if (IsPasskeyPolicyFixedByRoot())
-            {
-                <span data-blocked-by-root-policy="true">(blocked by root policy)</span>
+        <p class="sa-policy-notice">Workspace policies can enforce stricter rules than instance defaults (strictest setting always wins).</p>
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="ws-mfa-passkey-availability">Passkey (WebAuthn) Availability</label>
+                <select id="ws-mfa-passkey-availability" class="sa-select" disabled="@IsPasskeyPolicyFixedByRoot()" @bind="_wsMfaPasskeyAvailability">
+                    <option value="@MfaMethodAvailability.Allowed" disabled="@IsPasskeyOptionBlocked(MfaMethodAvailability.Allowed)">@FormatOptionLabel("Allowed", IsPasskeyOptionBlocked(MfaMethodAvailability.Allowed))</option>
+                    <option value="@MfaMethodAvailability.Disabled" disabled="@IsPasskeyOptionBlocked(MfaMethodAvailability.Disabled)">@FormatOptionLabel("Disabled", IsPasskeyOptionBlocked(MfaMethodAvailability.Disabled))</option>
+                    <option value="@MfaMethodAvailability.Required" disabled="@IsPasskeyOptionBlocked(MfaMethodAvailability.Required)">@FormatOptionLabel("Required", IsPasskeyOptionBlocked(MfaMethodAvailability.Required))</option>
+                </select>
+                @if (IsPasskeyPolicyFixedByRoot())
+                {
+                    <span class="sa-policy-notice" data-blocked-by-root-policy="true">(blocked by root policy)</span>
+                }
+            </div>
+            <div class="sa-form-field">
+                <label for="ws-mfa-totp-availability">Authenticator App (TOTP) Availability</label>
+                <select id="ws-mfa-totp-availability" class="sa-select" disabled="@IsTotpPolicyFixedByRoot()" @bind="_wsMfaTotpAvailability">
+                    <option value="@MfaMethodAvailability.Allowed" disabled="@IsTotpOptionBlocked(MfaMethodAvailability.Allowed)">@FormatOptionLabel("Allowed", IsTotpOptionBlocked(MfaMethodAvailability.Allowed))</option>
+                    <option value="@MfaMethodAvailability.Disabled" disabled="@IsTotpOptionBlocked(MfaMethodAvailability.Disabled)">@FormatOptionLabel("Disabled", IsTotpOptionBlocked(MfaMethodAvailability.Disabled))</option>
+                    <option value="@MfaMethodAvailability.Required" disabled="@IsTotpOptionBlocked(MfaMethodAvailability.Required)">@FormatOptionLabel("Required", IsTotpOptionBlocked(MfaMethodAvailability.Required))</option>
+                </select>
+                @if (IsTotpPolicyFixedByRoot())
+                {
+                    <span class="sa-policy-notice" data-blocked-by-root-policy="true">(blocked by root policy)</span>
+                }
+            </div>
+            <div class="sa-form-field">
+                <label for="ws-login-mfa-requirement">Workspace Login MFA Requirement</label>
+                <select id="ws-login-mfa-requirement" class="sa-select" disabled="@IsLoginMfaPolicyFixedByRoot()" @bind="_wsLoginMfaRequirement">
+                    <option value="@PanelLoginMfaRequirement.Optional" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.Optional)">@FormatOptionLabel("Optional", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.Optional))</option>
+                    <option value="@PanelLoginMfaRequirement.RequiredForRootAndStreamers" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForRootAndStreamers)">@FormatOptionLabel("Required for Streamers", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForRootAndStreamers))</option>
+                    <option value="@PanelLoginMfaRequirement.RequiredForModerators" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForModerators)">@FormatOptionLabel("Required for Moderators", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForModerators))</option>
+                    <option value="@PanelLoginMfaRequirement.RequiredForAll" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForAll)">@FormatOptionLabel("Required for All Users", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForAll))</option>
+                </select>
+                @if (IsLoginMfaPolicyFixedByRoot())
+                {
+                    <span class="sa-policy-notice" data-blocked-by-root-policy="true">(blocked by root policy)</span>
+                }
+            </div>
+            <div class="sa-form-field">
+                <label for="ws-step-up-sudo-policy">Workspace Step-Up MFA Policy (Sudo Mode)</label>
+                <select id="ws-step-up-sudo-policy" class="sa-select" disabled="@IsStepUpPolicyFixedByRoot()" @bind="_wsStepUpSudoPolicy">
+                    <option value="@StepUpSudoPolicy.Optional" disabled="@IsStepUpOptionBlocked(StepUpSudoPolicy.Optional)">@FormatOptionLabel("Optional", IsStepUpOptionBlocked(StepUpSudoPolicy.Optional))</option>
+                    <option value="@StepUpSudoPolicy.Required" disabled="@IsStepUpOptionBlocked(StepUpSudoPolicy.Required)">@FormatOptionLabel("Required", IsStepUpOptionBlocked(StepUpSudoPolicy.Required))</option>
+                </select>
+                @if (IsStepUpPolicyFixedByRoot())
+                {
+                    <span class="sa-policy-notice" data-blocked-by-root-policy="true">(blocked by root policy)</span>
+                }
+            </div>
+            @{
+                bool externalOidcBlocked = IsExternalOidcBlockedByRoot();
             }
+            <div>
+                <label for="ws-require-external-oidc">
+                    <input id="ws-require-external-oidc"
+                           type="checkbox"
+                           disabled="@externalOidcBlocked"
+                           @bind="_wsRequireExternalOidcLogin" />
+                    Require External OIDC login for non-admin workspace access@(externalOidcBlocked ? " (blocked by root policy)" : string.Empty)
+                </label>
+            </div>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" @onclick="SaveWorkspaceMfaPoliciesAsync">Save Workspace MFA Policies</button>
+            </div>
         </div>
-        <div>
-            <label for="ws-mfa-totp-availability">Authenticator App (TOTP) Availability</label>
-            <select id="ws-mfa-totp-availability" disabled="@IsTotpPolicyFixedByRoot()" @bind="_wsMfaTotpAvailability">
-                <option value="@MfaMethodAvailability.Allowed" disabled="@IsTotpOptionBlocked(MfaMethodAvailability.Allowed)">@FormatOptionLabel("Allowed", IsTotpOptionBlocked(MfaMethodAvailability.Allowed))</option>
-                <option value="@MfaMethodAvailability.Disabled" disabled="@IsTotpOptionBlocked(MfaMethodAvailability.Disabled)">@FormatOptionLabel("Disabled", IsTotpOptionBlocked(MfaMethodAvailability.Disabled))</option>
-                <option value="@MfaMethodAvailability.Required" disabled="@IsTotpOptionBlocked(MfaMethodAvailability.Required)">@FormatOptionLabel("Required", IsTotpOptionBlocked(MfaMethodAvailability.Required))</option>
-            </select>
-            @if (IsTotpPolicyFixedByRoot())
-            {
-                <span data-blocked-by-root-policy="true">(blocked by root policy)</span>
-            }
-        </div>
-        <div>
-            <label for="ws-login-mfa-requirement">Workspace Login MFA Requirement</label>
-            <select id="ws-login-mfa-requirement" disabled="@IsLoginMfaPolicyFixedByRoot()" @bind="_wsLoginMfaRequirement">
-                <option value="@PanelLoginMfaRequirement.Optional" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.Optional)">@FormatOptionLabel("Optional", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.Optional))</option>
-                <option value="@PanelLoginMfaRequirement.RequiredForRootAndStreamers" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForRootAndStreamers)">@FormatOptionLabel("Required for Streamers", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForRootAndStreamers))</option>
-                <option value="@PanelLoginMfaRequirement.RequiredForModerators" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForModerators)">@FormatOptionLabel("Required for Moderators", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForModerators))</option>
-                <option value="@PanelLoginMfaRequirement.RequiredForAll" disabled="@IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForAll)">@FormatOptionLabel("Required for All Users", IsLoginMfaOptionBlocked(PanelLoginMfaRequirement.RequiredForAll))</option>
-            </select>
-            @if (IsLoginMfaPolicyFixedByRoot())
-            {
-                <span data-blocked-by-root-policy="true">(blocked by root policy)</span>
-            }
-        </div>
-        <div>
-            <label for="ws-step-up-sudo-policy">Workspace Step-Up MFA Policy (Sudo Mode)</label>
-            <select id="ws-step-up-sudo-policy" disabled="@IsStepUpPolicyFixedByRoot()" @bind="_wsStepUpSudoPolicy">
-                <option value="@StepUpSudoPolicy.Optional" disabled="@IsStepUpOptionBlocked(StepUpSudoPolicy.Optional)">@FormatOptionLabel("Optional", IsStepUpOptionBlocked(StepUpSudoPolicy.Optional))</option>
-                <option value="@StepUpSudoPolicy.Required" disabled="@IsStepUpOptionBlocked(StepUpSudoPolicy.Required)">@FormatOptionLabel("Required", IsStepUpOptionBlocked(StepUpSudoPolicy.Required))</option>
-            </select>
-            @if (IsStepUpPolicyFixedByRoot())
-            {
-                <span data-blocked-by-root-policy="true">(blocked by root policy)</span>
-            }
-        </div>
-        @{
-            bool externalOidcBlocked = IsExternalOidcBlockedByRoot();
-        }
-        <div>
-            <label for="ws-require-external-oidc">
-                <input id="ws-require-external-oidc"
-                       type="checkbox"
-                       disabled="@externalOidcBlocked"
-                       @bind="_wsRequireExternalOidcLogin" />
-                Require External OIDC login for non-admin workspace access@(externalOidcBlocked ? " (blocked by root policy)" : string.Empty)
-            </label>
-        </div>
-        <button type="button" @onclick="SaveWorkspaceMfaPoliciesAsync">Save Workspace MFA Policies</button>
     </section>
 
-    <section aria-labelledby="attached-platforms-heading">
+    <section class="sa-card sa-page-section" aria-labelledby="attached-platforms-heading">
         <h2 id="attached-platforms-heading">Attached Platforms</h2>
         @if (_platformStates.Count == 0)
         {
-            <p>No platforms are currently attached to this workspace.</p>
+            <p class="sa-policy-notice">No platforms are currently attached to this workspace.</p>
         }
         else
         {
-            @foreach (PlatformCardState card in _platformStates)
-            {
-                string platformId = card.Attachment.PlatformId;
-                <article data-platform-card="@platformId">
-                    <h3>@platformId (@card.Attachment.Role)</h3>
-                    <p>Channel / Guild ID: <code>@card.Attachment.PlatformChannelId</code></p>
+            <div class="sa-platform-grid">
+                @foreach (PlatformCardState card in _platformStates)
+                {
+                    string platformId = card.Attachment.PlatformId;
+                    <article class="sa-card sa-platform-card" data-platform-card="@platformId">
+                        <div class="sa-mobile-card-header">
+                            <h3>@platformId (@card.Attachment.Role)</h3>
+                            <span class="sa-badge sa-badge-neutral">@card.Attachment.Role</span>
+                        </div>
+                        <p>Channel / Guild ID: <code class="sa-code-wrap">@card.Attachment.PlatformChannelId</code></p>
 
-                    <div>
-                        <label for="role-@platformId">Role</label>
-                        <select id="role-@platformId"
-                                value="@card.Attachment.Role"
-                                @onchange="(ChangeEventArgs args) => UpdatePlatformRoleAsync(card.Attachment, args)">
-                            <option value="@PlatformRole.Primary">Primary</option>
-                            <option value="@PlatformRole.SimulcastPeer">SimulcastPeer</option>
-                            <option value="@PlatformRole.Addon">Addon</option>
-                        </select>
-                        @if (card.Attachment.Role != PlatformRole.Primary)
-                        {
-                            <button type="button" @onclick="() => RemovePlatformAsync(platformId)">Remove Platform</button>
-                        }
-                    </div>
+                        <div class="sa-form-grid">
+                            <div class="sa-form-field">
+                                <label for="role-@platformId">Role</label>
+                                <select id="role-@platformId"
+                                        class="sa-select"
+                                        value="@card.Attachment.Role"
+                                        @onchange="(ChangeEventArgs args) => UpdatePlatformRoleAsync(card.Attachment, args)">
+                                    <option value="@PlatformRole.Primary">Primary</option>
+                                    <option value="@PlatformRole.SimulcastPeer">SimulcastPeer</option>
+                                    <option value="@PlatformRole.Addon">Addon</option>
+                                </select>
+                            </div>
+                            @if (card.Attachment.Role != PlatformRole.Primary)
+                            {
+                                <div class="sa-form-actions">
+                                    <button type="button" class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target" @onclick="() => RemovePlatformAsync(platformId)">Remove Platform</button>
+                                </div>
+                            }
+                        </div>
 
-                    <div data-broadcaster-status="@platformId">
-                        <h4>Broadcaster Account</h4>
-                        @if (card.BroadcasterFound)
-                        {
-                            <p>
-                                Status: <strong>@card.BroadcasterStatus</strong>
-                                @if (!string.IsNullOrWhiteSpace(card.BroadcasterUsername))
-                                {
-                                    <span>(@card.BroadcasterUsername)</span>
-                                }
-                            </p>
-                        }
-                        else
-                        {
-                            <p>Status: <strong>Not Connected</strong></p>
-                        }
-
-                        @if (card.BroadcasterFound && card.BroadcasterStatus == CredentialStatus.Active && card.ScopeDrift.HasDrift)
-                        {
-                            <div role="alert" data-scope-drift-banner="@platformId">
+                        <div class="sa-credential-card" data-broadcaster-status="@platformId">
+                            <h4>Broadcaster Account</h4>
+                            @if (card.BroadcasterFound)
+                            {
                                 <p>
-                                    <strong>Missing Platform Scopes — Click to Upgrade Permissions</strong>
-                                    (Missing: @string.Join(", ", card.ScopeDrift.MissingScopes))
+                                    Status: <strong>@card.BroadcasterStatus</strong>
+                                    @if (!string.IsNullOrWhiteSpace(card.BroadcasterUsername))
+                                    {
+                                        <span>(@card.BroadcasterUsername)</span>
+                                    }
                                 </p>
-                                <a href="@BuildBroadcasterUpgradeHref(_activeWorkspace.Workspace.Id, platformId, card.ScopeDrift.UpgradeScopesUnion)">
-                                    Upgrade Permissions
-                                </a>
-                            </div>
-                        }
-
-                        <a href="@BuildBroadcasterAuthorizeHref(_activeWorkspace.Workspace.Id, platformId)">
-                            Authorize Broadcaster Account
-                        </a>
-                    </div>
-
-                    <div data-bot-status="@platformId">
-                        <h4>Chat Bot Account</h4>
-                        <p>
-                            Resolved Status: <strong>@card.BotResolution.Status</strong>
-                            (@card.BotResolution.Source)
-                            @if (!string.IsNullOrWhiteSpace(card.BotResolution.Payload?.PlatformUsername))
-                            {
-                                <span>— @card.BotResolution.Payload.PlatformUsername</span>
-                            }
-                        </p>
-
-                        @if (_botPolicy != InstanceBotAccountPolicy.DefaultOnly
-                            && (_botPolicy == InstanceBotAccountPolicy.RequireStreamerBotAccount || card.BotResolution.IsCustomOverrideAllowed || _activeWorkspace.Workspace.AllowCustomBotAccountOverride))
-                        {
-                            <div>
-                                <a href="@BuildPersonalBotAuthorizeHref(_activeWorkspace.Workspace.Id, platformId)"
-                                   data-personal-bot-link="@platformId">
-                                    Authorize Personal Bot Account
-                                </a>
-                            </div>
-                            <div>
-                                <label for="use-broadcaster-bot-@platformId">
-                                    <input id="use-broadcaster-bot-@platformId"
-                                           type="checkbox"
-                                           checked="@card.Attachment.Metadata.UseBroadcasterAsBot"
-                                           @onchange="(ChangeEventArgs args) => ToggleUseBroadcasterAsBotAsync(card.Attachment, args)" />
-                                    Use Broadcaster as Bot
-                                </label>
-                            </div>
-                        }
-                    </div>
-
-                    @{
-                        bool customOAuthBlocked = IsCustomOAuthBlockedByRoot(platformId);
-                        bool hasCustomClientId = !string.IsNullOrWhiteSpace(card.Attachment.CustomClientId);
-                        bool hasCustomSecret = !string.IsNullOrWhiteSpace(card.Attachment.EncryptedCustomClientSecret);
-                    }
-                    <div data-custom-oauth="@platformId">
-                        <h4>Custom OAuth Application</h4>
-                        @if (customOAuthBlocked)
-                        {
-                            <p role="note" data-custom-oauth-blocked="@platformId">
-                                Custom OAuth application credentials are disabled (blocked by root policy).
-                            </p>
-                        }
-                        <p data-custom-oauth-mode="@platformId">
-                            @if (hasCustomSecret)
-                            {
-                                <span>Mode: <strong>Confidential</strong> (client secret stored + PKCE)</span>
-                            }
-                            else if (hasCustomClientId)
-                            {
-                                <span>Mode: <strong>Public PKCE</strong> (no client secret stored)</span>
                             }
                             else
                             {
-                                <span>Mode: <strong>Not configured</strong> (leave Client Secret blank for a Public PKCE client)</span>
+                                <p>Status: <strong>Not Connected</strong></p>
                             }
-                        </p>
-                        <p>
-                            Redirect / Callback URI:
-                            <code data-callback-uri="@platformId">@BuildCallbackUriDisplay(platformId)</code>
-                        </p>
-                        <div>
-                            <label for="custom-client-id-@platformId">Client ID</label>
-                            <input id="custom-client-id-@platformId"
-                                   type="text"
-                                   disabled="@customOAuthBlocked"
-                                   value="@GetClientIdInput(platformId)"
-                                   @onchange="(ChangeEventArgs args) => SetClientIdInput(platformId, args.Value?.ToString())"
-                                   autocomplete="off" />
-                        </div>
-                        <div>
-                            <label for="custom-client-secret-@platformId">
-                                Client Secret (@(hasCustomSecret ? "configured; leave blank to keep existing" : "optional for Public PKCE clients; write-only"))
-                            </label>
-                            <input id="custom-client-secret-@platformId"
-                                   type="password"
-                                   disabled="@customOAuthBlocked"
-                                   value="@GetClientSecretInput(platformId)"
-                                   placeholder="@(hasCustomSecret ? "Leave blank to keep existing secret" : "Optional for Public PKCE clients")"
-                                   @onchange="(ChangeEventArgs args) => SetClientSecretInput(platformId, args.Value?.ToString())"
-                                   autocomplete="new-password" />
-                        </div>
-                        @if (hasCustomSecret)
-                        {
-                            <div>
-                                <label for="custom-clear-client-secret-@platformId">
-                                    <input id="custom-clear-client-secret-@platformId"
-                                           type="checkbox"
-                                           disabled="@customOAuthBlocked"
-                                           checked="@GetClearClientSecretInput(platformId)"
-                                           @onchange="(ChangeEventArgs args) => SetClearClientSecretInput(platformId, args.Value)" />
-                                    Clear stored client secret (switch to Public PKCE client)
-                                </label>
+
+                            @if (card.BroadcasterFound && card.BroadcasterStatus == CredentialStatus.Active && card.ScopeDrift.HasDrift)
+                            {
+                                <div class="sa-banner sa-banner-warning" role="alert" data-scope-drift-banner="@platformId">
+                                    <div class="sa-banner-content">
+                                        <p>
+                                            <strong>Missing Platform Scopes — Click to Upgrade Permissions</strong>
+                                            (Missing: @string.Join(", ", card.ScopeDrift.MissingScopes))
+                                        </p>
+                                    </div>
+                                    <div class="sa-banner-actions">
+                                        <a class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target" href="@BuildBroadcasterUpgradeHref(_activeWorkspace.Workspace.Id, platformId, card.ScopeDrift.UpgradeScopesUnion)">
+                                            Upgrade Permissions
+                                        </a>
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="sa-form-actions">
+                                <a class="sa-btn sa-btn-primary sa-touch-target" href="@BuildBroadcasterAuthorizeHref(_activeWorkspace.Workspace.Id, platformId)">
+                                    Authorize Broadcaster Account
+                                </a>
                             </div>
-                        }
-                        <div>
-                            <label for="custom-redirect-uri-@platformId">Custom Redirect URI (optional)</label>
-                            <input id="custom-redirect-uri-@platformId"
-                                   type="url"
-                                   disabled="@customOAuthBlocked"
-                                   value="@GetRedirectUriInput(platformId)"
-                                   @onchange="(ChangeEventArgs args) => SetRedirectUriInput(platformId, args.Value?.ToString())"
-                                   autocomplete="off" />
                         </div>
-                        <button type="button" disabled="@customOAuthBlocked" @onclick="() => SaveCustomOAuthAsync(platformId)">Save Custom OAuth</button>
-                        <button type="button" disabled="@customOAuthBlocked" @onclick="() => ClearCustomOAuthAsync(platformId)">Clear Custom OAuth</button>
-                    </div>
-                </article>
-            }
+
+                        <div class="sa-credential-card" data-bot-status="@platformId">
+                            <h4>Chat Bot Account</h4>
+                            <p>
+                                Resolved Status: <strong>@card.BotResolution.Status</strong>
+                                (@card.BotResolution.Source)
+                                @if (!string.IsNullOrWhiteSpace(card.BotResolution.Payload?.PlatformUsername))
+                                {
+                                    <span>— @card.BotResolution.Payload.PlatformUsername</span>
+                                }
+                            </p>
+
+                            @if (_botPolicy != InstanceBotAccountPolicy.DefaultOnly
+                                && (_botPolicy == InstanceBotAccountPolicy.RequireStreamerBotAccount || card.BotResolution.IsCustomOverrideAllowed || _activeWorkspace.Workspace.AllowCustomBotAccountOverride))
+                            {
+                                <div class="sa-form-actions">
+                                    <a class="sa-btn sa-btn-secondary sa-touch-target"
+                                       href="@BuildPersonalBotAuthorizeHref(_activeWorkspace.Workspace.Id, platformId)"
+                                       data-personal-bot-link="@platformId">
+                                        Authorize Personal Bot Account
+                                    </a>
+                                </div>
+                                <div>
+                                    <label for="use-broadcaster-bot-@platformId">
+                                        <input id="use-broadcaster-bot-@platformId"
+                                               type="checkbox"
+                                               checked="@card.Attachment.Metadata.UseBroadcasterAsBot"
+                                               @onchange="(ChangeEventArgs args) => ToggleUseBroadcasterAsBotAsync(card.Attachment, args)" />
+                                        Use Broadcaster as Bot
+                                    </label>
+                                </div>
+                            }
+                        </div>
+
+                        @{
+                            bool customOAuthBlocked = IsCustomOAuthBlockedByRoot(platformId);
+                            bool hasCustomClientId = !string.IsNullOrWhiteSpace(card.Attachment.CustomClientId);
+                            bool hasCustomSecret = !string.IsNullOrWhiteSpace(card.Attachment.EncryptedCustomClientSecret);
+                        }
+                        <div class="sa-credential-card" data-custom-oauth="@platformId">
+                            <h4>Custom OAuth Application</h4>
+                            @if (customOAuthBlocked)
+                            {
+                                <p class="sa-banner sa-banner-warning sa-policy-notice" role="note" data-custom-oauth-blocked="@platformId">
+                                    Custom OAuth application credentials are disabled (blocked by root policy).
+                                </p>
+                            }
+                            <p class="sa-policy-notice" data-custom-oauth-mode="@platformId">
+                                @if (hasCustomSecret)
+                                {
+                                    <span>Mode: <strong>Confidential</strong> (client secret stored + PKCE)</span>
+                                }
+                                else if (hasCustomClientId)
+                                {
+                                    <span>Mode: <strong>Public PKCE</strong> (no client secret stored)</span>
+                                }
+                                else
+                                {
+                                    <span>Mode: <strong>Not configured</strong> (leave Client Secret blank for a Public PKCE client)</span>
+                                }
+                            </p>
+                            <p>
+                                Redirect / Callback URI:
+                                <code class="sa-code-wrap" data-callback-uri="@platformId">@BuildCallbackUriDisplay(platformId)</code>
+                            </p>
+                            <div class="sa-form-grid">
+                                <div class="sa-form-field">
+                                    <label for="custom-client-id-@platformId">Client ID</label>
+                                    <input id="custom-client-id-@platformId"
+                                           class="sa-input"
+                                           type="text"
+                                           disabled="@customOAuthBlocked"
+                                           value="@GetClientIdInput(platformId)"
+                                           @onchange="(ChangeEventArgs args) => SetClientIdInput(platformId, args.Value?.ToString())"
+                                           autocomplete="off" />
+                                </div>
+                                <div class="sa-form-field">
+                                    <label for="custom-client-secret-@platformId">
+                                        Client Secret (@(hasCustomSecret ? "configured; leave blank to keep existing" : "optional for Public PKCE clients; write-only"))
+                                    </label>
+                                    <input id="custom-client-secret-@platformId"
+                                           class="sa-input"
+                                           type="password"
+                                           disabled="@customOAuthBlocked"
+                                           value="@GetClientSecretInput(platformId)"
+                                           placeholder="@(hasCustomSecret ? "Leave blank to keep existing secret" : "Optional for Public PKCE clients")"
+                                           @onchange="(ChangeEventArgs args) => SetClientSecretInput(platformId, args.Value?.ToString())"
+                                           autocomplete="new-password" />
+                                </div>
+                                @if (hasCustomSecret)
+                                {
+                                    <div>
+                                        <label for="custom-clear-client-secret-@platformId">
+                                            <input id="custom-clear-client-secret-@platformId"
+                                                   type="checkbox"
+                                                   disabled="@customOAuthBlocked"
+                                                   checked="@GetClearClientSecretInput(platformId)"
+                                                   @onchange="(ChangeEventArgs args) => SetClearClientSecretInput(platformId, args.Value)" />
+                                            Clear stored client secret (switch to Public PKCE client)
+                                        </label>
+                                    </div>
+                                }
+                                <div class="sa-form-field">
+                                    <label for="custom-redirect-uri-@platformId">Custom Redirect URI (optional)</label>
+                                    <input id="custom-redirect-uri-@platformId"
+                                           class="sa-input"
+                                           type="url"
+                                           disabled="@customOAuthBlocked"
+                                           value="@GetRedirectUriInput(platformId)"
+                                           @onchange="(ChangeEventArgs args) => SetRedirectUriInput(platformId, args.Value?.ToString())"
+                                           autocomplete="off" />
+                                </div>
+                                <div class="sa-form-actions">
+                                    <button type="button" class="sa-btn sa-btn-primary sa-touch-target" disabled="@customOAuthBlocked" @onclick="() => SaveCustomOAuthAsync(platformId)">Save Custom OAuth</button>
+                                    <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" disabled="@customOAuthBlocked" @onclick="() => ClearCustomOAuthAsync(platformId)">Clear Custom OAuth</button>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                }
+            </div>
         }
     </section>
 
-    <section aria-labelledby="attach-platform-heading">
+    <section class="sa-card sa-page-section" aria-labelledby="attach-platform-heading">
         <h2 id="attach-platform-heading">Attach Platform</h2>
-        <div>
-            <label for="new-platform-id">Platform</label>
-            <select id="new-platform-id" @bind="_newPlatformId">
-                @foreach (string availablePlatform in _availablePlatforms)
-                {
-                    <option value="@availablePlatform">@availablePlatform</option>
-                }
-            </select>
-            <label for="new-platform-role">Role</label>
-            <select id="new-platform-role" @bind="_newPlatformRole">
-                <option value="@PlatformRole.Primary">Primary</option>
-                <option value="@PlatformRole.SimulcastPeer">SimulcastPeer</option>
-                <option value="@PlatformRole.Addon">Addon</option>
-            </select>
-            <label for="new-platform-channel">Channel / Guild ID</label>
-            <input id="new-platform-channel" type="text" @bind="_newPlatformChannelId" autocomplete="off" />
-            <button type="button" @onclick="AttachPlatformAsync">Attach Platform</button>
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="new-platform-id">Platform</label>
+                <select id="new-platform-id" class="sa-select" @bind="_newPlatformId">
+                    @foreach (string availablePlatform in _availablePlatforms)
+                    {
+                        <option value="@availablePlatform">@availablePlatform</option>
+                    }
+                </select>
+            </div>
+            <div class="sa-form-field">
+                <label for="new-platform-role">Role</label>
+                <select id="new-platform-role" class="sa-select" @bind="_newPlatformRole">
+                    <option value="@PlatformRole.Primary">Primary</option>
+                    <option value="@PlatformRole.SimulcastPeer">SimulcastPeer</option>
+                    <option value="@PlatformRole.Addon">Addon</option>
+                </select>
+            </div>
+            <div class="sa-form-field">
+                <label for="new-platform-channel">Channel / Guild ID</label>
+                <input id="new-platform-channel" class="sa-input" type="text" @bind="_newPlatformChannelId" autocomplete="off" />
+            </div>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" @onclick="AttachPlatformAsync">Attach Platform</button>
+            </div>
         </div>
     </section>
     </StepUpMfaGuard>
 }
 
-<section aria-labelledby="linked-accounts-heading">
+<section class="sa-card sa-page-section" aria-labelledby="linked-accounts-heading">
     <h2 id="linked-accounts-heading">Linked Accounts</h2>
     @if (_linkedIdentities.Count == 0)
     {
-        <p>No external login identities linked.</p>
+        <p class="sa-policy-notice">No external login identities linked.</p>
     }
     else
     {
-        <ul>
+        <ul class="sa-credential-list">
             @foreach (UserLoginIdentity identity in _linkedIdentities)
             {
-                <li>
-                    <strong>@identity.ProviderId</strong>: @identity.ProviderUsername (<code>@identity.ProviderUserId</code>)
+                <li class="sa-credential-card">
+                    <div>
+                        <strong>@identity.ProviderId</strong>: @identity.ProviderUsername (<code class="sa-code-wrap">@identity.ProviderUserId</code>)
+                    </div>
                 </li>
             }
         </ul>
     }
 
-    <div>
+    <div class="sa-form-actions">
         @foreach (string platformId in _availablePlatforms)
         {
-            <a href="/auth/@Uri.EscapeDataString(platformId)/login?flow=link&returnUrl=%2Fworkspace%2Fplatforms">
+            <a class="sa-btn sa-btn-secondary sa-touch-target" href="/auth/@Uri.EscapeDataString(platformId)/login?flow=link&returnUrl=%2Fworkspace%2Fplatforms">
                 Link @platformId Account
             </a>
         }

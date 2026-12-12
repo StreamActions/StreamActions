@@ -914,7 +914,7 @@ public static class QrCodeSvgGenerator
         string totalSizeStr = totalSize.ToString(CultureInfo.InvariantCulture);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {totalSizeStr} {totalSizeStr}\" width=\"224\" height=\"224\" role=\"img\" aria-label=\"QR Code\" shape-rendering=\"crispEdges\"><rect width=\"{totalSizeStr}\" height=\"{totalSizeStr}\" fill=\"#ffffff\"/><path d=\"{pathBuilder}\" fill=\"#000000\"/></svg>");
+            $"<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"sa-qr-svg\" viewBox=\"0 0 {totalSizeStr} {totalSizeStr}\" width=\"224\" height=\"224\" role=\"img\" aria-label=\"QR Code\" shape-rendering=\"crispEdges\"><rect width=\"{totalSizeStr}\" height=\"{totalSizeStr}\" fill=\"#ffffff\"/><path d=\"{pathBuilder}\" fill=\"#000000\"/></svg>");
     }
 
     /// <summary>

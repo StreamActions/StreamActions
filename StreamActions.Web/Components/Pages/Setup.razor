@@ -18,6 +18,7 @@
 
 @page "/setup"
 @page "/setup-recovery"
+@attribute [ExcludeFromInteractiveRouting]
 
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
@@ -32,104 +33,119 @@
 
 @inject IBootstrapTokenService BootstrapTokenService
 @inject IPanelUserStore PanelUserStore
+@inject NavigationManager Navigation
 @inject IServiceProvider ServiceProvider
 
 <PageTitle>@AuthPolicyParser.FormatPageTitle(_isRootRecovery ? "Root Recovery" : "Initial Setup", _instanceName)</PageTitle>
 
-<h1>@(_isRootRecovery ? "Root Recovery" : "Initial Setup")</h1>
+<div class="sa-auth-shell">
+    <div class="sa-card sa-auth-card">
+        <h1>@(_isRootRecovery ? "Root Recovery" : "Initial Setup")</h1>
 
-@if (_isRootRecovery)
-{
-    <p data-setup-mode="recovery">Root Recovery mode: enter the bootstrap token printed to the daemon console to recover root operator access.</p>
-}
-else
-{
-    <p data-setup-mode="initial">Initial Setup mode: enter the bootstrap token printed to the daemon console to initialize this node.</p>
-}
-
-@if (_hasValidSetupTicket)
-{
-    <p role="status">
-        Bootstrap token verified. Setup session cookie has been issued.
-        <a href="/auth/@Uri.EscapeDataString(_ticketPlatformId)/login?flow=setup">Continue with @FormatPlatformName(_ticketPlatformId)</a>
-    </p>
-}
-
-@if (!_tokenAvailable)
-{
-    int cooldownSeconds = Math.Max(1, (int)Math.Ceiling((_cooldownRemaining ?? TimeSpan.Zero).TotalSeconds));
-    <p role="alert" data-setup-cooldown="true">
-        Bootstrap token generation is in cooldown after repeated failed attempts. Please wait @cooldownSeconds second(s) before requesting a new token.
-    </p>
-}
-else
-{
-    <form method="post" action="/setup/verify">
-        <AntiforgeryToken />
-        <div>
-            <label for="bootstrap-token">Bootstrap Token</label>
-            <input id="bootstrap-token" name="bootstrapToken" type="password" autocomplete="off" required />
-        </div>
-        <div>
-            <label for="platform-id">Platform</label>
-            <select id="platform-id" name="platformId">
-                @foreach (string platformId in _availablePlatforms)
-                {
-                    <option value="@platformId" selected="@string.Equals(platformId, _selectedPlatformId, StringComparison.OrdinalIgnoreCase)">@FormatPlatformName(platformId)</option>
-                }
-            </select>
-        </div>
-        <div>
-            <label for="client-id">@(_isRootRecovery && _hasStoredOAuthCredentials ? "OAuth Client ID (optional — existing instance credentials configured)" : "OAuth Client ID")</label>
-            <input id="client-id" name="clientId" type="text" autocomplete="off" />
-        </div>
-        <div>
-            <label for="client-secret">@(_isRootRecovery && _hasStoredOAuthCredentials ? "OAuth Client Secret (optional — leave blank to keep existing)" : "OAuth Client Secret (optional for Public PKCE clients)")</label>
-            <input id="client-secret" name="clientSecret" type="password" autocomplete="new-password" placeholder="Optional for Public PKCE clients" />
-        </div>
         @if (_isRootRecovery)
         {
-            <div data-setup-reset-mfa="true">
-                <input type="hidden" name="resetMfaSubmitted" value="true" />
-                <label for="reset-mfa">
-                    <input id="reset-mfa" name="resetMfa" type="checkbox" value="true" checked />
-                    Reset Root MFA credentials during recovery
-                </label>
-                <p>Recommended if you lost access to your passkey or authenticator app. Uncheck to keep existing MFA credentials and require an MFA challenge after OAuth verification.</p>
-            </div>
+            <p class="sa-banner sa-banner-info" data-setup-mode="recovery">Root Recovery mode: enter the bootstrap token printed to the daemon console to recover root operator access.</p>
         }
         else
         {
-            <fieldset data-setup-dangerous-features="true">
-                <legend>High-Risk / Advanced Features (Optional)</legend>
-                <p>
-                    By default, the <strong>@BuiltInPermissionKeys.DefaultWorkspacePlanGroupName</strong> global group grants standard streamer features
-                    (commands, timers, quotes, counters, moderation, loyalty, overlays, soundboard, alerts, public portal, and Discord add-on) while leaving
-                    the following 5 high-risk global features at <strong>Implicit Deny (Inherit)</strong> for multi-tenant security.
-                    Check any advanced features you want enabled by default for streamer workspaces on this node:
-                </p>
-                <div>
-                    <label for="enable-all-dangerous-features">
-                        <input id="enable-all-dangerous-features" name="enableAllDangerousFeatures" type="checkbox" value="true" />
-                        Enable all advanced features for streamer workspaces
-                    </label>
-                </div>
-                <ul>
-                    @foreach (PermissionDescriptor descriptor in _dangerousGlobalFeatures)
-                    {
-                        <li>
-                            <label>
-                                <input type="checkbox" name="enabledDangerousFeatures" value="@descriptor.Key" />
-                                <strong>@descriptor.DisplayName</strong> (<code>@descriptor.Key</code>) — @descriptor.Description
-                            </label>
-                        </li>
-                    }
-                </ul>
-            </fieldset>
+            <p class="sa-banner sa-banner-info" data-setup-mode="initial">Initial Setup mode: enter the bootstrap token printed to the daemon console to initialize this node.</p>
         }
-        <button type="submit">Verify &amp; Continue</button>
-    </form>
-}
+
+        @if (_hasValidSetupTicket)
+        {
+            <div class="sa-banner sa-banner-info" role="status">
+                <div class="sa-banner-content">
+                    <span>Bootstrap token verified. Setup session cookie has been issued.</span>
+                </div>
+                <div class="sa-banner-actions">
+                    <a class="sa-btn sa-btn-primary sa-touch-target" href="/auth/@Uri.EscapeDataString(_ticketPlatformId)/login?flow=setup">Continue with @FormatPlatformName(_ticketPlatformId)</a>
+                </div>
+            </div>
+        }
+
+        @if (!_tokenAvailable)
+        {
+            int cooldownSeconds = Math.Max(1, (int)Math.Ceiling((_cooldownRemaining ?? TimeSpan.Zero).TotalSeconds));
+            <p class="sa-banner sa-banner-warning" role="alert" data-setup-cooldown="true">
+                Bootstrap token generation is in cooldown after repeated failed attempts. Please wait @cooldownSeconds second(s) before requesting a new token.
+            </p>
+        }
+        else
+        {
+            <form class="sa-form-grid" method="post" action="/setup/verify">
+                <AntiforgeryToken />
+                <div class="sa-form-field">
+                    <label for="bootstrap-token">Bootstrap Token</label>
+                    <input id="bootstrap-token" class="sa-input" name="bootstrapToken" type="password" autocomplete="off" required />
+                </div>
+                <div class="sa-form-field">
+                    <label for="platform-id">Platform</label>
+                    <select id="platform-id" class="sa-select" name="platformId">
+                        @foreach (string platformId in _availablePlatforms)
+                        {
+                            <option value="@platformId" selected="@string.Equals(platformId, _selectedPlatformId, StringComparison.OrdinalIgnoreCase)">@FormatPlatformName(platformId)</option>
+                        }
+                    </select>
+                </div>
+                <p class="sa-form-help">
+                    OAuth Redirect URI:
+                    <code class="sa-code-wrap" data-setup-callback-uri="@_selectedPlatformId">@BuildCallbackUriDisplay(_selectedPlatformId)</code>
+                </p>
+                <div class="sa-form-field">
+                    <label for="client-id">@(_isRootRecovery && _hasStoredOAuthCredentials ? "OAuth Client ID (optional — existing instance credentials configured)" : "OAuth Client ID")</label>
+                    <input id="client-id" class="sa-input" name="clientId" type="text" autocomplete="off" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="client-secret">@(_isRootRecovery && _hasStoredOAuthCredentials ? "OAuth Client Secret (optional — leave blank to keep existing)" : "OAuth Client Secret (optional for Public PKCE clients)")</label>
+                    <input id="client-secret" class="sa-input" name="clientSecret" type="password" autocomplete="new-password" placeholder="Optional for Public PKCE clients" />
+                </div>
+                @if (_isRootRecovery)
+                {
+                    <div class="sa-credential-card" data-setup-reset-mfa="true">
+                        <input type="hidden" name="resetMfaSubmitted" value="true" />
+                        <label for="reset-mfa">
+                            <input id="reset-mfa" name="resetMfa" type="checkbox" value="true" checked />
+                            Reset Root MFA credentials during recovery
+                        </label>
+                        <p class="sa-form-help">Recommended if you lost access to your passkey or authenticator app. Uncheck to keep existing MFA credentials and require an MFA challenge after OAuth verification.</p>
+                    </div>
+                }
+                else
+                {
+                    <fieldset class="sa-credential-card" data-setup-dangerous-features="true">
+                        <legend>High-Risk / Advanced Features (Optional)</legend>
+                        <p class="sa-form-help">
+                            By default, the <strong>@BuiltInPermissionKeys.DefaultWorkspacePlanGroupName</strong> global group grants standard streamer features
+                            (commands, timers, quotes, counters, moderation, loyalty, overlays, soundboard, alerts, public portal, and Discord add-on) while leaving
+                            the following 5 high-risk global features at <strong>Implicit Deny (Inherit)</strong> for multi-tenant security.
+                            Check any advanced features you want enabled by default for streamer workspaces on this node:
+                        </p>
+                        <div>
+                            <label for="enable-all-dangerous-features">
+                                <input id="enable-all-dangerous-features" name="enableAllDangerousFeatures" type="checkbox" value="true" />
+                                Enable all advanced features for streamer workspaces
+                            </label>
+                        </div>
+                        <ul class="sa-credential-list">
+                            @foreach (PermissionDescriptor descriptor in _dangerousGlobalFeatures)
+                            {
+                                <li>
+                                    <label>
+                                        <input type="checkbox" name="enabledDangerousFeatures" value="@descriptor.Key" />
+                                        <strong>@descriptor.DisplayName</strong> (<code class="sa-code-wrap">@descriptor.Key</code>) — @descriptor.Description
+                                    </label>
+                                </li>
+                            }
+                        </ul>
+                    </fieldset>
+                }
+                <div class="sa-form-actions">
+                    <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Verify &amp; Continue</button>
+                </div>
+            </form>
+        }
+    </div>
+</div>
 
 @code {
     /// <summary>
@@ -263,6 +279,14 @@ else
             _ticketPlatformId = ticket.PlatformId.Trim();
         }
     }
+
+    /// <summary>
+    /// Builds the OAuth callback URI display string for <paramref name="platformId"/>.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The full OAuth callback URI string.</returns>
+    private string BuildCallbackUriDisplay(string platformId) =>
+        $"{Navigation.BaseUri.TrimEnd('/')}/auth/{Uri.EscapeDataString(platformId)}/callback";
 
     /// <summary>
     /// Formats a lowercase platform identifier into a title-cased display name.

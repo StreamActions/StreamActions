@@ -85,7 +85,7 @@
                         class="sa-nav-category-toggle"
                         data-nav-category-toggle="@category.Id"
                         aria-expanded="@expanded"
-                        aria-controls="@groupBodyId"
+                        aria-controls="@(expanded ? groupBodyId : null)"
                         @onclick="() => ToggleCategory(category.Id)">
                     <span class="sa-nav-category-title">@category.Title</span>
                     <span class="sa-nav-chevron" aria-hidden="true">@(expanded ? "▾" : "▸")</span>

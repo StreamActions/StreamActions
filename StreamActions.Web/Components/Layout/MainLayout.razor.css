@@ -18,9 +18,12 @@
 
 .sa-topbar-controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: var(--sa-space-2);
     min-width: 0;
+    max-width: 100%;
 }
 
 .sa-user-menu {

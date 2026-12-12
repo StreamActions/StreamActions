@@ -301,8 +301,28 @@ public sealed partial class ResponsiveShellAndLocalizationTests
         _ = beforeRevoke.User.Identity?.IsAuthenticated.Should().BeTrue();
 
         // 2. Revoking the session and publishing UserSessionsRevokedEvent immediately drops circuit auth state.
+        // Ignore stale authenticated notifications from Step 1's PermissionsInvalidatedEvent revalidation.
         TaskCompletionSource authChangedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnAuthChanged(Task<AuthenticationState> authTask) => _ = authChangedTcs.TrySetResult();
+        void OnAuthChanged(Task<AuthenticationState> authTask) =>
+            _ = authTask.ContinueWith(
+                completedTask =>
+                {
+                    if (completedTask.IsCanceled)
+                    {
+                        _ = authChangedTcs.TrySetCanceled();
+                    }
+                    else if (completedTask.IsFaulted && completedTask.Exception is not null)
+                    {
+                        _ = authChangedTcs.TrySetException(completedTask.Exception.InnerExceptions);
+                    }
+                    else if (completedTask.IsCompletedSuccessfully && completedTask.Result.User.Identity?.IsAuthenticated != true)
+                    {
+                        _ = authChangedTcs.TrySetResult();
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         provider.AuthenticationStateChanged += OnAuthChanged;
         try
         {

@@ -28,7 +28,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Test with dotnet
-        run: dotnet test --collect:"XPlat Code Coverage"
+        run: dotnet test --filter "Category!=E2E" --collect:"XPlat Code Coverage"
       - name: Upload Blame Sequence Diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -70,7 +70,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Test with dotnet
-        run: dotnet test
+        run: dotnet test --filter "Category!=E2E"
         env:
           TZ: ${{ matrix.timezone }}
       - name: Upload Blame Sequence Diagnostics
@@ -96,11 +96,35 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Test with dotnet
-        run: dotnet test
+        run: dotnet test --filter "Category!=E2E"
       - name: Upload Blame Sequence Diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blame-sequence-${{ matrix.os }}
+          path: "**/TestResults/**/Sequence*.xml"
+          if-no-files-found: ignore
+  ui-e2e:
+    name: Run UI E2E tests on ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET Core
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build E2E test project
+        run: dotnet build StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release -v q -nologo
+      - name: Install Playwright Chromium browser
+        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install chromium --with-deps
+      - name: Run Playwright E2E tests
+        run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" -v q -nologo
+      - name: Upload Blame Sequence Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-sequence-ui-e2e
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore

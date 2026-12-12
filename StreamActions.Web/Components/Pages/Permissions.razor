@@ -45,15 +45,15 @@
 
 <h1>Workspace Permissions</h1>
 
-<section aria-labelledby="workspace-selector-heading">
+<section class="sa-card sa-page-section" aria-labelledby="workspace-selector-heading">
     <h2 id="workspace-selector-heading">Workspace</h2>
     @if (_workspace is not null)
     {
-        <p>Active workspace: <strong>@_workspace.Name</strong> (@_workspace.Id)</p>
+        <p>Active workspace: <strong>@_workspace.Name</strong> (<code class="sa-code-wrap">@_workspace.Id</code>)</p>
     }
     else if (_workspaceId is not null)
     {
-        <p>Workspace ID: <code>@_workspaceId</code></p>
+        <p>Workspace ID: <code class="sa-code-wrap">@_workspaceId</code></p>
     }
     else
     {
@@ -62,35 +62,42 @@
 
     @if (_workspaceId is not null && _currentMode == PermissionsPageMode.List)
     {
-        <div>
-            <button type="button" @onclick="SeedBuiltInGroupsAsync">Seed Built-in Groups</button>
+        <div class="sa-form-actions">
+            <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" @onclick="SeedBuiltInGroupsAsync">Seed Built-in Groups</button>
         </div>
     }
 
     @if (!string.IsNullOrWhiteSpace(_statusMessage))
     {
-        <p role="status">@_statusMessage</p>
+        <p class="sa-banner sa-banner-info" role="status">@_statusMessage</p>
     }
 </section>
 
-<p data-permission-hierarchy-guide="true">
-    <strong>Permission Hierarchy (Allow / Inherit / Explicit Deny):</strong>
-    <strong>Explicit Deny</strong> always wins over <strong>Allow</strong> across all matching groups.
-    <strong>Allow</strong> grants a permission when no Explicit Deny exists.
-    <strong>Inherit</strong> defers to other groups and defaults to Deny if no group grants Allow.
-    Tier 1 Global Groups govern <code>[Globally Gated]</code> features before Tier 2 Workspace Groups are evaluated.
-</p>
+<div class="sa-banner sa-banner-info sa-page-section">
+    <div class="sa-banner-content">
+        <p data-permission-hierarchy-guide="true">
+            <strong>Permission Hierarchy (Allow / Inherit / Explicit Deny):</strong>
+            <strong>Explicit Deny</strong> always wins over <strong>Allow</strong> across all matching groups.
+            <strong>Allow</strong> grants a permission when no Explicit Deny exists.
+            <strong>Inherit</strong> defers to other groups and defaults to Deny if no group grants Allow.
+            Tier 1 Global Groups govern <code>[Globally Gated]</code> features before Tier 2 Workspace Groups are evaluated.
+        </p>
+    </div>
+</div>
 
 @if (_workspaceId is not null)
 {
-    <div>
-        <label for="permissions-search">Search Permissions, Groups &amp; Members:</label>
-        <input id="permissions-search"
-               data-permissions-search="true"
-               type="search"
-               @bind="_searchQuery"
-               @bind:event="oninput"
-               placeholder="Filter permissions, groups, or members..." />
+    <div class="sa-card sa-page-section">
+        <div class="sa-form-field">
+            <label for="permissions-search">Search Permissions, Groups &amp; Members:</label>
+            <input id="permissions-search"
+                   class="sa-input"
+                   data-permissions-search="true"
+                   type="search"
+                   @bind="_searchQuery"
+                   @bind:event="oninput"
+                   placeholder="Filter permissions, groups, or members..." />
+        </div>
     </div>
 
     <StepUpMfaGuard WorkspaceId="@_workspaceId"
@@ -99,31 +106,44 @@
         @if (_showUnsavedNavigationPrompt)
         {
             <div role="alertdialog"
+                 class="sa-banner sa-banner-warning sa-page-section"
                  aria-labelledby="unsaved-nav-prompt-heading"
                  data-unsaved-navigation-prompt="true">
-                <h3 id="unsaved-nav-prompt-heading">Unsaved Permission Changes</h3>
-                <p>You have @UnsavedChangesCount unsaved permission change(s) for <strong>@(_selectedGroup?.Name)</strong>. Do you want to discard your staged changes?</p>
-                <button type="button"
-                        data-confirm-discard-changes="true"
-                        @onclick="ConfirmDiscardAndNavigateAsync">
-                    Discard Changes &amp; Leave
-                </button>
-                <button type="button"
-                        data-cancel-discard-changes="true"
-                        @onclick="CancelDiscardNavigation">
-                    Stay in Editor
-                </button>
+                <div class="sa-banner-content">
+                    <div>
+                        <h3 id="unsaved-nav-prompt-heading">Unsaved Permission Changes</h3>
+                        <p>You have @UnsavedChangesCount unsaved permission change(s) for <strong>@(_selectedGroup?.Name)</strong>. Do you want to discard your staged changes?</p>
+                    </div>
+                </div>
+                <div class="sa-banner-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-danger sa-touch-target"
+                            data-confirm-discard-changes="true"
+                            @onclick="ConfirmDiscardAndNavigateAsync">
+                        Discard Changes &amp; Leave
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-cancel-discard-changes="true"
+                            @onclick="CancelDiscardNavigation">
+                        Stay in Editor
+                    </button>
+                </div>
             </div>
         }
 
         @if (_currentMode == PermissionsPageMode.List)
         {
-            <section aria-labelledby="custom-groups-heading" data-permissions-mode="List">
+            <section class="sa-card sa-page-section" aria-labelledby="custom-groups-heading" data-permissions-mode="List">
                 <h2 id="custom-groups-heading">Permission Groups</h2>
-                <div>
-                    <label for="new-group-name">New Custom Group:</label>
-                    <input id="new-group-name" type="text" @bind="_newGroupName" placeholder="Group name" />
-                    <button type="button" data-create-group="true" @onclick="CreateCustomGroupAsync">Create Group</button>
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label for="new-group-name">New Custom Group:</label>
+                        <input id="new-group-name" class="sa-input" type="text" @bind="_newGroupName" placeholder="Group name" />
+                    </div>
+                    <div class="sa-form-actions">
+                        <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-create-group="true" @onclick="CreateCustomGroupAsync">Create Group</button>
+                    </div>
                 </div>
 
                 <DataTableGrid TItem="PermissionGroup"
@@ -150,125 +170,188 @@
                             <td>
                                 @if (IsBuiltInGroup(group))
                                 {
-                                    <span data-group-badge="built-in">(Built-in: @(group.MappedPlatformDesignation ?? group.MappedOidcGroupClaim))</span>
+                                    <span class="sa-badge sa-badge-info" data-group-badge="built-in">(Built-in: @(group.MappedPlatformDesignation ?? group.MappedOidcGroupClaim))</span>
                                 }
                                 else
                                 {
-                                    <span data-group-badge="custom">(Custom)</span>
+                                    <span class="sa-badge sa-badge-neutral" data-group-badge="custom">(Custom)</span>
                                 }
                             </td>
                             <td>@GetMembersForGroup(group.Id).Count</td>
                             <td>
+                                <div class="sa-form-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-group-view="@group.Id"
+                                            @onclick="() => EnterViewGroupMode(group)">
+                                        View
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                            data-group-edit="@group.Id"
+                                            @onclick="() => EnterEditGroupMode(group)">
+                                        Edit
+                                    </button>
+                                    @if (!IsBuiltInGroup(group))
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-group-delete="@group.Id"
+                                                @onclick="() => DeleteGroupAsync(group.Id)">
+                                            Delete Group
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    </RowTemplate>
+                    <MobileCardTemplate Context="group">
+                        <div data-mobile-group-row="@group.Id">
+                            <div class="sa-mobile-card-header">
+                                <strong>@group.Name</strong>
+                                @if (IsBuiltInGroup(group))
+                                {
+                                    <span class="sa-badge sa-badge-info" data-mobile-group-badge="built-in">Built-in: @(group.MappedPlatformDesignation ?? group.MappedOidcGroupClaim)</span>
+                                }
+                                else
+                                {
+                                    <span class="sa-badge sa-badge-neutral" data-mobile-group-badge="custom">Custom</span>
+                                }
+                            </div>
+                            <div class="sa-mobile-card-meta">
+                                <span>Explicit Members: @GetMembersForGroup(group.Id).Count</span>
+                            </div>
+                            <div class="sa-mobile-card-actions">
                                 <button type="button"
-                                        data-group-view="@group.Id"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-mobile-group-view="@group.Id"
                                         @onclick="() => EnterViewGroupMode(group)">
                                     View
                                 </button>
                                 <button type="button"
-                                        data-group-edit="@group.Id"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
+                                        data-mobile-group-edit="@group.Id"
                                         @onclick="() => EnterEditGroupMode(group)">
                                     Edit
                                 </button>
                                 @if (!IsBuiltInGroup(group))
                                 {
                                     <button type="button"
-                                            data-group-delete="@group.Id"
+                                            class="sa-btn sa-btn-danger sa-touch-target"
+                                            data-mobile-group-delete="@group.Id"
                                             @onclick="() => DeleteGroupAsync(group.Id)">
                                         Delete Group
                                     </button>
                                 }
-                            </td>
-                        </tr>
-                    </RowTemplate>
+                            </div>
+                        </div>
+                    </MobileCardTemplate>
                 </DataTableGrid>
             </section>
 
-            <section aria-labelledby="user-audit-launch-heading" data-audit-launch-card="user">
+            <section class="sa-card sa-page-section" aria-labelledby="user-audit-launch-heading" data-audit-launch-card="user">
                 <h2 id="user-audit-launch-heading">Effective Permission Audit</h2>
                 <p>Select or enter a user identity to inspect their resolved two-tier effective permissions and contributing groups.</p>
-                <div>
+                <div class="sa-form-grid">
                     @if (AllDistinctMembers.Count > 0)
                     {
-                        <label for="audit-member-quick-pick">Quick-Pick Group Member:</label>
-                        <select id="audit-member-quick-pick"
-                                data-audit-member-quick-pick="true"
-                                @onchange="OnQuickPickAuditMember">
-                            <option value="">-- Custom user identity --</option>
-                            @foreach (PermissionGroupMember member in AllDistinctMembers)
-                            {
-                                string key = $"{member.PlatformId}:{member.PlatformUserId}";
-                                string label = string.IsNullOrWhiteSpace(member.LastKnownUsername)
-                                    ? key
-                                    : $"{member.LastKnownUsername} ({key})";
-                                <option value="@key">@label</option>
-                            }
-                        </select>
+                        <div class="sa-form-field">
+                            <label for="audit-member-quick-pick">Quick-Pick Group Member:</label>
+                            <select id="audit-member-quick-pick"
+                                    class="sa-select"
+                                    data-audit-member-quick-pick="true"
+                                    @onchange="OnQuickPickAuditMember">
+                                <option value="">-- Custom user identity --</option>
+                                @foreach (PermissionGroupMember member in AllDistinctMembers)
+                                {
+                                    string key = $"{member.PlatformId}:{member.PlatformUserId}";
+                                    string label = string.IsNullOrWhiteSpace(member.LastKnownUsername)
+                                        ? key
+                                        : $"{member.LastKnownUsername} ({key})";
+                                    <option value="@key">@label</option>
+                                }
+                            </select>
+                        </div>
                     }
 
-                    <label for="audit-platform-id">Platform ID:</label>
-                    <input id="audit-platform-id"
-                           data-audit-platform-id="true"
-                           type="text"
-                           @bind="_auditPlatformId"
-                           placeholder="twitch" />
+                    <div class="sa-form-field">
+                        <label for="audit-platform-id">Platform ID:</label>
+                        <input id="audit-platform-id"
+                               class="sa-input"
+                               data-audit-platform-id="true"
+                               type="text"
+                               @bind="_auditPlatformId"
+                               placeholder="twitch" />
+                    </div>
 
-                    <label for="audit-user-id">Platform User ID:</label>
-                    <input id="audit-user-id"
-                           data-audit-user-id="true"
-                           type="text"
-                           @bind="_auditPlatformUserId"
-                           placeholder="User ID" />
+                    <div class="sa-form-field">
+                        <label for="audit-user-id">Platform User ID:</label>
+                        <input id="audit-user-id"
+                               class="sa-input"
+                               data-audit-user-id="true"
+                               type="text"
+                               @bind="_auditPlatformUserId"
+                               placeholder="User ID" />
+                    </div>
 
-                    <label for="audit-username">Username:</label>
-                    <input id="audit-username"
-                           data-audit-username="true"
-                           type="text"
-                           @bind="_auditUsername"
-                           placeholder="Username" />
+                    <div class="sa-form-field">
+                        <label for="audit-username">Username:</label>
+                        <input id="audit-username"
+                               class="sa-input"
+                               data-audit-username="true"
+                               type="text"
+                               @bind="_auditUsername"
+                               placeholder="Username" />
+                    </div>
 
-                    <fieldset>
+                    <fieldset class="sa-credential-card">
                         <legend>Live Platform Designations:</legend>
-                        <label>
-                            <input type="checkbox"
-                                   data-audit-designation="Broadcaster"
-                                   checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Broadcaster)"
-                                   @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Broadcaster, e)" />
-                            Broadcaster
-                        </label>
-                        <label>
-                            <input type="checkbox"
-                                   data-audit-designation="Moderator"
-                                   checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Moderator)"
-                                   @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Moderator, e)" />
-                            Moderator
-                        </label>
-                        <label>
-                            <input type="checkbox"
-                                   data-audit-designation="Vip"
-                                   checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Vip)"
-                                   @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Vip, e)" />
-                            VIP
-                        </label>
-                        <label>
-                            <input type="checkbox"
-                                   data-audit-designation="Subscriber"
-                                   checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Subscriber)"
-                                   @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Subscriber, e)" />
-                            Subscriber
-                        </label>
+                        <div class="sa-form-actions">
+                            <label>
+                                <input type="checkbox"
+                                       data-audit-designation="Broadcaster"
+                                       checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Broadcaster)"
+                                       @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Broadcaster, e)" />
+                                Broadcaster
+                            </label>
+                            <label>
+                                <input type="checkbox"
+                                       data-audit-designation="Moderator"
+                                       checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Moderator)"
+                                       @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Moderator, e)" />
+                                Moderator
+                            </label>
+                            <label>
+                                <input type="checkbox"
+                                       data-audit-designation="Vip"
+                                       checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Vip)"
+                                       @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Vip, e)" />
+                                VIP
+                            </label>
+                            <label>
+                                <input type="checkbox"
+                                       data-audit-designation="Subscriber"
+                                       checked="@_auditDesignations.HasFlag(PlatformUserDesignations.Subscriber)"
+                                       @onchange="(ChangeEventArgs e) => ToggleAuditDesignation(PlatformUserDesignations.Subscriber, e)" />
+                                Subscriber
+                            </label>
+                        </div>
                     </fieldset>
 
-                    <button type="button"
-                            data-launch-user-audit="true"
-                            @onclick="LaunchUserAuditAsync">
-                        Audit User Permissions
-                    </button>
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-launch-user-audit="true"
+                                @onclick="LaunchUserAuditAsync">
+                            Audit User Permissions
+                        </button>
+                    </div>
                 </div>
             </section>
         }
         else if (_currentMode == PermissionsPageMode.View)
         {
-            <section aria-labelledby="view-mode-heading" data-permissions-mode="View">
+            <section class="sa-card sa-page-section" aria-labelledby="view-mode-heading" data-permissions-mode="View">
                 <div class="sa-permissions-mode-header">
                     @if (_isAuditView)
                     {
@@ -279,8 +362,9 @@
                         <h2 id="view-mode-heading">Viewing Group: @_selectedGroup.Name</h2>
                     }
 
-                    <div>
+                    <div class="sa-form-actions">
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-back-to-groups="true"
                                 @onclick="RequestBackToGroups">
                             Back to Groups
@@ -288,6 +372,7 @@
                         @if (!_isAuditView && _selectedGroup is not null)
                         {
                             <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
                                     data-enter-edit-mode="true"
                                     @onclick="() => EnterEditGroupMode(_selectedGroup)">
                                 Edit Permissions
@@ -309,6 +394,7 @@
                         <FilterContent>
                             <label for="audit-category-filter">Category:</label>
                             <select id="audit-category-filter"
+                                    class="sa-select"
                                     data-category-filter="true"
                                     @bind="_selectedCategoryFilter">
                                 <option value="">All Categories</option>
@@ -331,16 +417,17 @@
                             <tr @key="item.Descriptor.Key" data-audit-row="@item.Descriptor.Key">
                                 <td>
                                     <strong>@item.Descriptor.DisplayName</strong>
-                                    <code>(@item.Descriptor.Key)</code>
+                                    <code class="sa-code-wrap">(@item.Descriptor.Key)</code>
                                     @if (item.Descriptor.IsGloballyGated)
                                     {
-                                        <span>[Globally Gated]</span>
+                                        <span class="sa-badge sa-badge-warning">[Globally Gated]</span>
                                     }
                                     <div>@item.Descriptor.Description</div>
                                 </td>
                                 <td>@item.Descriptor.Category</td>
                                 <td>
-                                    <span data-audit-outcome="@(item.IsAllowed ? "Allowed" : "Denied")">
+                                    <span class="sa-badge @(item.IsAllowed ? "sa-badge-success" : "sa-badge-danger")"
+                                          data-audit-outcome="@(item.IsAllowed ? "Allowed" : "Denied")">
                                         @(item.IsAllowed ? "Allowed" : "Denied")
                                     </span>
                                 </td>
@@ -364,6 +451,45 @@
                                 </td>
                             </tr>
                         </RowTemplate>
+                        <MobileCardTemplate Context="item">
+                            <div class="sa-audit-explain-card @(item.Descriptor.IsGloballyGated ? "globally-gated-feature" : null)"
+                                 data-mobile-audit-row="@item.Descriptor.Key">
+                                <div class="sa-mobile-card-header">
+                                    <div>
+                                        <strong>@item.Descriptor.DisplayName</strong>
+                                        <code class="sa-code-wrap">(@item.Descriptor.Key)</code>
+                                    </div>
+                                    <span class="sa-badge @(item.IsAllowed ? "sa-badge-success" : "sa-badge-danger")"
+                                          data-mobile-audit-outcome="@(item.IsAllowed ? "Allowed" : "Denied")">
+                                        @(item.IsAllowed ? "Allowed" : "Denied")
+                                    </span>
+                                </div>
+                                <div class="sa-mobile-card-meta">
+                                    <span>Category: @item.Descriptor.Category</span>
+                                    @if (item.Descriptor.IsGloballyGated)
+                                    {
+                                        <span class="sa-badge sa-badge-warning">[Globally Gated]</span>
+                                    }
+                                </div>
+                                <div>@item.Descriptor.Description</div>
+                                <div data-mobile-audit-determined-by="@item.Descriptor.Key">
+                                    <strong>Determined By:</strong> @item.DeterminedByDisplay
+                                </div>
+                                <div>@item.SummaryReason</div>
+                                <details data-mobile-audit-breakdown="@item.Descriptor.Key">
+                                    <summary>View Contributions (@item.Contributions.Count)</summary>
+                                    <ul>
+                                        @foreach (PermissionContribution contribution in item.Contributions)
+                                        {
+                                            <li data-mobile-audit-contribution="@contribution.SourceName">
+                                                <strong>@contribution.SourceName</strong>:
+                                                <span>@contribution.DisplayState</span>
+                                            </li>
+                                        }
+                                    </ul>
+                                </details>
+                            </div>
+                        </MobileCardTemplate>
                     </DataTableGrid>
                 }
                 else if (_selectedGroup is not null)
@@ -379,6 +505,7 @@
                         <FilterContent>
                             <label for="view-category-filter">Category:</label>
                             <select id="view-category-filter"
+                                    class="sa-select"
                                     data-category-filter="true"
                                     @bind="_selectedCategoryFilter">
                                 <option value="">All Categories</option>
@@ -396,38 +523,81 @@
                             </tr>
                         </HeaderContent>
                         <RowTemplate Context="descriptor">
+                            @{
+                                PermissionState savedState = GetSavedGrantState(_selectedGroup.Id, descriptor.Key);
+                            }
                             <tr @key="descriptor.Key" data-permission-row="@descriptor.Key">
                                 <td>
                                     <strong>@descriptor.DisplayName</strong>
-                                    <code>(@descriptor.Key)</code>
+                                    <code class="sa-code-wrap">(@descriptor.Key)</code>
                                     @if (descriptor.IsGloballyGated)
                                     {
-                                        <span>[Globally Gated]</span>
+                                        <span class="sa-badge sa-badge-warning">[Globally Gated]</span>
                                     }
                                     @if (descriptor.IsDangerousGlobalFeature)
                                     {
-                                        <span>[Dangerous]</span>
+                                        <span class="sa-badge sa-badge-danger">[Dangerous]</span>
                                     }
                                     <div>@descriptor.Description</div>
                                 </td>
                                 <td>@descriptor.Category</td>
                                 <td data-permission-state="@descriptor.Key">
-                                    <strong>@GetSavedGrantState(_selectedGroup.Id, descriptor.Key)</strong>
+                                    <span class="sa-badge @GetPermissionStateBadgeClass(savedState)">
+                                        <strong>@savedState</strong>
+                                    </span>
                                 </td>
                             </tr>
                         </RowTemplate>
+                        <MobileCardTemplate Context="descriptor">
+                            @{
+                                PermissionState savedState = GetSavedGrantState(_selectedGroup.Id, descriptor.Key);
+                            }
+                            <div class="@(descriptor.IsGloballyGated ? "globally-gated-feature" : null)"
+                                 data-mobile-permission-row="@descriptor.Key">
+                                <div class="sa-mobile-card-header">
+                                    <div>
+                                        <strong>@descriptor.DisplayName</strong>
+                                        <code class="sa-code-wrap">(@descriptor.Key)</code>
+                                    </div>
+                                    <span class="sa-badge @GetPermissionStateBadgeClass(savedState)"
+                                          data-mobile-permission-state="@descriptor.Key">
+                                        @savedState
+                                    </span>
+                                </div>
+                                <div class="sa-mobile-card-meta">
+                                    <span>Category: @descriptor.Category</span>
+                                    @if (descriptor.IsGloballyGated)
+                                    {
+                                        <span class="sa-badge sa-badge-warning">[Globally Gated]</span>
+                                    }
+                                    @if (descriptor.IsDangerousGlobalFeature)
+                                    {
+                                        <span class="sa-badge sa-badge-danger">[Dangerous]</span>
+                                    }
+                                </div>
+                                <div>@descriptor.Description</div>
+                            </div>
+                        </MobileCardTemplate>
                     </DataTableGrid>
 
-                    <section aria-labelledby="group-members-heading">
+                    <section class="sa-card sa-page-section" aria-labelledby="group-members-heading">
                         <h3 id="group-members-heading">@_selectedGroup.Name Members</h3>
-                        <div>
-                            <label for="member-platform-input">Platform ID:</label>
-                            <input id="member-platform-input" type="text" @bind="_newMemberPlatformId" placeholder="twitch" />
-                            <label for="member-userid-input">Platform User ID:</label>
-                            <input id="member-userid-input" type="text" @bind="_newMemberPlatformUserId" placeholder="User ID" />
-                            <label for="member-username-input">Username:</label>
-                            <input id="member-username-input" type="text" @bind="_newMemberUsername" placeholder="Optional username" />
-                            <button type="button" data-add-member="true" @onclick="AddMemberToSelectedGroupAsync">Add Member</button>
+                        <div class="sa-form-grid">
+                            <div class="sa-form-field">
+                                <label for="member-platform-input">Platform ID:</label>
+                                <input id="member-platform-input" class="sa-input" type="text" @bind="_newMemberPlatformId" placeholder="twitch" />
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="member-userid-input">Platform User ID:</label>
+                                <input id="member-userid-input" class="sa-input" type="text" @bind="_newMemberPlatformUserId" placeholder="User ID" />
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="member-username-input">Username:</label>
+                                <input id="member-username-input" class="sa-input" type="text" @bind="_newMemberUsername" placeholder="Optional username" />
+                            </div>
+                            <div class="sa-form-actions">
+                                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-add-member="true" @onclick="AddMemberToSelectedGroupAsync">Add Member</button>
+                            </div>
                         </div>
 
                         <DataTableGrid TItem="PermissionGroupMember"
@@ -449,7 +619,7 @@
                             </HeaderContent>
                             <RowTemplate Context="member">
                                 <tr @key="@($"{member.PlatformId}:{member.PlatformUserId}")">
-                                    <td><span>@member.PlatformId:@member.PlatformUserId</span></td>
+                                    <td><span class="sa-code-wrap">@member.PlatformId:@member.PlatformUserId</span></td>
                                     <td>
                                         @if (!string.IsNullOrWhiteSpace(member.LastKnownUsername))
                                         {
@@ -458,6 +628,7 @@
                                     </td>
                                     <td>
                                         <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                                 data-remove-member="@($"{member.PlatformId}:{member.PlatformUserId}")"
                                                 @onclick="() => RemoveMemberAsync(_selectedGroup.Id, member.PlatformId, member.PlatformUserId)">
                                             Remove
@@ -465,6 +636,25 @@
                                     </td>
                                 </tr>
                             </RowTemplate>
+                            <MobileCardTemplate Context="member">
+                                <div data-mobile-member-row="@($"{member.PlatformId}:{member.PlatformUserId}")">
+                                    <div class="sa-mobile-card-header">
+                                        <strong>@(!string.IsNullOrWhiteSpace(member.LastKnownUsername) ? member.LastKnownUsername : $"{member.PlatformId}:{member.PlatformUserId}")</strong>
+                                        <span class="sa-badge sa-badge-neutral">@member.PlatformId</span>
+                                    </div>
+                                    <div class="sa-mobile-card-meta">
+                                        <span class="sa-code-wrap">@member.PlatformId:@member.PlatformUserId</span>
+                                    </div>
+                                    <div class="sa-mobile-card-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-touch-target"
+                                                data-mobile-remove-member="@($"{member.PlatformId}:{member.PlatformUserId}")"
+                                                @onclick="() => RemoveMemberAsync(_selectedGroup.Id, member.PlatformId, member.PlatformUserId)">
+                                            Remove
+                                        </button>
+                                    </div>
+                                </div>
+                            </MobileCardTemplate>
                         </DataTableGrid>
                     </section>
                 }
@@ -472,16 +662,18 @@
         }
         else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
         {
-            <section aria-labelledby="edit-mode-heading" data-permissions-mode="Edit">
+            <section class="sa-card sa-page-section" aria-labelledby="edit-mode-heading" data-permissions-mode="Edit">
                 <div class="sa-permissions-mode-header">
                     <h2 id="edit-mode-heading">Editing Group: @_selectedGroup.Name</h2>
-                    <div>
+                    <div class="sa-form-actions">
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-back-to-groups="true"
                                 @onclick="RequestBackToGroups">
                             Back to Groups
                         </button>
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-switch-to-view-mode="true"
                                 @onclick="RequestSwitchToViewMode">
                             View Mode
@@ -493,30 +685,36 @@
                 {
                     <div role="alert"
                          data-self-escalation-warning="true"
-                         class="sa-self-escalation-warning">
-                        <p>
-                            <strong>Self-Escalation Warning:</strong>
-                            Granting <strong>Manage Permissions (<code>@BuiltInPermissionKeys.UiPermissionsManage</code>)</strong>
-                            to group <strong>@_selectedGroup.Name</strong> will allow members of this group to access the Workspace Permissions page and modify their own permissions.
-                        </p>
+                         class="sa-banner sa-banner-warning sa-self-escalation-warning sa-page-section">
+                        <div class="sa-banner-content">
+                            <div>
+                                <p>
+                                    <strong>Self-Escalation Warning:</strong>
+                                    Granting <strong>Manage Permissions (<code class="sa-code-wrap">@BuiltInPermissionKeys.UiPermissionsManage</code>)</strong>
+                                    to group <strong>@_selectedGroup.Name</strong> will allow members of this group to access the Workspace Permissions page and modify their own permissions.
+                                </p>
+                                @if (_selfEscalationConfirmed)
+                                {
+                                    <p data-self-escalation-confirmed="true"><em>Self-escalation confirmed for this save operation.</em></p>
+                                }
+                            </div>
+                        </div>
                         @if (!_selfEscalationConfirmed)
                         {
-                            <div>
+                            <div class="sa-banner-actions">
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-touch-target"
                                         data-confirm-self-escalation="true"
                                         @onclick="ConfirmSelfEscalation">
                                     Confirm Self-Escalation
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
                                         data-cancel-self-escalation="true"
                                         @onclick="CancelSelfEscalation">
                                     Cancel
                                 </button>
                             </div>
-                        }
-                        else
-                        {
-                            <p data-self-escalation-confirmed="true"><em>Self-escalation confirmed for this save operation.</em></p>
                         }
                     </div>
                 }
@@ -524,16 +722,19 @@
                 <div class="sa-bulk-page-toolbar" data-bulk-page-toolbar="true">
                     <strong>Set All Permissions for @_selectedGroup.Name to:</strong>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                             data-bulk-page-allow="true"
                             @onclick="() => SetAllPermissionsForActiveGroup(PermissionState.Allow)">
                         Allow
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                             data-bulk-page-inherit="true"
                             @onclick="() => SetAllPermissionsForActiveGroup(PermissionState.Inherit)">
                         Inherit
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                             data-bulk-page-deny="true"
                             @onclick="() => SetAllPermissionsForActiveGroup(PermissionState.Deny)">
                         Deny
@@ -544,23 +745,28 @@
                     @foreach (string category in _categories)
                     {
                         string currentCategory = category;
-                        <div class="sa-bulk-category-group" data-bulk-category-group="@currentCategory">
+                        <div class="sa-bulk-category-group sa-card" data-bulk-category-group="@currentCategory">
                             <span><strong>@currentCategory:</strong></span>
-                            <button type="button"
-                                    data-bulk-category-allow="@currentCategory"
-                                    @onclick="() => SetCategoryPermissionsForActiveGroup(currentCategory, PermissionState.Allow)">
-                                Allow
-                            </button>
-                            <button type="button"
-                                    data-bulk-category-inherit="@currentCategory"
-                                    @onclick="() => SetCategoryPermissionsForActiveGroup(currentCategory, PermissionState.Inherit)">
-                                Inherit
-                            </button>
-                            <button type="button"
-                                    data-bulk-category-deny="@currentCategory"
-                                    @onclick="() => SetCategoryPermissionsForActiveGroup(currentCategory, PermissionState.Deny)">
-                                Deny
-                            </button>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-bulk-category-allow="@currentCategory"
+                                        @onclick="() => SetCategoryPermissionsForActiveGroup(currentCategory, PermissionState.Allow)">
+                                    Allow
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-bulk-category-inherit="@currentCategory"
+                                        @onclick="() => SetCategoryPermissionsForActiveGroup(currentCategory, PermissionState.Inherit)">
+                                    Inherit
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-bulk-category-deny="@currentCategory"
+                                        @onclick="() => SetCategoryPermissionsForActiveGroup(currentCategory, PermissionState.Deny)">
+                                    Deny
+                                </button>
+                            </div>
                         </div>
                     }
                 </div>
@@ -576,6 +782,7 @@
                     <FilterContent>
                         <label for="edit-category-filter">Category:</label>
                         <select id="edit-category-filter"
+                                class="sa-select"
                                 data-category-filter="true"
                                 @bind="_selectedCategoryFilter">
                             <option value="">All Categories</option>
@@ -603,20 +810,21 @@
                             data-permission-modified="@(isModified ? "true" : "false")">
                             <td>
                                 <strong>@descriptor.DisplayName</strong>
-                                <code>(@descriptor.Key)</code>
+                                <code class="sa-code-wrap">(@descriptor.Key)</code>
                                 @if (descriptor.IsGloballyGated)
                                 {
-                                    <span>[Globally Gated]</span>
+                                    <span class="sa-badge sa-badge-warning">[Globally Gated]</span>
                                 }
                                 @if (descriptor.IsDangerousGlobalFeature)
                                 {
-                                    <span>[Dangerous]</span>
+                                    <span class="sa-badge sa-badge-danger">[Dangerous]</span>
                                 }
                                 <div>@descriptor.Description</div>
                             </td>
                             <td>@descriptor.Category</td>
                             <td>
-                                <select aria-label="@($"{descriptor.DisplayName} for {_selectedGroup.Name}")"
+                                <select class="sa-select"
+                                        aria-label="@($"{descriptor.DisplayName} for {_selectedGroup.Name}")"
                                         data-permission-select="@descriptor.Key"
                                         @onchange="(ChangeEventArgs args) => OnPendingGrantChanged(descriptor.Key, args)">
                                     <option value="@PermissionState.Inherit" selected="@(pendingState == PermissionState.Inherit)">Inherit</option>
@@ -626,26 +834,74 @@
                             </td>
                         </tr>
                     </RowTemplate>
+                    <MobileCardTemplate Context="descriptor">
+                        @{
+                            PermissionState pendingState = GetPendingGrantState(descriptor.Key);
+                            PermissionState savedState = GetSavedGrantState(_selectedGroup.Id, descriptor.Key);
+                            bool isModified = pendingState != savedState;
+                        }
+                        <div class="@(descriptor.IsGloballyGated ? "globally-gated-feature" : null)"
+                             data-mobile-permission-row="@descriptor.Key"
+                             data-mobile-permission-modified="@(isModified ? "true" : "false")">
+                            <div class="sa-mobile-card-header">
+                                <div>
+                                    <strong>@descriptor.DisplayName</strong>
+                                    <code class="sa-code-wrap">(@descriptor.Key)</code>
+                                </div>
+                                @if (isModified)
+                                {
+                                    <span class="sa-badge sa-badge-warning">Modified</span>
+                                }
+                            </div>
+                            <div class="sa-mobile-card-meta">
+                                <span>Category: @descriptor.Category</span>
+                                @if (descriptor.IsGloballyGated)
+                                {
+                                    <span class="sa-badge sa-badge-warning">[Globally Gated]</span>
+                                }
+                                @if (descriptor.IsDangerousGlobalFeature)
+                                {
+                                    <span class="sa-badge sa-badge-danger">[Dangerous]</span>
+                                }
+                            </div>
+                            <div>@descriptor.Description</div>
+                            <div class="sa-form-field">
+                                <label for="@($"mobile-perm-{descriptor.Key}")">State for @_selectedGroup.Name</label>
+                                <select id="@($"mobile-perm-{descriptor.Key}")"
+                                        class="sa-select"
+                                        aria-label="@($"{descriptor.DisplayName} for {_selectedGroup.Name} (Mobile)")"
+                                        data-mobile-permission-select="@descriptor.Key"
+                                        @onchange="(ChangeEventArgs args) => OnPendingGrantChanged(descriptor.Key, args)">
+                                    <option value="@PermissionState.Inherit" selected="@(pendingState == PermissionState.Inherit)">Inherit</option>
+                                    <option value="@PermissionState.Allow" selected="@(pendingState == PermissionState.Allow)">Allow</option>
+                                    <option value="@PermissionState.Deny" selected="@(pendingState == PermissionState.Deny)">Deny</option>
+                                </select>
+                            </div>
+                        </div>
+                    </MobileCardTemplate>
                 </DataTableGrid>
 
                 <div class="sa-sticky-save-bar"
-                     data-sticky-save-bar="true"
-                     style="position: sticky; bottom: 0;">
+                     data-sticky-save-bar="true">
                     <span data-unsaved-changes-count="@UnsavedChangesCount">
                         @UnsavedChangesCount unsaved change(s) for @_selectedGroup.Name
                     </span>
-                    <button type="button"
-                            data-save-permissions="true"
-                            disabled="@(!HasUnsavedChanges || (IsSelfEscalationWarningActive && !_selfEscalationConfirmed))"
-                            @onclick="SavePendingChangesAsync">
-                        Save Changes
-                    </button>
-                    <button type="button"
-                            data-revert-permissions="true"
-                            disabled="@(!HasUnsavedChanges)"
-                            @onclick="RevertPendingChanges">
-                        Revert
-                    </button>
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-save-permissions="true"
+                                disabled="@(!HasUnsavedChanges || (IsSelfEscalationWarningActive && !_selfEscalationConfirmed))"
+                                @onclick="SavePendingChangesAsync">
+                            Save Changes
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-revert-permissions="true"
+                                disabled="@(!HasUnsavedChanges)"
+                                @onclick="RevertPendingChanges">
+                            Revert
+                        </button>
+                    </div>
                 </div>
             </section>
         }
@@ -1744,6 +2000,18 @@
             }
         }
     }
+
+    /// <summary>
+    /// Resolves the badge CSS class for a <see cref="PermissionState"/> value.
+    /// </summary>
+    /// <param name="state">The permission state.</param>
+    /// <returns>The design-system badge CSS class.</returns>
+    private static string GetPermissionStateBadgeClass(PermissionState state) => state switch
+    {
+        PermissionState.Allow => "sa-badge-success",
+        PermissionState.Deny => "sa-badge-danger",
+        _ => "sa-badge-neutral",
+    };
 
     /// <summary>
     /// Handles <see cref="PermissionsInvalidatedEvent"/> notifications from the event bus.

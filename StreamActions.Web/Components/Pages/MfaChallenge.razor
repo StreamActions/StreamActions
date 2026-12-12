@@ -34,95 +34,106 @@
 
 <PageTitle>@AuthPolicyParser.FormatPageTitle("Two-Factor Authentication", _instanceName)</PageTitle>
 
-<h1>Two-Factor Authentication</h1>
+<div class="sa-auth-shell">
+    <div class="sa-card sa-auth-card">
+        <h1>Two-Factor Authentication</h1>
 
-@if (!string.IsNullOrWhiteSpace(Error))
-{
-    <p role="alert" data-mfa-error="@Error">Verification failed. Please check your code or security key and try again.</p>
-}
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <p class="sa-banner sa-banner-danger" role="alert" data-mfa-error="@Error">Verification failed. Please check your code or security key and try again.</p>
+        }
 
-@if (!_loaded)
-{
-    <p>Loading authentication options…</p>
-}
-else if (_policy.IsMfaDisabled)
-{
-    <p role="alert">All multi-factor authentication methods are currently disabled by policy.</p>
-}
-else
-{
-    <div data-mfa-challenge="true">
-    <p>Verify your identity to complete signing in to StreamActions.</p>
+        @if (!_loaded)
+        {
+            <p class="sa-banner sa-banner-info" role="status">Loading authentication options…</p>
+        }
+        else if (_policy.IsMfaDisabled)
+        {
+            <p class="sa-banner sa-banner-warning" role="alert">All multi-factor authentication methods are currently disabled by policy.</p>
+        }
+        else
+        {
+            <div class="sa-step-up-methods" data-mfa-challenge="true">
+                <p>Verify your identity to complete signing in to StreamActions.</p>
 
-    @if (_policy.IsPasskeyAllowed)
-    {
-        <section aria-labelledby="mfa-passkey-heading">
-            <h2 id="mfa-passkey-heading">Passkey</h2>
-            <button type="button"
-                    data-mfa-passkey="true"
-                    data-return-url="@_safeReturnUrl"
-                    data-workspace-id="@(WorkspaceId.HasValue ? WorkspaceId.Value.ToString("D") : string.Empty)"
-                    onclick="window.streamActionsWebAuthn && window.streamActionsWebAuthn.verifyPasskey(this.dataset.returnUrl, 'mfa-passkey-error', this.dataset.workspaceId)">
-                Verify with Passkey
-            </button>
-            <p id="mfa-passkey-error" role="alert" hidden></p>
-        </section>
-    }
-
-    @if (_policy.IsTotpAllowed)
-    {
-        <section aria-labelledby="mfa-totp-heading">
-            <h2 id="mfa-totp-heading">Authenticator App (TOTP)</h2>
-            <button type="button"
-                    data-mfa-toggle-totp="true"
-                    data-mfa-target-method="totp"
-                    data-mfa-container="[data-mfa-challenge]"
-                    aria-expanded="@(_activeMethod == "totp" ? "true" : "false")"
-                    @onclick="ShowTotpForm">
-                Use Authenticator App (TOTP)
-            </button>
-            <form method="post" action="/auth/mfa/totp/verify" data-mfa-totp="true" hidden="@(_activeMethod != "totp")">
-                <AntiforgeryToken />
-                <input type="hidden" name="returnUrl" value="@_safeReturnUrl" />
-                @if (WorkspaceId.HasValue && WorkspaceId.Value != Guid.Empty)
+                @if (_policy.IsPasskeyAllowed)
                 {
-                    <input type="hidden" name="workspaceId" value="@WorkspaceId.Value.ToString("D")" />
+                    <section class="sa-step-up-method" aria-labelledby="mfa-passkey-heading">
+                        <h2 id="mfa-passkey-heading">Passkey</h2>
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target sa-step-up-method-btn"
+                                data-mfa-passkey="true"
+                                data-return-url="@_safeReturnUrl"
+                                data-workspace-id="@(WorkspaceId.HasValue ? WorkspaceId.Value.ToString("D") : string.Empty)"
+                                onclick="window.streamActionsWebAuthn && window.streamActionsWebAuthn.verifyPasskey(this.dataset.returnUrl, 'mfa-passkey-error', this.dataset.workspaceId)">
+                            Verify with Passkey
+                        </button>
+                        <p id="mfa-passkey-error" class="sa-banner sa-banner-danger" role="alert" hidden></p>
+                    </section>
                 }
-                <div>
-                    <label for="mfa-totp-code">6-digit code</label>
-                    <input id="mfa-totp-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" @bind="_totpCode" @bind:event="oninput" required />
-                </div>
-                <button type="submit">Verify Code</button>
-            </form>
-        </section>
-    }
 
-    <section aria-labelledby="mfa-recovery-heading">
-        <h2 id="mfa-recovery-heading">One-Time Recovery Code</h2>
-        <button type="button"
-                data-mfa-toggle-recovery="true"
-                data-mfa-target-method="recovery"
-                data-mfa-container="[data-mfa-challenge]"
-                aria-expanded="@(_activeMethod == "recovery" ? "true" : "false")"
-                @onclick="ShowRecoveryForm">
-            Use a Recovery Code
-        </button>
-        <form method="post" action="/auth/mfa/recovery/verify" data-mfa-recovery="true" hidden="@(_activeMethod != "recovery")">
-            <AntiforgeryToken />
-            <input type="hidden" name="returnUrl" value="@_safeReturnUrl" />
-            @if (WorkspaceId.HasValue && WorkspaceId.Value != Guid.Empty)
-            {
-                <input type="hidden" name="workspaceId" value="@WorkspaceId.Value.ToString("D")" />
-            }
-            <div>
-                <label for="mfa-recovery-code">Recovery Code</label>
-                <input id="mfa-recovery-code" name="code" type="text" autocomplete="off" @bind="_recoveryCode" @bind:event="oninput" required />
+                @if (_policy.IsTotpAllowed)
+                {
+                    <section class="sa-step-up-method" aria-labelledby="mfa-totp-heading">
+                        <h2 id="mfa-totp-heading">Authenticator App (TOTP)</h2>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target sa-step-up-method-btn"
+                                data-mfa-toggle-totp="true"
+                                data-mfa-target-method="totp"
+                                data-mfa-container="[data-mfa-challenge]"
+                                aria-expanded="@(_activeMethod == "totp" ? "true" : "false")"
+                                @onclick="ShowTotpForm">
+                            Use Authenticator App (TOTP)
+                        </button>
+                        <form class="sa-form-grid sa-step-up-form" method="post" action="/auth/mfa/totp/verify" data-mfa-totp="true" hidden="@(_activeMethod != "totp")">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="returnUrl" value="@_safeReturnUrl" />
+                            @if (WorkspaceId.HasValue && WorkspaceId.Value != Guid.Empty)
+                            {
+                                <input type="hidden" name="workspaceId" value="@WorkspaceId.Value.ToString("D")" />
+                            }
+                            <div class="sa-form-field">
+                                <label for="mfa-totp-code">6-digit code</label>
+                                <input id="mfa-totp-code" class="sa-input" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" @bind="_totpCode" @bind:event="oninput" required />
+                            </div>
+                            <div class="sa-form-actions">
+                                <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Verify Code</button>
+                            </div>
+                        </form>
+                    </section>
+                }
+
+                <section class="sa-step-up-method" aria-labelledby="mfa-recovery-heading">
+                    <h2 id="mfa-recovery-heading">One-Time Recovery Code</h2>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target sa-step-up-method-btn"
+                            data-mfa-toggle-recovery="true"
+                            data-mfa-target-method="recovery"
+                            data-mfa-container="[data-mfa-challenge]"
+                            aria-expanded="@(_activeMethod == "recovery" ? "true" : "false")"
+                            @onclick="ShowRecoveryForm">
+                        Use a Recovery Code
+                    </button>
+                    <form class="sa-form-grid sa-step-up-form" method="post" action="/auth/mfa/recovery/verify" data-mfa-recovery="true" hidden="@(_activeMethod != "recovery")">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="returnUrl" value="@_safeReturnUrl" />
+                        @if (WorkspaceId.HasValue && WorkspaceId.Value != Guid.Empty)
+                        {
+                            <input type="hidden" name="workspaceId" value="@WorkspaceId.Value.ToString("D")" />
+                        }
+                        <div class="sa-form-field">
+                            <label for="mfa-recovery-code">Recovery Code</label>
+                            <input id="mfa-recovery-code" class="sa-input" name="code" type="text" autocomplete="off" @bind="_recoveryCode" @bind:event="oninput" required />
+                        </div>
+                        <div class="sa-form-actions">
+                            <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Verify Recovery Code</button>
+                        </div>
+                    </form>
+                </section>
             </div>
-            <button type="submit">Verify Recovery Code</button>
-        </form>
-    </section>
+        }
     </div>
-}
+</div>
 
 @code {
     /// <summary>

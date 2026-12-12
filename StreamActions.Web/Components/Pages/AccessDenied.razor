@@ -27,11 +27,16 @@
 
 <PageTitle>@AuthPolicyParser.FormatPageTitle("Access Denied", _instanceName)</PageTitle>
 
-<h1>Access Denied</h1>
-<p role="alert">Access Denied — Ask a channel owner to grant your account panel access</p>
-<p>
-    <a href="/login">Return to Sign In</a> | <a href="/">Home</a>
-</p>
+<div class="sa-auth-shell">
+    <section class="sa-card sa-auth-card" aria-labelledby="access-denied-heading">
+        <h1 id="access-denied-heading">Access Denied</h1>
+        <p class="sa-banner sa-banner-danger" role="alert">Access Denied — Ask a channel owner to grant your account panel access</p>
+        <div class="sa-form-actions">
+            <a class="sa-btn sa-btn-primary sa-touch-target" href="/login">Return to Sign In</a>
+            <a class="sa-btn sa-btn-secondary sa-touch-target" href="/">Home</a>
+        </div>
+    </section>
+</div>
 
 @code {
     /// <summary>

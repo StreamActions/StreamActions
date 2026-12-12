@@ -81,6 +81,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.Daemon.Tests"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.Web.Tests", "StreamActions.Web.Tests\StreamActions.Web.Tests.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000008}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.Web.E2E.Tests", "StreamActions.Web.E2E.Tests\StreamActions.Web.E2E.Tests.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000015}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.Twitch.UI", "StreamActions.Twitch.UI\StreamActions.Twitch.UI.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000009}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.Twitch.UI.Tests", "StreamActions.Twitch.UI.Tests\StreamActions.Twitch.UI.Tests.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000010}"
@@ -205,6 +207,10 @@ Global
 		{A1B2C3D4-1111-4A11-8A11-100000000014}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000014}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000014}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

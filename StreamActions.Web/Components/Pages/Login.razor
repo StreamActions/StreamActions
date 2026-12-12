@@ -17,6 +17,7 @@
  *@
 
 @page "/login"
+@attribute [ExcludeFromInteractiveRouting]
 
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Auth
@@ -33,178 +34,198 @@
 @inject IEnumerable<IPlatformOAuthProvider> PlatformProviders
 @inject IInstanceSettingsService InstanceSettingsService
 @inject IExternalOidcProviderStore OidcProviderStore
+@inject NavigationManager Navigation
 @inject IServiceProvider ServiceProvider
 
 <PageTitle>@AuthPolicyParser.FormatPageTitle("Sign In", _instanceName)</PageTitle>
 
-<h1>Sign In</h1>
+<div class="sa-auth-shell">
+    <div class="sa-card sa-auth-card">
+        <h1>Sign In</h1>
 
-@if (!string.IsNullOrWhiteSpace(Error))
-{
-    <p role="alert"
-       data-login-error="@Error"
-       data-login-session-revoked="@(string.Equals(Error, "session_revoked", StringComparison.OrdinalIgnoreCase) ? "true" : null)">
-        @FormatErrorMessage(Error, Platform)
-    </p>
-}
-
-@if (_oidcLoginMode != ExternalOidcLoginMode.Required && _passkeyAvailability != MfaMethodAvailability.Disabled)
-{
-    <section aria-labelledby="passkey-login-heading" data-passkey-login-section="true">
-        <h2 id="passkey-login-heading">Passkey Sign In</h2>
-        <button type="button"
-                data-passkey-login="true"
-                data-return-url="@_safeReturnUrl"
-                onclick="window.streamActionsWebAuthn && window.streamActionsWebAuthn.loginWithPasskey(this.dataset.returnUrl, 'passkey-login-error')">
-            Sign in with a Passkey
-        </button>
-        <p id="passkey-login-error" role="alert" hidden></p>
-    </section>
-}
-
-@if (_oidcLoginMode != ExternalOidcLoginMode.Required && _showLoginHint && _loginHint is not null && _loginHintPlatform is not null)
-{
-    <section aria-labelledby="login-hint-heading" data-login-hint-section="true">
-        <h2 id="login-hint-heading">Welcome Back</h2>
-        <form method="post" action="/auth/@_loginHintPlatform.PlatformId/login" data-login-hint-form="@_loginHintPlatform.PlatformId">
-            <AntiforgeryToken />
-            <input type="hidden" name="flow" value="login" />
-            <input type="hidden" name="useLoginHint" value="true" />
-            @if (!string.IsNullOrWhiteSpace(ReturnUrl))
-            {
-                <input type="hidden" name="returnUrl" value="@ReturnUrl" />
-            }
-            <button type="submit">Continue as @_loginHint.DisplayName</button>
-        </form>
-        <p>
-            <a href="@BuildUseDifferentAccountHref()" data-use-different-account="true">Use a different account</a>
-        </p>
-    </section>
-}
-else if (_oidcLoginMode != ExternalOidcLoginMode.Required)
-{
-    <section aria-labelledby="platform-login-heading">
-        <h2 id="platform-login-heading">Platform Sign In</h2>
-        @if (_providers.Count == 0)
+        @if (!string.IsNullOrWhiteSpace(Error))
         {
-            <p>No streaming platform OAuth providers are currently registered.</p>
+            <p class="sa-banner sa-banner-danger"
+               role="alert"
+               data-login-error="@Error"
+               data-login-session-revoked="@(string.Equals(Error, "session_revoked", StringComparison.OrdinalIgnoreCase) ? "true" : null)">
+                @FormatErrorMessage(Error, Platform)
+            </p>
         }
-        else
+
+        @if (_oidcLoginMode != ExternalOidcLoginMode.Required && _passkeyAvailability != MfaMethodAvailability.Disabled)
         {
-            List<IPlatformOAuthProvider> linkProviders = [];
-            List<IPlatformOAuthProvider> customOAuthProviders = [];
-            foreach (IPlatformOAuthProvider provider in _providers)
-            {
-                if (GetEffectiveOAuthPolicy(provider.PlatformId) == InstanceOAuthAppPolicy.RequireStreamerOAuthApp)
+            <section class="sa-page-section" aria-labelledby="passkey-login-heading" data-passkey-login-section="true">
+                <h2 id="passkey-login-heading">Passkey Sign In</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target sa-step-up-method-btn"
+                        data-passkey-login="true"
+                        data-return-url="@_safeReturnUrl"
+                        onclick="window.streamActionsWebAuthn && window.streamActionsWebAuthn.loginWithPasskey(this.dataset.returnUrl, 'passkey-login-error')">
+                    Sign in with a Passkey
+                </button>
+                <p id="passkey-login-error" class="sa-banner sa-banner-danger" role="alert" hidden></p>
+            </section>
+        }
+
+        @if (_oidcLoginMode != ExternalOidcLoginMode.Required && _showLoginHint && _loginHint is not null && _loginHintPlatform is not null)
+        {
+            <section class="sa-page-section" aria-labelledby="login-hint-heading" data-login-hint-section="true">
+                <h2 id="login-hint-heading">Welcome Back</h2>
+                <form class="sa-form-grid" method="post" action="/auth/@_loginHintPlatform.PlatformId/login" data-login-hint-form="@_loginHintPlatform.PlatformId">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="flow" value="login" />
+                    <input type="hidden" name="useLoginHint" value="true" />
+                    @if (!string.IsNullOrWhiteSpace(ReturnUrl))
+                    {
+                        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+                    }
+                    <div class="sa-form-actions">
+                        <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Continue as @_loginHint.DisplayName</button>
+                    </div>
+                </form>
+                <p>
+                    <a class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target" href="@BuildUseDifferentAccountHref()" data-use-different-account="true">Use a different account</a>
+                </p>
+            </section>
+        }
+        else if (_oidcLoginMode != ExternalOidcLoginMode.Required)
+        {
+            <section class="sa-page-section" aria-labelledby="platform-login-heading">
+                <h2 id="platform-login-heading">Platform Sign In</h2>
+                @if (_providers.Count == 0)
                 {
-                    customOAuthProviders.Add(provider);
+                    <p class="sa-policy-notice">No streaming platform OAuth providers are currently registered.</p>
                 }
                 else
                 {
-                    linkProviders.Add(provider);
-                }
-            }
-
-            @if (linkProviders.Count > 0)
-            {
-                <ul>
-                    @foreach (IPlatformOAuthProvider provider in linkProviders)
+                    List<IPlatformOAuthProvider> linkProviders = [];
+                    List<IPlatformOAuthProvider> customOAuthProviders = [];
+                    foreach (IPlatformOAuthProvider provider in _providers)
                     {
-                        string displayName = FormatPlatformName(provider.PlatformId);
-                        string loginHref = BuildPlatformLoginHref(provider.PlatformId);
-                        <li>
-                            <a href="@loginHref">Sign in with @displayName</a>
-                        </li>
-                    }
-                </ul>
-            }
-
-            @if (customOAuthProviders.Count > 0)
-            {
-                <p>This instance requires your own OAuth application credentials to sign in with a streaming platform.</p>
-                @foreach (IPlatformOAuthProvider provider in customOAuthProviders)
-                {
-                    string displayName = FormatPlatformName(provider.PlatformId);
-                    <h3>@displayName</h3>
-                    <form method="post" action="/auth/@provider.PlatformId/login" data-identifier-login-form="@provider.PlatformId">
-                        <AntiforgeryToken />
-                        <input type="hidden" name="flow" value="login" />
-                        @if (!string.IsNullOrWhiteSpace(ReturnUrl))
+                        if (GetEffectiveOAuthPolicy(provider.PlatformId) == InstanceOAuthAppPolicy.RequireStreamerOAuthApp)
                         {
-                            <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+                            customOAuthProviders.Add(provider);
                         }
-                        <div>
-                            <label for="login-identifier-@provider.PlatformId">Workspace Slug, Workspace Name, or @displayName Username</label>
-                            <input id="login-identifier-@provider.PlatformId" name="identifier" type="text" autocomplete="username" required />
-                        </div>
-                        <button type="submit">Continue with @displayName</button>
-                    </form>
+                        else
+                        {
+                            linkProviders.Add(provider);
+                        }
+                    }
 
-                    <details data-first-time-oauth-setup="@provider.PlatformId">
-                        <summary>First-time channel setup: Enter OAuth App credentials</summary>
-                        <form method="post" action="/auth/@provider.PlatformId/login" data-streamer-oauth-form="@provider.PlatformId">
-                            <AntiforgeryToken />
-                            <input type="hidden" name="flow" value="login" />
-                            @if (!string.IsNullOrWhiteSpace(ReturnUrl))
+                    @if (linkProviders.Count > 0)
+                    {
+                        <ul class="sa-credential-list">
+                            @foreach (IPlatformOAuthProvider provider in linkProviders)
                             {
-                                <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+                                string displayName = FormatPlatformName(provider.PlatformId);
+                                string loginHref = BuildPlatformLoginHref(provider.PlatformId);
+                                <li>
+                                    <a class="sa-btn sa-btn-primary sa-touch-target sa-step-up-method-btn" href="@loginHref">Sign in with @displayName</a>
+                                </li>
                             }
-                            <div>
-                                <label for="custom-client-id-@provider.PlatformId">Custom OAuth Client ID</label>
-                                <input id="custom-client-id-@provider.PlatformId" name="customClientId" type="text" autocomplete="off" required />
-                            </div>
-                            <div>
-                                <label for="custom-client-secret-@provider.PlatformId">Custom OAuth Client Secret (optional for Public PKCE clients)</label>
-                                <input id="custom-client-secret-@provider.PlatformId"
-                                       name="customClientSecret"
-                                       type="password"
-                                       autocomplete="new-password"
-                                       placeholder="Leave blank for Public PKCE clients"
-                                       aria-describedby="custom-client-secret-help-@provider.PlatformId" />
-                                <p id="custom-client-secret-help-@provider.PlatformId">Leave blank for Public PKCE clients (PKCE S256 is enabled automatically).</p>
-                            </div>
-                            <div>
-                                <label for="custom-redirect-uri-@provider.PlatformId">Custom Redirect URI (optional)</label>
-                                <input id="custom-redirect-uri-@provider.PlatformId" name="customRedirectUri" type="url" autocomplete="off" />
-                            </div>
-                            <button type="submit">Continue with @displayName</button>
-                        </form>
-                    </details>
-                }
-            }
-        }
-    </section>
-}
+                        </ul>
+                    }
 
-@if (_oidcLoginMode != ExternalOidcLoginMode.Disabled)
-{
-    <section aria-labelledby="oidc-login-heading">
-        <h2 id="oidc-login-heading">External SSO (OpenID Connect)</h2>
-        @if (_oidcProviders.Count == 0)
-        {
-            <p>No external OIDC providers are currently enabled.</p>
+                    @if (customOAuthProviders.Count > 0)
+                    {
+                        <p class="sa-policy-notice">This instance requires your own OAuth application credentials to sign in with a streaming platform.</p>
+                        @foreach (IPlatformOAuthProvider provider in customOAuthProviders)
+                        {
+                            string displayName = FormatPlatformName(provider.PlatformId);
+                            <div class="sa-credential-card">
+                                <h3>@displayName</h3>
+                                <form class="sa-form-grid" method="post" action="/auth/@provider.PlatformId/login" data-identifier-login-form="@provider.PlatformId">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="flow" value="login" />
+                                    @if (!string.IsNullOrWhiteSpace(ReturnUrl))
+                                    {
+                                        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+                                    }
+                                    <div class="sa-form-field">
+                                        <label for="login-identifier-@provider.PlatformId">Workspace Slug, Workspace Name, or @displayName Username</label>
+                                        <input id="login-identifier-@provider.PlatformId" class="sa-input" name="identifier" type="text" autocomplete="username" required />
+                                    </div>
+                                    <div class="sa-form-actions">
+                                        <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Continue with @displayName</button>
+                                    </div>
+                                </form>
+
+                                <details data-first-time-oauth-setup="@provider.PlatformId">
+                                    <summary>First-time channel setup: Enter OAuth App credentials</summary>
+                                    <form class="sa-form-grid" method="post" action="/auth/@provider.PlatformId/login" data-streamer-oauth-form="@provider.PlatformId">
+                                        <AntiforgeryToken />
+                                        <input type="hidden" name="flow" value="login" />
+                                        @if (!string.IsNullOrWhiteSpace(ReturnUrl))
+                                        {
+                                            <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+                                        }
+                                        <p class="sa-form-help">
+                                            OAuth Redirect URI:
+                                            <code class="sa-code-wrap" data-login-callback-uri="@provider.PlatformId">@BuildCallbackUriDisplay(provider.PlatformId)</code>
+                                        </p>
+                                        <div class="sa-form-field">
+                                            <label for="custom-client-id-@provider.PlatformId">Custom OAuth Client ID</label>
+                                            <input id="custom-client-id-@provider.PlatformId" class="sa-input" name="customClientId" type="text" autocomplete="off" required />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="custom-client-secret-@provider.PlatformId">Custom OAuth Client Secret (optional for Public PKCE clients)</label>
+                                            <input id="custom-client-secret-@provider.PlatformId"
+                                                   class="sa-input"
+                                                   name="customClientSecret"
+                                                   type="password"
+                                                   autocomplete="new-password"
+                                                   placeholder="Leave blank for Public PKCE clients"
+                                                   aria-describedby="custom-client-secret-help-@provider.PlatformId" />
+                                            <p id="custom-client-secret-help-@provider.PlatformId" class="sa-form-help">Leave blank for Public PKCE clients (PKCE S256 is enabled automatically).</p>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="custom-redirect-uri-@provider.PlatformId">Custom Redirect URI (optional)</label>
+                                            <input id="custom-redirect-uri-@provider.PlatformId" class="sa-input" name="customRedirectUri" type="url" autocomplete="off" />
+                                        </div>
+                                        <div class="sa-form-actions">
+                                            <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Continue with @displayName</button>
+                                        </div>
+                                    </form>
+                                </details>
+                            </div>
+                        }
+                    }
+                }
+            </section>
         }
-        else
+
+        @if (_oidcLoginMode != ExternalOidcLoginMode.Disabled)
         {
-            <ul>
-                @foreach (ExternalOidcProvider provider in _oidcProviders)
+            <section class="sa-page-section" aria-labelledby="oidc-login-heading">
+                <h2 id="oidc-login-heading">External SSO (OpenID Connect)</h2>
+                @if (_oidcProviders.Count == 0)
                 {
-                    string oidcHref = BuildOidcLoginHref(provider);
-                    <li>
-                        <a href="@oidcHref">Sign in with @provider.DisplayName</a>
-                    </li>
+                    <p class="sa-policy-notice">No external OIDC providers are currently enabled.</p>
                 }
-            </ul>
+                else
+                {
+                    <ul class="sa-credential-list">
+                        @foreach (ExternalOidcProvider provider in _oidcProviders)
+                        {
+                            string oidcHref = BuildOidcLoginHref(provider);
+                            <li>
+                                <a class="sa-btn sa-btn-secondary sa-touch-target sa-step-up-method-btn" href="@oidcHref">Sign in with @provider.DisplayName</a>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
         }
-    </section>
-}
 
-<section aria-labelledby="setup-recovery-heading">
-    <h2 id="setup-recovery-heading">Instance Administration</h2>
-    <p>
-        <a href="/setup-recovery">Admin Setup / Recovery</a>
-    </p>
-</section>
+        <section class="sa-page-section" aria-labelledby="setup-recovery-heading">
+            <h2 id="setup-recovery-heading">Instance Administration</h2>
+            <div class="sa-form-actions">
+                <a class="sa-btn sa-btn-ghost sa-touch-target" href="/setup-recovery">Admin Setup / Recovery</a>
+            </div>
+        </section>
+    </div>
+</div>
 
 @code {
     /// <summary>
@@ -387,6 +408,14 @@ else if (_oidcLoginMode != ExternalOidcLoginMode.Required)
             ? basePath
             : $"{basePath}?{string.Join('&', query)}";
     }
+
+    /// <summary>
+    /// Builds the default OAuth callback URI display string for <paramref name="platformId"/>.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The full OAuth callback URI string.</returns>
+    private string BuildCallbackUriDisplay(string platformId) =>
+        $"{Navigation.BaseUri.TrimEnd('/')}/auth/{Uri.EscapeDataString(platformId)}/callback";
 
     /// <summary>
     /// Formats a platform identifier into a title-cased display label.

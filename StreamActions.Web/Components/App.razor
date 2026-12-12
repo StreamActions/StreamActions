@@ -19,6 +19,7 @@
 @using System.Globalization
 @using Microsoft.AspNetCore.Http
 @using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Hosting
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
 @using StreamActions.Core.Workspaces
@@ -41,14 +42,14 @@
     <link rel="stylesheet" href="@Assets["css/tokens.css"]" />
     <link rel="stylesheet" href="@Assets["css/layout.css"]" />
     <link rel="stylesheet" href="@Assets["css/components.css"]" />
-    <link rel="stylesheet" href="@Assets["StreamActions.Web.styles.css"]" />
+    <link rel="stylesheet" href="@Assets[$"{HostStylesheetPrefix}.styles.css"]" />
     <ImportMap />
     <HeadOutlet />
 </head>
 
 <body>
-    <Routes />
-    <script src="_framework/blazor.web.js"></script>
+    <Routes @rendermode="InteractiveServer" />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
     <script src="js/shell.js"></script>
     <script src="js/webauthn.js"></script>
     <script src="js/songs.js"></script>
@@ -61,6 +62,14 @@
     /// Resolved HTML <c>data-theme</c> attribute value (<c>system</c>, <c>dark</c>, or <c>light</c>).
     /// </summary>
     private string _resolvedTheme = "system";
+
+    /// <summary>
+    /// Host assembly name prefix for the generated CSS isolation stylesheet bundle.
+    /// </summary>
+    private string HostStylesheetPrefix =>
+        ServiceProvider.GetService<IHostEnvironment>()?.ApplicationName is { Length: > 0 } appName
+            ? appName
+            : "StreamActions.Daemon";
 
     /// <summary>
     /// Resolves the initial theme preference from cookies, user settings, or instance defaults.

@@ -194,6 +194,18 @@ a:hover {
     }
 }
 
+/* Tablet and smaller (< 1024px): allow topbar wrapping cleanly without horizontal overflow */
+@media (max-width: 1023px) {
+    .sa-topbar {
+        flex-wrap: wrap;
+    }
+
+    .sa-topbar-end {
+        flex-wrap: wrap;
+        max-width: 100%;
+    }
+}
+
 /* Tablet breakpoint (768px - 1023px): icon rail by default, expandable drawer */
 @media (max-width: 1023px) and (min-width: 768px) {
     .sa-shell {
@@ -213,6 +225,7 @@ a:hover {
     }
 
     .sa-sidebar-region {
+        display: none;
         position: fixed;
         inset-block: 0;
         inset-inline-start: 0;
@@ -228,7 +241,14 @@ a:hover {
     }
 
     .sa-sidebar-region.sa-sidebar-open {
+        display: flex;
         transform: translateX(0);
+    }
+
+    .sa-topbar-center {
+        order: 3;
+        flex: 1 1 100%;
+        justify-content: flex-start;
     }
 
     .sa-sidebar-backdrop {

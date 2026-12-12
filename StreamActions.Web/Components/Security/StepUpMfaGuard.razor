@@ -32,7 +32,7 @@
 
 @if (!_loaded)
 {
-    <p>Checking security policy…</p>
+    <p class="sa-banner sa-banner-info" role="status">Checking security policy…</p>
 }
 else if ((!_policy.IsStepUpRequired && !RequireEvenIfPolicyOptional) || _isElevated)
 {
@@ -40,87 +40,111 @@ else if ((!_policy.IsStepUpRequired && !RequireEvenIfPolicyOptional) || _isEleva
 }
 else
 {
-    <section aria-labelledby="step-up-guard-heading" data-step-up-guard="true">
-        <h2 id="step-up-guard-heading">Step-Up MFA Verification Required (Sudo Mode)</h2>
-        @if (!string.IsNullOrWhiteSpace(OperationDescription))
-        {
-            <p>@OperationDescription</p>
-        }
-        else
-        {
-            <p>Recent multi-factor authentication verification is required before performing this sensitive action.</p>
-        }
+    <section class="sa-step-up-guard" aria-labelledby="step-up-guard-heading" data-step-up-guard="true">
+        <div class="sa-card sa-step-up-sheet">
+            <header class="sa-step-up-header">
+                <h2 id="step-up-guard-heading">Step-Up MFA Verification Required (Sudo Mode)</h2>
+                @if (!string.IsNullOrWhiteSpace(OperationDescription))
+                {
+                    <p>@OperationDescription</p>
+                }
+                else
+                {
+                    <p>Recent multi-factor authentication verification is required before performing this sensitive action.</p>
+                }
+            </header>
 
-        @if (_canForceReauth && !string.IsNullOrWhiteSpace(_reauthHref))
-        {
-            <div data-step-up-reauth-section="true">
-                <p>No multi-factor authentication methods are currently enrolled. Re-authenticate with your login provider to continue.</p>
-                <a href="@_reauthHref" data-step-up-reauth="true">@_reauthLabel</a>
-            </div>
-        }
-
-        @if (_policy.IsMfaDisabled)
-        {
-            <p role="alert">All multi-factor authentication methods are currently disabled by policy.</p>
-        }
-        else
-        {
-            @if (_policy.IsPasskeyAllowed)
-            {
-                <div>
-                    <button type="button"
-                            data-step-up-passkey="true"
-                            data-return-url="@_returnUrl"
-                            onclick="window.streamActionsWebAuthn && window.streamActionsWebAuthn.verifyPasskey(this.dataset.returnUrl, 'step-up-passkey-error')">
-                        Verify with Passkey
-                    </button>
-                    <p id="step-up-passkey-error" role="alert" hidden></p>
-                </div>
-            }
-
-            @if (_policy.IsTotpAllowed)
-            {
-                <div>
-                    <button type="button"
-                            data-step-up-toggle-totp="true"
-                            aria-expanded="@(_activeMethod == "totp" ? "true" : "false")"
-                            @onclick="ShowTotpForm">
-                        Use Authenticator App (TOTP)
-                    </button>
-                    <form method="post" action="/auth/mfa/totp/verify" data-step-up-totp="true" hidden="@(_activeMethod != "totp")">
-                        <AntiforgeryToken />
-                        <input type="hidden" name="returnUrl" value="@_returnUrl" />
-                        <div>
-                            <label for="step-up-totp-code">Authenticator Code (TOTP)</label>
-                            <input id="step-up-totp-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" @bind="_totpCode" @bind:event="oninput" required />
+            <div class="sa-step-up-body">
+                @if (_canForceReauth && !string.IsNullOrWhiteSpace(_reauthHref))
+                {
+                    <div class="sa-banner sa-banner-info" data-step-up-reauth-section="true">
+                        <div class="sa-banner-content">
+                            <p>No multi-factor authentication methods are currently enrolled. Re-authenticate with your login provider to continue.</p>
                         </div>
-                        <button type="submit">Verify Code</button>
-                    </form>
-                </div>
-            }
-
-            <div>
-                <button type="button"
-                        data-step-up-toggle-recovery="true"
-                        aria-expanded="@(_activeMethod == "recovery" ? "true" : "false")"
-                        @onclick="ShowRecoveryForm">
-                    Use a Recovery Code
-                </button>
-                <form method="post" action="/auth/mfa/recovery/verify" data-step-up-recovery="true" hidden="@(_activeMethod != "recovery")">
-                    <AntiforgeryToken />
-                    <input type="hidden" name="returnUrl" value="@_returnUrl" />
-                    <div>
-                        <label for="step-up-recovery-code">Recovery Code</label>
-                        <input id="step-up-recovery-code" name="code" type="text" autocomplete="off" @bind="_recoveryCode" @bind:event="oninput" required />
+                        <div class="sa-banner-actions">
+                            <a class="sa-btn sa-btn-primary sa-touch-target" href="@_reauthHref" data-step-up-reauth="true">@_reauthLabel</a>
+                        </div>
                     </div>
-                    <button type="submit">Use Recovery Code</button>
-                </form>
+                }
+
+                @if (_policy.IsMfaDisabled)
+                {
+                    <p class="sa-banner sa-banner-warning" role="alert">All multi-factor authentication methods are currently disabled by policy.</p>
+                }
+                else
+                {
+                    <div class="sa-step-up-methods">
+                        @if (_policy.IsPasskeyAllowed)
+                        {
+                            <div class="sa-step-up-method">
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target sa-step-up-method-btn"
+                                        data-step-up-passkey="true"
+                                        data-return-url="@_returnUrl"
+                                        onclick="window.streamActionsWebAuthn && window.streamActionsWebAuthn.verifyPasskey(this.dataset.returnUrl, 'step-up-passkey-error')">
+                                    Verify with Passkey
+                                </button>
+                                <p id="step-up-passkey-error" class="sa-banner sa-banner-danger" role="alert" hidden></p>
+                            </div>
+                        }
+
+                        @if (_policy.IsTotpAllowed)
+                        {
+                            <div class="sa-step-up-method">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target sa-step-up-method-btn"
+                                        data-step-up-toggle-totp="true"
+                                        aria-expanded="@(_activeMethod == "totp" ? "true" : "false")"
+                                        @onclick="ShowTotpForm">
+                                    Use Authenticator App (TOTP)
+                                </button>
+                                <form class="sa-form-grid sa-step-up-form" method="post" action="/auth/mfa/totp/verify" data-step-up-totp="true" hidden="@(_activeMethod != "totp")">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="returnUrl" value="@_returnUrl" />
+                                    <div class="sa-form-field">
+                                        <label for="step-up-totp-code">Authenticator Code (TOTP)</label>
+                                        <input id="step-up-totp-code" class="sa-input" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" @bind="_totpCode" @bind:event="oninput" required />
+                                    </div>
+                                    <div class="sa-form-actions">
+                                        <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Verify Code</button>
+                                    </div>
+                                </form>
+                            </div>
+                        }
+
+                        <div class="sa-step-up-method">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target sa-step-up-method-btn"
+                                    data-step-up-toggle-recovery="true"
+                                    aria-expanded="@(_activeMethod == "recovery" ? "true" : "false")"
+                                    @onclick="ShowRecoveryForm">
+                                Use a Recovery Code
+                            </button>
+                            <form class="sa-form-grid sa-step-up-form" method="post" action="/auth/mfa/recovery/verify" data-step-up-recovery="true" hidden="@(_activeMethod != "recovery")">
+                                <AntiforgeryToken />
+                                <input type="hidden" name="returnUrl" value="@_returnUrl" />
+                                <div class="sa-form-field">
+                                    <label for="step-up-recovery-code">Recovery Code</label>
+                                    <input id="step-up-recovery-code" class="sa-input" name="code" type="text" autocomplete="off" @bind="_recoveryCode" @bind:event="oninput" required />
+                                </div>
+                                <div class="sa-form-actions">
+                                    <button type="submit" class="sa-btn sa-btn-primary sa-touch-target">Use Recovery Code</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                }
             </div>
 
-            <p>
-                <a href="/account/mfa">Manage MFA credentials</a>
-            </p>
-        }
+            @if (!_policy.IsMfaDisabled)
+            {
+                <footer class="sa-step-up-footer">
+                    <div class="sa-form-actions">
+                        <a class="sa-btn sa-btn-ghost sa-touch-target" href="/account/mfa">Manage MFA credentials</a>
+                    </div>
+                </footer>
+            }
+        </div>
     </section>
 }
 

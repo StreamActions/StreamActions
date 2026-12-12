@@ -45,58 +45,70 @@
 
 @if (EnrollRequired == true || _isEnrollmentRequiredClaim)
 {
-    <div role="alert" data-mfa-enroll-required="true">
-        <p>
-            <strong>Login MFA enrollment is required</strong> before you can enter the panel.
-            Enroll a Passkey or Authenticator App below to complete your sign-in.
-        </p>
+    <div class="sa-banner sa-banner-warning sa-page-section" role="alert" data-mfa-enroll-required="true">
+        <div class="sa-banner-content">
+            <p>
+                <strong>Login MFA enrollment is required</strong> before you can enter the panel.
+                Enroll a Passkey or Authenticator App below to complete your sign-in.
+            </p>
+        </div>
     </div>
 }
 
 @if (_mfaResetByAdminNoticePending)
 {
-    <div role="alert" data-mfa-admin-reset-notice="true">
-        <p>Your multi-factor authentication credentials were removed by an instance administrator.</p>
+    <div class="sa-banner sa-banner-warning sa-page-section" role="alert" data-mfa-admin-reset-notice="true">
+        <div class="sa-banner-content">
+            <p>Your multi-factor authentication credentials were removed by an instance administrator.</p>
+        </div>
     </div>
 }
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-account-mfa-status="true">@_statusMessage</p>
+    <p class="sa-banner sa-banner-info sa-page-section" role="status" data-account-mfa-status="true">@_statusMessage</p>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-account-mfa-error="true">@_errorMessage</p>
+    <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-account-mfa-error="true">@_errorMessage</p>
 }
 
 <StepUpMfaGuard RequireEvenIfPolicyOptional="true"
                 OperationDescription="Verify your identity before viewing or modifying your multi-factor authentication credentials and linked accounts.">
-<section aria-labelledby="enrolled-mfa-heading">
+<section class="sa-card sa-page-section" aria-labelledby="enrolled-mfa-heading">
     <h2 id="enrolled-mfa-heading">Enrolled MFA Credentials</h2>
     @if (_summaries.Count == 0)
     {
-        <p>No multi-factor authentication credentials are currently enrolled.</p>
+        <p class="sa-policy-notice">No multi-factor authentication credentials are currently enrolled.</p>
     }
     else
     {
-        <ul>
+        <ul class="sa-credential-list">
             @foreach (MfaCredentialSummary summary in _summaries)
             {
-                <li data-mfa-credential-id="@summary.Id.ToString("D")">
-                    <strong>@summary.Method</strong>
-                    @if (!string.IsNullOrWhiteSpace(summary.DisplayName))
-                    {
-                        <span> — @summary.DisplayName</span>
-                    }
-                    <span> (Added @summary.CreatedAtUtc.ToString("u"))</span>
-                    @if (summary.Method == MfaMethod.Totp)
-                    {
-                        <span> — @summary.RemainingRecoveryCodesCount recovery code(s) remaining</span>
-                    }
+                <li class="sa-credential-card" data-mfa-credential-id="@summary.Id.ToString("D")">
+                    <div class="sa-mobile-card-header">
+                        <div>
+                            <strong>@summary.Method</strong>
+                            @if (!string.IsNullOrWhiteSpace(summary.DisplayName))
+                            {
+                                <span> — @summary.DisplayName</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>(Added @summary.CreatedAtUtc.ToString("u"))</span>
+                        @if (summary.Method == MfaMethod.Totp)
+                        {
+                            <span> — @summary.RemainingRecoveryCodesCount recovery code(s) remaining</span>
+                        }
+                    </div>
                     @if (!_isMfaPending)
                     {
-                        <button type="button" @onclick="() => DeleteCredentialAsync(summary.Id)">Remove</button>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button" class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target" @onclick="() => DeleteCredentialAsync(summary.Id)">Remove</button>
+                        </div>
                     }
                 </li>
             }
@@ -106,81 +118,95 @@
 
 @if (_policy.IsPasskeyAllowed)
 {
-    <section aria-labelledby="passkey-enroll-heading" data-passkey-enroll-section="true">
+    <section class="sa-card sa-page-section" aria-labelledby="passkey-enroll-heading" data-passkey-enroll-section="true">
         <h2 id="passkey-enroll-heading">Register a Passkey</h2>
-        <div>
-            <label for="passkey-display-name">Passkey Name (optional)</label>
-            <input id="passkey-display-name" type="text" @bind="_passkeyName" placeholder="e.g. Hardware Security Key" autocomplete="off" />
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="passkey-display-name">Passkey Name (optional)</label>
+                <input id="passkey-display-name" class="sa-input" type="text" @bind="_passkeyName" placeholder="e.g. Hardware Security Key" autocomplete="off" />
+            </div>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-register-passkey="true" @onclick="RegisterPasskeyAsync">Register Passkey</button>
+            </div>
         </div>
-        <button type="button" data-register-passkey="true" @onclick="RegisterPasskeyAsync">Register Passkey</button>
     </section>
 }
 
 @if (_policy.IsTotpAllowed)
 {
-    <section aria-labelledby="totp-enroll-heading" data-totp-enroll-section="true">
+    <section class="sa-card sa-page-section" aria-labelledby="totp-enroll-heading" data-totp-enroll-section="true">
         <h2 id="totp-enroll-heading">Authenticator App (TOTP)</h2>
         @if (_pendingTotpSecret is null)
         {
-            <button type="button" data-totp-begin="true" @onclick="BeginTotpEnrollmentAsync">Set Up Authenticator App</button>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-totp-begin="true" @onclick="BeginTotpEnrollmentAsync">Set Up Authenticator App</button>
+            </div>
         }
         else
         {
-            <div data-totp-pending="true">
+            <div class="sa-totp-pending" data-totp-pending="true">
                 <p>Scan this QR code or add the key below to your authenticator app:</p>
                 @if (!string.IsNullOrWhiteSpace(_pendingTotpQrSvg))
                 {
-                    <div data-totp-qr="true" aria-label="Authenticator App QR Code">
+                    <div class="sa-qr-container" data-totp-qr="true" aria-label="Authenticator App QR Code">
                         @((MarkupString)_pendingTotpQrSvg)
                     </div>
                 }
-                <p>Issuer: <strong data-totp-issuer="true">@_totpIssuerName</strong></p>
-                <p>Secret Key: <code data-totp-secret="true">@_pendingTotpSecret</code></p>
-                @if (!string.IsNullOrWhiteSpace(_pendingOtpAuthUri))
-                {
-                    <p>Provisioning URI: <code data-totp-uri="true">@_pendingOtpAuthUri</code></p>
-                }
-                <div>
-                    <label for="totp-confirm-code">6-digit verification code</label>
-                    <input id="totp-confirm-code" type="text" inputmode="numeric" autocomplete="one-time-code" @bind="_totpConfirmCode" />
+                <div class="sa-totp-manual-details">
+                    <p>Issuer: <strong data-totp-issuer="true">@_totpIssuerName</strong></p>
+                    <p>Secret Key: <code class="sa-code-wrap sa-secret-code" data-totp-secret="true">@_pendingTotpSecret</code></p>
+                    @if (!string.IsNullOrWhiteSpace(_pendingOtpAuthUri))
+                    {
+                        <p>Provisioning URI: <code class="sa-code-wrap" data-totp-uri="true">@_pendingOtpAuthUri</code></p>
+                    }
                 </div>
-                <button type="button" data-totp-confirm="true" @onclick="ConfirmTotpEnrollmentAsync">Confirm TOTP Enrollment</button>
-                <button type="button" @onclick="CancelTotpEnrollment">Cancel</button>
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label for="totp-confirm-code">6-digit verification code</label>
+                        <input id="totp-confirm-code" class="sa-input" type="text" inputmode="numeric" autocomplete="one-time-code" @bind="_totpConfirmCode" />
+                    </div>
+                    <div class="sa-form-actions">
+                        <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-totp-confirm="true" @onclick="ConfirmTotpEnrollmentAsync">Confirm TOTP Enrollment</button>
+                        <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" @onclick="CancelTotpEnrollment">Cancel</button>
+                    </div>
+                </div>
             </div>
         }
 
         @if (_revealedRecoveryCodes is { Count: > 0 })
         {
-            <div role="region" aria-labelledby="recovery-codes-heading" data-recovery-codes="true">
+            <div class="sa-card sa-banner-warning" role="region" aria-labelledby="recovery-codes-heading" data-recovery-codes="true">
                 <h3 id="recovery-codes-heading">Save Your One-Time Recovery Codes</h3>
                 <p>Store these recovery codes in a safe place. Each code can only be used once and will not be shown again.</p>
-                <ul>
+                <ul class="sa-credential-list">
                     @foreach (string recoveryCode in _revealedRecoveryCodes)
                     {
-                        <li><code>@recoveryCode</code></li>
+                        <li><code class="sa-code-wrap sa-secret-code">@recoveryCode</code></li>
                     }
                 </ul>
-                <p>
-                    <a href="@_safeReturnUrl">Continue</a>
-                </p>
+                <div class="sa-form-actions">
+                    <a class="sa-btn sa-btn-primary sa-touch-target" href="@_safeReturnUrl">Continue</a>
+                </div>
             </div>
         }
     </section>
 }
 
-<section aria-labelledby="account-linked-identities-heading">
+<section class="sa-card sa-page-section" aria-labelledby="account-linked-identities-heading">
     <h2 id="account-linked-identities-heading">Linked External Accounts</h2>
     @if (_linkedIdentities.Count == 0)
     {
-        <p>No external login identities linked.</p>
+        <p class="sa-policy-notice">No external login identities linked.</p>
     }
     else
     {
-        <ul>
+        <ul class="sa-credential-list">
             @foreach (UserLoginIdentity identity in _linkedIdentities)
             {
-                <li>
-                    <strong>@identity.ProviderId</strong>: @identity.ProviderUsername (<code>@identity.ProviderUserId</code>)
+                <li class="sa-credential-card">
+                    <div>
+                        <strong>@identity.ProviderId</strong>: @identity.ProviderUsername (<code class="sa-code-wrap">@identity.ProviderUserId</code>)
+                    </div>
                 </li>
             }
         </ul>
@@ -188,10 +214,10 @@
 
     @if (!_isMfaPending)
     {
-        <div>
+        <div class="sa-form-actions">
             @foreach (string platformId in _availablePlatforms)
             {
-                <a href="/auth/@Uri.EscapeDataString(platformId)/login?flow=link&returnUrl=%2Faccount%2Fmfa">
+                <a class="sa-btn sa-btn-secondary sa-touch-target" href="/auth/@Uri.EscapeDataString(platformId)/login?flow=link&returnUrl=%2Faccount%2Fmfa">
                     Link @platformId Account
                 </a>
             }
@@ -201,12 +227,16 @@
 
 @if (!_isMfaPending)
 {
-    <section aria-labelledby="account-active-sessions-heading" data-account-sessions-section="true">
+    <section class="sa-card sa-page-section" aria-labelledby="account-active-sessions-heading" data-account-sessions-section="true">
         <h2 id="account-active-sessions-heading">Active Sessions</h2>
-        <p>Terminate all other active web sessions across your devices while keeping this session signed in.</p>
-        <button type="button" data-revoke-other-sessions="true" @onclick="RevokeOtherSessionsAsync">
-            Log Out of All Other Sessions
-        </button>
+        <div class="sa-session-card">
+            <p>Terminate all other active web sessions across your devices while keeping this session signed in.</p>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-danger sa-touch-target" data-revoke-other-sessions="true" @onclick="RevokeOtherSessionsAsync">
+                    Log Out of All Other Sessions
+                </button>
+            </div>
+        </div>
     </section>
 }
 </StepUpMfaGuard>
