@@ -50,6 +50,18 @@ public sealed class ResponsiveViewportAndOverflowTests
     ];
 
     /// <summary>
+    /// Twitch plugin management routes audited across responsive viewports.
+    /// </summary>
+    private static readonly (string Path, string ReadySelector)[] _twitchManagementRoutes =
+    [
+        ("/twitch/eventsub", "[data-twitch-eventsub-summary='true']"),
+        ("/twitch/channel-points", "[data-twitch-rewards-list='true']"),
+        ("/twitch/redemptions", "[data-twitch-redemptions-list='true']"),
+        ("/twitch/predictions", "[data-twitch-predictions-list='true']"),
+        ("/twitch/polls", "[data-twitch-polls-list='true']"),
+    ];
+
+    /// <summary>
     /// Instance settings, workspace configuration, localization, datastore, audit log, and backup routes audited across responsive viewports.
     /// </summary>
     private static readonly (string Path, string ReadySelector)[] _settingsAndOperationsRoutes =
@@ -245,6 +257,52 @@ public sealed class ResponsiveViewportAndOverflowTests
         await using (context.ConfigureAwait(false))
         {
             foreach ((string path, string readySelector) in _settingsAndOperationsRoutes)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(path),
+                        readySelector);
+
+                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that all Twitch plugin management routes render with zero horizontal overflow across representative responsive viewports.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch">Whether touch emulation is enabled for the viewport.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "TwitchManagementRoutes")]
+    [InlineData(360, 800, true)]
+    [InlineData(390, 844, true)]
+    [InlineData(768, 1024, true)]
+    [InlineData(1440, 900, false)]
+    public async Task TwitchPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(
+        int width,
+        int height,
+        bool hasTouch)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            foreach ((string path, string readySelector) in _twitchManagementRoutes)
             {
                 IPage page = await context.NewPageAsync();
                 try
@@ -507,6 +565,81 @@ public sealed class ResponsiveViewportAndOverflowTests
                     await page.CloseAsync();
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>/twitch/redemptions</c> renders visible mobile companion cards on <c>390x844</c>
+    /// with at least 44x44 CSS pixel Complete and Refund touch targets and zero horizontal overflow.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Fact]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "TwitchRedemptions")]
+    public async Task TwitchRedemptionsOnPhoneRendersMobileCardsWith44PxCompleteAndRefundTouchTargets()
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            390,
+            844,
+            hasTouch: true,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/twitch/redemptions"),
+                "[data-twitch-redemptions-list='true']");
+
+            ILocator mobileCards = page.Locator(".sa-datatable-mobile-cards").First;
+            await mobileCards.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            _ = (await mobileCards.IsVisibleAsync()).Should().BeTrue();
+
+            bool desktopTableVisible = await page.Locator(".sa-datatable-table-container").First.IsVisibleAsync();
+            _ = desktopTableVisible.Should().BeFalse();
+
+            ILocator mobileCard = page.Locator("[data-twitch-redemption-card]").First;
+            await mobileCard.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+            ILocator completeButton = page.Locator("[data-mobile-twitch-redemption-complete]").First;
+            ILocator refundButton = page.Locator("[data-mobile-twitch-redemption-refund]").First;
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(completeButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(refundButton);
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>/</c> (<c>Home.razor</c>) renders the <c>TwitchStatusWidget</c> <c>DynamicComponent</c> card
+    /// inside <c>.sa-widget-grid</c> with live connected status and zero horizontal overflow.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Fact]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "TwitchStatusWidget")]
+    public async Task HomeDashboardRendersTwitchStatusWidgetInsideWidgetGrid()
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            1440,
+            900,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/"),
+                ".sa-widget-grid [data-twitch-status-widget='true']");
+
+            ILocator widgetCard = page.Locator(".sa-widget-grid [data-dashboard-widget='twitch-status']");
+            _ = (await widgetCard.IsVisibleAsync()).Should().BeTrue();
+            _ = (await widgetCard.Locator("[data-twitch-widget-connected='true']").InnerTextAsync())
+                .Trim().Should().Be("Connected");
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 

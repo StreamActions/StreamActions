@@ -1,0 +1,729 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/twitch/predictions"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-twitch-predictions-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-predictions-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-twitch-predictions-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission && !_hasResolvePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-predictions-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view Twitch predictions (<code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchPredictionsView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    @if (!_isConnected)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-twitch-predictions-not-connected="true">
+            <div class="sa-banner-content">@_notConnectedLabel</div>
+        </div>
+    }
+
+    @if (_hasManagePermission && _isConnected)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="create-prediction-heading" data-twitch-prediction-create-section="true">
+            <h2 id="create-prediction-heading">@_createHeadingLabel</h2>
+
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="prediction-title">Title (max 45 characters):</label>
+                        <input id="prediction-title"
+                               class="sa-input"
+                               data-twitch-prediction-title="true"
+                               type="text"
+                               maxlength="45"
+                               @bind="_newTitle"
+                               placeholder="Will we win this round?" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="prediction-window">Prediction Window (30–1800s):</label>
+                        <input id="prediction-window"
+                               class="sa-input sa-input-compact"
+                               data-twitch-prediction-window="true"
+                               type="number"
+                               min="30"
+                               max="1800"
+                               @bind="_newWindowSeconds" />
+                    </div>
+                </div>
+
+                <fieldset class="sa-fieldset" data-twitch-prediction-outcomes-editor="true">
+                    <legend>Outcomes (2–10, max 25 characters each)</legend>
+                    <div class="sa-form-grid">
+                        @for (int index = 0; index < _newOutcomes.Count; index++)
+                        {
+                            int capturedIndex = index;
+                            <div class="sa-form-row">
+                                <div class="sa-form-field">
+                                    <label for="@($"prediction-outcome-{capturedIndex}")">Outcome #@(capturedIndex + 1):</label>
+                                    <input id="@($"prediction-outcome-{capturedIndex}")"
+                                           class="sa-input"
+                                           data-twitch-prediction-outcome-input="@capturedIndex"
+                                           type="text"
+                                           maxlength="25"
+                                           value="@_newOutcomes[capturedIndex]"
+                                           @onchange="e => UpdateOutcome(capturedIndex, e.Value?.ToString())"
+                                           placeholder="@($"Outcome {capturedIndex + 1}")" />
+                                </div>
+                                @if (_newOutcomes.Count > 2)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-twitch-prediction-remove-outcome="@capturedIndex"
+                                            @onclick="() => RemoveOutcome(capturedIndex)">
+                                        Remove
+                                    </button>
+                                }
+                            </div>
+                        }
+                        @if (_newOutcomes.Count < 10)
+                        {
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-twitch-prediction-add-outcome="true"
+                                        @onclick="AddOutcome">
+                                    Add Outcome
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </fieldset>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-twitch-prediction-create-submit="true"
+                            disabled="@_busy"
+                            @onclick="CreatePredictionAsync">
+                        Start Prediction
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-twitch-prediction-create-reset="true"
+                            @onclick="ResetCreateForm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="predictions-list-heading" data-twitch-predictions-list="true">
+        <div class="sa-datatable-controls">
+            <h2 id="predictions-list-heading">Channel Predictions</h2>
+            <div class="sa-datatable-toolbar">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-twitch-predictions-refresh="true"
+                        disabled="@_busy"
+                        @onclick="RefreshPredictionsAsync">
+                    @_refreshLabel
+                </button>
+            </div>
+        </div>
+
+        @if (_predictions.Count == 0)
+        {
+            <div class="sa-datatable-empty" data-twitch-predictions-empty="true">
+                <p>No predictions found for this channel.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-step-list">
+                @foreach (Prediction prediction in _predictions)
+                {
+                    Prediction.PredictionStatus status = prediction.Status ?? Prediction.PredictionStatus.Invalid;
+                    bool canLock = _hasManagePermission && status == Prediction.PredictionStatus.Active && prediction.Id.HasValue;
+                    bool canResolveOrCancel = _hasResolvePermission && status is Prediction.PredictionStatus.Active or Prediction.PredictionStatus.Locked && prediction.Id.HasValue;
+
+                    <article class="sa-card" @key="prediction.Id" data-twitch-prediction-card="@prediction.Id">
+                        <header class="sa-mobile-card-header">
+                            <div>
+                                <h3>@prediction.Title</h3>
+                                <div class="sa-mobile-card-meta">
+                                    <span>Window: <strong>@($"{prediction.PredictionWindowSeconds ?? 0}s")</strong></span>
+                                    <span>Started: @TwitchUiHelpers.FormatUtc(prediction.CreatedAt)</span>
+                                    @if (prediction.EndedAt.HasValue)
+                                    {
+                                        <span>Ended: @TwitchUiHelpers.FormatUtc(prediction.EndedAt)</span>
+                                    }
+                                </div>
+                            </div>
+                            <span class="sa-badge @GetPredictionStatusBadgeClass(status)" data-twitch-prediction-status="@prediction.Id">
+                                @status
+                            </span>
+                        </header>
+
+                        @if (prediction.Outcomes is { Count: > 0 } outcomes)
+                        {
+                            <div class="sa-metric-grid">
+                                @foreach (PredictionOutcome outcome in outcomes)
+                                {
+                                    bool isWinner = status == Prediction.PredictionStatus.Resolved
+                                        && prediction.WinningOutcomeId.HasValue
+                                        && outcome.Id == prediction.WinningOutcomeId;
+                                    PredictionOutcome.PredictionOutcomeColors color = outcome.Color ?? PredictionOutcome.PredictionOutcomeColors.Invalid;
+
+                                    <div class="sa-subcard" @key="outcome.Id" data-twitch-prediction-outcome="@outcome.Id">
+                                        <div class="sa-mobile-card-header">
+                                            <strong>@outcome.Title</strong>
+                                            <div class="sa-form-actions">
+                                                @if (color != PredictionOutcome.PredictionOutcomeColors.Invalid)
+                                                {
+                                                    <span class="sa-badge @GetOutcomeColorBadgeClass(color)">@color</span>
+                                                }
+                                                @if (isWinner)
+                                                {
+                                                    <span class="sa-badge sa-badge-success" data-twitch-prediction-winner="@outcome.Id">Winner</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div class="sa-mobile-card-meta">
+                                            <span>Predictors: <strong>@(outcome.Users?.ToString(CultureInfo.InvariantCulture) ?? "0")</strong></span>
+                                            <span>Channel Points: <strong>@(outcome.ChannelPoints?.ToString(CultureInfo.InvariantCulture) ?? "0")</strong></span>
+                                        </div>
+                                        @if (canResolveOrCancel && outcome.Id.HasValue)
+                                        {
+                                            <div class="sa-form-actions">
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                        data-twitch-prediction-resolve="@($"{prediction.Id}:{outcome.Id}")"
+                                                        disabled="@_busy"
+                                                        @onclick="() => EndPredictionAsync(prediction.Id!.Value, Prediction.PredictionStatus.Resolved, outcome.Id)">
+                                                    @_resolveWinnerLabel
+                                                </button>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @if (canLock || canResolveOrCancel)
+                        {
+                            <div class="sa-mobile-card-actions">
+                                @if (canLock)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                            data-twitch-prediction-lock="@prediction.Id"
+                                            disabled="@_busy"
+                                            @onclick="() => EndPredictionAsync(prediction.Id!.Value, Prediction.PredictionStatus.Locked)">
+                                        @_lockLabel
+                                    </button>
+                                }
+                                @if (canResolveOrCancel)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-twitch-prediction-cancel="@prediction.Id"
+                                            disabled="@_busy"
+                                            @onclick="() => EndPredictionAsync(prediction.Id!.Value, Prediction.PredictionStatus.Canceled)">
+                                        @_cancelRefundLabel
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Twitch management client resolved from DI.
+    /// </summary>
+    private ITwitchManagementClient? _managementClient;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether an API request is currently running.
+    /// </summary>
+    private bool _busy;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the user has view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user has manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Whether the user has resolve permission.
+    /// </summary>
+    private bool _hasResolvePermission;
+
+    /// <summary>
+    /// Whether Twitch broadcaster credentials are connected for the workspace.
+    /// </summary>
+    private bool _isConnected;
+
+    /// <summary>
+    /// Loaded predictions list.
+    /// </summary>
+    private IReadOnlyList<Prediction> _predictions = [];
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Draft prediction title.
+    /// </summary>
+    private string _newTitle = string.Empty;
+
+    /// <summary>
+    /// Draft prediction submission window in seconds.
+    /// </summary>
+    private int _newWindowSeconds = 120;
+
+    /// <summary>
+    /// Draft outcome titles.
+    /// </summary>
+    private List<string> _newOutcomes = [string.Empty, string.Empty];
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Twitch Predictions";
+
+    /// <summary>
+    /// Localized create heading.
+    /// </summary>
+    private string _createHeadingLabel = "Create Prediction";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Twitch workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized disconnected notice.
+    /// </summary>
+    private string _notConnectedLabel = "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized lock button label.
+    /// </summary>
+    private string _lockLabel = "Lock Prediction";
+
+    /// <summary>
+    /// Localized resolve winner button label.
+    /// </summary>
+    private string _resolveWinnerLabel = "Resolve Winner";
+
+    /// <summary>
+    /// Localized cancel/refund button label.
+    /// </summary>
+    private string _cancelRefundLabel = "Cancel & Refund";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementClient = ServiceProvider.GetService<ITwitchManagementClient>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads predictions when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads permissions, connection state, and Twitch predictions.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI loading failures must surface cleanly in the error banner.")]
+    private async Task LoadAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+
+        string pageTitle = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.predictions.title", "Twitch Predictions");
+        string createHeading = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.predictions.createHeading", "Create Prediction");
+        string loadingLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.loading", "Loading Twitch workspace data…");
+        string noWorkspaceLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.noWorkspace", "No accessible workspace is currently selected.");
+        string notConnectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.notConnected", "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.");
+        string refreshLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.refresh", "Refresh");
+        string lockLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.predictions.lock", "Lock Prediction");
+        string resolveLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.predictions.resolveWinner", "Resolve Winner");
+        string cancelLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.predictions.cancelRefund", "Cancel & Refund");
+
+        bool canView = false;
+        bool canManage = false;
+        bool canResolve = false;
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _workspaceContext is not null)
+        {
+            canView = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchPredictionsView);
+            canManage = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchPredictionsManage);
+            canResolve = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchPredictionsResolve);
+        }
+
+        bool isConnected = false;
+        IReadOnlyList<Prediction> predictions = [];
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && (canView || canManage || canResolve) && _managementClient is not null)
+        {
+            try
+            {
+                TwitchConnectionSummary summary = await _managementClient.GetConnectionSummaryAsync(workspaceId.Value);
+                isConnected = summary.IsConnected;
+                if (isConnected)
+                {
+                    predictions = await _managementClient.GetPredictionsAsync(workspaceId.Value);
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _createHeadingLabel = createHeading;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _notConnectedLabel = notConnectedLabel;
+        _refreshLabel = refreshLabel;
+        _lockLabel = lockLabel;
+        _resolveWinnerLabel = resolveLabel;
+        _cancelRefundLabel = cancelLabel;
+        _workspaceId = workspaceId is { } id && id != Guid.Empty ? id : null;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+        _hasResolvePermission = canResolve;
+        _isConnected = isConnected;
+        _predictions = predictions;
+        _errorMessage = errorMessage;
+    }
+
+    /// <summary>
+    /// Refreshes the predictions list.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshPredictionsAsync()
+    {
+        _statusMessage = null;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Creates a new Twitch prediction from form inputs.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous create operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Validation and Twitch Helix errors must display in the error banner.")]
+    private async Task CreatePredictionAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null)
+        {
+            return;
+        }
+
+        string title = _newTitle.Trim();
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 45)
+        {
+            _errorMessage = "Prediction title is required and must be 45 characters or fewer.";
+            return;
+        }
+
+        List<PredictionCreationOutcome> outcomes = [];
+        foreach (string rawOutcome in _newOutcomes)
+        {
+            string trimmed = rawOutcome.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                continue;
+            }
+
+            if (trimmed.Length > 25)
+            {
+                _errorMessage = "Each prediction outcome must be 25 characters or fewer.";
+                return;
+            }
+
+            outcomes.Add(new PredictionCreationOutcome { Title = trimmed });
+        }
+
+        if (outcomes.Count is < 2 or > 10)
+        {
+            _errorMessage = "A prediction requires between 2 and 10 non-empty outcomes.";
+            return;
+        }
+
+        int windowSeconds = Math.Clamp(_newWindowSeconds, 30, 1800);
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            Prediction? created = await _managementClient.CreatePredictionAsync(
+                workspaceId,
+                new PredictionCreationParameters
+                {
+                    Title = title,
+                    Outcomes = outcomes,
+                    PredictionWindowSeconds = windowSeconds,
+                });
+
+            ResetCreateForm();
+            await LoadAsync();
+            _statusMessage = created is not null
+                ? $"Started prediction '{created.Title}'."
+                : "Prediction creation skipped because Twitch is not connected.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Locks, resolves, or cancels an active prediction.
+    /// </summary>
+    /// <param name="predictionId">The prediction identifier.</param>
+    /// <param name="status">The target prediction status.</param>
+    /// <param name="winningOutcomeId">The winning outcome identifier when resolving.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Helix update errors must display in the error banner.")]
+    private async Task EndPredictionAsync(
+        Guid predictionId,
+        Prediction.PredictionStatus status,
+        Guid? winningOutcomeId = null)
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            Prediction? updated = await _managementClient.EndPredictionAsync(workspaceId, predictionId, status, winningOutcomeId);
+            await LoadAsync();
+            _statusMessage = updated is not null
+                ? $"Prediction '{updated.Title}' updated to {updated.Status}."
+                : $"Prediction updated to {status}.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Updates a draft outcome text at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">The zero-based outcome index.</param>
+    /// <param name="value">The new outcome title.</param>
+    private void UpdateOutcome(int index, string? value)
+    {
+        if (index >= 0 && index < _newOutcomes.Count)
+        {
+            _newOutcomes[index] = value ?? string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Appends an empty outcome slot up to the Twitch limit of 10.
+    /// </summary>
+    private void AddOutcome()
+    {
+        if (_newOutcomes.Count < 10)
+        {
+            _newOutcomes.Add(string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Removes a draft outcome slot down to the minimum of 2.
+    /// </summary>
+    /// <param name="index">The zero-based outcome index.</param>
+    private void RemoveOutcome(int index)
+    {
+        if (_newOutcomes.Count > 2 && index >= 0 && index < _newOutcomes.Count)
+        {
+            _newOutcomes.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Resets the Create Prediction form fields to defaults.
+    /// </summary>
+    private void ResetCreateForm()
+    {
+        _newTitle = string.Empty;
+        _newWindowSeconds = 120;
+        _newOutcomes = [string.Empty, string.Empty];
+    }
+
+    /// <summary>
+    /// Maps a <see cref="Prediction.PredictionStatus"/> to a CSS badge class.
+    /// </summary>
+    /// <param name="status">The prediction status.</param>
+    /// <returns>The CSS class name.</returns>
+    private static string GetPredictionStatusBadgeClass(Prediction.PredictionStatus status) => status switch
+    {
+        Prediction.PredictionStatus.Active => "sa-badge-info",
+        Prediction.PredictionStatus.Locked => "sa-badge-warning",
+        Prediction.PredictionStatus.Resolved => "sa-badge-success",
+        Prediction.PredictionStatus.Canceled => "sa-badge-neutral",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Maps a <see cref="PredictionOutcome.PredictionOutcomeColors"/> value to a CSS badge class.
+    /// </summary>
+    /// <param name="color">The Twitch outcome color.</param>
+    /// <returns>The CSS class name.</returns>
+    private static string GetOutcomeColorBadgeClass(PredictionOutcome.PredictionOutcomeColors color) => color switch
+    {
+        PredictionOutcome.PredictionOutcomeColors.Blue => "sa-badge-info",
+        PredictionOutcome.PredictionOutcomeColors.Pink => "sa-badge-danger",
+        _ => "sa-badge-neutral",
+    };
+}

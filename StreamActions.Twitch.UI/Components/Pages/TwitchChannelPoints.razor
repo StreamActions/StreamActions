@@ -1,0 +1,901 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/twitch/channel-points"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-twitch-rewards-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-rewards-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-twitch-rewards-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-rewards-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view Twitch Channel Points rewards (<code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchChannelPointsView</code> or <code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchChannelPointsManage</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    @if (!_isConnected)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-twitch-rewards-not-connected="true">
+            <div class="sa-banner-content">@_notConnectedLabel</div>
+        </div>
+    }
+
+    @if (_hasManagePermission && _isConnected)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="create-reward-heading" data-twitch-reward-create-section="true">
+            <h2 id="create-reward-heading">@_createHeadingLabel</h2>
+
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="reward-title">Title (max 45 characters):</label>
+                        <input id="reward-title"
+                               class="sa-input"
+                               data-twitch-reward-title="true"
+                               type="text"
+                               maxlength="45"
+                               @bind="_newTitle"
+                               placeholder="Hydrate!" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="reward-cost">Cost (Channel Points):</label>
+                        <input id="reward-cost"
+                               class="sa-input sa-input-compact"
+                               data-twitch-reward-cost="true"
+                               type="number"
+                               min="1"
+                               @bind="_newCost" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="reward-color">Background Color (#RRGGBB, optional):</label>
+                        <input id="reward-color"
+                               class="sa-input"
+                               data-twitch-reward-color="true"
+                               type="text"
+                               maxlength="7"
+                               @bind="_newBackgroundColor"
+                               placeholder="#9146FF" />
+                    </div>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="reward-prompt">Prompt (optional, max 200 characters):</label>
+                    <input id="reward-prompt"
+                           class="sa-input"
+                           data-twitch-reward-prompt="true"
+                           type="text"
+                           maxlength="200"
+                           @bind="_newPrompt"
+                           placeholder="Tell the streamer what to do" />
+                </div>
+
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="reward-max-stream">Max Per Stream (optional):</label>
+                        <input id="reward-max-stream"
+                               class="sa-input sa-input-compact"
+                               data-twitch-reward-max-stream="true"
+                               type="number"
+                               min="1"
+                               @bind="_newMaxPerStream" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="reward-max-user">Max Per User / Stream (optional):</label>
+                        <input id="reward-max-user"
+                               class="sa-input sa-input-compact"
+                               data-twitch-reward-max-user="true"
+                               type="number"
+                               min="1"
+                               @bind="_newMaxPerUserPerStream" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="reward-cooldown">Global Cooldown (s, optional):</label>
+                        <input id="reward-cooldown"
+                               class="sa-input sa-input-compact"
+                               data-twitch-reward-cooldown="true"
+                               type="number"
+                               min="1"
+                               @bind="_newGlobalCooldownSeconds" />
+                    </div>
+                </div>
+
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="reward-enabled">
+                        <input id="reward-enabled" data-twitch-reward-enabled="true" type="checkbox" @bind="_newIsEnabled" />
+                        <span>Enabled immediately</span>
+                    </label>
+                    <label class="sa-toggle-switch" for="reward-user-input">
+                        <input id="reward-user-input" data-twitch-reward-user-input="true" type="checkbox" @bind="_newIsUserInputRequired" />
+                        <span>Require viewer message input</span>
+                    </label>
+                    <label class="sa-toggle-switch" for="reward-skip-queue">
+                        <input id="reward-skip-queue" data-twitch-reward-skip-queue="true" type="checkbox" @bind="_newSkipRequestQueue" />
+                        <span>Skip redemption request queue</span>
+                    </label>
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-twitch-reward-create-submit="true"
+                            disabled="@_busy"
+                            @onclick="CreateRewardAsync">
+                        Create Reward
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-twitch-reward-create-reset="true"
+                            @onclick="ResetCreateForm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (_pendingDeleteReward is not null)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="confirm-delete-reward-heading"
+             data-twitch-reward-confirm-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="confirm-delete-reward-heading">Confirm Custom Reward Deletion</h2>
+                    <p>Delete custom reward <strong>@_pendingDeleteReward.Title</strong>? Pending unfulfilled redemptions will be marked fulfilled by Twitch.</p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-twitch-reward-confirm-delete="@_pendingDeleteReward.Id"
+                        disabled="@_busy"
+                        @onclick="ConfirmDeleteRewardAsync">
+                    Confirm Delete
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-twitch-reward-cancel-delete="true"
+                        @onclick="CancelDeleteReward">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="rewards-list-heading" data-twitch-rewards-list="true">
+        <div class="sa-datatable-controls">
+            <h2 id="rewards-list-heading">Custom Rewards</h2>
+            <div class="sa-datatable-toolbar">
+                <label class="sa-toggle-switch" for="rewards-only-manageable">
+                    <input id="rewards-only-manageable"
+                           data-twitch-rewards-manageable-filter="true"
+                           type="checkbox"
+                           checked="@_onlyManageable"
+                           @onchange="OnOnlyManageableChangedAsync" />
+                    <span>Only app-manageable rewards</span>
+                </label>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-twitch-rewards-refresh="true"
+                        disabled="@_busy"
+                        @onclick="RefreshRewardsAsync">
+                    @_refreshLabel
+                </button>
+            </div>
+        </div>
+
+        @if (_rewards.Count == 0)
+        {
+            <div class="sa-datatable-empty" data-twitch-rewards-empty="true">
+                <p>No custom Channel Points rewards found.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                <div class="sa-datatable-table-container">
+                    <table class="sa-datatable-table" aria-label="Channel Points Custom Rewards">
+                        <thead>
+                            <tr>
+                                <th>Reward</th>
+                                <th>Cost</th>
+                                <th>Status</th>
+                                <th class="sa-col-hide-md">Stream Count</th>
+                                @if (_hasManagePermission)
+                                {
+                                    <th>Actions</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (ChannelPointsReward reward in _rewards)
+                            {
+                                bool isEnabled = reward.IsEnabled ?? false;
+                                bool isPaused = reward.IsPaused ?? false;
+                                <tr @key="reward.Id" data-twitch-reward-row="@reward.Id">
+                                    <td>
+                                        <strong>@reward.Title</strong>
+                                        @if (!string.IsNullOrWhiteSpace(reward.Prompt))
+                                        {
+                                            <br />
+                                            <small>@reward.Prompt</small>
+                                        }
+                                    </td>
+                                    <td>@(reward.Cost?.ToString(CultureInfo.InvariantCulture) ?? "0")</td>
+                                    <td>
+                                        <span class="sa-badge @(isEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                            @(isEnabled ? "Enabled" : "Disabled")
+                                        </span>
+                                        @if (isPaused)
+                                        {
+                                            <span class="sa-badge sa-badge-warning">Paused</span>
+                                        }
+                                        @if (reward.IsInStock == false)
+                                        {
+                                            <span class="sa-badge sa-badge-danger">Out of Stock</span>
+                                        }
+                                        @if (reward.ShouldRedemptionsSkipRequestQueue == true)
+                                        {
+                                            <span class="sa-badge sa-badge-info">Skip Queue</span>
+                                        }
+                                    </td>
+                                    <td class="sa-col-hide-md">@(reward.RedemptionsRedeemedCurrentStream?.ToString(CultureInfo.InvariantCulture) ?? "0")</td>
+                                    @if (_hasManagePermission)
+                                    {
+                                        <td>
+                                            <div class="sa-form-actions">
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                        data-twitch-reward-toggle-pause="@reward.Id"
+                                                        disabled="@(_busy || !reward.Id.HasValue)"
+                                                        @onclick="() => TogglePausedAsync(reward)">
+                                                    @(isPaused ? "Resume" : "Pause")
+                                                </button>
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                        data-twitch-reward-toggle-enabled="@reward.Id"
+                                                        disabled="@(_busy || !reward.Id.HasValue)"
+                                                        @onclick="() => ToggleEnabledAsync(reward)">
+                                                    @(isEnabled ? "Disable" : "Enable")
+                                                </button>
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                        data-twitch-reward-delete="@reward.Id"
+                                                        disabled="@(_busy || !reward.Id.HasValue)"
+                                                        @onclick="() => RequestDeleteReward(reward)">
+                                                    Delete
+                                                </button>
+                                            </div>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="sa-datatable-mobile-cards">
+                    @foreach (ChannelPointsReward reward in _rewards)
+                    {
+                        bool isEnabled = reward.IsEnabled ?? false;
+                        bool isPaused = reward.IsPaused ?? false;
+                        <article class="sa-datatable-mobile-card" @key="reward.Id" data-twitch-reward-card="@reward.Id">
+                            <header class="sa-mobile-card-header">
+                                <strong>@reward.Title</strong>
+                                <span class="sa-badge sa-badge-info">@(reward.Cost?.ToString(CultureInfo.InvariantCulture) ?? "0") pts</span>
+                            </header>
+                            @if (!string.IsNullOrWhiteSpace(reward.Prompt))
+                            {
+                                <p class="sa-form-help">@reward.Prompt</p>
+                            }
+                            <div class="sa-mobile-card-meta">
+                                <span class="sa-badge @(isEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                    @(isEnabled ? "Enabled" : "Disabled")
+                                </span>
+                                @if (isPaused)
+                                {
+                                    <span class="sa-badge sa-badge-warning">Paused</span>
+                                }
+                                @if (reward.IsInStock == false)
+                                {
+                                    <span class="sa-badge sa-badge-danger">Out of Stock</span>
+                                }
+                            </div>
+                            @if (_hasManagePermission)
+                            {
+                                <div class="sa-mobile-card-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-mobile-twitch-reward-toggle-pause="@reward.Id"
+                                            disabled="@(_busy || !reward.Id.HasValue)"
+                                            @onclick="() => TogglePausedAsync(reward)">
+                                        @(isPaused ? "Resume" : "Pause")
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-mobile-twitch-reward-toggle-enabled="@reward.Id"
+                                            disabled="@(_busy || !reward.Id.HasValue)"
+                                            @onclick="() => ToggleEnabledAsync(reward)">
+                                        @(isEnabled ? "Disable" : "Enable")
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-mobile-twitch-reward-delete="@reward.Id"
+                                            disabled="@(_busy || !reward.Id.HasValue)"
+                                            @onclick="() => RequestDeleteReward(reward)">
+                                        Delete
+                                    </button>
+                                </div>
+                            }
+                        </article>
+                    }
+                </div>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Twitch management client resolved from DI.
+    /// </summary>
+    private ITwitchManagementClient? _managementClient;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether an API request is currently running.
+    /// </summary>
+    private bool _busy;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the user has view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user has manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Whether Twitch broadcaster credentials are connected for the workspace.
+    /// </summary>
+    private bool _isConnected;
+
+    /// <summary>
+    /// Whether to request only app-manageable rewards from Helix.
+    /// </summary>
+    private bool _onlyManageable;
+
+    /// <summary>
+    /// Loaded custom rewards.
+    /// </summary>
+    private IReadOnlyList<ChannelPointsReward> _rewards = [];
+
+    /// <summary>
+    /// Reward pending deletion confirmation.
+    /// </summary>
+    private ChannelPointsReward? _pendingDeleteReward;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Draft reward title.
+    /// </summary>
+    private string _newTitle = string.Empty;
+
+    /// <summary>
+    /// Draft reward cost.
+    /// </summary>
+    private int _newCost = 100;
+
+    /// <summary>
+    /// Draft reward prompt.
+    /// </summary>
+    private string _newPrompt = string.Empty;
+
+    /// <summary>
+    /// Draft reward hex background color.
+    /// </summary>
+    private string _newBackgroundColor = string.Empty;
+
+    /// <summary>
+    /// Draft reward initial enabled state.
+    /// </summary>
+    private bool _newIsEnabled = true;
+
+    /// <summary>
+    /// Draft reward user input requirement.
+    /// </summary>
+    private bool _newIsUserInputRequired;
+
+    /// <summary>
+    /// Draft reward skip request queue setting.
+    /// </summary>
+    private bool _newSkipRequestQueue;
+
+    /// <summary>
+    /// Optional draft max redemptions per stream.
+    /// </summary>
+    private int? _newMaxPerStream;
+
+    /// <summary>
+    /// Optional draft max redemptions per user per stream.
+    /// </summary>
+    private int? _newMaxPerUserPerStream;
+
+    /// <summary>
+    /// Optional draft global cooldown in seconds.
+    /// </summary>
+    private int? _newGlobalCooldownSeconds;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Twitch Channel Points Rewards";
+
+    /// <summary>
+    /// Localized create section heading.
+    /// </summary>
+    private string _createHeadingLabel = "Create Custom Reward";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Twitch workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized disconnected notice.
+    /// </summary>
+    private string _notConnectedLabel = "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementClient = ServiceProvider.GetService<ITwitchManagementClient>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads Channel Points rewards when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads workspace permissions, connection status, and custom rewards.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI loading failures must surface cleanly in the error banner.")]
+    private async Task LoadAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+
+        string pageTitle = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.channelPoints.title", "Twitch Channel Points Rewards");
+        string createHeading = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.channelPoints.createHeading", "Create Custom Reward");
+        string loadingLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.loading", "Loading Twitch workspace data…");
+        string noWorkspaceLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.noWorkspace", "No accessible workspace is currently selected.");
+        string notConnectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.notConnected", "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.");
+        string refreshLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.refresh", "Refresh");
+
+        bool canView = false;
+        bool canManage = false;
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _workspaceContext is not null)
+        {
+            canView = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchChannelPointsView);
+            canManage = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchChannelPointsManage);
+        }
+
+        bool isConnected = false;
+        IReadOnlyList<ChannelPointsReward> rewards = [];
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && (canView || canManage) && _managementClient is not null)
+        {
+            try
+            {
+                TwitchConnectionSummary summary = await _managementClient.GetConnectionSummaryAsync(workspaceId.Value);
+                isConnected = summary.IsConnected;
+                if (isConnected)
+                {
+                    rewards = await _managementClient.GetCustomRewardsAsync(workspaceId.Value, _onlyManageable);
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _createHeadingLabel = createHeading;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _notConnectedLabel = notConnectedLabel;
+        _refreshLabel = refreshLabel;
+        _workspaceId = workspaceId is { } id && id != Guid.Empty ? id : null;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+        _isConnected = isConnected;
+        _rewards = rewards;
+        _pendingDeleteReward = null;
+        _errorMessage = errorMessage;
+    }
+
+    /// <summary>
+    /// Refreshes the custom rewards list.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshRewardsAsync()
+    {
+        _statusMessage = null;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Reloads rewards when the manageable filter checkbox changes.
+    /// </summary>
+    /// <param name="args">The checkbox change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous reload operation.</returns>
+    private async Task OnOnlyManageableChangedAsync(ChangeEventArgs args)
+    {
+        _onlyManageable = args.Value is bool value && value;
+        _statusMessage = null;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Creates a new custom Channel Points reward from form inputs.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous create operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Validation and Twitch Helix errors must display in the error banner.")]
+    private async Task CreateRewardAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null)
+        {
+            return;
+        }
+
+        string title = _newTitle.Trim();
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 45)
+        {
+            _errorMessage = "Reward title is required and must be 45 characters or fewer.";
+            return;
+        }
+
+        if (_newCost < 1)
+        {
+            _errorMessage = "Reward cost must be at least 1 Channel Point.";
+            return;
+        }
+
+        string? prompt = string.IsNullOrWhiteSpace(_newPrompt) ? null : _newPrompt.Trim();
+        if (prompt is { Length: > 200 })
+        {
+            _errorMessage = "Reward prompt must be 200 characters or fewer.";
+            return;
+        }
+
+        string? backgroundColor = string.IsNullOrWhiteSpace(_newBackgroundColor) ? null : _newBackgroundColor.Trim();
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            ChannelPointsRewardCreationParameters parameters = new()
+            {
+                Title = title,
+                Cost = _newCost,
+                Prompt = prompt,
+                BackgroundColor = backgroundColor,
+                IsEnabled = _newIsEnabled,
+                IsUserInputRequired = _newIsUserInputRequired,
+                ShouldRedemptionsSkipRequestQueue = _newSkipRequestQueue,
+                IsMaxPerStreamEnabled = _newMaxPerStream.HasValue ? true : null,
+                MaxPerStream = _newMaxPerStream,
+                IsMaxPerUserPerStreamEnabled = _newMaxPerUserPerStream.HasValue ? true : null,
+                MaxPerUserPerStream = _newMaxPerUserPerStream,
+                IsGlobalCooldownEnabled = _newGlobalCooldownSeconds.HasValue ? true : null,
+                GlobalCooldownSeconds = _newGlobalCooldownSeconds,
+            };
+
+            ChannelPointsReward? created = await _managementClient.CreateCustomRewardAsync(workspaceId, parameters);
+            ResetCreateForm();
+            await LoadAsync();
+            _statusMessage = created is not null
+                ? $"Created custom reward '{created.Title}'."
+                : "Reward creation skipped because Twitch is not connected.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Toggles the paused state of an existing custom reward.
+    /// </summary>
+    /// <param name="reward">The reward to pause or resume.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Helix update errors must display in the error banner.")]
+    private async Task TogglePausedAsync(ChannelPointsReward reward)
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null || reward.Id is not Guid rewardId)
+        {
+            return;
+        }
+
+        bool nextPaused = !(reward.IsPaused ?? false);
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            _ = await _managementClient.UpdateCustomRewardAsync(
+                workspaceId,
+                rewardId,
+                new ChannelPointsRewardUpdateParameters
+                {
+                    IsPaused = nextPaused,
+                });
+
+            await LoadAsync();
+            _statusMessage = nextPaused
+                ? $"Paused reward '{reward.Title}'."
+                : $"Resumed reward '{reward.Title}'.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Toggles the enabled state of an existing custom reward.
+    /// </summary>
+    /// <param name="reward">The reward to enable or disable.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Helix update errors must display in the error banner.")]
+    private async Task ToggleEnabledAsync(ChannelPointsReward reward)
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null || reward.Id is not Guid rewardId)
+        {
+            return;
+        }
+
+        bool nextEnabled = !(reward.IsEnabled ?? false);
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            _ = await _managementClient.UpdateCustomRewardAsync(
+                workspaceId,
+                rewardId,
+                new ChannelPointsRewardUpdateParameters
+                {
+                    IsEnabled = nextEnabled,
+                });
+
+            await LoadAsync();
+            _statusMessage = nextEnabled
+                ? $"Enabled reward '{reward.Title}'."
+                : $"Disabled reward '{reward.Title}'.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Opens the delete confirmation banner for <paramref name="reward"/>.
+    /// </summary>
+    /// <param name="reward">The reward selected for deletion.</param>
+    private void RequestDeleteReward(ChannelPointsReward reward)
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+        _pendingDeleteReward = reward;
+    }
+
+    /// <summary>
+    /// Dismisses the pending delete confirmation banner.
+    /// </summary>
+    private void CancelDeleteReward() => _pendingDeleteReward = null;
+
+    /// <summary>
+    /// Deletes the reward pending confirmation.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Helix delete errors must display in the error banner.")]
+    private async Task ConfirmDeleteRewardAsync()
+    {
+        if (_workspaceId is not Guid workspaceId
+            || _managementClient is null
+            || _pendingDeleteReward?.Id is not Guid rewardId)
+        {
+            _pendingDeleteReward = null;
+            return;
+        }
+
+        string title = _pendingDeleteReward.Title ?? rewardId.ToString("D", CultureInfo.InvariantCulture);
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            bool deleted = await _managementClient.DeleteCustomRewardAsync(workspaceId, rewardId);
+            await LoadAsync();
+            _statusMessage = deleted
+                ? $"Deleted custom reward '{title}'."
+                : $"Could not delete custom reward '{title}'.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _pendingDeleteReward = null;
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Resets the Create Reward form fields to defaults.
+    /// </summary>
+    private void ResetCreateForm()
+    {
+        _newTitle = string.Empty;
+        _newCost = 100;
+        _newPrompt = string.Empty;
+        _newBackgroundColor = string.Empty;
+        _newIsEnabled = true;
+        _newIsUserInputRequired = false;
+        _newSkipRequestQueue = false;
+        _newMaxPerStream = null;
+        _newMaxPerUserPerStream = null;
+        _newGlobalCooldownSeconds = null;
+    }
+}

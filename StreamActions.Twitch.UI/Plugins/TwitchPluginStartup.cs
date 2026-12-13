@@ -52,6 +52,7 @@ public sealed class TwitchPluginStartup : IPluginStartup
             static sp => sp.GetRequiredService<TwitchPlatformOAuthProvider>()));
 
         services.TryAddScoped<ITwitchWorkspaceSessionProvider, TwitchWorkspaceSessionProvider>();
+        services.TryAddScoped<ITwitchManagementClient, TwitchManagementClient>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChatPlatform, TwitchChatPlatform>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelPointRedemptionUpdater, TwitchChannelPointRedemptionUpdater>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IRaidShoutoutPlatformProvider, TwitchRaidShoutoutPlatformProvider>());

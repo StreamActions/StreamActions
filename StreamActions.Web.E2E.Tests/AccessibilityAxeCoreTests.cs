@@ -49,6 +49,18 @@ public sealed class AccessibilityAxeCoreTests
     ];
 
     /// <summary>
+    /// Twitch plugin management routes audited across Light and Dark themes on mobile and desktop viewports.
+    /// </summary>
+    private static readonly (string Path, string ReadySelector)[] _twitchManagementRoutes =
+    [
+        ("/twitch/eventsub", "[data-twitch-eventsub-summary='true']"),
+        ("/twitch/channel-points", "[data-twitch-rewards-list='true']"),
+        ("/twitch/redemptions", "[data-twitch-redemptions-list='true']"),
+        ("/twitch/predictions", "[data-twitch-predictions-list='true']"),
+        ("/twitch/polls", "[data-twitch-polls-list='true']"),
+    ];
+
+    /// <summary>
     /// Instance settings, workspace configuration, localization, datastore, audit log, and backup routes audited across Light and Dark themes.
     /// </summary>
     private static readonly (string Path, string ReadySelector)[] _settingsAndOperationsRoutes =
@@ -214,6 +226,55 @@ public sealed class AccessibilityAxeCoreTests
         await using (context.ConfigureAwait(false))
         {
             foreach ((string path, string readySelector) in _managementAutomationRoutes)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(path),
+                        readySelector);
+
+                    string? appliedTheme = await page.Locator("html").GetAttributeAsync("data-theme");
+                    _ = appliedTheme.Should().Be(theme);
+
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Audits all Twitch plugin management routes with Deque AxeCore against WCAG 2.2 Level AA rules in both Light and Dark themes on phone and desktop viewports.
+    /// </summary>
+    /// <param name="theme">The UI theme cookie value (<c>"light"</c> or <c>"dark"</c>).</param>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous accessibility sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "TwitchManagementRoutes")]
+    [InlineData("light", 390, 844)]
+    [InlineData("light", 1440, 900)]
+    [InlineData("dark", 390, 844)]
+    [InlineData("dark", 1440, 900)]
+    public async Task TwitchPagesInLightAndDarkThemesPassWcag22AaAxeCoreAudit(
+        string theme,
+        int width,
+        int height)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            theme: theme,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            foreach ((string path, string readySelector) in _twitchManagementRoutes)
             {
                 IPage page = await context.NewPageAsync();
                 try

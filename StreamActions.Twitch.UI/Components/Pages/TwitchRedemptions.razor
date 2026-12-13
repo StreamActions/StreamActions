@@ -1,0 +1,735 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/twitch/redemptions"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-twitch-redemptions-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-redemptions-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-twitch-redemptions-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-redemptions-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view Twitch Channel Points redemptions (<code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchRedemptionsView</code> or <code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchRedemptionsManage</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    @if (!_isConnected)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-twitch-redemptions-not-connected="true">
+            <div class="sa-banner-content">@_notConnectedLabel</div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="redemptions-filters-heading" data-twitch-redemptions-filters="true">
+        <h2 id="redemptions-filters-heading" class="sa-sr-only">Filter Redemptions</h2>
+        <div class="sa-form-row">
+            <div class="sa-form-field">
+                <label for="redemptions-reward-select">Custom Reward:</label>
+                <select id="redemptions-reward-select"
+                        class="sa-select"
+                        data-twitch-redemptions-reward-select="true"
+                        value="@(_selectedRewardId?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty)"
+                        @onchange="OnRewardChangedAsync">
+                    @if (_rewards.Count == 0)
+                    {
+                        <option value="">No custom rewards</option>
+                    }
+                    else
+                    {
+                        @foreach (ChannelPointsReward reward in _rewards)
+                        {
+                            string rewardValue = reward.Id?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty;
+                            <option value="@rewardValue">@reward.Title (@(reward.Cost ?? 0) pts)</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="redemptions-status-select">Status Filter:</label>
+                <select id="redemptions-status-select"
+                        class="sa-select"
+                        data-twitch-redemptions-status-select="true"
+                        value="@_selectedStatus"
+                        @onchange="OnStatusChangedAsync">
+                    <option value="@ChannelPointsRedemption.RedemptionStatus.Unfulfilled">Pending (Unfulfilled)</option>
+                    <option value="@ChannelPointsRedemption.RedemptionStatus.Fulfilled">Fulfilled</option>
+                    <option value="@ChannelPointsRedemption.RedemptionStatus.Canceled">Refunded (Canceled)</option>
+                </select>
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-twitch-redemptions-refresh="true"
+                        disabled="@_busy"
+                        @onclick="RefreshRedemptionsAsync">
+                    @_refreshLabel
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="redemptions-queue-heading" data-twitch-redemptions-list="true">
+        <h2 id="redemptions-queue-heading">Redemption Queue</h2>
+
+        @if (_redemptions.Count == 0)
+        {
+            <div class="sa-datatable-empty" data-twitch-redemptions-empty="true">
+                <p>No redemptions match the selected reward and status.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                <div class="sa-datatable-table-container">
+                    <table class="sa-datatable-table" aria-label="Channel Point Redemptions">
+                        <thead>
+                            <tr>
+                                <th>Viewer</th>
+                                <th>Reward</th>
+                                <th>Viewer Input</th>
+                                <th>Status</th>
+                                <th class="sa-col-hide-md">Redeemed</th>
+                                @if (_hasManagePermission)
+                                {
+                                    <th>Actions</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (ChannelPointsRedemption redemption in _redemptions)
+                            {
+                                ChannelPointsRedemption.RedemptionStatus status = redemption.Status ?? ChannelPointsRedemption.RedemptionStatus.Unfulfilled;
+                                <tr @key="redemption.Id" data-twitch-redemption-row="@redemption.Id">
+                                    <td>
+                                        <strong>@(redemption.UserName ?? redemption.UserLogin ?? redemption.UserId ?? "Unknown")</strong>
+                                        @if (!string.IsNullOrWhiteSpace(redemption.UserLogin))
+                                        {
+                                            <br />
+                                            <small>@@@redemption.UserLogin</small>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span>@(redemption.Reward?.Title ?? SelectedRewardTitle)</span>
+                                        @if (redemption.Reward?.Cost is int cost)
+                                        {
+                                            <br />
+                                            <small>@cost pts</small>
+                                        }
+                                    </td>
+                                    <td>@(string.IsNullOrWhiteSpace(redemption.UserInput) ? "—" : redemption.UserInput)</td>
+                                    <td>
+                                        <span class="sa-badge @GetStatusBadgeClass(status)" data-twitch-redemption-status="@redemption.Id">
+                                            @GetStatusLabel(status)
+                                        </span>
+                                    </td>
+                                    <td class="sa-col-hide-md">@TwitchUiHelpers.FormatUtc(redemption.RedeemedAt)</td>
+                                    @if (_hasManagePermission)
+                                    {
+                                        <td>
+                                            @if (status == ChannelPointsRedemption.RedemptionStatus.Unfulfilled && redemption.Id.HasValue)
+                                            {
+                                                <div class="sa-form-actions">
+                                                    <button type="button"
+                                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                            data-twitch-redemption-complete="@redemption.Id"
+                                                            disabled="@_busy"
+                                                            @onclick="() => UpdateRedemptionAsync(redemption, fulfill: true)">
+                                                        @_completeLabel
+                                                    </button>
+                                                    <button type="button"
+                                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                            data-twitch-redemption-refund="@redemption.Id"
+                                                            disabled="@_busy"
+                                                            @onclick="() => UpdateRedemptionAsync(redemption, fulfill: false)">
+                                                        @_refundLabel
+                                                    </button>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="sa-form-help">Processed</span>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="sa-datatable-mobile-cards">
+                    @foreach (ChannelPointsRedemption redemption in _redemptions)
+                    {
+                        ChannelPointsRedemption.RedemptionStatus status = redemption.Status ?? ChannelPointsRedemption.RedemptionStatus.Unfulfilled;
+                        <article class="sa-datatable-mobile-card" @key="redemption.Id" data-twitch-redemption-card="@redemption.Id">
+                            <header class="sa-mobile-card-header">
+                                <strong>@(redemption.UserName ?? redemption.UserLogin ?? redemption.UserId ?? "Unknown")</strong>
+                                <span class="sa-badge @GetStatusBadgeClass(status)">@GetStatusLabel(status)</span>
+                            </header>
+                            <div class="sa-mobile-card-meta">
+                                <span>Reward: <strong>@(redemption.Reward?.Title ?? SelectedRewardTitle)</strong></span>
+                                @if (redemption.Reward?.Cost is int cost)
+                                {
+                                    <span>@cost pts</span>
+                                }
+                                <span>@TwitchUiHelpers.FormatUtc(redemption.RedeemedAt)</span>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(redemption.UserInput))
+                            {
+                                <p>@redemption.UserInput</p>
+                            }
+                            @if (_hasManagePermission && status == ChannelPointsRedemption.RedemptionStatus.Unfulfilled && redemption.Id.HasValue)
+                            {
+                                <div class="sa-mobile-card-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                            data-mobile-twitch-redemption-complete="@redemption.Id"
+                                            disabled="@_busy"
+                                            @onclick="() => UpdateRedemptionAsync(redemption, fulfill: true)">
+                                        @_completeLabel
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-mobile-twitch-redemption-refund="@redemption.Id"
+                                            disabled="@_busy"
+                                            @onclick="() => UpdateRedemptionAsync(redemption, fulfill: false)">
+                                        @_refundLabel
+                                    </button>
+                                </div>
+                            }
+                        </article>
+                    }
+                </div>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Twitch management client resolved from DI.
+    /// </summary>
+    private ITwitchManagementClient? _managementClient;
+
+    /// <summary>
+    /// Optional event bus for live redemption updates.
+    /// </summary>
+    private IEventBus? _eventBus;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Active event bus subscription handle for <see cref="ChannelPointRedemptionRequestedEvent"/>.
+    /// </summary>
+    private IDisposable? _redemptionSubscription;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether an API request is currently running.
+    /// </summary>
+    private bool _busy;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the user has view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user has manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Whether Twitch broadcaster credentials are connected for the workspace.
+    /// </summary>
+    private bool _isConnected;
+
+    /// <summary>
+    /// Loaded custom rewards for reward filter selection.
+    /// </summary>
+    private IReadOnlyList<ChannelPointsReward> _rewards = [];
+
+    /// <summary>
+    /// Currently selected custom reward identifier.
+    /// </summary>
+    private Guid? _selectedRewardId;
+
+    /// <summary>
+    /// Currently selected redemption status filter.
+    /// </summary>
+    private ChannelPointsRedemption.RedemptionStatus _selectedStatus = ChannelPointsRedemption.RedemptionStatus.Unfulfilled;
+
+    /// <summary>
+    /// Loaded redemptions for the active filter.
+    /// </summary>
+    private IReadOnlyList<ChannelPointsRedemption> _redemptions = [];
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Twitch Redemption Queue";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Twitch workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized disconnected notice.
+    /// </summary>
+    private string _notConnectedLabel = "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized complete button label.
+    /// </summary>
+    private string _completeLabel = "Complete";
+
+    /// <summary>
+    /// Localized refund button label.
+    /// </summary>
+    private string _refundLabel = "Refund Points";
+
+    /// <summary>
+    /// Gets the display title of the currently selected reward.
+    /// </summary>
+    private string SelectedRewardTitle =>
+        _rewards.FirstOrDefault(r => r.Id == _selectedRewardId)?.Title ?? "Custom Reward";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementClient = ServiceProvider.GetService<ITwitchManagementClient>();
+        _eventBus = ServiceProvider.GetService<IEventBus>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        if (_eventBus is not null)
+        {
+            _redemptionSubscription = _eventBus.Subscribe<ChannelPointRedemptionRequestedEvent>(OnRedemptionRequestedAsync);
+        }
+
+        await LoadAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+
+        _redemptionSubscription?.Dispose();
+        _redemptionSubscription = null;
+    }
+
+    /// <summary>
+    /// Reloads redemptions when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Handles live <see cref="ChannelPointRedemptionRequestedEvent"/> notifications from <see cref="IEventBus"/>.
+    /// </summary>
+    /// <param name="evt">The incoming redemption event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous UI update.</returns>
+    private async ValueTask OnRedemptionRequestedAsync(
+        ChannelPointRedemptionRequestedEvent evt,
+        CancellationToken cancellationToken)
+    {
+        if (_disposed
+            || _workspaceId != evt.WorkspaceId
+            || !string.Equals(evt.PlatformId, "twitch", StringComparison.OrdinalIgnoreCase)
+            || (!_hasViewPermission && !_hasManagePermission))
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (_disposed || _workspaceId != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                if (!Guid.TryParse(evt.RewardId, out Guid parsedRewardId)
+                    || !Guid.TryParse(evt.RedemptionId, out Guid parsedRedemptionId))
+                {
+                    return;
+                }
+
+                if (!_selectedRewardId.HasValue)
+                {
+                    _selectedRewardId = parsedRewardId;
+                }
+
+                if (_selectedRewardId == parsedRewardId
+                    && _selectedStatus == ChannelPointsRedemption.RedemptionStatus.Unfulfilled
+                    && !_redemptions.Any(r => r.Id == parsedRedemptionId))
+                {
+                    ChannelPointsRedemption incoming = new()
+                    {
+                        Id = parsedRedemptionId,
+                        BroadcasterId = evt.ChannelId,
+                        UserId = evt.UserId,
+                        UserLogin = evt.UserLogin,
+                        UserName = evt.UserDisplayName,
+                        UserInput = evt.UserInput,
+                        Status = ChannelPointsRedemption.RedemptionStatus.Unfulfilled,
+                        RedeemedAt = evt.RedeemedAtUtc.UtcDateTime,
+                        Reward = new ChannelPointsReward
+                        {
+                            Id = parsedRewardId,
+                            Title = evt.RewardTitle,
+                            Cost = (int)Math.Clamp(evt.RewardCost, 0, int.MaxValue),
+                            Prompt = evt.RewardPrompt,
+                        },
+                    };
+
+                    _redemptions = [incoming, .. _redemptions];
+                }
+
+                _statusMessage = $"New redemption from {evt.UserDisplayName} for '{evt.RewardTitle}'.";
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Loads workspace permissions, custom rewards, and redemptions for the active filter.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI loading failures must surface cleanly in the error banner.")]
+    private async Task LoadAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+
+        string pageTitle = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.redemptions.title", "Twitch Redemption Queue");
+        string loadingLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.loading", "Loading Twitch workspace data…");
+        string noWorkspaceLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.noWorkspace", "No accessible workspace is currently selected.");
+        string notConnectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.notConnected", "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.");
+        string refreshLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.refresh", "Refresh");
+        string completeLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.redemptions.complete", "Complete");
+        string refundLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.redemptions.refund", "Refund Points");
+
+        bool canView = false;
+        bool canManage = false;
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _workspaceContext is not null)
+        {
+            canView = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchRedemptionsView);
+            canManage = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchRedemptionsManage);
+        }
+
+        bool isConnected = false;
+        IReadOnlyList<ChannelPointsReward> rewards = [];
+        Guid? selectedRewardId = _selectedRewardId;
+        IReadOnlyList<ChannelPointsRedemption> redemptions = [];
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && (canView || canManage) && _managementClient is not null)
+        {
+            try
+            {
+                TwitchConnectionSummary summary = await _managementClient.GetConnectionSummaryAsync(workspaceId.Value);
+                isConnected = summary.IsConnected;
+                if (isConnected)
+                {
+                    rewards = await _managementClient.GetCustomRewardsAsync(workspaceId.Value);
+                    if (!selectedRewardId.HasValue || !rewards.Any(r => r.Id == selectedRewardId.Value))
+                    {
+                        selectedRewardId = rewards.FirstOrDefault(static r => r.Id.HasValue)?.Id;
+                    }
+
+                    if (selectedRewardId.HasValue)
+                    {
+                        redemptions = await _managementClient.GetRedemptionsAsync(workspaceId.Value, selectedRewardId.Value, _selectedStatus);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _notConnectedLabel = notConnectedLabel;
+        _refreshLabel = refreshLabel;
+        _completeLabel = completeLabel;
+        _refundLabel = refundLabel;
+        _workspaceId = workspaceId is { } id && id != Guid.Empty ? id : null;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+        _isConnected = isConnected;
+        _rewards = rewards;
+        _selectedRewardId = selectedRewardId;
+        _redemptions = redemptions;
+        _errorMessage = errorMessage;
+    }
+
+    /// <summary>
+    /// Refreshes redemptions for the currently selected reward and status.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Helix query errors must display in the error banner.")]
+    private async Task RefreshRedemptionsAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null || !_selectedRewardId.HasValue)
+        {
+            await LoadAsync();
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        try
+        {
+            IReadOnlyList<ChannelPointsRedemption> loaded = await _managementClient.GetRedemptionsAsync(
+                workspaceId,
+                _selectedRewardId.Value,
+                _selectedStatus);
+            _redemptions = loaded;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Handles reward selector changes and reloads matching redemptions.
+    /// </summary>
+    /// <param name="args">The select change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous reload operation.</returns>
+    private async Task OnRewardChangedAsync(ChangeEventArgs args)
+    {
+        _selectedRewardId = Guid.TryParse(args.Value?.ToString(), out Guid parsed) && parsed != Guid.Empty
+            ? parsed
+            : null;
+        _statusMessage = null;
+        await RefreshRedemptionsAsync();
+    }
+
+    /// <summary>
+    /// Handles status filter changes and reloads matching redemptions.
+    /// </summary>
+    /// <param name="args">The select change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous reload operation.</returns>
+    private async Task OnStatusChangedAsync(ChangeEventArgs args)
+    {
+        if (Enum.TryParse(args.Value?.ToString(), ignoreCase: true, out ChannelPointsRedemption.RedemptionStatus parsed))
+        {
+            _selectedStatus = parsed;
+        }
+
+        _statusMessage = null;
+        await RefreshRedemptionsAsync();
+    }
+
+    /// <summary>
+    /// Marks a pending redemption as fulfilled or refunded/canceled.
+    /// </summary>
+    /// <param name="redemption">The target redemption.</param>
+    /// <param name="fulfill"><see langword="true"/> to fulfill; <see langword="false"/> to refund points.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Helix update errors must display in the error banner.")]
+    private async Task UpdateRedemptionAsync(ChannelPointsRedemption redemption, bool fulfill)
+    {
+        Guid? rewardId = redemption.Reward?.Id ?? _selectedRewardId;
+        if (_workspaceId is not Guid workspaceId
+            || _managementClient is null
+            || rewardId is not Guid validRewardId
+            || redemption.Id is not Guid redemptionId)
+        {
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            bool updated = await _managementClient.UpdateRedemptionStatusAsync(
+                workspaceId,
+                validRewardId,
+                redemptionId,
+                fulfill);
+
+            if (updated)
+            {
+                await RefreshRedemptionsAsync();
+                _statusMessage = fulfill
+                    ? $"Completed redemption for {redemption.UserName ?? redemption.UserLogin ?? "viewer"}."
+                    : $"Refunded points for {redemption.UserName ?? redemption.UserLogin ?? "viewer"}.";
+            }
+            else
+            {
+                _errorMessage = "Failed to update redemption status.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Maps a <see cref="ChannelPointsRedemption.RedemptionStatus"/> to a CSS badge modifier class.
+    /// </summary>
+    /// <param name="status">The redemption status.</param>
+    /// <returns>The CSS class name.</returns>
+    private static string GetStatusBadgeClass(ChannelPointsRedemption.RedemptionStatus status) => status switch
+    {
+        ChannelPointsRedemption.RedemptionStatus.Unfulfilled => "sa-badge-warning",
+        ChannelPointsRedemption.RedemptionStatus.Fulfilled => "sa-badge-success",
+        ChannelPointsRedemption.RedemptionStatus.Canceled => "sa-badge-neutral",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Maps a <see cref="ChannelPointsRedemption.RedemptionStatus"/> to a human-readable badge label.
+    /// </summary>
+    /// <param name="status">The redemption status.</param>
+    /// <returns>The display label.</returns>
+    private static string GetStatusLabel(ChannelPointsRedemption.RedemptionStatus status) => status switch
+    {
+        ChannelPointsRedemption.RedemptionStatus.Unfulfilled => "Pending",
+        ChannelPointsRedemption.RedemptionStatus.Fulfilled => "Fulfilled",
+        ChannelPointsRedemption.RedemptionStatus.Canceled => "Refunded",
+        _ => status.ToString(),
+    };
+}

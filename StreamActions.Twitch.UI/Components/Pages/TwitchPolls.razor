@@ -1,0 +1,762 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/twitch/polls"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-twitch-polls-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-polls-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-twitch-polls-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-polls-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view Twitch native polls (<code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchPollsView</code> or <code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchPollsManage</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    @if (!_isConnected)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-twitch-polls-not-connected="true">
+            <div class="sa-banner-content">@_notConnectedLabel</div>
+        </div>
+    }
+
+    @if (_hasManagePermission && _isConnected)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="create-poll-heading" data-twitch-poll-create-section="true">
+            <h2 id="create-poll-heading">@_createHeadingLabel</h2>
+
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="twitch-poll-title">Title (max 60 characters):</label>
+                        <input id="twitch-poll-title"
+                               class="sa-input"
+                               data-twitch-poll-title="true"
+                               type="text"
+                               maxlength="60"
+                               @bind="_newTitle"
+                               placeholder="Which game next?" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="twitch-poll-duration">Duration (15–1800s):</label>
+                        <input id="twitch-poll-duration"
+                               class="sa-input sa-input-compact"
+                               data-twitch-poll-duration="true"
+                               type="number"
+                               min="15"
+                               max="1800"
+                               @bind="_newDurationSeconds" />
+                    </div>
+                </div>
+
+                <fieldset class="sa-fieldset" data-twitch-poll-choices-editor="true">
+                    <legend>Choices (2–5, max 25 characters each)</legend>
+                    <div class="sa-form-grid">
+                        @for (int index = 0; index < _newChoices.Count; index++)
+                        {
+                            int capturedIndex = index;
+                            <div class="sa-form-row">
+                                <div class="sa-form-field">
+                                    <label for="@($"twitch-poll-choice-{capturedIndex}")">Choice #@(capturedIndex + 1):</label>
+                                    <input id="@($"twitch-poll-choice-{capturedIndex}")"
+                                           class="sa-input"
+                                           data-twitch-poll-choice-input="@capturedIndex"
+                                           type="text"
+                                           maxlength="25"
+                                           value="@_newChoices[capturedIndex]"
+                                           @onchange="e => UpdateChoice(capturedIndex, e.Value?.ToString())"
+                                           placeholder="@($"Choice {capturedIndex + 1}")" />
+                                </div>
+                                @if (_newChoices.Count > 2)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-twitch-poll-remove-choice="@capturedIndex"
+                                            @onclick="() => RemoveChoice(capturedIndex)">
+                                        Remove
+                                    </button>
+                                }
+                            </div>
+                        }
+                        @if (_newChoices.Count < 5)
+                        {
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-twitch-poll-add-choice="true"
+                                        @onclick="AddChoice">
+                                    Add Choice
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </fieldset>
+
+                <div class="sa-form-row">
+                    <label class="sa-toggle-switch" for="twitch-poll-cp-enabled">
+                        <input id="twitch-poll-cp-enabled"
+                               data-twitch-poll-cp-enabled="true"
+                               type="checkbox"
+                               @bind="_newChannelPointsVotingEnabled" />
+                        <span>Allow additional Channel Points votes</span>
+                    </label>
+                    @if (_newChannelPointsVotingEnabled)
+                    {
+                        <div class="sa-form-field">
+                            <label for="twitch-poll-cp-per-vote">Points Per Extra Vote (1–1,000,000):</label>
+                            <input id="twitch-poll-cp-per-vote"
+                                   class="sa-input sa-input-compact"
+                                   data-twitch-poll-cp-per-vote="true"
+                                   type="number"
+                                   min="1"
+                                   max="1000000"
+                                   @bind="_newChannelPointsPerVote" />
+                        </div>
+                    }
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-twitch-poll-create-submit="true"
+                            disabled="@_busy"
+                            @onclick="CreatePollAsync">
+                        Start Poll
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-twitch-poll-create-reset="true"
+                            @onclick="ResetCreateForm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="twitch-polls-list-heading" data-twitch-polls-list="true">
+        <div class="sa-datatable-controls">
+            <h2 id="twitch-polls-list-heading">Channel Polls</h2>
+            <div class="sa-datatable-toolbar">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-twitch-polls-refresh="true"
+                        disabled="@_busy"
+                        @onclick="RefreshPollsAsync">
+                    @_refreshLabel
+                </button>
+            </div>
+        </div>
+
+        @if (_polls.Count == 0)
+        {
+            <div class="sa-datatable-empty" data-twitch-polls-empty="true">
+                <p>No Twitch polls found for this channel.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-step-list">
+                @foreach (Poll poll in _polls)
+                {
+                    Poll.PollStatus status = poll.Status ?? Poll.PollStatus.Invalid;
+                    IReadOnlyList<PollChoice> choices = poll.Choices ?? [];
+                    int totalVotes = choices.Sum(static c => Math.Max(0, c.Votes ?? 0));
+                    int totalCpVotes = choices.Sum(static c => Math.Max(0, c.ChannelPointsVotes ?? 0));
+                    bool canEnd = _hasManagePermission && status == Poll.PollStatus.Active && !string.IsNullOrWhiteSpace(poll.Id);
+
+                    <article class="sa-card" @key="poll.Id" data-twitch-poll-card="@poll.Id">
+                        <header class="sa-mobile-card-header">
+                            <div>
+                                <h3>@poll.Title</h3>
+                                <div class="sa-mobile-card-meta">
+                                    <span>Duration: <strong>@($"{poll.DurationSeconds ?? 0}s")</strong></span>
+                                    <span>Total Votes: <strong>@totalVotes</strong></span>
+                                    @if (poll.ChannelPointsVotingEnabled == true)
+                                    {
+                                        <span>Channel Points: <strong>@(poll.ChannelPointsPerVote ?? 0) pts/vote</strong> (@totalCpVotes CP votes)</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Channel Points Voting: Disabled</span>
+                                    }
+                                    <span>Started: @TwitchUiHelpers.FormatUtc(poll.StartedAt)</span>
+                                </div>
+                            </div>
+                            <span class="sa-badge @GetPollStatusBadgeClass(status)" data-twitch-poll-status="@poll.Id">
+                                @status
+                            </span>
+                        </header>
+
+                        @if (choices.Count > 0)
+                        {
+                            <div class="sa-poll-chart" aria-label="@($"Vote results for {poll.Title}")">
+                                <ul class="sa-poll-chart-bars" role="list">
+                                    @for (int i = 0; i < choices.Count; i++)
+                                    {
+                                        PollChoice choice = choices[i];
+                                        int votes = Math.Max(0, choice.Votes ?? 0);
+                                        int cpVotes = Math.Max(0, choice.ChannelPointsVotes ?? 0);
+                                        double percent = totalVotes > 0 ? (double)votes * 100d / totalVotes : 0d;
+                                        string fillColor = _palette[i % _palette.Length];
+                                        string choiceAria = string.Create(
+                                            CultureInfo.InvariantCulture,
+                                            $"{choice.Title}: {votes} votes ({percent:0.#}%), {cpVotes} Channel Points votes");
+
+                                        <li class="sa-poll-chart-bar-item" @key="choice.Id" data-twitch-poll-choice="@choice.Id">
+                                            <div class="sa-poll-chart-bar-header">
+                                                <span class="sa-poll-chart-bar-label">
+                                                    <svg class="sa-poll-chart-swatch" viewBox="0 0 12 12" aria-hidden="true">
+                                                        <rect width="12" height="12" rx="3" fill="@fillColor" />
+                                                    </svg>
+                                                    <span>@choice.Title</span>
+                                                </span>
+                                                <span class="sa-poll-chart-bar-value">
+                                                    @string.Create(CultureInfo.InvariantCulture, $"{votes} ({percent:0.#}%)")
+                                                    @if (poll.ChannelPointsVotingEnabled == true)
+                                                    {
+                                                        <span> · @cpVotes CP</span>
+                                                    }
+                                                </span>
+                                            </div>
+                                            <svg class="sa-poll-chart-bar-svg"
+                                                 viewBox="0 0 100 8"
+                                                 preserveAspectRatio="none"
+                                                 role="img"
+                                                 aria-label="@choiceAria">
+                                                <rect x="0" y="0" width="100" height="8" rx="4" class="sa-poll-chart-bar-track" />
+                                                @if (percent > 0d)
+                                                {
+                                                    <rect x="0" y="0" width="@FormatCoord(percent)" height="8" rx="4" fill="@fillColor" />
+                                                }
+                                            </svg>
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        @if (canEnd)
+                        {
+                            <div class="sa-mobile-card-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                        data-twitch-poll-terminate="@poll.Id"
+                                        disabled="@_busy"
+                                        @onclick="() => EndPollAsync(poll.Id!, Poll.PollStatus.Terminated)">
+                                    @_terminateLabel
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-twitch-poll-archive="@poll.Id"
+                                        disabled="@_busy"
+                                        @onclick="() => EndPollAsync(poll.Id!, Poll.PollStatus.Archived)">
+                                    @_archiveLabel
+                                </button>
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// WCAG-compliant chart CSS variable tokens defined in host <c>components.css</c>.
+    /// </summary>
+    private static readonly string[] _palette =
+    [
+        "var(--sa-chart-1)",
+        "var(--sa-chart-2)",
+        "var(--sa-chart-3)",
+        "var(--sa-chart-4)",
+        "var(--sa-chart-5)",
+    ];
+
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Twitch management client resolved from DI.
+    /// </summary>
+    private ITwitchManagementClient? _managementClient;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether an API request is currently running.
+    /// </summary>
+    private bool _busy;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the user has view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user has manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Whether Twitch broadcaster credentials are connected for the workspace.
+    /// </summary>
+    private bool _isConnected;
+
+    /// <summary>
+    /// Loaded Twitch native polls.
+    /// </summary>
+    private IReadOnlyList<Poll> _polls = [];
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Draft poll title.
+    /// </summary>
+    private string _newTitle = string.Empty;
+
+    /// <summary>
+    /// Draft poll duration in seconds.
+    /// </summary>
+    private int _newDurationSeconds = 60;
+
+    /// <summary>
+    /// Draft poll choices.
+    /// </summary>
+    private List<string> _newChoices = [string.Empty, string.Empty];
+
+    /// <summary>
+    /// Draft Channel Points voting toggle.
+    /// </summary>
+    private bool _newChannelPointsVotingEnabled;
+
+    /// <summary>
+    /// Draft Channel Points cost per additional vote.
+    /// </summary>
+    private int _newChannelPointsPerVote = 100;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Twitch Native Polls";
+
+    /// <summary>
+    /// Localized create heading.
+    /// </summary>
+    private string _createHeadingLabel = "Create Poll";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Twitch workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized disconnected notice.
+    /// </summary>
+    private string _notConnectedLabel = "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized terminate button label.
+    /// </summary>
+    private string _terminateLabel = "End Poll";
+
+    /// <summary>
+    /// Localized archive button label.
+    /// </summary>
+    private string _archiveLabel = "End & Archive";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementClient = ServiceProvider.GetService<ITwitchManagementClient>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads polls when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads permissions, connection state, and Twitch native polls.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI loading failures must surface cleanly in the error banner.")]
+    private async Task LoadAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+
+        string pageTitle = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.polls.title", "Twitch Native Polls");
+        string createHeading = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.polls.createHeading", "Create Poll");
+        string loadingLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.loading", "Loading Twitch workspace data…");
+        string noWorkspaceLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.noWorkspace", "No accessible workspace is currently selected.");
+        string notConnectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.notConnected", "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.");
+        string refreshLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.refresh", "Refresh");
+        string terminateLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.polls.terminate", "End Poll");
+        string archiveLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.polls.archive", "End & Archive");
+
+        bool canView = false;
+        bool canManage = false;
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _workspaceContext is not null)
+        {
+            canView = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchPollsView);
+            canManage = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchPollsManage);
+        }
+
+        bool isConnected = false;
+        IReadOnlyList<Poll> polls = [];
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && (canView || canManage) && _managementClient is not null)
+        {
+            try
+            {
+                TwitchConnectionSummary summary = await _managementClient.GetConnectionSummaryAsync(workspaceId.Value);
+                isConnected = summary.IsConnected;
+                if (isConnected)
+                {
+                    polls = await _managementClient.GetPollsAsync(workspaceId.Value);
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _createHeadingLabel = createHeading;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _notConnectedLabel = notConnectedLabel;
+        _refreshLabel = refreshLabel;
+        _terminateLabel = terminateLabel;
+        _archiveLabel = archiveLabel;
+        _workspaceId = workspaceId is { } id && id != Guid.Empty ? id : null;
+        _hasViewPermission = canView;
+        _hasManagePermission = canManage;
+        _isConnected = isConnected;
+        _polls = polls;
+        _errorMessage = errorMessage;
+    }
+
+    /// <summary>
+    /// Refreshes the polls list.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshPollsAsync()
+    {
+        _statusMessage = null;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Creates a new Twitch native poll from form inputs.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous create operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Validation and Twitch Helix errors must display in the error banner.")]
+    private async Task CreatePollAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null)
+        {
+            return;
+        }
+
+        string title = _newTitle.Trim();
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 60)
+        {
+            _errorMessage = "Poll title is required and must be 60 characters or fewer.";
+            return;
+        }
+
+        List<PollCreationChoice> choices = [];
+        foreach (string rawChoice in _newChoices)
+        {
+            string trimmed = rawChoice.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                continue;
+            }
+
+            if (trimmed.Length > 25)
+            {
+                _errorMessage = "Each poll choice must be 25 characters or fewer.";
+                return;
+            }
+
+            choices.Add(new PollCreationChoice { Title = trimmed });
+        }
+
+        if (choices.Count is < 2 or > 5)
+        {
+            _errorMessage = "A poll requires between 2 and 5 non-empty choices.";
+            return;
+        }
+
+        int durationSeconds = Math.Clamp(_newDurationSeconds, 15, 1800);
+        int? pointsPerVote = _newChannelPointsVotingEnabled
+            ? Math.Clamp(_newChannelPointsPerVote, 1, 1000000)
+            : null;
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            Poll? created = await _managementClient.CreatePollAsync(
+                workspaceId,
+                new PollCreationParameters
+                {
+                    Title = title,
+                    Choices = choices,
+                    Duration = durationSeconds,
+                    ChannelPointsVotingEnabled = _newChannelPointsVotingEnabled,
+                    ChannelPointsPerVote = pointsPerVote,
+                });
+
+            ResetCreateForm();
+            await LoadAsync();
+            _statusMessage = created is not null
+                ? $"Started poll '{created.Title}'."
+                : "Poll creation skipped because Twitch is not connected.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Terminates or archives an active Twitch poll.
+    /// </summary>
+    /// <param name="pollId">The poll identifier.</param>
+    /// <param name="status">The target end status.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Helix update errors must display in the error banner.")]
+    private async Task EndPollAsync(string pollId, Poll.PollStatus status)
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null || string.IsNullOrWhiteSpace(pollId))
+        {
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            Poll? updated = await _managementClient.EndPollAsync(workspaceId, pollId, status);
+            await LoadAsync();
+            _statusMessage = updated is not null
+                ? $"Poll '{updated.Title}' updated to {updated.Status}."
+                : $"Poll updated to {status}.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Updates a draft choice text at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">The zero-based choice index.</param>
+    /// <param name="value">The new choice title.</param>
+    private void UpdateChoice(int index, string? value)
+    {
+        if (index >= 0 && index < _newChoices.Count)
+        {
+            _newChoices[index] = value ?? string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Appends an empty choice slot up to the Twitch limit of 5.
+    /// </summary>
+    private void AddChoice()
+    {
+        if (_newChoices.Count < 5)
+        {
+            _newChoices.Add(string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Removes a draft choice slot down to the minimum of 2.
+    /// </summary>
+    /// <param name="index">The zero-based choice index.</param>
+    private void RemoveChoice(int index)
+    {
+        if (_newChoices.Count > 2 && index >= 0 && index < _newChoices.Count)
+        {
+            _newChoices.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Resets the Create Poll form fields to defaults.
+    /// </summary>
+    private void ResetCreateForm()
+    {
+        _newTitle = string.Empty;
+        _newDurationSeconds = 60;
+        _newChoices = [string.Empty, string.Empty];
+        _newChannelPointsVotingEnabled = false;
+        _newChannelPointsPerVote = 100;
+    }
+
+    /// <summary>
+    /// Formats a numeric SVG coordinate using <see cref="CultureInfo.InvariantCulture"/>.
+    /// </summary>
+    /// <param name="value">The numeric percentage value.</param>
+    /// <returns>The invariant string representation.</returns>
+    private static string FormatCoord(double value) =>
+        value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Maps a <see cref="Poll.PollStatus"/> to a CSS badge class.
+    /// </summary>
+    /// <param name="status">The poll status.</param>
+    /// <returns>The CSS class name.</returns>
+    private static string GetPollStatusBadgeClass(Poll.PollStatus status) => status switch
+    {
+        Poll.PollStatus.Active => "sa-badge-info",
+        Poll.PollStatus.Completed => "sa-badge-success",
+        Poll.PollStatus.Terminated => "sa-badge-warning",
+        Poll.PollStatus.Archived or Poll.PollStatus.Moderated => "sa-badge-neutral",
+        _ => "sa-badge-neutral",
+    };
+}

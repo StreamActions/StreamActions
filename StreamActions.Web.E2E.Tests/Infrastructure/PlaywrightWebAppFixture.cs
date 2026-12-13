@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamActions.Abstractions.Actions;
 using StreamActions.Abstractions.Messaging;
 using StreamActions.Abstractions.Permissions;
@@ -49,6 +50,13 @@ using StreamActions.Core.Raffles;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.SongRequests;
 using StreamActions.Core.Workspaces;
+using StreamActions.Twitch.Api.ChannelPoints;
+using StreamActions.Twitch.Api.Polls;
+using StreamActions.Twitch.Api.Polls.Objects;
+using StreamActions.Twitch.Api.Predictions;
+using StreamActions.Twitch.Api.Predictions.Objects;
+using StreamActions.Twitch.UI.Abstractions;
+using StreamActions.Twitch.UI.EventSub;
 using StreamActions.Web.Portal;
 using StreamActions.Web.Security;
 using System.Diagnostics.CodeAnalysis;
@@ -398,7 +406,11 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
         _ = builder.UseSetting("Bootstrap:Node:InstanceId", $"e2e-test-{Guid.NewGuid():N}");
         _ = builder.UseSetting("Bootstrap:Sentry:Enabled", "false");
         _ = builder.ConfigureServices(services =>
-            _ = services.AddSingleton<IStartupFilter>(new E2EAuthStartupFilter(this)));
+        {
+            _ = services.AddSingleton<IStartupFilter>(new E2EAuthStartupFilter(this));
+            _ = services.RemoveAll<ITwitchManagementClient>();
+            _ = services.AddSingleton<ITwitchManagementClient>(new StubE2ETwitchManagementClient());
+        });
     }
 
     /// <summary>
@@ -1002,5 +1014,271 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Deterministic in-memory <see cref="ITwitchManagementClient"/> for E2E browser testing without external Twitch Helix calls.
+    /// </summary>
+    private sealed class StubE2ETwitchManagementClient : ITwitchManagementClient
+    {
+        /// <summary>
+        /// Deterministic identifier for the primary sample custom reward.
+        /// </summary>
+        private static readonly Guid _songRequestRewardId = Guid.Parse("11111111-1111-4111-8111-111111111111");
+
+        /// <summary>
+        /// Deterministic identifier for the secondary sample custom reward.
+        /// </summary>
+        private static readonly Guid _hydrateRewardId = Guid.Parse("22222222-2222-4222-8222-222222222222");
+
+        /// <summary>
+        /// Deterministic identifier for the sample unfulfilled redemption.
+        /// </summary>
+        private static readonly Guid _unfulfilledRedemptionId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+
+        /// <summary>
+        /// Deterministic identifier for the sample fulfilled redemption.
+        /// </summary>
+        private static readonly Guid _fulfilledRedemptionId = Guid.Parse("44444444-4444-4444-8444-444444444444");
+
+        /// <summary>
+        /// Deterministic identifier for the sample prediction.
+        /// </summary>
+        private static readonly Guid _predictionId = Guid.Parse("55555555-5555-4555-8555-555555555555");
+
+        /// <summary>
+        /// Deterministic identifier for the Blue prediction outcome.
+        /// </summary>
+        private static readonly Guid _blueOutcomeId = Guid.Parse("66666666-6666-4666-8666-666666666666");
+
+        /// <summary>
+        /// Deterministic identifier for the Pink prediction outcome.
+        /// </summary>
+        private static readonly Guid _pinkOutcomeId = Guid.Parse("77777777-7777-4777-8777-777777777777");
+
+        /// <summary>
+        /// Deterministic connection and shard summary returned to Twitch UI components.
+        /// </summary>
+        private static readonly TwitchConnectionSummary _connectionSummary = new(
+            IsConnected: true,
+            BroadcasterId: "e2e-root-twitch-1",
+            BroadcasterLogin: "e2e_root_admin",
+            Shards: [new EventSubShardSnapshot("e2e-shard-1", 12, 12, 30, true, 0)],
+            ShardSplitThreshold: 90,
+            MaxSubscriptionsPerShard: 100,
+            MaxConnectionsPerCredentialPair: 3);
+
+        /// <summary>
+        /// Deterministic sample custom rewards list.
+        /// </summary>
+        private static readonly IReadOnlyList<ChannelPointsReward> _rewards =
+        [
+            new ChannelPointsReward
+            {
+                Id = _songRequestRewardId,
+                BroadcasterId = "e2e-root-twitch-1",
+                BroadcasterLogin = "e2e_root_admin",
+                BroadcasterName = "E2E Root Admin",
+                Title = "Song Request",
+                Prompt = "Suggest a track for the stream queue",
+                Cost = 500,
+                IsEnabled = true,
+                IsPaused = false,
+                IsInStock = true,
+                IsUserInputRequired = true,
+                RedemptionsRedeemedCurrentStream = 2,
+            },
+            new ChannelPointsReward
+            {
+                Id = _hydrateRewardId,
+                BroadcasterId = "e2e-root-twitch-1",
+                BroadcasterLogin = "e2e_root_admin",
+                BroadcasterName = "E2E Root Admin",
+                Title = "Hydrate",
+                Prompt = "Remind the streamer to drink water",
+                Cost = 100,
+                IsEnabled = true,
+                IsPaused = false,
+                IsInStock = true,
+                ShouldRedemptionsSkipRequestQueue = true,
+                RedemptionsRedeemedCurrentStream = 4,
+            },
+        ];
+
+        /// <summary>
+        /// Deterministic sample redemptions including one unfulfilled and one fulfilled entry.
+        /// </summary>
+        private static readonly IReadOnlyList<ChannelPointsRedemption> _redemptions =
+        [
+            new ChannelPointsRedemption
+            {
+                Id = _unfulfilledRedemptionId,
+                BroadcasterId = "e2e-root-twitch-1",
+                BroadcasterLogin = "e2e_root_admin",
+                BroadcasterName = "E2E Root Admin",
+                UserId = "e2e-viewer-1",
+                UserLogin = "e2e_viewer",
+                UserName = "E2E Viewer",
+                UserInput = "Play synthwave track #1",
+                Status = ChannelPointsRedemption.RedemptionStatus.Unfulfilled,
+                RedeemedAt = new DateTime(2026, 6, 1, 18, 30, 0, DateTimeKind.Utc),
+                Reward = new ChannelPointsReward
+                {
+                    Id = _songRequestRewardId,
+                    Title = "Song Request",
+                    Cost = 500,
+                },
+            },
+            new ChannelPointsRedemption
+            {
+                Id = _fulfilledRedemptionId,
+                BroadcasterId = "e2e-root-twitch-1",
+                BroadcasterLogin = "e2e_root_admin",
+                BroadcasterName = "E2E Root Admin",
+                UserId = "e2e-viewer-2",
+                UserLogin = "e2e_viewer_two",
+                UserName = "E2E Viewer Two",
+                UserInput = "Play lofi beats",
+                Status = ChannelPointsRedemption.RedemptionStatus.Fulfilled,
+                RedeemedAt = new DateTime(2026, 6, 1, 18, 15, 0, DateTimeKind.Utc),
+                Reward = new ChannelPointsReward
+                {
+                    Id = _songRequestRewardId,
+                    Title = "Song Request",
+                    Cost = 500,
+                },
+            },
+        ];
+
+        /// <summary>
+        /// Deterministic sample active prediction with two outcomes.
+        /// </summary>
+        private static readonly IReadOnlyList<Prediction> _predictions =
+        [
+            new Prediction
+            {
+                Id = _predictionId,
+                BroadcasterId = "e2e-root-twitch-1",
+                BroadcasterLogin = "e2e_root_admin",
+                BroadcasterName = "E2E Root Admin",
+                Title = "Will we win this match?",
+                PredictionWindowSeconds = 120,
+                Status = Prediction.PredictionStatus.Active,
+                CreatedAt = new DateTime(2026, 6, 1, 18, 25, 0, DateTimeKind.Utc),
+                Outcomes =
+                [
+                    new PredictionOutcome
+                    {
+                        Id = _blueOutcomeId,
+                        Title = "Victory",
+                        Color = PredictionOutcome.PredictionOutcomeColors.Blue,
+                        Users = 14,
+                        ChannelPoints = 6400,
+                    },
+                    new PredictionOutcome
+                    {
+                        Id = _pinkOutcomeId,
+                        Title = "Defeat",
+                        Color = PredictionOutcome.PredictionOutcomeColors.Pink,
+                        Users = 9,
+                        ChannelPoints = 3200,
+                    },
+                ],
+            },
+        ];
+
+        /// <summary>
+        /// Deterministic sample active poll with two choices.
+        /// </summary>
+        private static readonly IReadOnlyList<Poll> _polls =
+        [
+            new Poll
+            {
+                Id = "e2e-poll-1",
+                BroadcasterId = "e2e-root-twitch-1",
+                BroadcasterLogin = "e2e_root_admin",
+                BroadcasterName = "E2E Root Admin",
+                Title = "Next stream activity?",
+                DurationSeconds = 120,
+                Status = Poll.PollStatus.Active,
+                ChannelPointsVotingEnabled = true,
+                ChannelPointsPerVote = 100,
+                StartedAt = new DateTime(2026, 6, 1, 18, 20, 0, DateTimeKind.Utc),
+                Choices =
+                [
+                    new PollChoice
+                    {
+                        Id = "choice-1",
+                        Title = "Ranked Arena",
+                        Votes = 18,
+                        ChannelPointsVotes = 6,
+                    },
+                    new PollChoice
+                    {
+                        Id = "choice-2",
+                        Title = "Co-op Adventure",
+                        Votes = 12,
+                        ChannelPointsVotes = 4,
+                    },
+                ],
+            },
+        ];
+
+        /// <inheritdoc />
+        public ValueTask<TwitchConnectionSummary> GetConnectionSummaryAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(_connectionSummary);
+
+        /// <inheritdoc />
+        public ValueTask DisconnectEventSubWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+
+        /// <inheritdoc />
+        public ValueTask<IReadOnlyList<ChannelPointsReward>> GetCustomRewardsAsync(Guid workspaceId, bool onlyManageable = false, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(_rewards);
+
+        /// <inheritdoc />
+        public ValueTask<ChannelPointsReward?> CreateCustomRewardAsync(Guid workspaceId, ChannelPointsRewardCreationParameters parameters, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<ChannelPointsReward?>(_rewards[0]);
+
+        /// <inheritdoc />
+        public ValueTask<ChannelPointsReward?> UpdateCustomRewardAsync(Guid workspaceId, Guid rewardId, ChannelPointsRewardUpdateParameters parameters, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<ChannelPointsReward?>(_rewards.FirstOrDefault(r => r.Id == rewardId) ?? _rewards[0]);
+
+        /// <inheritdoc />
+        public ValueTask<bool> DeleteCustomRewardAsync(Guid workspaceId, Guid rewardId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(true);
+
+        /// <inheritdoc />
+        public ValueTask<IReadOnlyList<ChannelPointsRedemption>> GetRedemptionsAsync(Guid workspaceId, Guid rewardId, ChannelPointsRedemption.RedemptionStatus status = ChannelPointsRedemption.RedemptionStatus.Unfulfilled, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<ChannelPointsRedemption>>(
+                [.. _redemptions.Where(r => (r.Reward?.Id ?? rewardId) == rewardId && r.Status == status)]);
+
+        /// <inheritdoc />
+        public ValueTask<bool> UpdateRedemptionStatusAsync(Guid workspaceId, Guid rewardId, Guid redemptionId, bool fulfill, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(true);
+
+        /// <inheritdoc />
+        public ValueTask<IReadOnlyList<Prediction>> GetPredictionsAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(_predictions);
+
+        /// <inheritdoc />
+        public ValueTask<Prediction?> CreatePredictionAsync(Guid workspaceId, PredictionCreationParameters parameters, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Prediction?>(_predictions[0]);
+
+        /// <inheritdoc />
+        public ValueTask<Prediction?> EndPredictionAsync(Guid workspaceId, Guid predictionId, Prediction.PredictionStatus status, Guid? winningOutcomeId = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Prediction?>(_predictions[0] with { Status = status, WinningOutcomeId = winningOutcomeId });
+
+        /// <inheritdoc />
+        public ValueTask<IReadOnlyList<Poll>> GetPollsAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(_polls);
+
+        /// <inheritdoc />
+        public ValueTask<Poll?> CreatePollAsync(Guid workspaceId, PollCreationParameters parameters, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Poll?>(_polls[0]);
+
+        /// <inheritdoc />
+        public ValueTask<Poll?> EndPollAsync(Guid workspaceId, string pollId, Poll.PollStatus status, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Poll?>(_polls[0] with { Status = status });
     }
 }

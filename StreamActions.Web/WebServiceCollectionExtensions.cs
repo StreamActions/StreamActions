@@ -161,6 +161,7 @@ public static class WebServiceCollectionExtensions
         _ = services.AddCascadingAuthenticationState();
         _ = services.AddHttpContextAccessor();
         services.TryAddScoped<IWorkspaceSessionContext, WorkspaceSessionContext>();
+        _ = services.AddScoped<IPanelWorkspaceContext, PanelWorkspaceContext>();
         services.TryAddSingleton<IViewerPortalRateLimiter, ViewerPortalRateLimiter>();
         services.TryAddSingleton<ViewerSessionCookieHelper>();
         services.TryAddScoped<IViewerPortalService, ViewerPortalService>();

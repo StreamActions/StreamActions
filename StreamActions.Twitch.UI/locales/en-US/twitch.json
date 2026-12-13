@@ -3,13 +3,58 @@
     "twitch": {
       "displayName": "Twitch",
       "categories": {
-        "twitch": "Twitch"
+        "loyalty": "Twitch Loyalty",
+        "connection": "Twitch Connection"
       },
       "nav": {
-        "accounts": "Twitch Accounts",
+        "channelPoints": "Channel Points",
+        "redemptions": "Redemptions",
+        "predictions": "Predictions",
+        "polls": "Polls",
+        "eventSub": "EventSub Status",
+        "accounts": "OAuth & Bot Account",
         "commandsAndTags": "Twitch Commands & Tags"
+      },
+      "widgets": {
+        "status": "Twitch Status"
+      },
+      "common": {
+        "connected": "Connected",
+        "disconnected": "Disconnected",
+        "loading": "Loading Twitch workspace data…",
+        "noWorkspace": "No accessible workspace is currently selected.",
+        "unauthorized": "You do not have permission to view this Twitch management page.",
+        "notConnected": "Twitch is not connected for this workspace. Connect a broadcaster account on the OAuth & Bot Account page.",
+        "refresh": "Refresh"
+      },
+      "eventsub": {
+        "title": "Twitch EventSub Monitor",
+        "disconnect": "Disconnect Workspace Shards",
+        "confirmDisconnect": "Confirm Disconnect",
+        "cancel": "Cancel"
+      },
+      "channelPoints": {
+        "title": "Twitch Channel Points Rewards",
+        "createHeading": "Create Custom Reward"
+      },
+      "redemptions": {
+        "title": "Twitch Redemption Queue",
+        "complete": "Complete",
+        "refund": "Refund Points"
+      },
+      "predictions": {
+        "title": "Twitch Predictions",
+        "createHeading": "Create Prediction",
+        "lock": "Lock Prediction",
+        "resolveWinner": "Resolve Winner",
+        "cancelRefund": "Cancel & Refund"
+      },
+      "polls": {
+        "title": "Twitch Native Polls",
+        "createHeading": "Create Poll",
+        "terminate": "End Poll",
+        "archive": "End & Archive"
       }
     }
   }
 }
-

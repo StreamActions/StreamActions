@@ -449,6 +449,39 @@ public sealed class EventSubConnectionPoolTests
         }
     }
 
+    [Fact]
+    [Trait("Member", "GetWorkspaceShardSnapshots")]
+    public async Task GetWorkspaceShardSnapshotsAndGetAllShardSnapshotsFilterByWorkspace()
+    {
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        StubWebSocketTransport transport = new();
+        StubSubscriptionApiClient apiClient = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(new RecordingEventCoordinator(), timeProvider: timeProvider);
+
+        EventSubConnectionPool pool = new(dispatcher, transport, apiClient, timeProvider);
+        await using (pool.ConfigureAwait(true))
+        {
+            using TwitchSession sessionA = CreateSession("client-a", "token-a");
+            using TwitchSession sessionB = CreateSession("client-b", "token-b");
+            Guid workspace1 = Guid.NewGuid();
+            Guid workspace2 = Guid.NewGuid();
+
+            _ = transport.EnqueueNextConnection("ws-1", 30);
+            _ = transport.EnqueueNextConnection("ws-2", 45);
+            _ = await pool.SubscribeAsync(CreateFollowRequest(workspace1, sessionA), TestContext.Current.CancellationToken);
+            _ = await pool.SubscribeAsync(CreateFollowRequest(workspace2, sessionB), TestContext.Current.CancellationToken);
+
+            IReadOnlyList<EventSubShardSnapshot> ws1Shards = pool.GetWorkspaceShardSnapshots(workspace1);
+            IReadOnlyList<EventSubShardSnapshot> ws2Shards = pool.GetWorkspaceShardSnapshots(workspace2);
+            IReadOnlyList<EventSubShardSnapshot> allShards = pool.GetAllShardSnapshots();
+
+            _ = ws1Shards.Should().ContainSingle(static s => s.SessionId == "ws-1");
+            _ = ws2Shards.Should().ContainSingle(static s => s.SessionId == "ws-2");
+            _ = allShards.Select(static s => s.SessionId).Should().BeEquivalentTo(["ws-1", "ws-2"]);
+            _ = pool.GetWorkspaceShardSnapshots(Guid.Empty).Should().BeEmpty();
+        }
+    }
+
     #endregion UnsubscribeAndDispose
 
     #region Test Doubles

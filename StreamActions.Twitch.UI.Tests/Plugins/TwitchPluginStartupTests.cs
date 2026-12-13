@@ -75,8 +75,9 @@ public sealed class TwitchPluginStartupTests
             _ = twitchUi.LocalizationModule.Should().Be("twitch");
             _ = twitchUi.DisplayNameKey.Should().Be("ui.twitch.displayName");
             _ = ((IPlatformUiModule)twitchUi).ComponentAssembly.Should().BeSameAs(typeof(TwitchPlatformUiModule).Assembly);
-            _ = twitchUi.NavCategories.Should().NotBeEmpty();
-            _ = twitchUi.NavCategories[0].CategoryNameKey.Should().Be("ui.twitch.categories.twitch");
+            _ = twitchUi.NavCategories.Should().HaveCount(2);
+            _ = twitchUi.NavCategories[0].CategoryNameKey.Should().Be("ui.twitch.categories.loyalty");
+            _ = twitchUi.NavCategories[1].CategoryNameKey.Should().Be("ui.twitch.categories.connection");
             _ = twitchUi.NavCategories.SelectMany(static c => c.Items).Should().Contain(static item =>
                 !string.IsNullOrWhiteSpace(item.RequiredPermission)
                 && item.SortOrder > 0
@@ -85,12 +86,29 @@ public sealed class TwitchPluginStartupTests
             IReadOnlyList<UiNavCategory> primaryCats = twitchUi.GetNavigationCategories(PlatformRole.Primary);
             IReadOnlyList<UiNavCategory> simulcastCats = twitchUi.GetNavigationCategories(PlatformRole.SimulcastPeer);
             IReadOnlyList<UiNavCategory> addonCats = twitchUi.GetNavigationCategories(PlatformRole.Addon);
+            _ = primaryCats.Should().HaveCount(2);
             _ = primaryCats[0].DefaultExpanded.Should().BeTrue();
-            _ = primaryCats[0].Items.Should().HaveCount(2);
+            _ = primaryCats[0].Items.Should().HaveCount(4);
+            _ = primaryCats[1].DefaultExpanded.Should().BeTrue();
+            _ = primaryCats[1].Items.Should().HaveCount(3);
+            _ = simulcastCats.Should().HaveCount(2);
             _ = simulcastCats[0].DefaultExpanded.Should().BeFalse();
-            _ = simulcastCats[0].Items.Should().HaveCount(2);
+            _ = simulcastCats[0].Items.Should().HaveCount(4);
+            _ = simulcastCats[1].DefaultExpanded.Should().BeFalse();
+            _ = simulcastCats[1].Items.Should().HaveCount(3);
+            _ = addonCats.Should().ContainSingle();
             _ = addonCats[0].DefaultExpanded.Should().BeFalse();
             _ = addonCats[0].Items.Should().ContainSingle();
+
+            IReadOnlyList<UiDashboardWidgetDescriptor> primaryWidgets = twitchUi.GetDashboardWidgets(PlatformRole.Primary);
+            IReadOnlyList<UiDashboardWidgetDescriptor> simulcastWidgets = twitchUi.GetDashboardWidgets(PlatformRole.SimulcastPeer);
+            IReadOnlyList<UiDashboardWidgetDescriptor> addonWidgets = twitchUi.GetDashboardWidgets(PlatformRole.Addon);
+            _ = primaryWidgets.Should().ContainSingle(static w =>
+                w.WidgetId == "twitch-status"
+                && w.RequiredPermission == TwitchUiPermissions.UiTwitchEventSubView
+                && w.TitleKey == "ui.twitch.widgets.status");
+            _ = simulcastWidgets.Should().ContainSingle();
+            _ = addonWidgets.Should().BeEmpty();
 
             IReadOnlyList<IPlatformOAuthProvider> oauthProviders = [.. provider.GetServices<IPlatformOAuthProvider>()];
             TwitchPlatformOAuthProvider twitchOAuth = oauthProviders.OfType<TwitchPlatformOAuthProvider>().Should().ContainSingle().Subject;
@@ -99,6 +117,7 @@ public sealed class TwitchPluginStartupTests
 
             using IServiceScope scope = provider.CreateScope();
             _ = scope.ServiceProvider.GetRequiredService<ITwitchWorkspaceSessionProvider>().Should().BeOfType<TwitchWorkspaceSessionProvider>();
+            _ = scope.ServiceProvider.GetRequiredService<ITwitchManagementClient>().Should().BeOfType<TwitchManagementClient>();
             _ = provider.GetRequiredService<ITwitchStreamHistoryProvider>().Should().BeOfType<KeyValueTwitchStreamHistoryProvider>();
             _ = provider.GetRequiredService<TwitchEventSubNotificationDispatcher>().Should().NotBeNull();
             _ = provider.GetRequiredService<EventSubConnectionPool>().Should().NotBeNull();
@@ -226,6 +245,14 @@ public sealed class TwitchPluginStartupTests
             _ = modifyChannel.Should().NotBeNull();
             _ = modifyChannel!.DefaultAllowedDesignations.Should().Be(PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator);
 
+            foreach (PermissionDescriptor uiDescriptor in TwitchUiPermissions.Descriptors)
+            {
+                PermissionDescriptor? registered = registry.GetByKey(uiDescriptor.Key);
+                _ = registered.Should().NotBeNull($"UI permission '{uiDescriptor.Key}' should be registered");
+                _ = registered!.Category.Should().Be(PermissionCategories.Ui);
+                _ = registered.DefaultAllowedDesignations.Should().Be(PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator);
+            }
+
             await manager.ShutdownAllAsync(TestContext.Current.CancellationToken);
         }
     }
@@ -286,7 +313,7 @@ public sealed class TwitchPluginStartupTests
             uiModule.DisplayNameKey!,
             "en-US",
             TestContext.Current.CancellationToken);
-        string accountsTitle = await localizer.GetUiStringAsync(
+        string channelPointsTitle = await localizer.GetUiStringAsync(
             null,
             uiModule.LocalizationModule!,
             uiModule.NavCategories[0].Items[0].TitleKey!,
@@ -294,7 +321,7 @@ public sealed class TwitchPluginStartupTests
             TestContext.Current.CancellationToken);
 
         _ = displayName.Should().Be("Twitch");
-        _ = accountsTitle.Should().Be("Twitch Accounts");
+        _ = channelPointsTitle.Should().Be("Channel Points");
     }
 
     #endregion

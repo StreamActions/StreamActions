@@ -359,6 +359,92 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Returns diagnostic snapshots for all active shards currently serving subscriptions owned by <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <returns>A read-only list of <see cref="EventSubShardSnapshot"/> instances serving <paramref name="workspaceId"/>.</returns>
+    public IReadOnlyList<EventSubShardSnapshot> GetWorkspaceShardSnapshots(Guid workspaceId)
+    {
+        if (workspaceId == Guid.Empty || Volatile.Read(ref this._disposed) != 0)
+        {
+            return [];
+        }
+
+        List<EventSubShardSnapshot> snapshots = [];
+        foreach (KeyValuePair<EventSubPoolScopeKey, CredentialScopeState> entry in this._scopes)
+        {
+            CredentialScopeState scopeState = entry.Value;
+            try
+            {
+                scopeState.Gate.Wait();
+            }
+            catch (ObjectDisposedException)
+            {
+                continue;
+            }
+
+            try
+            {
+                scopeState.PruneDisconnectedShards();
+                foreach (ShardState shard in scopeState.Shards)
+                {
+                    if (shard.HasWorkspaceSubscription(workspaceId))
+                    {
+                        snapshots.Add(shard.ToSnapshot());
+                    }
+                }
+            }
+            finally
+            {
+                _ = scopeState.Gate.Release();
+            }
+        }
+
+        return snapshots;
+    }
+
+    /// <summary>
+    /// Returns diagnostic snapshots for all active shards across all credential scopes in the pool.
+    /// </summary>
+    /// <returns>A read-only list of <see cref="EventSubShardSnapshot"/> instances.</returns>
+    public IReadOnlyList<EventSubShardSnapshot> GetAllShardSnapshots()
+    {
+        if (Volatile.Read(ref this._disposed) != 0)
+        {
+            return [];
+        }
+
+        List<EventSubShardSnapshot> snapshots = [];
+        foreach (KeyValuePair<EventSubPoolScopeKey, CredentialScopeState> entry in this._scopes)
+        {
+            CredentialScopeState scopeState = entry.Value;
+            try
+            {
+                scopeState.Gate.Wait();
+            }
+            catch (ObjectDisposedException)
+            {
+                continue;
+            }
+
+            try
+            {
+                scopeState.PruneDisconnectedShards();
+                foreach (ShardState shard in scopeState.Shards)
+                {
+                    snapshots.Add(shard.ToSnapshot());
+                }
+            }
+            finally
+            {
+                _ = scopeState.Gate.Release();
+            }
+        }
+
+        return snapshots;
+    }
+
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
@@ -1141,6 +1227,24 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
             }
 
             context = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Determines whether this shard currently holds at least one tracked subscription owned by <paramref name="workspaceId"/>.
+        /// </summary>
+        /// <param name="workspaceId">The workspace identifier.</param>
+        /// <returns><see langword="true"/> if at least one subscription belongs to <paramref name="workspaceId"/>; otherwise, <see langword="false"/>.</returns>
+        public bool HasWorkspaceSubscription(Guid workspaceId)
+        {
+            foreach (KeyValuePair<Guid, TrackedSubscription> entry in this._subscriptions)
+            {
+                if (entry.Value.WorkspaceId == workspaceId)
+                {
+                    return true;
+                }
+            }
+
             return false;
         }
 

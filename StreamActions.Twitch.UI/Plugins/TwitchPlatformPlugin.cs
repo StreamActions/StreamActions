@@ -69,6 +69,7 @@ public sealed class TwitchPlatformPlugin : IPlugin
         if (context.Services.GetService<IPermissionRegistry>() is IPermissionRegistry permissionRegistry)
         {
             TwitchActionPermissions.RegisterPermissions(permissionRegistry);
+            TwitchUiPermissions.RegisterPermissions(permissionRegistry);
         }
 
         return ValueTask.CompletedTask;

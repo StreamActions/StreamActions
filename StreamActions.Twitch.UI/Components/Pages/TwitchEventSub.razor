@@ -1,0 +1,512 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/twitch/eventsub"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-twitch-eventsub-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-eventsub-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-twitch-eventsub-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-eventsub-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view Twitch EventSub status (<code class="sa-code-wrap">@TwitchUiPermissions.UiTwitchEventSubView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-labelledby="eventsub-connection-heading" data-twitch-eventsub-summary="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="eventsub-connection-heading">Connection &amp; Pool Overview</h2>
+                <p class="sa-policy-notice">
+                    Workspace: <strong>@_workspaceName</strong>
+                    @if (!string.IsNullOrWhiteSpace(_summary.BroadcasterLogin))
+                    {
+                        <span> · Broadcaster: <strong>@_summary.BroadcasterLogin</strong> (<code class="sa-code-wrap">@_summary.BroadcasterId</code>)</span>
+                    }
+                </p>
+            </div>
+            <span class="sa-badge @(_summary.IsConnected ? "sa-badge-success" : "sa-badge-neutral")"
+                  data-twitch-eventsub-connected="@(_summary.IsConnected ? "true" : "false")">
+                @(_summary.IsConnected ? _connectedLabel : _disconnectedLabel)
+            </span>
+        </div>
+
+        <div class="sa-metric-grid" data-twitch-eventsub-thresholds="true">
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Active Shards</span>
+                <strong>@(_summary.Shards.Count(static s => s.IsConnected)) / @_summary.MaxConnectionsPerCredentialPair max</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Shard Split Threshold</span>
+                <strong>@_summary.ShardSplitThreshold / @_summary.MaxSubscriptionsPerShard</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Active Subscriptions</span>
+                <strong>@TotalSubscriptions</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Total Subscription Cost</span>
+                <strong>@TotalCost</strong>
+            </article>
+        </div>
+
+        <div class="sa-form-actions">
+            <button type="button"
+                    class="sa-btn sa-btn-secondary sa-touch-target"
+                    data-twitch-eventsub-refresh="true"
+                    disabled="@_busy"
+                    @onclick="RefreshAsync">
+                @_refreshLabel
+            </button>
+            @if (_summary.Shards.Count > 0)
+            {
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-twitch-eventsub-disconnect="true"
+                        disabled="@_busy"
+                        @onclick="RequestDisconnect">
+                    @_disconnectLabel
+                </button>
+            }
+        </div>
+    </section>
+
+    @if (_confirmingDisconnect)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="eventsub-disconnect-confirm-heading"
+             data-twitch-eventsub-confirm-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="eventsub-disconnect-confirm-heading">Confirm Workspace EventSub Disconnect</h2>
+                    <p>This will remove tracked EventSub subscriptions for this workspace and close any shards no longer serving other workspaces.</p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-twitch-eventsub-confirm-disconnect="true"
+                        disabled="@_busy"
+                        @onclick="ConfirmDisconnectAsync">
+                    @_confirmDisconnectLabel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-twitch-eventsub-cancel-disconnect="true"
+                        @onclick="CancelDisconnect">
+                    @_cancelLabel
+                </button>
+            </div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="eventsub-shards-heading" data-twitch-eventsub-shards="true">
+        <h2 id="eventsub-shards-heading">WebSocket Shards</h2>
+
+        @if (_summary.Shards.Count == 0)
+        {
+            <div class="sa-datatable-empty" data-twitch-eventsub-empty="true">
+                <p>No active EventSub WebSocket shards are currently bound to this workspace.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                <div class="sa-datatable-table-container">
+                    <table class="sa-datatable-table" aria-label="EventSub WebSocket Shards">
+                        <thead>
+                            <tr>
+                                <th>Session ID</th>
+                                <th>Status</th>
+                                <th>Subscriptions</th>
+                                <th>Total Cost</th>
+                                <th class="sa-col-hide-sm">Keepalive</th>
+                                <th class="sa-col-hide-md">Reconnects</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (EventSubShardSnapshot shard in _summary.Shards)
+                            {
+                                <tr @key="shard.SessionId" data-eventsub-shard-row="@shard.SessionId">
+                                    <td><code class="sa-code-wrap">@shard.SessionId</code></td>
+                                    <td>
+                                        <span class="sa-badge @(shard.IsConnected ? "sa-badge-success" : "sa-badge-danger")">
+                                            @(shard.IsConnected ? _connectedLabel : _disconnectedLabel)
+                                        </span>
+                                    </td>
+                                    <td>@shard.SubscriptionCount / @_summary.MaxSubscriptionsPerShard</td>
+                                    <td>@shard.TotalCost</td>
+                                    <td class="sa-col-hide-sm">@($"{shard.KeepaliveTimeoutSeconds}s")</td>
+                                    <td class="sa-col-hide-md">@shard.ReconnectCount</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="sa-datatable-mobile-cards">
+                    @foreach (EventSubShardSnapshot shard in _summary.Shards)
+                    {
+                        <article class="sa-datatable-mobile-card" @key="shard.SessionId" data-eventsub-shard-card="@shard.SessionId">
+                            <header class="sa-mobile-card-header">
+                                <code class="sa-code-wrap">@shard.SessionId</code>
+                                <span class="sa-badge @(shard.IsConnected ? "sa-badge-success" : "sa-badge-danger")">
+                                    @(shard.IsConnected ? _connectedLabel : _disconnectedLabel)
+                                </span>
+                            </header>
+                            <div class="sa-mobile-card-meta">
+                                <span>Subscriptions: <strong>@shard.SubscriptionCount / @_summary.MaxSubscriptionsPerShard</strong></span>
+                                <span>Cost: <strong>@shard.TotalCost</strong></span>
+                                <span>Keepalive: <strong>@($"{shard.KeepaliveTimeoutSeconds}s")</strong></span>
+                                <span>Reconnects: <strong>@shard.ReconnectCount</strong></span>
+                            </div>
+                        </article>
+                    }
+                </div>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Twitch management client resolved from DI.
+    /// </summary>
+    private ITwitchManagementClient? _managementClient;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether an asynchronous action is currently running.
+    /// </summary>
+    private bool _busy;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active workspace display name.
+    /// </summary>
+    private string _workspaceName = string.Empty;
+
+    /// <summary>
+    /// Whether the current user has permission to view EventSub status.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the disconnect confirmation alert dialog is visible.
+    /// </summary>
+    private bool _confirmingDisconnect;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Current connection and shard pool summary.
+    /// </summary>
+    private TwitchConnectionSummary _summary = new(
+        IsConnected: false,
+        BroadcasterId: null,
+        BroadcasterLogin: null,
+        Shards: [],
+        ShardSplitThreshold: EventSubConnectionPoolOptions.DefaultShardSplitThreshold,
+        MaxSubscriptionsPerShard: EventSubConnectionPoolOptions.TwitchMaxSubscriptionsPerShard,
+        MaxConnectionsPerCredentialPair: EventSubConnectionPoolOptions.TwitchMaxConnectionsPerCredentialPair);
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Twitch EventSub Monitor";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Twitch workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized connected badge label.
+    /// </summary>
+    private string _connectedLabel = "Connected";
+
+    /// <summary>
+    /// Localized disconnected badge label.
+    /// </summary>
+    private string _disconnectedLabel = "Disconnected";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized disconnect button label.
+    /// </summary>
+    private string _disconnectLabel = "Disconnect Workspace Shards";
+
+    /// <summary>
+    /// Localized confirm disconnect button label.
+    /// </summary>
+    private string _confirmDisconnectLabel = "Confirm Disconnect";
+
+    /// <summary>
+    /// Localized cancel button label.
+    /// </summary>
+    private string _cancelLabel = "Cancel";
+
+    /// <summary>
+    /// Gets the total active subscriptions across all workspace EventSub shards.
+    /// </summary>
+    private int TotalSubscriptions => _summary.Shards.Sum(static s => s.SubscriptionCount);
+
+    /// <summary>
+    /// Gets the cumulative Twitch subscription cost across all workspace EventSub shards.
+    /// </summary>
+    private int TotalCost => _summary.Shards.Sum(static s => s.TotalCost);
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementClient = ServiceProvider.GetService<ITwitchManagementClient>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadAsync();
+        _loaded = true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads EventSub diagnostics when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads workspace permissions, localized labels, and EventSub shard snapshots.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI loading failures must surface cleanly in the error banner.")]
+    private async Task LoadAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string workspaceName = _workspaceContext?.ActiveWorkspaceName ?? string.Empty;
+
+        string pageTitle = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.title", "Twitch EventSub Monitor");
+        string loadingLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.loading", "Loading Twitch workspace data…");
+        string noWorkspaceLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.noWorkspace", "No accessible workspace is currently selected.");
+        string connectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.connected", "Connected");
+        string disconnectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.disconnected", "Disconnected");
+        string refreshLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.refresh", "Refresh");
+        string disconnectLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.disconnect", "Disconnect Workspace Shards");
+        string confirmDisconnectLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.confirmDisconnect", "Confirm Disconnect");
+        string cancelLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.cancel", "Cancel");
+
+        bool hasViewPermission = false;
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _workspaceContext is not null)
+        {
+            hasViewPermission = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchEventSubView);
+        }
+
+        TwitchConnectionSummary loadedSummary = _summary;
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && hasViewPermission && _managementClient is not null)
+        {
+            try
+            {
+                loadedSummary = await _managementClient.GetConnectionSummaryAsync(workspaceId.Value);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _connectedLabel = connectedLabel;
+        _disconnectedLabel = disconnectedLabel;
+        _refreshLabel = refreshLabel;
+        _disconnectLabel = disconnectLabel;
+        _confirmDisconnectLabel = confirmDisconnectLabel;
+        _cancelLabel = cancelLabel;
+        _workspaceId = workspaceId is { } id && id != Guid.Empty ? id : null;
+        _workspaceName = workspaceName;
+        _hasViewPermission = hasViewPermission;
+        _summary = loadedSummary;
+        _confirmingDisconnect = false;
+        _errorMessage = errorMessage;
+    }
+
+    /// <summary>
+    /// Refreshes the EventSub connection and shard summary.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshAsync()
+    {
+        _statusMessage = null;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Opens the confirmation dialog to disconnect all EventSub shards for the active workspace.
+    /// </summary>
+    private void RequestDisconnect()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+        _confirmingDisconnect = true;
+    }
+
+    /// <summary>
+    /// Cancels the pending EventSub disconnect confirmation.
+    /// </summary>
+    private void CancelDisconnect() => _confirmingDisconnect = false;
+
+    /// <summary>
+    /// Disconnects and cleans up EventSub shards for the active workspace after confirmation.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous disconnect operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI actions must catch API errors and render them in the error banner.")]
+    private async Task ConfirmDisconnectAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null)
+        {
+            _confirmingDisconnect = false;
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            await _managementClient.DisconnectEventSubWorkspaceAsync(workspaceId);
+            await LoadAsync();
+            _statusMessage = "Disconnected workspace EventSub shards.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _confirmingDisconnect = false;
+            _busy = false;
+        }
+    }
+}

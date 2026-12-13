@@ -1,0 +1,203 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<div class="sa-form-grid" data-twitch-status-widget="true">
+    <div class="sa-mobile-card-header">
+        <div>
+            @if (!string.IsNullOrWhiteSpace(_summary.BroadcasterLogin))
+            {
+                <strong>@@@_summary.BroadcasterLogin</strong>
+            }
+            else
+            {
+                <span class="sa-policy-notice">Twitch Channel</span>
+            }
+        </div>
+        <span class="sa-badge @(_summary.IsConnected ? "sa-badge-success" : "sa-badge-neutral")"
+              data-twitch-widget-connected="@(_summary.IsConnected ? "true" : "false")">
+            @(_summary.IsConnected ? _connectedLabel : _disconnectedLabel)
+        </span>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <p class="sa-form-help" role="alert">@_errorMessage</p>
+    }
+    else
+    {
+        <div class="sa-mobile-card-meta" data-twitch-widget-metrics="true">
+            <span>EventSub Shards: <strong>@ActiveShardCount / @_summary.MaxConnectionsPerCredentialPair</strong></span>
+            <span>Subscriptions: <strong>@TotalSubscriptions</strong></span>
+        </div>
+    }
+
+    <nav class="sa-form-actions" aria-label="Twitch Quick Links">
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/twitch/redemptions">Redemptions</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/twitch/channel-points">Channel Points</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/twitch/predictions">Predictions</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/twitch/polls">Polls</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/twitch/eventsub">EventSub</a>
+    </nav>
+</div>
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Twitch management client resolved from DI.
+    /// </summary>
+    private ITwitchManagementClient? _managementClient;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether the widget has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Optional load error message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized connected badge label.
+    /// </summary>
+    private string _connectedLabel = "Connected";
+
+    /// <summary>
+    /// Localized disconnected badge label.
+    /// </summary>
+    private string _disconnectedLabel = "Disconnected";
+
+    /// <summary>
+    /// Current connection and shard summary.
+    /// </summary>
+    private TwitchConnectionSummary _summary = new(
+        IsConnected: false,
+        BroadcasterId: null,
+        BroadcasterLogin: null,
+        Shards: [],
+        ShardSplitThreshold: EventSubConnectionPoolOptions.DefaultShardSplitThreshold,
+        MaxSubscriptionsPerShard: EventSubConnectionPoolOptions.TwitchMaxSubscriptionsPerShard,
+        MaxConnectionsPerCredentialPair: EventSubConnectionPoolOptions.TwitchMaxConnectionsPerCredentialPair);
+
+    /// <summary>
+    /// Gets the number of connected EventSub shards for the active workspace.
+    /// </summary>
+    private int ActiveShardCount => _summary.Shards.Count(static s => s.IsConnected);
+
+    /// <summary>
+    /// Gets the total active EventSub subscriptions across workspace shards.
+    /// </summary>
+    private int TotalSubscriptions => _summary.Shards.Sum(static s => s.SubscriptionCount);
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementClient = ServiceProvider.GetService<ITwitchManagementClient>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadSummaryAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads the widget summary when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadSummaryAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized status labels and the workspace's Twitch connection summary.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Dashboard widgets must isolate load errors without crashing the dashboard page.")]
+    private async Task LoadSummaryAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string connectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.connected", "Connected");
+        string disconnectedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.common.disconnected", "Disconnected");
+
+        TwitchConnectionSummary loadedSummary = new(
+            IsConnected: false,
+            BroadcasterId: null,
+            BroadcasterLogin: null,
+            Shards: [],
+            ShardSplitThreshold: EventSubConnectionPoolOptions.DefaultShardSplitThreshold,
+            MaxSubscriptionsPerShard: EventSubConnectionPoolOptions.TwitchMaxSubscriptionsPerShard,
+            MaxConnectionsPerCredentialPair: EventSubConnectionPoolOptions.TwitchMaxConnectionsPerCredentialPair);
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _managementClient is not null)
+        {
+            try
+            {
+                loadedSummary = await _managementClient.GetConnectionSummaryAsync(workspaceId.Value);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _connectedLabel = connectedLabel;
+        _disconnectedLabel = disconnectedLabel;
+        _summary = loadedSummary;
+        _errorMessage = errorMessage;
+    }
+}

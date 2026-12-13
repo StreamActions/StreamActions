@@ -1,4 +1,12 @@
 #nullable enable
+StreamActions.Web.Abstractions.IPanelWorkspaceContext
+StreamActions.Web.Abstractions.IPanelWorkspaceContext.ActiveWorkspaceId.get -> System.Guid?
+StreamActions.Web.Abstractions.IPanelWorkspaceContext.ActiveWorkspaceName.get -> string?
+StreamActions.Web.Abstractions.IPanelWorkspaceContext.ActiveWorkspaceSlug.get -> string?
+StreamActions.Web.Abstractions.IPanelWorkspaceContext.InitializeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Web.Abstractions.IPanelWorkspaceContext.IsPermissionAllowedAsync(string! permissionKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Web.Abstractions.IPanelWorkspaceContext.PrimaryPlatformId.get -> string?
+StreamActions.Web.Abstractions.IPanelWorkspaceContext.WorkspaceChanged -> System.EventHandler?
 StreamActions.Web.Abstractions.IPlatformUiModule
 StreamActions.Web.Abstractions.IPlatformUiModule.ComponentAssembly.get -> System.Reflection.Assembly!
 StreamActions.Web.Abstractions.IPlatformUiModule.DashboardWidgets.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor!>!
