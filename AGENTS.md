@@ -30,7 +30,7 @@ This file contains instructions for Generative AI Agents
 | `StreamActions.Web` | ASP.NET Core & Blazor Server 10 shell, strongly-typed SignalR hubs, `/_content/<PluginAssembly>/` read-only static asset mounting, `IPluginEndpointMapper` routing, and `/healthz` / `/readyz` health endpoints |
 | `StreamActions.Twitch.UI` | First-party Twitch plugin RCL implementing `IPluginStartup`, `IPlugin`, `IPlatformUiModule`, OAuth provider, `{tag}` handlers, Action Block handlers, and responsive Blazor pages for EventSub, Channel Points, Redemptions, Predictions, Polls, and the dashboard status widget on `StreamActions.Abstractions` and `StreamActions.Web.Abstractions` |
 | `StreamActions.Daemon` | Host composition root (`Program.cs`), unified `IPluginStartup` discovery, `PluginLifecycleHostedService`, `IPluginDbContextConfigurator` migrations, pre-DB Sentry bootstrap, Windows Service / `systemd`, 3-phase graceful shutdown, CLI & local IPC, `Dockerfile`, and RID publish profiles |
-| `StreamActions.Common.Tests`, `StreamActions.Twitch.Tests`, `StreamActions.Core.Tests`, `StreamActions.Database.Tests`, `StreamActions.Scripting.Tests`, `StreamActions.Twitch.UI.Tests`, `StreamActions.Web.Tests`, `StreamActions.Daemon.Tests`, `StreamActions.Web.E2E.Tests` | xUnit v3 + FluentAssertions test projects (with Playwright + Deque AxeCore WCAG 2.2 AA in `StreamActions.Web.E2E.Tests`) |
+| `StreamActions.Common.Tests`, `StreamActions.Twitch.Tests`, `StreamActions.Core.Tests`, `StreamActions.Database.Tests`, `StreamActions.Scripting.Tests`, `StreamActions.Twitch.UI.Tests`, `StreamActions.Web.Tests`, `StreamActions.Daemon.Tests`, `StreamActions.Web.E2E.Tests` | xUnit v3 + FluentAssertions test projects (with Playwright across Chromium, Firefox, and WebKit via `PLAYWRIGHT_BROWSER` + Deque AxeCore WCAG 2.2 AA in `StreamActions.Web.E2E.Tests`) |
 
 - The project name is the root namespace and the project folder name. Sub-folders map to sub-namespaces
 - Projects may contain `Usings.cs` (project-wide `global using` directives) and `GlobalSuppressions.cs` (assembly-level `SuppressMessage` attributes)
@@ -44,7 +44,7 @@ This file contains instructions for Generative AI Agents
 - `/DependencyUpdater`: per-ecosystem dependency updater modules (`.NET`, `Python/uv`, `Docker`, `GitHub Actions`) used by `.github/workflows/update-dependencies.yml`
 
 ## CI
-- `.github/workflows/ci.yml`: `dotnet test` on .NET 10, with timezone (`UTC`, `America/New_York`, `Europe/London`, `Asia/Tokyo`) and OS (Ubuntu, Windows, macOS) matrices
+- `.github/workflows/ci.yml`: `dotnet test` on .NET 10, with timezone (`UTC`, `America/New_York`, `Europe/London`, `Asia/Tokyo`) and OS (Ubuntu, Windows, macOS) matrices, plus `ui-e2e` across OS (`Ubuntu`, `Windows`, `macOS`) and browser (`chromium`, `firefox`, `webkit`) matrices
 - `.github/workflows/codeql-analysis.yml`: CodeQL
 - `.github/workflows/update-dependencies.yml`: scheduled and `workflow_dispatch` dependency updater across `.NET`, `Python/uv`, `Docker`, and `GitHub Actions` (Dependabot handles security updates only)
 - `.github/workflows/update-issues.yml`: scheduled DocParser diff and issue updater (uses `uv`)

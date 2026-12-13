@@ -14,10 +14,10 @@ trigger: always_on
 - One command per call. No chaining with `;`, `&&`, `||`, or pipes. No `$(...)` substitution and no shell variables
 - When using `Get-ChildItem` in PowerShell, always pass the path to the target folder explicitly with `-Path`, because PowerShell can otherwise search the entire `Documents` folder instead of the project folder
 - Keep output small:
-	- `dotnet build|test`: use `-v q -nologo`, target a specific `.csproj` instead of the solution, and use `--filter` with `dotnet test`
+	- `dotnet build|test`: use `-v q -nologo`, target a specific `.csproj` instead of the solution, and use `--filter` with `dotnet test`. For Playwright engine selection, pass `-e PLAYWRIGHT_BROWSER=<chromium|firefox|webkit>` on `dotnet test` (stays auto-approved with no shell variables or chaining)
 	- `dotnet format`: use `--include <files>`
 	- `git diff`: run `git diff --stat` before a full diff
-	- Coverage runs (`dotnet test --collect:"XPlat Code Coverage"`) may target `StreamActions.sln`. Always pass `--results-directory ./CollectedTestResults -v q -nologo`, and read results only through the `cobertura-summary` skill
+	- Coverage runs (`dotnet test --collect:"XPlat Code Coverage"`) may target `StreamActions.sln`. Always pass `--filter "Category!=E2E" --results-directory ./CollectedTestResults -v q -nologo`, and read results only through the `cobertura-summary` skill
 
 ## Auto-approved commands (outside the sandbox)
 <!-- BEGIN SYNCED ALLOWLIST: managed by skill sync-command-permissions. Do not hand-edit. -->
@@ -37,7 +37,7 @@ Pre-approved URLs: `https://dev.twitch.tv`, `https://twitch.tv`, `https://github
 ## Commands not on the allowlist
 - **Interactive:** they may run with `BypassSandbox: true`, but the operator is prompted. Run only what the task needs, and run nothing speculative
 - **`MODE: SCHEDULED` or any unattended run:** never run a command that needs approval. Skip it and list it under `SKIPPED (permission)` in the report
-- Currently **not** allow-listed: `uv lock/add/remove/pip`, `git add/commit/checkout/switch/stash/push`, and `dotnet add/remove/restore/clean/new`
+- Currently **not** allow-listed: `uv lock/add/remove/pip`, `git add/commit/checkout/switch/stash/push`, `dotnet add/remove/restore/clean/new`, and `pwsh .../playwright.ps1 install`
 
 ## Locked build outputs
 - If a build fails because a file is in use (`MSB3026`, `MSB3027`, `MSB3021`), run the allow-listed `Get-Process -Name dotnet*, MSBuild*, VBCSCompiler*` to identify the process, then report it to the operator. Never stop processes without approval

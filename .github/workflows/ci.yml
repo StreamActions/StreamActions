@@ -105,9 +105,16 @@ jobs:
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore
   ui-e2e:
-    name: Run UI E2E tests on ubuntu-latest
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: Run UI E2E tests (${{ matrix.os }}, ${{ matrix.browser }})
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        browser: [chromium, firefox, webkit]
+    runs-on: ${{ matrix.os }}
+    env:
+      PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,14 +124,18 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build E2E test project
         run: dotnet build StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release -v q -nologo
-      - name: Install Playwright Chromium browser
-        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install chromium --with-deps
+      - name: Install Playwright browser with OS deps (Linux)
+        if: runner.os == 'Linux'
+        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }} --with-deps
+      - name: Install Playwright browser (Windows / macOS)
+        if: runner.os != 'Linux'
+        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }}
       - name: Run Playwright E2E tests
         run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" -v q -nologo
       - name: Upload Blame Sequence Diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: blame-sequence-ui-e2e
+          name: blame-sequence-ui-e2e-${{ matrix.os }}-${{ matrix.browser }}
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore

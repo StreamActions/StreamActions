@@ -67,7 +67,7 @@ using DaemonProgram = StreamActions.Daemon.Program;
 namespace StreamActions.Web.E2E.Tests.Infrastructure;
 
 /// <summary>
-/// xUnit collection definition sharing a single <see cref="PlaywrightWebAppFixture"/> Kestrel server and Chromium browser across E2E tests.
+/// xUnit collection definition sharing a single <see cref="PlaywrightWebAppFixture"/> Kestrel server and Playwright browser across E2E tests.
 /// </summary>
 [SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "xUnit CollectionDefinition convention.")]
 [CollectionDefinition(Name)]
@@ -81,7 +81,7 @@ public sealed class E2ECollection : ICollectionFixture<PlaywrightWebAppFixture>
 
 /// <summary>
 /// Hosts the real StreamActions web application on an ephemeral in-process Kestrel loopback endpoint
-/// with seeded SQLite data, a test-only cookie sign-in endpoint, and a shared headless Chromium <see cref="IBrowser"/>.
+/// with seeded SQLite data, a test-only cookie sign-in endpoint, and a shared headless Playwright <see cref="IBrowser"/>.
 /// </summary>
 public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgram>, IAsyncLifetime
 {
@@ -146,7 +146,7 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     private IPlaywright? _playwright;
 
     /// <summary>
-    /// Shared headless Chromium browser instance.
+    /// Shared headless Playwright browser instance.
     /// </summary>
     private IBrowser? _browser;
 
@@ -164,6 +164,11 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     /// Seeded canonical viewer profile identifier for public portal E2E contexts.
     /// </summary>
     private Guid _seededViewerProfileId;
+
+    /// <summary>
+    /// Gets the configured Playwright browser engine used for E2E test execution.
+    /// </summary>
+    public PlaywrightBrowserEngine BrowserEngine { get; private set; } = PlaywrightBrowserEngine.Chromium;
 
     /// <summary>
     /// Gets the live Kestrel loopback base URI for Playwright navigation.
@@ -199,7 +204,7 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
             : throw new InvalidOperationException("The E2E viewer profile has not been seeded.");
 
     /// <summary>
-    /// Starts the in-process Kestrel server, seeds deterministic SQLite test data, and launches headless Chromium.
+    /// Starts the in-process Kestrel server, seeds deterministic SQLite test data, and launches the configured headless Playwright browser.
     /// </summary>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous startup operation.</returns>
     public async ValueTask InitializeAsync()
@@ -220,15 +225,28 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
 
         await this.SeedTestDataAsync().ConfigureAwait(false);
 
+        this.BrowserEngine = PlaywrightBrowserSelection.ResolveBrowserEngine();
         this._playwright = await Playwright.CreateAsync().ConfigureAwait(false);
-        this._browser = await this._playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+        IBrowserType browserType = PlaywrightBrowserSelection.GetBrowserType(this._playwright, this.BrowserEngine);
+        string browserCliName = PlaywrightBrowserSelection.ToCliName(this.BrowserEngine);
+
+        try
         {
-            Headless = true,
-        }).ConfigureAwait(false);
+            this._browser = await browserType.LaunchAsync(new BrowserTypeLaunchOptions
+            {
+                Headless = true,
+            }).ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Playwright browser '{browserCliName}' is not installed locally. Install it with 'playwright.ps1 install {browserCliName}' (or 'npx playwright install {browserCliName}').",
+                ex);
+        }
     }
 
     /// <summary>
-    /// Disposes the Chromium browser, Playwright runtime, Kestrel host, and temporary directories.
+    /// Disposes the Playwright browser, Playwright runtime, Kestrel host, and temporary directories.
     /// </summary>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous cleanup operation.</returns>
     public override async ValueTask DisposeAsync()

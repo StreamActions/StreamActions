@@ -17,7 +17,7 @@ description: >-
 ## Steps
 1. **Clean (sandboxed):** `Remove-Item -LiteralPath CollectedTestResults -Recurse -Force -ErrorAction SilentlyContinue`
 2. **Collect .NET coverage** (`WaitMsBeforeAsync: 10000`, then wait for the completion notification):
-	- Full: `dotnet test StreamActions.sln --collect:"XPlat Code Coverage" --results-directory ./CollectedTestResults -v q -nologo`
+	- Full: `dotnet test StreamActions.sln --filter "Category!=E2E" --collect:"XPlat Code Coverage" --results-directory ./CollectedTestResults -v q -nologo`
 	- Scoped: `dotnet test <Project>.Tests/<Project>.Tests.csproj --collect:"XPlat Code Coverage" --results-directory ./CollectedTestResults -v q -nologo`, once per project
 	- Do not pass the CI-only `UseSourceLink=true` setting. Failing tests still produce coverage: record the failures and continue
 3. **Python tests:** for each of `DocParser`, `TldRegexUpdater`, and `DependencyUpdater`, run `Test-Path <Folder>/tests` (sandboxed). If it returns true, run `uv run --project <Folder> python -m unittest discover -s <Folder>/tests -t <Folder>`. Otherwise, record `<Folder>: no tests/ package`

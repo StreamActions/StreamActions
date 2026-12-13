@@ -85,4 +85,8 @@ globs: "**/*.cs, **/*.razor, **/*.csproj, **/*.sln, **/*.slnx, **/Directory.Buil
 - Tests must pass in every CI timezone (`UTC`, `America/New_York`, `Europe/London`, `Asia/Tokyo`). Never depend on the local timezone or culture
 - Never assert immediately on state populated by an asynchronous or fire-and-forget event dispatcher (`InMemoryEventBus.PublishAsync`, `EventHandler<T>.InvokeAsync`). Signal a `TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)` from the subscriber once the expected event count or condition is reached, and `await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken)` before asserting.
 - When subscribing to a `static event` (such as `TwitchApi.OnTokenRefreshed`) in a test, store the delegate in a local `EventHandler<T>` variable, unsubscribe that same variable in a `finally` block (never pass a new lambda to `-=`), and filter by the test's target instance (for example, `ReferenceEquals(args.Session, session)`).
+- Playwright E2E (`StreamActions.Web.E2E.Tests`):
+	- Tag real browser tests with `[Trait("Category", "E2E")]` so they run separately from unit/integration tests (`Category!=E2E`); keep non-browser unit tests in the project untagged so they still run under `Category!=E2E`.
+	- Select the browser engine via `PLAYWRIGHT_BROWSER` (`chromium` default, `firefox`, or `webkit`).
+	- Keep tests engine-agnostic across Chromium, Firefox, and WebKit: never use CDP-only APIs, Chromium-only launch flags, or assumptions about OS scrollbar width/rendering, `@media (pointer: coarse)` under desktop touch emulation, or WebKit native `Tab` focus behavior.
 

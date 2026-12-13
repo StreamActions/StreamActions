@@ -24,6 +24,7 @@
     gap: var(--sa-space-2);
     min-width: 0;
     max-width: 100%;
+    overflow-x: clip;
 }
 
 .sa-user-menu {
@@ -64,6 +65,10 @@
 }
 
 @media (max-width: 767px) {
+    .sa-topbar-controls {
+        justify-content: flex-start;
+    }
+
     .sa-user-display-name {
         display: none;
     }

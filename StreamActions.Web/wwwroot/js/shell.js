@@ -105,17 +105,19 @@
 
             const focusable = getFocusableElements(container);
             if (focusable.length === 0) {
+                event.preventDefault();
                 return;
             }
 
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
+            event.preventDefault();
+            const currentIndex = focusable.indexOf(document.activeElement);
+            const nextIndex = event.shiftKey
+                ? (currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1)
+                : (currentIndex < 0 || currentIndex >= focusable.length - 1 ? 0 : currentIndex + 1);
+
+            const target = focusable[nextIndex];
+            if (target && typeof target.focus === "function") {
+                target.focus();
             }
         };
 
