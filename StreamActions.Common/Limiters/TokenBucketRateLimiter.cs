@@ -276,11 +276,6 @@ public sealed class TokenBucketRateLimiter : IDisposable
         long startTimestamp = this._timeProvider.GetTimestamp();
         while (true)
         {
-            if (hasTimeout && this._timeProvider.GetElapsedTime(startTimestamp) > timeout)
-            {
-                throw new TimeoutException("Timed out waiting for the rate limit.");
-            }
-
             cancellationToken?.ThrowIfCancellationRequested();
 
             this.RefillBucket(timeout);
@@ -304,7 +299,22 @@ public sealed class TokenBucketRateLimiter : IDisposable
                 throw new TimeoutException("Timed out attempting to acquire lock.");
             }
 
-            await Task.Delay(this.GetTimeUntilNextToken(timeout), this._timeProvider, cancellationToken.GetValueOrDefault()).ConfigureAwait(false);
+            TimeSpan delay = this.GetTimeUntilNextToken(timeout);
+            if (hasTimeout)
+            {
+                TimeSpan remainingTimeout = timeout - this._timeProvider.GetElapsedTime(startTimestamp);
+                if (remainingTimeout <= TimeSpan.Zero)
+                {
+                    throw new TimeoutException("Timed out waiting for the rate limit.");
+                }
+
+                if (delay > remainingTimeout)
+                {
+                    delay = remainingTimeout;
+                }
+            }
+
+            await Task.Delay(delay, this._timeProvider, cancellationToken.GetValueOrDefault()).ConfigureAwait(false);
         }
     }
 

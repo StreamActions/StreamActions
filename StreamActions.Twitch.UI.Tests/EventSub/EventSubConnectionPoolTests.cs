@@ -536,7 +536,16 @@ public sealed class EventSubConnectionPoolTests
         private readonly Channel<EventSubWebsocketResult> _incoming = Channel.CreateUnbounded<EventSubWebsocketResult>();
         private readonly TaskCompletionSource _closedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _receiveStartedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly ConcurrentQueue<(int Target, TaskCompletionSource Tcs)> _receiveCountWaiters = new();
+        /// <summary>
+        /// Synchronizes access to <see cref="_receiveCalls"/> and <see cref="_receiveCountWaiters"/>.
+        /// </summary>
+        private readonly Lock _receiveSync = new();
+
+        /// <summary>
+        /// Pending waiters awaiting a target <see cref="ReceiveAsync"/> invocation count.
+        /// </summary>
+        private readonly List<(int Target, TaskCompletionSource Tcs)> _receiveCountWaiters = [];
+
         private int _receiveCalls;
 
         public StubWebSocketConnection(string sessionId, int keepaliveTimeoutSeconds) => _ = this._incoming.Writer.TryWrite(new EventSubWebsocketResult
@@ -571,29 +580,62 @@ public sealed class EventSubConnectionPoolTests
         public void EnqueueMessage(EventSubWebsocketResult result) =>
             _ = this._incoming.Writer.TryWrite(result);
 
+        /// <summary>
+        /// Waits until <see cref="ReceiveAsync"/> has been entered at least <paramref name="count"/> times.
+        /// </summary>
+        /// <param name="count">The minimum receive call count to wait for.</param>
+        /// <param name="cancellationToken">Token used to cancel the wait.</param>
         public Task WaitForReceiveCountAsync(int count, CancellationToken cancellationToken)
         {
-            if (Volatile.Read(ref this._receiveCalls) >= count)
+            TaskCompletionSource tcs;
+            lock (this._receiveSync)
             {
-                return Task.CompletedTask;
+                if (this._receiveCalls >= count)
+                {
+                    return Task.CompletedTask;
+                }
+
+                tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                this._receiveCountWaiters.Add((count, tcs));
             }
 
-            TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            this._receiveCountWaiters.Enqueue((count, tcs));
             return tcs.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
         }
 
+        /// <summary>
+        /// Records a receive invocation, signals satisfied waiters, and reads the next stubbed message.
+        /// </summary>
+        /// <param name="cancellationToken">Token used to cancel the read.</param>
         public async ValueTask<EventSubWebsocketResult> ReceiveAsync(CancellationToken cancellationToken = default)
         {
-            int count = Interlocked.Increment(ref this._receiveCalls);
-            if (count >= 2)
+            bool signalStarted;
+            List<TaskCompletionSource>? completedWaiters = null;
+
+            lock (this._receiveSync)
+            {
+                int count = ++this._receiveCalls;
+                signalStarted = count >= 2;
+
+                for (int i = this._receiveCountWaiters.Count - 1; i >= 0; i--)
+                {
+                    (int target, TaskCompletionSource tcs) = this._receiveCountWaiters[i];
+                    if (count >= target)
+                    {
+                        completedWaiters ??= [];
+                        completedWaiters.Add(tcs);
+                        this._receiveCountWaiters.RemoveAt(i);
+                    }
+                }
+            }
+
+            if (signalStarted)
             {
                 _ = this._receiveStartedTcs.TrySetResult();
             }
 
-            foreach ((int target, TaskCompletionSource tcs) in this._receiveCountWaiters)
+            if (completedWaiters is not null)
             {
-                if (count >= target)
+                foreach (TaskCompletionSource tcs in completedWaiters)
                 {
                     _ = tcs.TrySetResult();
                 }

@@ -18,6 +18,7 @@
 
 using Bunit;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -282,7 +283,7 @@ public sealed class PermissionsUxAndDataTableTests
 
     [Fact]
     [Trait("Member", "GlobalPermissions")]
-    public void GlobalPermissions_ThreeModeAndWorkspaceAudit_ProtectsDefaultWorkspacePlanSupportsBatchSaveAndExplainsTier1Outcome()
+    public async Task GlobalPermissions_ThreeModeAndWorkspaceAudit_ProtectsDefaultWorkspacePlanSupportsBatchSaveAndExplainsTier1Outcome()
     {
         Guid wsId = Guid.NewGuid();
         Guid defaultPlanId = Guid.NewGuid();
@@ -325,26 +326,27 @@ public sealed class PermissionsUxAndDataTableTests
         _ = component.FindAll($"[data-group-delete='{proPlanId}']").Should().ContainSingle();
 
         // Enter EditMode for Enterprise Plan, bulk-deny Features category, and Save Changes via SetGrantsBatchAsync.
-        component.Find($"[data-group-edit='{proPlanId}']").Click();
+        await component.ClickElementAsync($"[data-group-edit='{proPlanId}']").ConfigureAwait(true);
         _ = component.Find("[data-permissions-mode='Edit']").Should().NotBeNull();
-        component.Find($"[data-bulk-category-deny='{PermissionCategories.Features}']").Click();
-        component.Find("[data-save-permissions='true']").Click();
+        await component.ClickElementAsync($"[data-bulk-category-deny='{PermissionCategories.Features}']").ConfigureAwait(true);
+        await component.ClickElementAsync("[data-save-permissions='true']").ConfigureAwait(true);
 
         _ = permStore.SetGrantsBatchCalls.Should().ContainSingle();
         _ = permStore.SetGrantsBatchCalls[0].GroupId.Should().Be(proPlanId);
-        component.WaitForState(() => component.Find("[data-unsaved-changes-count]").GetAttribute("data-unsaved-changes-count") == "0");
+        component.WaitForState(() => component.Find("[data-unsaved-changes-count]").GetAttribute("data-unsaved-changes-count") == "0", BunitInteractionExtensions.DefaultWaitTimeout);
 
         // Return to ListMode and launch Workspace Permission Audit for Partner Stream.
-        component.Find("[data-back-to-groups='true']").Click();
-        component.WaitForState(() => component.FindAll("[data-permissions-mode='List']").Count == 1);
+        await component.ClickElementAsync("[data-back-to-groups='true']").ConfigureAwait(true);
+        component.WaitForState(() => component.FindAll("[data-permissions-mode='List']").Count == 1, BunitInteractionExtensions.DefaultWaitTimeout);
         _ = component.Find("[data-permissions-mode='List']").Should().NotBeNull();
 
-        component.Find("[data-launch-workspace-audit='true']").Click();
+        await component.ClickElementAsync("[data-launch-workspace-audit='true']").ConfigureAwait(true);
+        component.WaitForState(() => component.FindAll("[data-permissions-mode='View']").Count == 1, BunitInteractionExtensions.DefaultWaitTimeout);
         _ = component.Find("[data-permissions-mode='View']").Should().NotBeNull();
         _ = component.Markup.Should().Contain("Permission Audit: Partner Stream (twitch)");
 
         // Filter audit to feature.custom_commands: Default Workspace Plan allows it, Enterprise Plan denies it -> Denied by Global Permissions (Tier 1), and both groups + Implicit Deny default state appear in contributions.
-        component.Find("#global-permissions-search").Input(BuiltInPermissionKeys.FeatureCustomCommands);
+        await component.InvokeAsync(() => component.Find("#global-permissions-search").InputAsync(new ChangeEventArgs { Value = BuiltInPermissionKeys.FeatureCustomCommands })).ConfigureAwait(true);
         _ = component.Find($"[data-audit-determined-by='{BuiltInPermissionKeys.FeatureCustomCommands}']").TextContent
             .Should().Contain("Global Permissions (Tier 1)");
         string breakdownHtml = component.Find($"details[data-audit-breakdown='{BuiltInPermissionKeys.FeatureCustomCommands}']").TextContent;

@@ -126,12 +126,13 @@ public sealed class DualTokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ReturnsTrue_WhenBothTokensAcquired()
     {
-        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10));
-        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         DualTokenBucketRateLimiter limiter = new(localBucket, globalBucket);
 
-        bool result = await limiter.WaitForRateLimit(TimeSpan.FromSeconds(1)).ConfigureAwait(true);
+        bool result = await limiter.WaitForRateLimit(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         _ = result.Should().BeTrue();
         _ = localBucket.Remaining.Should().Be(0);
@@ -142,15 +143,20 @@ public sealed class DualTokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ReturnsFalseAndReturnsToken_WhenLocalTimesOut()
     {
-        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10));
-        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         localBucket.UpdateRemaining(0);
-        localBucket.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        localBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
         DualTokenBucketRateLimiter limiter = new(localBucket, globalBucket);
 
-        bool result = await limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50)).ConfigureAwait(true);
+        Task<bool> waitTask = limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(50));
+        bool result = await waitTask.ConfigureAwait(true);
 
         _ = result.Should().BeFalse();
         _ = globalBucket.Remaining.Should().Be(1); // Token should be returned
@@ -160,15 +166,20 @@ public sealed class DualTokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ReturnsFalseAndReturnsToken_WhenGlobalTimesOut()
     {
-        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10));
-        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         globalBucket.UpdateRemaining(0);
-        globalBucket.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        globalBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
         DualTokenBucketRateLimiter limiter = new(localBucket, globalBucket);
 
-        bool result = await limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50)).ConfigureAwait(true);
+        Task<bool> waitTask = limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(50));
+        bool result = await waitTask.ConfigureAwait(true);
 
         _ = result.Should().BeFalse();
         _ = localBucket.Remaining.Should().Be(1); // Token should be returned
@@ -178,13 +189,14 @@ public sealed class DualTokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ThrowsOperationCanceledExceptionAndReturnsToken_WhenLocalCanceled()
     {
-        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10));
-        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         // global will be acquired immediately
         // local will wait, but we will cancel it
         localBucket.UpdateRemaining(0);
-        localBucket.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        localBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
         using CancellationTokenSource cts = new();
         await cts.CancelAsync().ConfigureAwait(true);
@@ -201,18 +213,23 @@ public sealed class DualTokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ReturnsFalse_WhenBothTimeOut()
     {
-        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10));
-        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         localBucket.UpdateRemaining(0);
-        localBucket.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        localBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
         globalBucket.UpdateRemaining(0);
-        globalBucket.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        globalBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
         DualTokenBucketRateLimiter limiter = new(localBucket, globalBucket);
 
-        bool result = await limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50)).ConfigureAwait(true);
+        Task<bool> waitTask = limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(50));
+        bool result = await waitTask.ConfigureAwait(true);
 
         _ = result.Should().BeFalse();
         _ = localBucket.Remaining.Should().Be(0);
@@ -223,13 +240,14 @@ public sealed class DualTokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ThrowsOperationCanceledExceptionAndReturnsToken_WhenGlobalCanceled()
     {
-        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10));
-        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         // local will be acquired immediately
         // global will wait, but we will cancel it
         globalBucket.UpdateRemaining(0);
-        globalBucket.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        globalBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
         using CancellationTokenSource cts = new();
         await cts.CancelAsync().ConfigureAwait(true);

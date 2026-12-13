@@ -164,9 +164,10 @@ public sealed class TokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_AcquiresTokenImmediatelyWhenAvailable()
     {
-        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
-        await limiter.WaitForRateLimit(TimeSpan.FromSeconds(1)).ConfigureAwait(true);
+        await limiter.WaitForRateLimit(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         // Wait should complete successfully, consuming the token
         _ = limiter.Remaining.Should().Be(0);
@@ -176,12 +177,18 @@ public sealed class TokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ThrowsTimeoutException_WhenNoTokenAndTimeoutExceeded()
     {
-        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         limiter.UpdateRemaining(0);
-        limiter.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
-        Func<Task> act = async () => await limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50)).ConfigureAwait(true);
+        Task waitTask = limiter.WaitForRateLimit(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(50));
+
+        Func<Task> act = async () => await waitTask.ConfigureAwait(true);
 
         _ = await act.Should().ThrowAsync<TimeoutException>().WithMessage("Timed out waiting for the rate limit.").ConfigureAwait(true);
     }
@@ -190,10 +197,11 @@ public sealed class TokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_ThrowsOperationCanceledException_WhenCanceled()
     {
-        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(10));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(10), timeProvider);
 
         limiter.UpdateRemaining(0);
-        limiter.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(5).Ticks);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
 
         using CancellationTokenSource cts = new();
         await cts.CancelAsync().ConfigureAwait(true);
@@ -207,12 +215,17 @@ public sealed class TokenBucketRateLimiterTests
     [Trait("Member", "WaitForRateLimit")]
     public async Task WaitForRateLimit_WaitsForRefillAndAcquiresToken()
     {
-        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromMilliseconds(100));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromMilliseconds(100), timeProvider);
 
         limiter.UpdateRemaining(0);
-        limiter.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromMilliseconds(50).Ticks);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(50).Ticks);
 
-        await limiter.WaitForRateLimit(TimeSpan.FromSeconds(1)).ConfigureAwait(true);
+        Task waitTask = limiter.WaitForRateLimit(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(50));
+        await waitTask.ConfigureAwait(true);
 
         _ = limiter.Remaining.Should().Be(0);
     }
@@ -349,10 +362,11 @@ public sealed class TokenBucketRateLimiterTests
     public async Task UpdatePeriod_UpdatesPeriodTicks_Successfully()
     {
         // 100ms
-        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromMilliseconds(100));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromMilliseconds(100), timeProvider);
 
         limiter.UpdateRemaining(0);
-        limiter.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromMilliseconds(50).Ticks);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(50).Ticks);
 
         // Update period to 50ms
         limiter.UpdatePeriod(TimeSpan.FromMilliseconds(50).Ticks);
@@ -360,12 +374,15 @@ public sealed class TokenBucketRateLimiterTests
         _ = limiter.Period.Should().Be(TimeSpan.FromMilliseconds(50).Ticks);
 
         // Consume the token, the next one should be available in 50ms instead of 100ms
-        await limiter.WaitForRateLimit(TimeSpan.FromSeconds(1)).ConfigureAwait(true);
+        Task waitTask = limiter.WaitForRateLimit(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(50));
+        await waitTask.ConfigureAwait(true);
         _ = limiter.Remaining.Should().Be(0);
 
-        long expectedNextReset = DateTime.UtcNow.Ticks + TimeSpan.FromMilliseconds(50).Ticks;
-        // Check if next reset is around 50ms from now (allow a small margin for execution time)
-        _ = Math.Abs(limiter.NextResetDateTime.Ticks - expectedNextReset).Should().BeLessThan(TimeSpan.FromMilliseconds(500).Ticks);
+        long expectedNextReset = timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(50).Ticks;
+        _ = limiter.NextResetDateTime.Ticks.Should().Be(expectedNextReset);
     }
 
     [Fact]
@@ -373,10 +390,11 @@ public sealed class TokenBucketRateLimiterTests
     public async Task UpdatePeriod_UpdatesPeriodTimeSpan_Successfully()
     {
         // 100ms
-        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromMilliseconds(100));
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromMilliseconds(100), timeProvider);
 
         limiter.UpdateRemaining(0);
-        limiter.UpdateNextReset(DateTime.UtcNow.Ticks + TimeSpan.FromMilliseconds(50).Ticks);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(50).Ticks);
 
         // Update period to 50ms
         limiter.UpdatePeriod(TimeSpan.FromMilliseconds(50));
@@ -384,12 +402,15 @@ public sealed class TokenBucketRateLimiterTests
         _ = limiter.PeriodTimeSpan.Should().Be(TimeSpan.FromMilliseconds(50));
 
         // Consume the token, the next one should be available in 50ms instead of 100ms
-        await limiter.WaitForRateLimit(TimeSpan.FromSeconds(1)).ConfigureAwait(true);
+        Task waitTask = limiter.WaitForRateLimit(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(50));
+        await waitTask.ConfigureAwait(true);
         _ = limiter.Remaining.Should().Be(0);
 
-        long expectedNextReset = DateTime.UtcNow.Ticks + TimeSpan.FromMilliseconds(50).Ticks;
-        // Check if next reset is around 50ms from now (allow a small margin for execution time)
-        _ = Math.Abs(limiter.NextResetDateTime.Ticks - expectedNextReset).Should().BeLessThan(TimeSpan.FromMilliseconds(500).Ticks);
+        long expectedNextReset = timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(50).Ticks;
+        _ = limiter.NextResetDateTime.Ticks.Should().Be(expectedNextReset);
     }
 
     [Theory]
@@ -467,6 +488,43 @@ public sealed class TokenBucketRateLimiterTests
 
         timeProvider.Advance(TimeSpan.FromSeconds(10));
         await secondWait.ConfigureAwait(true);
+        _ = limiter.Remaining.Should().Be(0);
+    }
+
+    [Fact]
+    [Trait("Member", "WaitForRateLimit")]
+    public async Task WaitForRateLimit_WithZeroTimeoutAndNoTokens_ThrowsImmediatelyWithoutWaiting()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(10), timeProvider);
+
+        limiter.UpdateRemaining(0);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(5).Ticks);
+
+        Task waitTask = limiter.WaitForRateLimit(TimeSpan.Zero, TestContext.Current.CancellationToken);
+        _ = waitTask.IsFaulted.Should().BeTrue();
+
+        Func<Task> act = async () => await waitTask.ConfigureAwait(true);
+
+        _ = await act.Should().ThrowAsync<TimeoutException>().WithMessage("Timed out waiting for the rate limit.").ConfigureAwait(true);
+    }
+
+    [Fact]
+    [Trait("Member", "WaitForRateLimit")]
+    public async Task WaitForRateLimit_WhenClockAdvancesPastBothResetAndTimeout_AcquiresRefilledToken()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromMilliseconds(100), timeProvider);
+
+        limiter.UpdateRemaining(0);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromMilliseconds(50).Ticks);
+
+        Task waitTask = limiter.WaitForRateLimit(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromSeconds(4));
+        await waitTask.ConfigureAwait(true);
+
         _ = limiter.Remaining.Should().Be(0);
     }
 
