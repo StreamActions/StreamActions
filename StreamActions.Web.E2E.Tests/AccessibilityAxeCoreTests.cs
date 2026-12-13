@@ -49,6 +49,31 @@ public sealed class AccessibilityAxeCoreTests
     ];
 
     /// <summary>
+    /// Anonymous Public Viewer Portal routes audited across Light and Dark themes on mobile and desktop viewports.
+    /// </summary>
+    private static readonly (string Suffix, string ReadySelector)[] _publicPortalAnonymousRoutes =
+    [
+        ("commands", "[data-portal-commands-page='true']"),
+        ("polls", "[data-portal-polls-page='true']"),
+        ("quotes", "[data-portal-quotes-page='true']"),
+        ("leaderboards", "[data-portal-leaderboards-page='true']"),
+        ("queue", "[data-portal-queue-page='true']"),
+        ("giveaway", "[data-portal-giveaway-page='true']"),
+        ("songs", "[data-portal-songs-page='true']"),
+        ("store", "[data-portal-store-page='true']"),
+    ];
+
+    /// <summary>
+    /// Signed-in Public Viewer Portal routes audited across Light and Dark themes on mobile and desktop viewports.
+    /// </summary>
+    private static readonly (string Suffix, string ReadySelector)[] _publicPortalSignedInRoutes =
+    [
+        ("profile", "[data-portal-profile-balance-section='true']"),
+        ("polls", "[data-portal-polls-page='true']"),
+        ("leaderboards", "[data-portal-viewer-summary='true']"),
+    ];
+
+    /// <summary>
     /// Shared Kestrel server and Chromium browser fixture.
     /// </summary>
     private readonly PlaywrightWebAppFixture _fixture;
@@ -194,6 +219,94 @@ public sealed class AccessibilityAxeCoreTests
                 {
                     await page.CloseAsync();
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Audits all 9 Public Viewer Portal routes (8 anonymous routes plus signed-in profile, polls, and leaderboards)
+    /// with Deque AxeCore against WCAG 2.2 Level AA rules in both Light and Dark themes on phone and desktop viewports.
+    /// </summary>
+    /// <param name="theme">The UI theme cookie value (<c>"light"</c> or <c>"dark"</c>).</param>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous accessibility sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "PublicPortalLayout")]
+    [InlineData("light", 390, 844)]
+    [InlineData("light", 1440, 900)]
+    [InlineData("dark", 390, 844)]
+    [InlineData("dark", 1440, 900)]
+    public async Task PublicViewerPortalPagesInLightAndDarkThemesPassWcag22AaAxeCoreAudit(
+        string theme,
+        int width,
+        int height)
+    {
+        string slug = this._fixture.WorkspaceSlug;
+
+        IBrowserContext anonymousContext = await this._fixture.CreateViewerContextAsync(
+            width,
+            height,
+            theme: theme,
+            signedInViewer: false);
+        await using (anonymousContext.ConfigureAwait(false))
+        {
+            await this.AssertPublicPortalAxeSweepAsync(
+                anonymousContext,
+                slug,
+                _publicPortalAnonymousRoutes,
+                theme);
+        }
+
+        IBrowserContext signedInContext = await this._fixture.CreateViewerContextAsync(
+            width,
+            height,
+            theme: theme,
+            signedInViewer: true);
+        await using (signedInContext.ConfigureAwait(false))
+        {
+            await this.AssertPublicPortalAxeSweepAsync(
+                signedInContext,
+                slug,
+                _publicPortalSignedInRoutes,
+                theme);
+        }
+    }
+
+    /// <summary>
+    /// Runs Deque AxeCore WCAG 2.2 Level AA scans across the specified Public Viewer Portal routes in <paramref name="context"/>.
+    /// </summary>
+    /// <param name="context">The browser context to scan.</param>
+    /// <param name="slug">The seeded workspace URL slug.</param>
+    /// <param name="routes">The ordered portal route suffixes and readiness selectors.</param>
+    /// <param name="theme">The expected <c>data-theme</c> attribute value on <c>&lt;html&gt;</c>.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous accessibility sweep.</returns>
+    private async Task AssertPublicPortalAxeSweepAsync(
+        IBrowserContext context,
+        string slug,
+        (string Suffix, string ReadySelector)[] routes,
+        string theme)
+    {
+        foreach ((string suffix, string readySelector) in routes)
+        {
+            IPage page = await context.NewPageAsync().ConfigureAwait(false);
+            try
+            {
+                string path = $"/c/{slug}/{suffix}";
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri(path),
+                    readySelector).ConfigureAwait(false);
+
+                string? appliedTheme = await page.Locator("html").GetAttributeAsync("data-theme").ConfigureAwait(false);
+                _ = appliedTheme.Should().Be(theme);
+
+                await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page).ConfigureAwait(false);
+            }
+            finally
+            {
+                await page.CloseAsync().ConfigureAwait(false);
             }
         }
     }

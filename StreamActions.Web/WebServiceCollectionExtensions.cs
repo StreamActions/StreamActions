@@ -37,6 +37,7 @@ using StreamActions.Web.Endpoints;
 using StreamActions.Web.Health;
 using StreamActions.Web.Hubs;
 using StreamActions.Web.Localization;
+using StreamActions.Web.Portal;
 using StreamActions.Web.Search;
 using StreamActions.Web.Security;
 using StreamActions.Web.Services;
@@ -158,6 +159,9 @@ public static class WebServiceCollectionExtensions
         _ = services.AddCascadingAuthenticationState();
         _ = services.AddHttpContextAccessor();
         services.TryAddScoped<IWorkspaceSessionContext, WorkspaceSessionContext>();
+        services.TryAddSingleton<IViewerPortalRateLimiter, ViewerPortalRateLimiter>();
+        services.TryAddSingleton<ViewerSessionCookieHelper>();
+        services.TryAddScoped<IViewerPortalService, ViewerPortalService>();
         _ = services.AddRazorComponents()
             .AddInteractiveServerComponents(static options =>
             {
@@ -237,6 +241,7 @@ public static class WebServiceCollectionExtensions
 
         _ = app.MapSetupEndpoints();
         _ = app.MapAuthEndpoints();
+        _ = app.MapViewerPortalAuthEndpoints();
         _ = app.MapMfaEndpoints();
         _ = app.MapUiPreferenceEndpoints();
         _ = app.MapHub<BotStatusHub>("/hubs/bot-status");

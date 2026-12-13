@@ -1,0 +1,818 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/commands"
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using System.Text.Json
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Commands
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Permissions
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-commands-heading" data-portal-commands-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-commands-heading" data-portal-commands-title="true">@_pageHeading</h1>
+                @if (!string.IsNullOrWhiteSpace(_pageSubtitle))
+                {
+                    <p class="sa-policy-notice" data-portal-commands-subtitle="true">@_pageSubtitle</p>
+                }
+            </div>
+            <span class="sa-badge sa-badge-neutral" data-portal-commands-count="true">
+                @string.Format(CultureInfo.CurrentCulture, _countFormat, _commands.Count)
+            </span>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="public-commands-list-heading" data-portal-commands-list="true">
+        <h2 id="public-commands-list-heading" class="sa-sr-only">@_pageHeading</h2>
+
+        <DataTableGrid TItem="PublicCommandItem"
+                       GridId="portal-commands-grid"
+                       Items="@_commands"
+                       PageSize="25"
+                       ShowSearchInput="true"
+                       SearchPlaceholder="@_searchPlaceholder"
+                       FilterPredicate="@MatchesSearch">
+            <EmptyContent>
+                <p data-portal-commands-empty="true">@_emptyMessage</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>@_colCommandLabel</th>
+                    <th>@_colResponseLabel</th>
+                    <th class="sa-col-hide-sm">@_colGroupLabel</th>
+                    <th>@_colAccessLabel</th>
+                    <th class="sa-col-hide-md">@_colCooldownLabel</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="item">
+                <tr @key="item.Id" data-portal-command-row="@item.DisplayTrigger">
+                    <td>
+                        <div class="sa-chip-list">
+                            <strong class="sa-code-wrap">@($"!{item.DisplayTrigger}")</strong>
+                            @foreach (string alias in item.Aliases)
+                            {
+                                <span class="sa-chip">@($"!{alias}")</span>
+                            }
+                            @if (item.CostPoints > 0)
+                            {
+                                <span class="sa-badge sa-badge-neutral">@string.Format(CultureInfo.CurrentCulture, _costPointsFormat, item.CostPoints)</span>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        @if (!string.IsNullOrWhiteSpace(item.DescriptionPreview))
+                        {
+                            <span class="sa-code-wrap">@item.DescriptionPreview</span>
+                        }
+                        else
+                        {
+                            <span class="sa-policy-notice">—</span>
+                        }
+                    </td>
+                    <td class="sa-col-hide-sm">
+                        <span class="sa-badge sa-badge-neutral">@item.GroupName</span>
+                    </td>
+                    <td>
+                        <div class="sa-chip-list">
+                            <span class="sa-badge sa-badge-info" data-command-tier-badge="@item.DisplayTrigger">
+                                @item.PermissionLabel
+                            </span>
+                            @if (_isViewerSignedIn && item.IsStatusScoped)
+                            {
+                                @if (item.IsViewerQualified)
+                                {
+                                    <span class="sa-badge sa-badge-success" data-command-qualification="@item.DisplayTrigger">
+                                        @_qualifiedLabel
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="sa-badge sa-badge-warning" data-command-qualification="@item.DisplayTrigger">
+                                        @string.Format(CultureInfo.CurrentCulture, _requiresFormat, item.PermissionLabel)
+                                    </span>
+                                }
+                            }
+                        </div>
+                    </td>
+                    <td class="sa-col-hide-md">
+                        @($"{item.GlobalCooldownSeconds}s / {item.UserCooldownSeconds}s")
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="item">
+                <article data-portal-command-card="@item.DisplayTrigger">
+                    <div class="sa-mobile-card-header">
+                        <div class="sa-chip-list">
+                            <strong class="sa-code-wrap">@($"!{item.DisplayTrigger}")</strong>
+                            @foreach (string alias in item.Aliases)
+                            {
+                                <span class="sa-chip">@($"!{alias}")</span>
+                            }
+                        </div>
+                        <div class="sa-chip-list">
+                            <span class="sa-badge sa-badge-info" data-mobile-command-tier-badge="@item.DisplayTrigger">
+                                @item.PermissionLabel
+                            </span>
+                            @if (_isViewerSignedIn && item.IsStatusScoped)
+                            {
+                                @if (item.IsViewerQualified)
+                                {
+                                    <span class="sa-badge sa-badge-success" data-mobile-command-qualification="@item.DisplayTrigger">
+                                        @_qualifiedLabel
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="sa-badge sa-badge-warning" data-mobile-command-qualification="@item.DisplayTrigger">
+                                        @string.Format(CultureInfo.CurrentCulture, _requiresFormat, item.PermissionLabel)
+                                    </span>
+                                }
+                            }
+                        </div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(item.DescriptionPreview))
+                    {
+                        <p class="sa-code-wrap">@item.DescriptionPreview</p>
+                    }
+                    <div class="sa-mobile-card-meta">
+                        <span>@item.GroupName</span>
+                        <span>@($"{item.GlobalCooldownSeconds}s / {item.UserCooldownSeconds}s")</span>
+                        @if (item.CostPoints > 0)
+                        {
+                            <span>@string.Format(CultureInfo.CurrentCulture, _costPointsFormat, item.CostPoints)</span>
+                        }
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Metadata key storing the simple minimum designation fallback on <see cref="CommandMetadata.ExtraSettings"/>.
+    /// </summary>
+    private const string _minDesignationSettingKey = "minDesignation";
+
+    /// <summary>
+    /// Ordered built-in designation tier names from lowest to highest privilege.
+    /// </summary>
+    private static readonly string[] _orderedDesignations =
+    [
+        "Everyone",
+        "Follower",
+        "Regular",
+        "Subscriber",
+        "Vip",
+        "Moderator",
+        "Broadcaster",
+    ];
+
+    /// <summary>
+    /// Last loaded workspace slug used to detect route changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Indicates whether a viewer session is currently active.
+    /// </summary>
+    private bool _isViewerSignedIn;
+
+    /// <summary>
+    /// Filtered list of public portal command items.
+    /// </summary>
+    private IReadOnlyList<PublicCommandItem> _commands = [];
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Commands";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Browse available chat commands for this channel.";
+
+    /// <summary>
+    /// Localized search placeholder text.
+    /// </summary>
+    private string _searchPlaceholder = "Search commands, aliases, or responses...";
+
+    /// <summary>
+    /// Localized empty state message.
+    /// </summary>
+    private string _emptyMessage = "No public commands are currently available.";
+
+    /// <summary>
+    /// Localized command count badge format string.
+    /// </summary>
+    private string _countFormat = "{0} commands";
+
+    /// <summary>
+    /// Localized command column header.
+    /// </summary>
+    private string _colCommandLabel = "Command";
+
+    /// <summary>
+    /// Localized response column header.
+    /// </summary>
+    private string _colResponseLabel = "Response / Action";
+
+    /// <summary>
+    /// Localized group column header.
+    /// </summary>
+    private string _colGroupLabel = "Group";
+
+    /// <summary>
+    /// Localized access column header.
+    /// </summary>
+    private string _colAccessLabel = "Access";
+
+    /// <summary>
+    /// Localized cooldown column header.
+    /// </summary>
+    private string _colCooldownLabel = "Cooldown (Global / User)";
+
+    /// <summary>
+    /// Localized cost badge format string.
+    /// </summary>
+    private string _costPointsFormat = "{0} pts";
+
+    /// <summary>
+    /// Localized qualification badge text for permitted commands.
+    /// </summary>
+    private string _qualifiedLabel = "Qualified";
+
+    /// <summary>
+    /// Localized requirement badge format text for commands requiring a higher tier.
+    /// </summary>
+    private string _requiresFormat = "Requires {0}";
+
+    /// <summary>
+    /// Localized fallback label for ungrouped commands.
+    /// </summary>
+    private string _ungroupedLabel = "Ungrouped";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Evaluates portal access, loads enabled public commands, and evaluates permission qualification
+    /// into local buffers before updating component fields.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(WorkspaceSlug, BuiltInPermissionKeys.UiPublicCommandsView)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.title", "Commands");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.subtitle", "Browse available chat commands for this channel.");
+        string searchPlaceholder = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.searchPlaceholder", "Search commands, aliases, or responses...");
+        string emptyMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.empty", "No public commands are currently available.");
+        string countFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.countFormat", "{0} commands");
+        string colCommand = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.colCommand", "Command");
+        string colResponse = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.colResponse", "Response / Action");
+        string colGroup = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.colGroup", "Group");
+        string colAccess = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.colAccess", "Access");
+        string colCooldown = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.colCooldown", "Cooldown (Global / User)");
+        string costFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.costPointsFormat", "{0} pts");
+        string qualifiedLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.qualified", "Qualified");
+        string requiresFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.requiresFormat", "Requires {0}");
+        string ungroupedLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.commands.ungrouped", "Ungrouped");
+
+        List<PublicCommandItem> items = [];
+        bool isViewerSignedIn = context?.Viewer is not null;
+
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            ICommandRepository? commandRepository = ServiceProvider.GetService<ICommandRepository>();
+            ICommandGroupRepository? groupRepository = ServiceProvider.GetService<ICommandGroupRepository>();
+            IPermissionStore? permissionStore = ServiceProvider.GetService<IPermissionStore>();
+            IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+            IReadOnlyList<CustomCommand> rawCommands = commandRepository is not null
+                ? await commandRepository.GetCommandsAsync(workspaceId.Value)
+                : [];
+
+            IReadOnlyList<WorkspaceCommandGroup> commandGroups = groupRepository is not null
+                ? await groupRepository.GetGroupsAsync(workspaceId.Value)
+                : [];
+            Dictionary<Guid, string> groupNames = [];
+            foreach (WorkspaceCommandGroup group in commandGroups)
+            {
+                groupNames[group.Id] = group.Name;
+            }
+
+            IReadOnlyList<PermissionGroup> permissionGroups = [];
+            Dictionary<Guid, Dictionary<string, PermissionState>> grantsByGroup = [];
+            if (permissionStore is not null)
+            {
+                permissionGroups = await permissionStore.GetGroupsAsync(workspaceId.Value);
+                foreach (PermissionGroup permGroup in permissionGroups)
+                {
+                    IReadOnlyList<PermissionGrant> grants = await permissionStore.GetGrantsAsync(permGroup.Id);
+                    Dictionary<string, PermissionState> grantMap = new(StringComparer.OrdinalIgnoreCase);
+                    foreach (PermissionGrant grant in grants)
+                    {
+                        grantMap[grant.PermissionKey] = grant.State;
+                    }
+
+                    grantsByGroup[permGroup.Id] = grantMap;
+                }
+            }
+
+            string primaryPlatform = string.IsNullOrWhiteSpace(context.Workspace?.PrimaryPlatformId)
+                ? "twitch"
+                : context.Workspace.PrimaryPlatformId;
+            PlatformUserIdentity actor = context.Viewer is not null
+                ? new PlatformUserIdentity(
+                    context.Viewer.PlatformId,
+                    context.Viewer.PlatformUserId,
+                    string.IsNullOrWhiteSpace(context.Viewer.Login) ? context.Viewer.DisplayName : context.Viewer.Login,
+                    context.Viewer.Designations | PlatformUserDesignations.Everyone)
+                : new PlatformUserIdentity(
+                    primaryPlatform,
+                    "__anonymous__",
+                    "anonymous",
+                    PlatformUserDesignations.Everyone);
+
+            foreach (CustomCommand cmd in rawCommands.OrderBy(static c => NormalizeDisplayTrigger(c.Trigger), StringComparer.OrdinalIgnoreCase))
+            {
+                if (!cmd.IsEnabled || cmd.IsHiddenFromPublicPortal)
+                {
+                    continue;
+                }
+
+                string displayTrigger = NormalizeDisplayTrigger(cmd.Trigger);
+                string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(cmd.Trigger);
+                if (string.IsNullOrWhiteSpace(normalizedTrigger))
+                {
+                    continue;
+                }
+
+                (string tierKey, string permissionLabel, bool isRestrictedStaffOrCustom, bool hasExplicitGroupGrants) = ResolveCommandPermissionTier(
+                    cmd,
+                    normalizedTrigger,
+                    permissionGroups,
+                    grantsByGroup);
+
+                if (!isViewerSignedIn)
+                {
+                    if (isRestrictedStaffOrCustom)
+                    {
+                        continue;
+                    }
+
+                    if (permissionService is not null)
+                    {
+                        PermissionEvaluationResult anonEval = await permissionService.EvaluateAsync(
+                            workspaceId.Value,
+                            actor,
+                            $"command.{normalizedTrigger}");
+                        if (anonEval.EffectiveState == PermissionState.Deny)
+                        {
+                            continue;
+                        }
+                    }
+
+                    items.Add(BuildCommandItem(cmd, displayTrigger, tierKey, permissionLabel, isViewerQualified: false, groupNames, ungroupedLabel));
+                }
+                else
+                {
+                    bool isQualified = await EvaluateViewerQualificationAsync(
+                        workspaceId.Value,
+                        actor,
+                        normalizedTrigger,
+                        tierKey,
+                        hasExplicitGroupGrants,
+                        permissionService);
+
+                    if (isRestrictedStaffOrCustom && !isQualified)
+                    {
+                        continue;
+                    }
+
+                    items.Add(BuildCommandItem(cmd, displayTrigger, tierKey, permissionLabel, isQualified, groupNames, ungroupedLabel));
+                }
+            }
+        }
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _isViewerSignedIn = isViewerSignedIn;
+        _commands = items;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _searchPlaceholder = searchPlaceholder;
+        _emptyMessage = emptyMessage;
+        _countFormat = countFormat;
+        _colCommandLabel = colCommand;
+        _colResponseLabel = colResponse;
+        _colGroupLabel = colGroup;
+        _colAccessLabel = colAccess;
+        _colCooldownLabel = colCooldown;
+        _costPointsFormat = costFormat;
+        _qualifiedLabel = qualifiedLabel;
+        _requiresFormat = requiresFormat;
+        _ungroupedLabel = ungroupedLabel;
+    }
+
+    /// <summary>
+    /// Resolves the required permission tier, display label, and staff/custom restriction flag for <paramref name="command"/>.
+    /// </summary>
+    private static (string TierKey, string DisplayLabel, bool IsRestrictedStaffOrCustom, bool HasExplicitGroupGrants) ResolveCommandPermissionTier(
+        CustomCommand command,
+        string normalizedTrigger,
+        IReadOnlyList<PermissionGroup> permissionGroups,
+        Dictionary<Guid, Dictionary<string, PermissionState>> grantsByGroup)
+    {
+        string permKey = $"command.{normalizedTrigger}";
+
+        if (permissionGroups.Count > 0)
+        {
+            int lowestPublicOrStaffRank = int.MaxValue;
+            string? customAllowedGroupName = null;
+            bool hasCustomOrDeny = false;
+
+            foreach (PermissionGroup grp in permissionGroups)
+            {
+                if (!grantsByGroup.TryGetValue(grp.Id, out Dictionary<string, PermissionState>? groupMap)
+                    || !groupMap.TryGetValue(permKey, out PermissionState state)
+                    || state == PermissionState.Inherit)
+                {
+                    continue;
+                }
+
+                if (state == PermissionState.Deny)
+                {
+                    hasCustomOrDeny = true;
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(grp.MappedPlatformDesignation))
+                {
+                    hasCustomOrDeny = true;
+                    customAllowedGroupName ??= grp.Name;
+                    continue;
+                }
+
+                int rank = Array.FindIndex(
+                    _orderedDesignations,
+                    d => string.Equals(d, grp.MappedPlatformDesignation, StringComparison.OrdinalIgnoreCase));
+                if (rank >= 0 && rank < lowestPublicOrStaffRank)
+                {
+                    lowestPublicOrStaffRank = rank;
+                }
+            }
+
+            if (lowestPublicOrStaffRank < _orderedDesignations.Length)
+            {
+                string tier = _orderedDesignations[lowestPublicOrStaffRank];
+                bool isStaff = string.Equals(tier, "Moderator", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(tier, "Broadcaster", StringComparison.OrdinalIgnoreCase);
+                return (tier, FormatTierDisplayLabel(tier), isStaff, true);
+            }
+
+            if (hasCustomOrDeny)
+            {
+                string label = string.IsNullOrWhiteSpace(customAllowedGroupName) ? "Custom" : customAllowedGroupName;
+                return ("Custom", label, true, true);
+            }
+        }
+
+        if (command.Metadata?.ExtraSettings is not null
+            && command.Metadata.ExtraSettings.TryGetValue(_minDesignationSettingKey, out string? savedDesignation)
+            && !string.IsNullOrWhiteSpace(savedDesignation))
+        {
+            string trimmed = savedDesignation.Trim();
+            if (string.Equals(trimmed, "Inherit", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("Everyone", "Everyone", false, false);
+            }
+
+            bool isStaffOrCustom = string.Equals(trimmed, "Moderator", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "Broadcaster", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "Custom", StringComparison.OrdinalIgnoreCase);
+            return (trimmed, FormatTierDisplayLabel(trimmed), isStaffOrCustom, false);
+        }
+
+        return ("Everyone", "Everyone", false, false);
+    }
+
+    /// <summary>
+    /// Evaluates whether the signed-in <paramref name="actor"/> qualifies to invoke the command.
+    /// </summary>
+    private static async ValueTask<bool> EvaluateViewerQualificationAsync(
+        Guid workspaceId,
+        PlatformUserIdentity actor,
+        string normalizedTrigger,
+        string tierKey,
+        bool hasExplicitGroupGrants,
+        IPermissionService? permissionService)
+    {
+        if (permissionService is not null)
+        {
+            PermissionEvaluationResult commandResult = await permissionService.EvaluateAsync(
+                workspaceId,
+                actor,
+                $"command.{normalizedTrigger}");
+
+            if (commandResult.EffectiveState == PermissionState.Allow)
+            {
+                return true;
+            }
+
+            if (commandResult.EffectiveState == PermissionState.Deny)
+            {
+                return false;
+            }
+
+            if (hasExplicitGroupGrants)
+            {
+                return commandResult.IsAllowed;
+            }
+
+            if (string.Equals(tierKey, "Everyone", StringComparison.OrdinalIgnoreCase))
+            {
+                PermissionEvaluationResult fallbackResult = await permissionService.EvaluateAsync(
+                    workspaceId,
+                    actor,
+                    BuiltInPermissionKeys.ActionRunCommand);
+                return fallbackResult.EffectiveState != PermissionState.Deny;
+            }
+        }
+
+        return HasDesignationsForTier(actor.Designations, tierKey);
+    }
+
+    /// <summary>
+    /// Checks whether <paramref name="designations"/> satisfies a built-in tier name when permissions are inherited.
+    /// </summary>
+    private static bool HasDesignationsForTier(PlatformUserDesignations designations, string tierKey)
+    {
+        if (designations.HasFlag(PlatformUserDesignations.Broadcaster))
+        {
+            return true;
+        }
+
+        if (string.Equals(tierKey, "Broadcaster", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (designations.HasFlag(PlatformUserDesignations.Moderator))
+        {
+            return !string.Equals(tierKey, "Custom", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return tierKey.ToUpperInvariant() switch
+        {
+            "EVERYONE" => true,
+            "FOLLOWER" => designations.HasFlag(PlatformUserDesignations.Follower),
+            "REGULAR" => designations.HasFlag(PlatformUserDesignations.Regular),
+            "SUBSCRIBER" => designations.HasFlag(PlatformUserDesignations.Subscriber),
+            "VIP" => designations.HasFlag(PlatformUserDesignations.Vip),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Formats a normalized designation key for display badges.
+    /// </summary>
+    private static string FormatTierDisplayLabel(string tierKey) =>
+        string.Equals(tierKey, "Vip", StringComparison.OrdinalIgnoreCase)
+            ? "VIP"
+            : string.Equals(tierKey, "Everyone", StringComparison.OrdinalIgnoreCase)
+                ? "Everyone"
+                : tierKey;
+
+    /// <summary>
+    /// Builds a view-model row for <paramref name="cmd"/>.
+    /// </summary>
+    private static PublicCommandItem BuildCommandItem(
+        CustomCommand cmd,
+        string displayTrigger,
+        string tierKey,
+        string permissionLabel,
+        bool isViewerQualified,
+        Dictionary<Guid, string> groupNames,
+        string ungroupedLabel)
+    {
+        string groupName = cmd.CommandGroupId.HasValue
+            && cmd.CommandGroupId.Value != Guid.Empty
+            && groupNames.TryGetValue(cmd.CommandGroupId.Value, out string? resolvedGroup)
+            ? resolvedGroup
+            : ungroupedLabel;
+
+        IReadOnlyList<string> aliases = ParseAliases(cmd.AliasesJson);
+        string preview = BuildRoutinePreview(cmd);
+        bool isStatusScoped = !string.Equals(tierKey, "Everyone", StringComparison.OrdinalIgnoreCase);
+
+        return new PublicCommandItem(
+            Id: cmd.Id,
+            DisplayTrigger: displayTrigger,
+            Aliases: aliases,
+            DescriptionPreview: preview,
+            GroupName: groupName,
+            PermissionLabel: permissionLabel,
+            IsStatusScoped: isStatusScoped,
+            IsViewerQualified: isViewerQualified,
+            GlobalCooldownSeconds: cmd.GlobalCooldownSeconds,
+            UserCooldownSeconds: cmd.UserCooldownSeconds,
+            CostPoints: cmd.CostPoints);
+    }
+
+    /// <summary>
+    /// Filters public command items by trigger, alias, response text, group name, or access tier.
+    /// </summary>
+    private static bool MatchesSearch(PublicCommandItem item, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return item.DisplayTrigger.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.Aliases.Any(a => a.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+            || item.DescriptionPreview.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.GroupName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.PermissionLabel.Contains(trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Extracts a plain-text preview from <see cref="CustomCommand.RoutineJson"/>.
+    /// </summary>
+    private static string BuildRoutinePreview(CustomCommand command)
+    {
+        CommandRoutine routine = CommandRoutine.Parse(command.RoutineJson);
+        IReadOnlyList<string> messages = routine.GetChatMessages();
+        return messages.Count > 0 ? string.Join(" | ", messages) : string.Empty;
+    }
+
+    /// <summary>
+    /// Parses JSON or comma-separated aliases into normalized trigger names without leading <c>!</c>.
+    /// </summary>
+    private static IReadOnlyList<string> ParseAliases(string? aliasesJson)
+    {
+        if (string.IsNullOrWhiteSpace(aliasesJson))
+        {
+            return [];
+        }
+
+        List<string> aliases = [];
+        string trimmed = aliasesJson.Trim();
+        if (trimmed.StartsWith('['))
+        {
+            try
+            {
+                string[]? parsed = JsonSerializer.Deserialize<string[]>(trimmed);
+                if (parsed is not null)
+                {
+                    foreach (string raw in parsed)
+                    {
+                        string normalized = NormalizeDisplayTrigger(raw);
+                        if (!string.IsNullOrEmpty(normalized) && !aliases.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                        {
+                            aliases.Add(normalized);
+                        }
+                    }
+
+                    return aliases;
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        foreach (string raw in trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string normalized = NormalizeDisplayTrigger(raw);
+            if (!string.IsNullOrEmpty(normalized) && !aliases.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+            {
+                aliases.Add(normalized);
+            }
+        }
+
+        return aliases;
+    }
+
+    /// <summary>
+    /// Trims leading <c>!</c> prefixes from a command trigger for consistent display.
+    /// </summary>
+    private static string NormalizeDisplayTrigger(string? trigger) =>
+        string.IsNullOrWhiteSpace(trigger)
+            ? string.Empty
+            : trigger.Trim().TrimStart('!');
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Represents a sanitized public command entry rendered by <see cref="PublicCommands"/>.
+    /// </summary>
+    private sealed record PublicCommandItem(
+        Guid Id,
+        string DisplayTrigger,
+        IReadOnlyList<string> Aliases,
+        string DescriptionPreview,
+        string GroupName,
+        string PermissionLabel,
+        bool IsStatusScoped,
+        bool IsViewerQualified,
+        int GlobalCooldownSeconds,
+        int UserCooldownSeconds,
+        long CostPoints);
+}

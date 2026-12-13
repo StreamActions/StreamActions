@@ -1693,3 +1693,92 @@
     display: block;
 }
 
+/* Public Viewer Portal controls and wrapping navigation */
+.sa-portal-slug-badge {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.sa-portal-pref-form {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sa-portal-select {
+    max-width: 10rem;
+    text-overflow: ellipsis;
+}
+
+.sa-portal-viewer-controls {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sa-portal-viewer-link,
+.sa-portal-signin-btn {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.sa-portal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-block-start: var(--sa-space-1);
+    border-block-start: 1px solid var(--sa-border-subtle);
+    min-width: 0;
+}
+
+.sa-portal-nav-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--sa-space-1) var(--sa-space-3);
+    min-height: 2.25rem;
+    border-radius: var(--sa-radius-md);
+    border: 1px solid transparent;
+    color: var(--sa-text-secondary);
+    font-size: var(--sa-text-sm);
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    max-width: 100%;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.sa-portal-nav-link:hover {
+    background-color: var(--sa-bg-surface-muted);
+    color: var(--sa-text-primary);
+}
+
+.sa-portal-nav-link.active {
+    background-color: var(--sa-accent-subtle);
+    border-color: var(--sa-accent);
+    color: var(--sa-accent-text);
+    font-weight: 600;
+}
+
+@media (pointer: coarse) {
+    .sa-portal-nav-link,
+    .sa-portal-select,
+    .sa-portal-viewer-link,
+    .sa-portal-signin-btn {
+        min-width: var(--sa-touch-min);
+        min-height: var(--sa-touch-min);
+    }
+}
+
+@media (max-width: 480px) {
+    .sa-portal-select {
+        max-width: 8.5rem;
+    }
+}
+

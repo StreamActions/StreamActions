@@ -40,9 +40,13 @@ using StreamActions.Core.Loyalty;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Polls;
+using StreamActions.Core.Queues;
 using StreamActions.Core.Quotes;
+using StreamActions.Core.Raffles;
 using StreamActions.Core.Scripting;
+using StreamActions.Core.SongRequests;
 using StreamActions.Core.Workspaces;
+using StreamActions.Web.Portal;
 using StreamActions.Web.Security;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
@@ -85,6 +89,31 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     private const string _signInRoute = "/__e2e/signin";
 
     /// <summary>
+    /// Test-only HTTP GET route that issues an authenticated <see cref="ViewerSessionCookieHelper.CookieName"/> cookie.
+    /// </summary>
+    private const string _viewerSignInRoute = "/__e2e/viewer-signin";
+
+    /// <summary>
+    /// Seeded canonical viewer platform identifier.
+    /// </summary>
+    private const string _seededViewerPlatformId = "twitch";
+
+    /// <summary>
+    /// Seeded canonical viewer platform-specific user identifier.
+    /// </summary>
+    private const string _seededViewerPlatformUserId = "e2e-viewer-1";
+
+    /// <summary>
+    /// Seeded canonical viewer login handle.
+    /// </summary>
+    private const string _seededViewerLogin = "e2e_viewer";
+
+    /// <summary>
+    /// Seeded canonical viewer display name.
+    /// </summary>
+    private const string _seededViewerDisplayName = "E2E Viewer";
+
+    /// <summary>
     /// Isolated temporary directory hierarchy for test configuration, SQLite database, logs, plugins, and backups.
     /// </summary>
     private readonly TempE2EDirectories _dirs = new();
@@ -110,6 +139,11 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     private Workspace? _workspace;
 
     /// <summary>
+    /// Seeded canonical viewer profile identifier for public portal E2E contexts.
+    /// </summary>
+    private Guid _seededViewerProfileId;
+
+    /// <summary>
     /// Gets the live Kestrel loopback base URI for Playwright navigation.
     /// </summary>
     public Uri BaseUri { get => field ?? throw new InvalidOperationException("The E2E Kestrel server has not been started."); private set; }
@@ -128,6 +162,19 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     /// Gets the seeded <see cref="Workspace"/> with a primary Twitch platform attachment and built-in permission groups.
     /// </summary>
     public Workspace SeededWorkspace => this._workspace ?? throw new InvalidOperationException("The E2E workspace has not been seeded.");
+
+    /// <summary>
+    /// Gets the normalized URL slug of <see cref="SeededWorkspace"/> for Public Viewer Portal routes.
+    /// </summary>
+    public string WorkspaceSlug => this.SeededWorkspace.Slug;
+
+    /// <summary>
+    /// Gets the canonical <see cref="WorkspaceViewerProfile"/> identifier seeded for Public Viewer Portal E2E tests.
+    /// </summary>
+    public Guid SeededViewerProfileId =>
+        this._seededViewerProfileId != Guid.Empty
+            ? this._seededViewerProfileId
+            : throw new InvalidOperationException("The E2E viewer profile has not been seeded.");
 
     /// <summary>
     /// Starts the in-process Kestrel server, seeds deterministic SQLite test data, and launches headless Chromium.
@@ -188,13 +235,65 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     /// <param name="culture">Optional BCP-47 culture cookie value (for example, <c>"ar"</c> or <c>"en-US"</c>).</param>
     /// <param name="authenticated"><see langword="true"/> to sign the browser context in as the seeded root user via the test-only sign-in endpoint.</param>
     /// <returns>A configured <see cref="IBrowserContext"/> ready for page creation and navigation.</returns>
-    public async Task<IBrowserContext> CreateContextAsync(
+    public Task<IBrowserContext> CreateContextAsync(
         int width,
         int height,
         bool hasTouch = false,
         string? theme = null,
         string? culture = null,
-        bool authenticated = false)
+        bool authenticated = false) =>
+        this.CreateBrowserContextCoreAsync(
+            width,
+            height,
+            hasTouch,
+            theme,
+            culture,
+            authenticated ? _signInRoute : null);
+
+    /// <summary>
+    /// Creates an isolated <see cref="IBrowserContext"/> for Public Viewer Portal testing, optionally signing in
+    /// as the seeded canonical viewer via the test-only <c>StreamActions.Viewer</c> cookie endpoint.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch"><see langword="true"/> to enable touch emulation and coarse-pointer behavior; otherwise, <see langword="false"/>.</param>
+    /// <param name="theme">Optional theme cookie value (<c>"light"</c>, <c>"dark"</c>, or <c>"system"</c>).</param>
+    /// <param name="culture">Optional BCP-47 culture cookie value (for example, <c>"ar"</c> or <c>"en-US"</c>).</param>
+    /// <param name="signedInViewer"><see langword="true"/> to sign the browser context in as the seeded canonical viewer via <see cref="_viewerSignInRoute"/>.</param>
+    /// <returns>A configured <see cref="IBrowserContext"/> ready for Public Viewer Portal navigation.</returns>
+    public Task<IBrowserContext> CreateViewerContextAsync(
+        int width,
+        int height,
+        bool hasTouch = false,
+        string? theme = null,
+        string? culture = null,
+        bool signedInViewer = false) =>
+        this.CreateBrowserContextCoreAsync(
+            width,
+            height,
+            hasTouch,
+            theme,
+            culture,
+            signedInViewer ? _viewerSignInRoute : null);
+
+    /// <summary>
+    /// Shared implementation creating an isolated <see cref="IBrowserContext"/> with viewport, touch, preference cookies,
+    /// and an optional test sign-in route invocation.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch"><see langword="true"/> to enable touch emulation; otherwise, <see langword="false"/>.</param>
+    /// <param name="theme">Optional theme cookie value.</param>
+    /// <param name="culture">Optional culture cookie value.</param>
+    /// <param name="signInRoute">Optional test-only sign-in route to invoke.</param>
+    /// <returns>A configured <see cref="IBrowserContext"/>.</returns>
+    private async Task<IBrowserContext> CreateBrowserContextCoreAsync(
+        int width,
+        int height,
+        bool hasTouch,
+        string? theme,
+        string? culture,
+        string? signInRoute)
     {
         IBrowser browser = this._browser ?? throw new InvalidOperationException("The Playwright browser has not been initialized.");
 
@@ -241,13 +340,13 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
             await context.AddCookiesAsync(cookies).ConfigureAwait(false);
         }
 
-        if (authenticated)
+        if (!string.IsNullOrWhiteSpace(signInRoute))
         {
-            Uri signInUri = new(this.BaseUri, _signInRoute);
+            Uri signInUri = new(this.BaseUri, signInRoute);
             IAPIResponse response = await context.APIRequest.GetAsync(signInUri.ToString()).ConfigureAwait(false);
             if (!response.Ok)
             {
-                throw new InvalidOperationException($"Test sign-in endpoint returned HTTP {response.Status}.");
+                throw new InvalidOperationException($"Test sign-in endpoint '{signInRoute}' returned HTTP {response.Status}.");
             }
         }
 
@@ -338,6 +437,8 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
             Name = "E2E Twitch Channel",
             Slug = "e2e-twitch-channel",
             PrimaryPlatformId = "twitch",
+            AllowAnonymousPublicPages = true,
+            AllowViewerLogin = true,
             BotCulture = "en-US",
         };
         WorkspacePlatform twitchPlatform = new()
@@ -537,6 +638,129 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
                 "E2EVoterTwo",
                 IsNonChatChannel: true)).ConfigureAwait(false);
         }
+
+        IViewerProfileStore viewerProfileStore = this.Services.GetRequiredService<IViewerProfileStore>();
+        _ = await viewerProfileStore.GetOrCreateProfileAsync(
+            workspaceId,
+            _seededViewerPlatformId,
+            _seededViewerPlatformUserId,
+            _seededViewerLogin,
+            _seededViewerDisplayName).ConfigureAwait(false);
+        _ = await viewerProfileStore.SetPointsAsync(
+            workspaceId,
+            _seededViewerPlatformId,
+            _seededViewerPlatformUserId,
+            1500).ConfigureAwait(false);
+        await viewerProfileStore.AddWatchTimeAndXpAsync(
+            workspaceId,
+            _seededViewerPlatformId,
+            _seededViewerPlatformUserId,
+            watchTimeSecondsDelta: 5400,
+            chatXpDelta: 650).ConfigureAwait(false);
+        Guid? viewerProfileId = await viewerProfileStore.ResolveProfileIdAsync(
+            workspaceId,
+            _seededViewerPlatformId,
+            _seededViewerPlatformUserId).ConfigureAwait(false);
+        this._seededViewerProfileId = viewerProfileId ?? throw new InvalidOperationException("Failed to resolve seeded viewer profile identifier.");
+
+        _ = await viewerProfileStore.GetOrCreateProfileAsync(
+            workspaceId,
+            "twitch",
+            "e2e-viewer-2",
+            "e2e_viewer_two",
+            "E2E Viewer Two").ConfigureAwait(false);
+        _ = await viewerProfileStore.SetPointsAsync(
+            workspaceId,
+            "twitch",
+            "e2e-viewer-2",
+            900).ConfigureAwait(false);
+        await viewerProfileStore.AddWatchTimeAndXpAsync(
+            workspaceId,
+            "twitch",
+            "e2e-viewer-2",
+            watchTimeSecondsDelta: 3600,
+            chatXpDelta: 320).ConfigureAwait(false);
+
+        IViewerQueueService viewerQueueService = this.Services.GetRequiredService<IViewerQueueService>();
+        WorkspaceViewerQueue draftQueue = await viewerQueueService.CreateDraftAsync(new ViewerQueueDraft(
+            WorkspaceId: workspaceId,
+            Title: "Viewer Games Lobby",
+            Slug: "viewer-games-lobby",
+            IsPrimary: true,
+            MaxSize: 20,
+            EntryCostPoints: 0)).ConfigureAwait(false);
+        WorkspaceViewerQueue openQueue = await viewerQueueService.OpenAsync(
+            workspaceId,
+            draftQueue.Id,
+            setAsPrimary: true).ConfigureAwait(false);
+        _ = await viewerQueueService.JoinAsync(new ViewerQueueJoinRequest(
+            WorkspaceId: workspaceId,
+            QueueId: openQueue.Id,
+            PlatformId: "twitch",
+            PlatformUserId: "e2e-viewer-2",
+            DisplayName: "E2E Viewer Two",
+            Note: "Ready to play",
+            IsNonChatChannel: true)).ConfigureAwait(false);
+
+        IRaffleService raffleService = this.Services.GetRequiredService<IRaffleService>();
+        WorkspaceRaffle draftRaffle = await raffleService.CreateDraftAsync(new RaffleDraft(
+            WorkspaceId: workspaceId,
+            Title: "E2E Community Giveaway",
+            Slug: "e2e-community-giveaway",
+            IsPrimary: true,
+            Keyword: "!enter",
+            EntryCostPoints: 10,
+            MaxEntriesPerViewer: 3)).ConfigureAwait(false);
+        WorkspaceRaffle openRaffle = await raffleService.OpenAsync(
+            workspaceId,
+            draftRaffle.Id,
+            setAsPrimary: true).ConfigureAwait(false);
+        _ = await raffleService.EnterAsync(new RaffleEnterRequest(
+            WorkspaceId: workspaceId,
+            RaffleId: openRaffle.Id,
+            PlatformId: "twitch",
+            PlatformUserId: "e2e-viewer-2",
+            DisplayName: "E2E Viewer Two",
+            RequestedEntries: 1,
+            IsNonChatChannel: true)).ConfigureAwait(false);
+
+        ISongRequestStore songRequestStore = this.Services.GetRequiredService<ISongRequestStore>();
+        _ = await songRequestStore.AddQueueItemAsync(new WorkspaceSongQueueItem
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            VideoId = "dQw4w9WgXcQ",
+            Title = "E2E Playing Track",
+            ChannelId = "UC-e2e-channel-1",
+            ChannelTitle = "E2E Music",
+            DurationSeconds = 212,
+            RequesterViewerProfileId = this._seededViewerProfileId,
+            RequesterPlatformId = _seededViewerPlatformId,
+            RequesterPlatformUserId = _seededViewerPlatformUserId,
+            RequesterDisplayName = _seededViewerDisplayName,
+            PriorityTier = 0,
+            Position = 1,
+            Status = SongQueueItemStatus.Playing,
+            RequestedAtUtc = now.AddMinutes(-5),
+            StartedAtUtc = now.AddMinutes(-2),
+        }).ConfigureAwait(false);
+        _ = await songRequestStore.AddQueueItemAsync(new WorkspaceSongQueueItem
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            VideoId = "9bZkp7q19f0",
+            Title = "E2E Queued Track",
+            ChannelId = "UC-e2e-channel-2",
+            ChannelTitle = "E2E Beats",
+            DurationSeconds = 185,
+            RequesterPlatformId = "twitch",
+            RequesterPlatformUserId = "e2e-viewer-2",
+            RequesterDisplayName = "E2E Viewer Two",
+            PriorityTier = 1,
+            Position = 2,
+            Status = SongQueueItemStatus.Queued,
+            RequestedAtUtc = now.AddMinutes(-1),
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -578,7 +802,34 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     }
 
     /// <summary>
-    /// Startup filter that intercepts <see cref="_signInRoute"/> exclusively in the E2E test host to establish authenticated cookies without external OAuth calls.
+    /// Handles requests to the test-only viewer sign-in endpoint by writing an isolated <see cref="ViewerSessionCookieHelper.CookieName"/> cookie
+    /// for the seeded canonical viewer profile.
+    /// </summary>
+    /// <param name="httpContext">The incoming HTTP context.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous sign-in response.</returns>
+    private async Task HandleViewerSignInRequestAsync(HttpContext httpContext)
+    {
+        ViewerSessionCookieHelper cookieHelper = httpContext.RequestServices.GetRequiredService<ViewerSessionCookieHelper>();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        ViewerSessionCookiePayload payload = new(
+            WorkspaceId: this.SeededWorkspace.Id,
+            ViewerProfileId: this.SeededViewerProfileId,
+            PlatformId: _seededViewerPlatformId,
+            PlatformUserId: _seededViewerPlatformUserId,
+            Login: _seededViewerLogin,
+            DisplayName: _seededViewerDisplayName,
+            Designations: PlatformUserDesignations.Everyone,
+            IssuedAtUtc: now,
+            ExpiresAtUtc: now.Add(ViewerSessionCookieHelper.DefaultSessionLifetime));
+
+        cookieHelper.WriteCookie(httpContext, payload);
+        httpContext.Response.StatusCode = StatusCodes.Status200OK;
+        await httpContext.Response.WriteAsync("ok", httpContext.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Startup filter that intercepts <see cref="_signInRoute"/> and <see cref="_viewerSignInRoute"/> exclusively in the E2E test host
+    /// to establish authenticated panel or viewer cookies without external OAuth calls.
     /// </summary>
     /// <param name="fixture">The owning <see cref="PlaywrightWebAppFixture"/>.</param>
     private sealed class E2EAuthStartupFilter(PlaywrightWebAppFixture fixture) : IStartupFilter
@@ -598,11 +849,19 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
             {
                 _ = app.Use(async (httpContext, pipelineNext) =>
                 {
-                    if (HttpMethods.IsGet(httpContext.Request.Method)
-                        && string.Equals(httpContext.Request.Path.Value, _signInRoute, StringComparison.Ordinal))
+                    if (HttpMethods.IsGet(httpContext.Request.Method))
                     {
-                        await this._fixture.HandleSignInRequestAsync(httpContext).ConfigureAwait(false);
-                        return;
+                        if (string.Equals(httpContext.Request.Path.Value, _signInRoute, StringComparison.Ordinal))
+                        {
+                            await this._fixture.HandleSignInRequestAsync(httpContext).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (string.Equals(httpContext.Request.Path.Value, _viewerSignInRoute, StringComparison.Ordinal))
+                        {
+                            await this._fixture.HandleViewerSignInRequestAsync(httpContext).ConfigureAwait(false);
+                            return;
+                        }
                     }
 
                     await pipelineNext(httpContext).ConfigureAwait(false);

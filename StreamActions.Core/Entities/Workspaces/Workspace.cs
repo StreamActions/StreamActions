@@ -62,6 +62,16 @@ public sealed class Workspace
     public bool AllowCustomBotAccountOverride { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether anonymous visitors may view the workspace's public portal pages without signing in.
+    /// </summary>
+    public bool AllowAnonymousPublicPages { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether viewers may sign in to the workspace's public portal via platform OAuth.
+    /// </summary>
+    public bool AllowViewerLogin { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the workspace-level availability policy for WebAuthn passkeys.
     /// </summary>
     public MfaMethodAvailability MfaPasskeyAvailability { get; set; } = MfaMethodAvailability.Allowed;

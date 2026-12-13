@@ -35,6 +35,24 @@ public interface IWorkspaceStore
     ValueTask<Workspace?> GetByIdAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves a <see cref="Workspace"/> by its unique URL-friendly slug.
+    /// </summary>
+    /// <param name="slug">The workspace slug (case-insensitive).</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The matching <see cref="Workspace"/>, or <see langword="null"/> if not found.</returns>
+    async ValueTask<Workspace?> GetBySlugAsync(string slug, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(slug))
+        {
+            return null;
+        }
+
+        string trimmed = slug.Trim();
+        IReadOnlyList<Workspace> workspaces = await this.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        return workspaces.FirstOrDefault(w => string.Equals(w.Slug, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Retrieves all workspaces owned by the specified <see cref="PanelUser"/>.
     /// </summary>
     /// <param name="ownerUserId">The owner panel user identifier.</param>

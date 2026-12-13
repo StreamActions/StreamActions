@@ -1,0 +1,909 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/giveaway"
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Engagement
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Loyalty
+@using StreamActions.Core.Raffles
+@using StreamActions.Core.Workspaces
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-giveaway-heading" data-portal-giveaway-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-giveaway-heading" data-portal-giveaway-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-page-section" aria-labelledby="public-giveaway-list-heading" data-portal-giveaway-section="true">
+        <h2 id="public-giveaway-list-heading" class="sa-sr-only">@_pageHeading</h2>
+
+        @if (_raffles.Count == 0)
+        {
+            <div class="sa-card" data-portal-giveaway-empty="true">
+                <p class="sa-policy-notice">@_noRafflesMessage</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-form-grid">
+                @foreach (PublicRaffleViewModel item in _raffles)
+                {
+                    WorkspaceRaffle raffle = item.Raffle;
+                    SimulcastPlatformEligibility eligibility = item.Eligibility;
+                    WorkspaceRaffleEntry? viewerEntry = item.ViewerEntry;
+                    bool isOpen = raffle.Status == EngagementInstanceStatus.Open;
+                    bool canInteractInRaffle = _context?.CanInteract == true && _context.Viewer is not null && isOpen;
+                    int maxEntries = Math.Max(1, raffle.MaxEntriesPerViewer);
+                    int purchasedSoFar = viewerEntry?.PurchasedEntries ?? 0;
+                    int remainingEntries = Math.Max(0, maxEntries - purchasedSoFar);
+                    bool maxEntriesReached = remainingEntries == 0;
+                    string quantityInputId = $"raffle-qty-{raffle.Id:N}";
+
+                    <article @key="raffle.Id" class="sa-card" data-portal-raffle-card="@raffle.Id">
+                        <div class="sa-mobile-card-header">
+                            <div class="sa-chip-list">
+                                <h3 data-portal-raffle-title="@raffle.Id">@raffle.Title</h3>
+                                <span class="sa-badge @GetStatusBadgeClass(raffle.Status)" data-portal-raffle-status="@raffle.Id">
+                                    @raffle.Status
+                                </span>
+                                @if (raffle.IsPrimary)
+                                {
+                                    <span class="sa-badge sa-badge-info" data-portal-raffle-primary="@raffle.Id">Primary</span>
+                                }
+                                @if (eligibility.HasPlatformRestriction && !string.IsNullOrWhiteSpace(eligibility.BadgeText))
+                                {
+                                    <span class="sa-badge sa-badge-warning" data-raffle-platform-badge="@raffle.Id">
+                                        @eligibility.BadgeText
+                                    </span>
+                                }
+                            </div>
+
+                            <div class="sa-mobile-card-meta">
+                                <span data-portal-raffle-cost="@raffle.Id">
+                                    @(raffle.EntryCostPoints > 0
+                                        ? string.Format(CultureInfo.CurrentCulture, "Cost: {0:N0} {1} / entry", raffle.EntryCostPoints, _currencyPluralName)
+                                        : "Free entry")
+                                </span>
+                                <span data-portal-raffle-max-entries="@raffle.Id">
+                                    @string.Format(CultureInfo.CurrentCulture, "Max {0:N0} entries per viewer", maxEntries)
+                                </span>
+                                <span data-portal-raffle-totals="@raffle.Id">
+                                    @string.Format(CultureInfo.CurrentCulture, "{0:N0} entrants · {1:N0} tickets", item.TotalEntrants, item.TotalTickets)
+                                </span>
+                                @if (!string.IsNullOrWhiteSpace(raffle.Keyword))
+                                {
+                                    <span>
+                                        @("Chat keyword: ")
+                                        <code class="sa-code-wrap">@raffle.Keyword</code>
+                                    </span>
+                                }
+                            </div>
+                        </div>
+
+                        @if (_context?.Viewer is not null && viewerEntry is not null)
+                        {
+                            <div class="sa-banner sa-banner-info" role="status" data-portal-raffle-viewer-tickets="@raffle.Id">
+                                <div class="sa-banner-content">
+                                    <span>
+                                        @string.Format(
+                                            CultureInfo.CurrentCulture,
+                                            "Your Tickets: {0:N0} ({1:N0} purchased, {2:N0} bonus)",
+                                            viewerEntry.EffectiveTickets,
+                                            viewerEntry.PurchasedEntries,
+                                            viewerEntry.BonusEntries)
+                                    </span>
+                                </div>
+                            </div>
+                        }
+
+                        @if (canInteractInRaffle)
+                        {
+                            <div class="sa-subcard" data-portal-raffle-controls="@raffle.Id">
+                                @if (!eligibility.IsEligible)
+                                {
+                                    <div class="sa-banner sa-banner-warning" role="status" data-raffle-eligibility-prompt="@raffle.Id">
+                                        <div class="sa-banner-content">
+                                            <span>@(string.IsNullOrWhiteSpace(eligibility.MissingPlatformPrompt) ? "Link an eligible platform account to enter this giveaway." : eligibility.MissingPlatformPrompt)</span>
+                                        </div>
+                                        <div class="sa-banner-actions">
+                                            <a class="sa-btn sa-btn-secondary sa-touch-target"
+                                               href="@BuildProfileHref()"
+                                               data-raffle-link-profile="@raffle.Id">
+                                                Open Profile
+                                            </a>
+                                            @foreach (string platformId in ResolveLinkPlatforms(eligibility.AllowedPlatformIds))
+                                            {
+                                                <a class="sa-btn sa-btn-primary sa-touch-target"
+                                                   href="@BuildLinkHref(platformId)"
+                                                   data-raffle-link-platform="@platformId">
+                                                    @($"Link {PortalPlatformFormatting.FormatDisplayName(platformId)}")
+                                                </a>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+
+                                @if (_rateLimitErrorByRaffle.TryGetValue(raffle.Id, out string? rateLimitError) && !string.IsNullOrWhiteSpace(rateLimitError))
+                                {
+                                    <div class="sa-banner sa-banner-danger" role="alert" data-raffle-rate-limit="@raffle.Id">
+                                        <div class="sa-banner-content">@rateLimitError</div>
+                                    </div>
+                                }
+
+                                @if (_actionErrorByRaffle.TryGetValue(raffle.Id, out string? actionError) && !string.IsNullOrWhiteSpace(actionError))
+                                {
+                                    <div class="sa-banner sa-banner-danger" role="alert" data-raffle-action-error="@raffle.Id">
+                                        <div class="sa-banner-content">@actionError</div>
+                                    </div>
+                                }
+
+                                @if (_actionStatusByRaffle.TryGetValue(raffle.Id, out string? actionStatus) && !string.IsNullOrWhiteSpace(actionStatus))
+                                {
+                                    <div class="sa-banner sa-banner-info" role="status" data-raffle-action-status="@raffle.Id">
+                                        <div class="sa-banner-content">@actionStatus</div>
+                                    </div>
+                                }
+
+                                @if (maxEntriesReached)
+                                {
+                                    <p class="sa-policy-notice" role="status" data-raffle-max-reached="@raffle.Id">
+                                        You have reached the maximum entries allowed for this giveaway.
+                                    </p>
+                                }
+
+                                <div class="sa-form-grid">
+                                    @if (maxEntries > 1)
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="@quantityInputId">Entries to purchase</label>
+                                            <input id="@quantityInputId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   min="1"
+                                                   max="@Math.Max(1, remainingEntries)"
+                                                   disabled="@(!eligibility.IsEligible || maxEntriesReached)"
+                                                   value="@GetRequestedQuantity(raffle.Id, remainingEntries)"
+                                                   data-raffle-quantity="@raffle.Id"
+                                                   @onchange="(ChangeEventArgs args) => SetRequestedQuantity(raffle.Id, args.Value?.ToString(), remainingEntries)" />
+                                        </div>
+                                    }
+
+                                    <div class="sa-form-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-primary sa-touch-target"
+                                                disabled="@(!eligibility.IsEligible || maxEntriesReached)"
+                                                data-raffle-enter-submit="@raffle.Id"
+                                                @onclick="() => EnterRaffleAsync(raffle, remainingEntries)">
+                                            @(purchasedSoFar > 0 ? "Add Entries" : "Enter Giveaway")
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                        else if (raffle.Status == EngagementInstanceStatus.Locked)
+                        {
+                            <p class="sa-policy-notice" role="status" data-portal-raffle-locked="@raffle.Id">
+                                This giveaway is currently locked and not accepting new entries.
+                            </p>
+                        }
+                        else if (isOpen && _context?.Viewer is null && _context?.AllowViewerLogin == true && _context.AvailableOAuthPlatforms.Count > 0)
+                        {
+                            <div class="sa-mobile-card-actions" data-portal-raffle-login-hint="@raffle.Id">
+                                @foreach (PortalOAuthPlatformOption platform in _context.AvailableOAuthPlatforms)
+                                {
+                                    <a class="sa-btn sa-btn-secondary sa-touch-target"
+                                       href="@BuildLoginHref(platform.PlatformId)"
+                                       data-portal-raffle-signin="@platform.PlatformId">
+                                        @($"Sign in with {platform.DisplayName} to enter")
+                                    </a>
+                                }
+                            </div>
+                        }
+
+                        <DataTableGrid TItem="WorkspaceRaffleWinner"
+                                       GridId="@($"portal-raffle-winners-{raffle.Id:N}")"
+                                       Items="@item.Winners"
+                                       PageSize="10"
+                                       ShowSearchInput="true"
+                                       SearchPlaceholder="Search winners..."
+                                       FilterPredicate="@MatchesWinnerSearch">
+                            <EmptyContent>
+                                <p data-portal-raffle-winners-empty="@raffle.Id">No winners have been drawn yet.</p>
+                            </EmptyContent>
+                            <HeaderContent>
+                                <tr>
+                                    <th>Draw</th>
+                                    <th>Winner</th>
+                                    <th class="sa-col-hide-sm">Platform</th>
+                                    <th class="sa-col-hide-sm">Claim Status</th>
+                                    <th class="sa-col-hide-md">Drawn At</th>
+                                </tr>
+                            </HeaderContent>
+                            <RowTemplate Context="winner">
+                                <tr @key="winner.Id" data-portal-raffle-winner-row="@winner.Id">
+                                    <td>
+                                        <strong>@($"#{winner.DrawSequence.ToString(CultureInfo.CurrentCulture)}")</strong>
+                                        @if (winner.IsReroll)
+                                        {
+                                            <span class="sa-badge sa-badge-warning">Reroll</span>
+                                        }
+                                    </td>
+                                    <td>@winner.DisplayName</td>
+                                    <td class="sa-col-hide-sm">
+                                        <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(winner.PlatformId)</span>
+                                    </td>
+                                    <td class="sa-col-hide-sm">
+                                        @if (winner.ClaimedAtUtc.HasValue)
+                                        {
+                                            <span class="sa-badge sa-badge-success">Claimed</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="sa-badge sa-badge-neutral">Pending</span>
+                                        }
+                                    </td>
+                                    <td class="sa-col-hide-md">@FormatTimestamp(winner.DrawnAtUtc)</td>
+                                </tr>
+                            </RowTemplate>
+                            <MobileCardTemplate Context="winner">
+                                <article data-portal-raffle-winner-card="@winner.Id">
+                                    <div class="sa-mobile-card-header">
+                                        <div class="sa-chip-list">
+                                            <strong>@($"#{winner.DrawSequence.ToString(CultureInfo.CurrentCulture)} {winner.DisplayName}")</strong>
+                                            <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(winner.PlatformId)</span>
+                                            @if (winner.IsReroll)
+                                            {
+                                                <span class="sa-badge sa-badge-warning">Reroll</span>
+                                            }
+                                        </div>
+                                        <span class="sa-badge @(winner.ClaimedAtUtc.HasValue ? "sa-badge-success" : "sa-badge-neutral")">
+                                            @(winner.ClaimedAtUtc.HasValue ? "Claimed" : "Pending")
+                                        </span>
+                                    </div>
+                                    <div class="sa-mobile-card-meta">
+                                        <span>@FormatTimestamp(winner.DrawnAtUtc)</span>
+                                    </div>
+                                </article>
+                            </MobileCardTemplate>
+                        </DataTableGrid>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Tracks disposal so background event callbacks do not mutate disposed component state.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Last loaded workspace slug used to detect route parameter changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Effective workspace timezone used to localize winner timestamps.
+    /// </summary>
+    private TimeZoneInfo _workspaceTimeZone = TimeZoneInfo.Utc;
+
+    /// <summary>
+    /// Workspace loyalty currency plural display name.
+    /// </summary>
+    private string _currencyPluralName = "points";
+
+    /// <summary>
+    /// Active and recently closed raffles paired with viewer ticket summaries, winners, and simulcast eligibility.
+    /// </summary>
+    private IReadOnlyList<PublicRaffleViewModel> _raffles = [];
+
+    /// <summary>
+    /// Requested purchase quantity keyed by raffle identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, int> _quantityByRaffle = [];
+
+    /// <summary>
+    /// Per-raffle status banner messages keyed by raffle identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _actionStatusByRaffle = [];
+
+    /// <summary>
+    /// Per-raffle error banner messages keyed by raffle identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _actionErrorByRaffle = [];
+
+    /// <summary>
+    /// Per-raffle 429 rate-limit alert messages keyed by raffle identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _rateLimitErrorByRaffle = [];
+
+    /// <summary>
+    /// Active <see cref="IEventBus"/> subscription for <see cref="RaffleUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _raffleSubscription;
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Giveaways & Raffles";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Active ticket giveaways and recent winners.";
+
+    /// <summary>
+    /// Localized empty raffles notice.
+    /// </summary>
+    private string _noRafflesMessage = "No giveaways or raffles are currently available.";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override void OnInitialized()
+    {
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _raffleSubscription = eventBus.Subscribe<RaffleUpdatedEvent>(OnRaffleUpdatedAsync);
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        _raffleSubscription?.Dispose();
+        _raffleSubscription = null;
+    }
+
+    /// <summary>
+    /// Handles live <see cref="RaffleUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    /// <param name="evt">The raffle update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous refresh.</returns>
+    private async ValueTask OnRaffleUpdatedAsync(RaffleUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshRafflesAsync(_context);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Evaluates portal access and loads localized strings, loyalty settings, and raffles into local variables.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(
+                WorkspaceSlug,
+                BuiltInPermissionKeys.UiPublicGiveawayView,
+                BuiltInPermissionKeys.UiPublicRafflesEnter)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.giveaway.title", "Giveaways & Raffles");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.giveaway.subtitle", "Active ticket giveaways and recent winners.");
+        string noRafflesMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.giveaway.empty", "No giveaways or raffles are currently available.");
+
+        string currencyPlural = "points";
+        if (workspaceId.HasValue)
+        {
+            ILoyaltySettingsStore? loyaltySettingsStore = ServiceProvider.GetService<ILoyaltySettingsStore>();
+            if (loyaltySettingsStore is not null)
+            {
+                WorkspaceLoyaltySettings loyaltySettings = await loyaltySettingsStore.GetOrDefaultAsync(workspaceId.Value);
+                if (!string.IsNullOrWhiteSpace(loyaltySettings.CurrencyPluralName))
+                {
+                    currencyPlural = loyaltySettings.CurrencyPluralName;
+                }
+            }
+        }
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _workspaceTimeZone = context?.WorkspaceTimeZone ?? TimeZoneInfo.Utc;
+        _currencyPluralName = currencyPlural;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _noRafflesMessage = noRafflesMessage;
+        _quantityByRaffle.Clear();
+        _actionStatusByRaffle.Clear();
+        _actionErrorByRaffle.Clear();
+        _rateLimitErrorByRaffle.Clear();
+
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            await RefreshRafflesAsync(context);
+        }
+        else
+        {
+            _raffles = [];
+        }
+    }
+
+    /// <summary>
+    /// Refreshes active and recently closed raffles into local buffers before updating component state.
+    /// </summary>
+    /// <param name="context">The active portal page context.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task RefreshRafflesAsync(PortalPageContext context)
+    {
+        if (context.Workspace is null)
+        {
+            _raffles = [];
+            return;
+        }
+
+        Guid workspaceId = context.Workspace.Id;
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        IRaffleService? raffleService = ServiceProvider.GetService<IRaffleService>();
+
+        List<PublicRaffleViewModel> nextRaffles = [];
+        if (raffleService is not null)
+        {
+            IReadOnlyList<WorkspaceRaffle> allRaffles = await raffleService.ListByWorkspaceAsync(
+                workspaceId,
+                includeClosed: true,
+                includeDetails: true);
+
+            IOrderedEnumerable<WorkspaceRaffle> ordered = allRaffles
+                .Where(static r => r.Status != EngagementInstanceStatus.Draft)
+                .OrderByDescending(static r => r.Status == EngagementInstanceStatus.Open)
+                .ThenByDescending(static r => r.Status == EngagementInstanceStatus.Locked)
+                .ThenByDescending(static r => r.IsPrimary)
+                .ThenByDescending(static r => r.UpdatedAtUtc);
+
+            ViewerSessionCookiePayload? viewer = context.Viewer;
+            foreach (WorkspaceRaffle raffle in ordered)
+            {
+                List<WorkspaceRaffleEntry> activeEntries = [.. raffle.Entries.Where(static e => !e.IsRemovedFromPool)];
+                int totalEntrants = raffle.Entries.Count;
+                int totalTickets = activeEntries.Sum(static e => e.EffectiveTickets);
+
+                WorkspaceRaffleEntry? viewerEntry = viewer is not null
+                    ? raffle.Entries.FirstOrDefault(e => MatchesViewer(e, viewer, context.LinkedIdentities))
+                    : null;
+
+                List<WorkspaceRaffleWinner> winners = [.. raffle.Winners.OrderBy(static w => w.DrawSequence)];
+
+                SimulcastPlatformEligibility eligibility = portalService is not null
+                    ? portalService.EvaluateSimulcastEligibility(raffle.EligibilityRulesJson, context.LinkedIdentities, WorkspaceSlug)
+                    : new SimulcastPlatformEligibility(true, false, [], null, null);
+
+                nextRaffles.Add(new PublicRaffleViewModel(
+                    raffle,
+                    totalEntrants,
+                    totalTickets,
+                    viewerEntry,
+                    winners,
+                    eligibility));
+            }
+        }
+
+        _raffles = nextRaffles;
+    }
+
+    /// <summary>
+    /// Submits an entry into <paramref name="raffle"/> on behalf of the signed-in viewer after eligibility and rate-limit checks.
+    /// </summary>
+    /// <param name="raffle">The target raffle entity.</param>
+    /// <param name="remainingAllowed">The remaining number of entries allowed for the viewer.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous entry operation.</returns>
+    private async Task EnterRaffleAsync(WorkspaceRaffle raffle, int remainingAllowed)
+    {
+        if (_context?.Workspace is null || _context.Viewer is null || !_context.CanInteract)
+        {
+            return;
+        }
+
+        _ = _actionStatusByRaffle.Remove(raffle.Id);
+        _ = _actionErrorByRaffle.Remove(raffle.Id);
+        _ = _rateLimitErrorByRaffle.Remove(raffle.Id);
+
+        Guid workspaceId = _context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = _context.Viewer;
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        if (portalService is not null)
+        {
+            SimulcastPlatformEligibility eligibility = portalService.EvaluateSimulcastEligibility(
+                raffle.EligibilityRulesJson,
+                _context.LinkedIdentities,
+                WorkspaceSlug);
+
+            if (!eligibility.IsEligible)
+            {
+                _actionErrorByRaffle[raffle.Id] = string.IsNullOrWhiteSpace(eligibility.MissingPlatformPrompt)
+                    ? "Link an eligible platform account to enter this giveaway."
+                    : eligibility.MissingPlatformPrompt;
+                return;
+            }
+        }
+
+        IViewerPortalRateLimiter? rateLimiter = ServiceProvider.GetService<IViewerPortalRateLimiter>();
+        if (rateLimiter is not null)
+        {
+            IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+            string? clientIp = httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            ViewerPortalRateLimitResult limitResult = rateLimiter.TryConsume(workspaceId, viewer.ViewerProfileId, clientIp);
+            if (!limitResult.IsAllowed)
+            {
+                int retrySeconds = limitResult.RetryAfter.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling(limitResult.RetryAfter.Value.TotalSeconds))
+                    : 1;
+                _rateLimitErrorByRaffle[raffle.Id] = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "429 Too Many Requests: Rate limit reached. Please wait {0}s before trying again.",
+                    retrySeconds);
+                return;
+            }
+        }
+
+        IRaffleService? raffleService = ServiceProvider.GetService<IRaffleService>();
+        if (raffleService is null)
+        {
+            _actionErrorByRaffle[raffle.Id] = "Giveaway service is unavailable.";
+            return;
+        }
+
+        int requestedEntries = raffle.MaxEntriesPerViewer > 1
+            ? GetRequestedQuantity(raffle.Id, remainingAllowed)
+            : 1;
+
+        RaffleEnterResult result = await raffleService.EnterAsync(new RaffleEnterRequest(
+            WorkspaceId: workspaceId,
+            RaffleId: raffle.Id,
+            PlatformId: viewer.PlatformId,
+            PlatformUserId: viewer.PlatformUserId,
+            DisplayName: viewer.DisplayName,
+            RequestedEntries: requestedEntries,
+            IsNonChatChannel: true,
+            ViewerProfileId: viewer.ViewerProfileId,
+            Designations: viewer.Designations));
+
+        if (result.Succeeded)
+        {
+            _ = _quantityByRaffle.Remove(raffle.Id);
+            _actionStatusByRaffle[raffle.Id] = result.Entry is not null
+                ? string.Format(
+                    CultureInfo.CurrentCulture,
+                    "Entered {0}. You now hold {1:N0} ticket(s).",
+                    raffle.Title,
+                    result.Entry.EffectiveTickets)
+                : string.Format(CultureInfo.CurrentCulture, "Entered {0}.", raffle.Title);
+            await RefreshRafflesAsync(_context);
+        }
+        else
+        {
+            _actionErrorByRaffle[raffle.Id] = FormatEnterFailureReason(result.FailureReason);
+        }
+    }
+
+    /// <summary>
+    /// Gets the clamped entry quantity requested for <paramref name="raffleId"/>.
+    /// </summary>
+    /// <param name="raffleId">The raffle identifier.</param>
+    /// <param name="remainingAllowed">Maximum remaining entries allowed.</param>
+    /// <returns>The clamped positive entry count.</returns>
+    private int GetRequestedQuantity(Guid raffleId, int remainingAllowed)
+    {
+        int max = Math.Max(1, remainingAllowed);
+        return _quantityByRaffle.TryGetValue(raffleId, out int qty)
+            ? Math.Clamp(qty, 1, max)
+            : 1;
+    }
+
+    /// <summary>
+    /// Updates the buffered entry quantity for <paramref name="raffleId"/>.
+    /// </summary>
+    /// <param name="raffleId">The raffle identifier.</param>
+    /// <param name="rawValue">The raw input string.</param>
+    /// <param name="remainingAllowed">Maximum remaining entries allowed.</param>
+    private void SetRequestedQuantity(Guid raffleId, string? rawValue, int remainingAllowed)
+    {
+        int max = Math.Max(1, remainingAllowed);
+        if (int.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+        {
+            _quantityByRaffle[raffleId] = Math.Clamp(parsed, 1, max);
+        }
+    }
+
+    /// <summary>
+    /// Resolves which platform identifiers should be offered as direct <c>flow=link</c> links when ineligible.
+    /// </summary>
+    /// <param name="allowedPlatformIds">The raffle's allowed platform identifiers.</param>
+    /// <returns>The ordered list of platform identifiers for linking links.</returns>
+    private IReadOnlyList<string> ResolveLinkPlatforms(IReadOnlyList<string> allowedPlatformIds)
+    {
+        if (allowedPlatformIds.Count == 0)
+        {
+            return [];
+        }
+
+        if (_context?.AvailableOAuthPlatforms is null || _context.AvailableOAuthPlatforms.Count == 0)
+        {
+            return allowedPlatformIds;
+        }
+
+        List<string> configured = [];
+        foreach (string platformId in allowedPlatformIds)
+        {
+            if (_context.AvailableOAuthPlatforms.Any(a => string.Equals(a.PlatformId, platformId, StringComparison.OrdinalIgnoreCase)))
+            {
+                configured.Add(platformId);
+            }
+        }
+
+        return configured.Count > 0 ? configured : allowedPlatformIds;
+    }
+
+    /// <summary>
+    /// Builds the viewer profile page href for the active workspace.
+    /// </summary>
+    /// <returns>The relative profile URL.</returns>
+    private string BuildProfileHref() =>
+        $"/c/{Uri.EscapeDataString((WorkspaceSlug ?? string.Empty).Trim())}/profile";
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=login</c> href preserving the current path.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The relative login initiation URL.</returns>
+    private string BuildLoginHref(string platformId) => BuildAuthHref(platformId, "login");
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=link</c> href preserving the current path.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The relative account-linking URL.</returns>
+    private string BuildLinkHref(string platformId) => BuildAuthHref(platformId, "link");
+
+    /// <summary>
+    /// Builds an OAuth initiation href for <paramref name="platformId"/> and <paramref name="flow"/>.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="flow">The OAuth flow (<c>login</c> or <c>link</c>).</param>
+    /// <returns>The relative OAuth initiation URL.</returns>
+    private string BuildAuthHref(string platformId, string flow)
+    {
+        string trimmedSlug = (WorkspaceSlug ?? string.Empty).Trim();
+        string slugPart = Uri.EscapeDataString(trimmedSlug);
+        string platformPart = Uri.EscapeDataString(platformId);
+        string fallback = string.IsNullOrWhiteSpace(trimmedSlug) ? "/" : $"/c/{slugPart}/giveaway";
+        string currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        string safeReturn = AuthClaims.SafeReturnUrlOrDefault(currentPath, fallback);
+        return $"/c/{slugPart}/auth/{platformPart}/login?flow={flow}&returnUrl={Uri.EscapeDataString(safeReturn)}";
+    }
+
+    /// <summary>
+    /// Formats a UTC timestamp into <see cref="_workspaceTimeZone"/>.
+    /// </summary>
+    /// <param name="timestamp">The UTC timestamp.</param>
+    /// <returns>The localized formatted string.</returns>
+    private string FormatTimestamp(DateTimeOffset timestamp) =>
+        TimeZoneInfo.ConvertTime(timestamp, _workspaceTimeZone).ToString("g", CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// Determines whether <paramref name="entry"/> belongs to <paramref name="viewer"/> or one of their linked identities.
+    /// </summary>
+    /// <param name="entry">The raffle entry.</param>
+    /// <param name="viewer">The signed-in viewer session payload.</param>
+    /// <param name="linkedIdentities">The viewer's linked identities.</param>
+    /// <returns><see langword="true"/> when the entry belongs to the viewer; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesViewer(
+        WorkspaceRaffleEntry entry,
+        ViewerSessionCookiePayload viewer,
+        IReadOnlyList<WorkspaceViewerIdentity> linkedIdentities)
+    {
+        if (entry.ViewerProfileId == viewer.ViewerProfileId)
+        {
+            return true;
+        }
+
+        if (string.Equals(entry.PlatformId, viewer.PlatformId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(entry.PlatformUserId, viewer.PlatformUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return linkedIdentities.Any(i =>
+            string.Equals(i.PlatformId, entry.PlatformId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(i.PlatformUserId, entry.PlatformUserId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Filters drawn winners by display name or platform identifier.
+    /// </summary>
+    /// <param name="winner">The winner record.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if the winner matches; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesWinnerSearch(WorkspaceRaffleWinner winner, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return winner.DisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || winner.PlatformId.Contains(trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Maps a machine-readable <see cref="RaffleEnterResult.FailureReason"/> into user-facing text.
+    /// </summary>
+    /// <param name="reason">The failure reason code.</param>
+    /// <returns>A readable failure message.</returns>
+    private static string FormatEnterFailureReason(string? reason) => reason switch
+    {
+        "raffle_not_open" => "This giveaway is not currently open for entries.",
+        "invalid_entry_count" => "Entry count must be at least 1.",
+        "max_entries_reached" => "You have reached the maximum entries allowed for this giveaway.",
+        "already_won" => "You have already won this giveaway.",
+        "insufficient_points" => "You do not have enough loyalty points to enter this giveaway.",
+        "insufficient_points_balance" => "You do not meet the minimum points balance for this giveaway.",
+        "platform_not_allowed" => "Your linked accounts do not include an allowed platform for this giveaway.",
+        "linked_platform_required" => "An eligible linked platform account is required to enter this giveaway.",
+        "follower_required" => "This giveaway is restricted to channel followers.",
+        "vip_required" => "This giveaway is restricted to VIP members.",
+        "subscription_tier_required" => "This giveaway requires a qualifying subscription tier.",
+        "discord_role_required" => "This giveaway requires a qualifying Discord role.",
+        "custom_group_required" => "This giveaway requires a qualifying permission group.",
+        null or "" => "Unable to enter giveaway. Please check eligibility and try again.",
+        _ => $"Unable to enter giveaway: {reason}",
+    };
+
+    /// <summary>
+    /// Maps <see cref="EngagementInstanceStatus"/> to a CSS badge modifier.
+    /// </summary>
+    /// <param name="status">The raffle lifecycle status.</param>
+    /// <returns>The CSS badge class.</returns>
+    private static string GetStatusBadgeClass(EngagementInstanceStatus status) => status switch
+    {
+        EngagementInstanceStatus.Open => "sa-badge-success",
+        EngagementInstanceStatus.Locked => "sa-badge-warning",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional workspace identifier.</param>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback literal text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Pairs a raffle entity with aggregate counts, viewer entry, ordered winners, and simulcast eligibility.
+    /// </summary>
+    /// <param name="Raffle">The raffle entity.</param>
+    /// <param name="TotalEntrants">Distinct canonical entrants.</param>
+    /// <param name="TotalTickets">Active pool ticket count.</param>
+    /// <param name="ViewerEntry">Signed-in viewer's entry, if present.</param>
+    /// <param name="Winners">Ordered drawn winners.</param>
+    /// <param name="Eligibility">Evaluated simulcast platform eligibility.</param>
+    private sealed record PublicRaffleViewModel(
+        WorkspaceRaffle Raffle,
+        int TotalEntrants,
+        int TotalTickets,
+        WorkspaceRaffleEntry? ViewerEntry,
+        IReadOnlyList<WorkspaceRaffleWinner> Winners,
+        SimulcastPlatformEligibility Eligibility);
+}

@@ -112,6 +112,20 @@ public interface ISongRequestService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves recently completed (<see cref="SongQueueItemStatus.Played"/> or <see cref="SongQueueItemStatus.Skipped"/>)
+    /// song queue items for <paramref name="workspaceId"/> ordered by most recent timestamp descending.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="limit">Maximum number of history items to return (clamped to <c>1..100</c>).</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>Recently played or skipped items ordered newest first.</returns>
+    ValueTask<IReadOnlyList<WorkspaceSongQueueItem>> GetRecentHistoryAsync(
+        Guid workspaceId,
+        int limit = 25,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<IReadOnlyList<WorkspaceSongQueueItem>>([]);
+
+    /// <summary>
     /// Promotes a queued song's priority tier ahead of other waiting songs.
     /// </summary>
     /// <param name="workspaceId">The workspace identifier.</param>

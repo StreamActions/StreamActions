@@ -247,6 +247,108 @@ public sealed class WorkspaceStoreTests
         _ = await updateInvalid.Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    [Trait("Member", "CreateWorkspaceAsync")]
+    public async Task CreateAndUpdateWorkspaceAsync_DefaultsAndPersistsPublicPortalToggles()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        (Guid userId, _) = await factory.SeedWorkspaceAsync(ct);
+
+        SecretProtectionService protection = new(new EphemeralDataProtectionProvider(), NullLogger<SecretProtectionService>.Instance);
+        FakeTimeProvider timeProvider = new();
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        PermissionStore permissionStore = new(factory, timeProvider, eventBus);
+        WorkspaceStore store = new(factory, protection, permissionStore, timeProvider);
+
+        Workspace createdDefaults = await store.CreateWorkspaceAsync(
+            new Workspace
+            {
+                OwnerUserId = userId,
+                Name = "Portal Defaults",
+                PrimaryPlatformId = "twitch",
+            },
+            cancellationToken: ct);
+        _ = createdDefaults.AllowAnonymousPublicPages.Should().BeTrue();
+        _ = createdDefaults.AllowViewerLogin.Should().BeTrue();
+
+        Workspace createdDisabled = await store.CreateWorkspaceAsync(
+            new Workspace
+            {
+                OwnerUserId = userId,
+                Name = "Portal Private",
+                PrimaryPlatformId = "twitch",
+                AllowAnonymousPublicPages = false,
+                AllowViewerLogin = false,
+            },
+            cancellationToken: ct);
+        _ = createdDisabled.AllowAnonymousPublicPages.Should().BeFalse();
+        _ = createdDisabled.AllowViewerLogin.Should().BeFalse();
+
+        Workspace? reloadedDisabled = await store.GetByIdAsync(createdDisabled.Id, ct);
+        _ = reloadedDisabled.Should().NotBeNull();
+        _ = reloadedDisabled!.AllowAnonymousPublicPages.Should().BeFalse();
+        _ = reloadedDisabled.AllowViewerLogin.Should().BeFalse();
+
+        createdDefaults.AllowAnonymousPublicPages = false;
+        createdDefaults.AllowViewerLogin = false;
+        Workspace updated = await store.UpdateWorkspaceAsync(createdDefaults, ct);
+        _ = updated.AllowAnonymousPublicPages.Should().BeFalse();
+        _ = updated.AllowViewerLogin.Should().BeFalse();
+
+        Workspace? reloadedUpdated = await store.GetByIdAsync(createdDefaults.Id, ct);
+        _ = reloadedUpdated.Should().NotBeNull();
+        _ = reloadedUpdated!.AllowAnonymousPublicPages.Should().BeFalse();
+        _ = reloadedUpdated.AllowViewerLogin.Should().BeFalse();
+    }
+
+    #endregion
+
+    #region GetBySlugAsync
+
+    [Fact]
+    [Trait("Member", "GetBySlugAsync")]
+    public async Task GetBySlugAsync_MatchesCaseInsensitivelyAndReturnsNullForMissingOrBlankSlug()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        (Guid userId, _) = await factory.SeedWorkspaceAsync(ct);
+
+        SecretProtectionService protection = new(new EphemeralDataProtectionProvider(), NullLogger<SecretProtectionService>.Instance);
+        FakeTimeProvider timeProvider = new();
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        PermissionStore permissionStore = new(factory, timeProvider, eventBus);
+        WorkspaceStore store = new(factory, protection, permissionStore, timeProvider);
+
+        Workspace created = await store.CreateWorkspaceAsync(
+            new Workspace
+            {
+                OwnerUserId = userId,
+                Name = "Portal Lookup",
+                Slug = "My-Portal-Slug",
+                PrimaryPlatformId = "twitch",
+                AllowAnonymousPublicPages = false,
+                AllowViewerLogin = true,
+            },
+            cancellationToken: ct);
+
+        Workspace? exact = await store.GetBySlugAsync("my-portal-slug", ct);
+        _ = exact.Should().NotBeNull();
+        _ = exact!.Id.Should().Be(created.Id);
+        _ = exact.AllowAnonymousPublicPages.Should().BeFalse();
+        _ = exact.AllowViewerLogin.Should().BeTrue();
+
+        Workspace? caseInsensitive = await store.GetBySlugAsync("  MY-Portal-SLUG  ", ct);
+        _ = caseInsensitive.Should().NotBeNull();
+        _ = caseInsensitive!.Id.Should().Be(created.Id);
+
+        Workspace? missing = await store.GetBySlugAsync("does-not-exist", ct);
+        _ = missing.Should().BeNull();
+
+        Workspace? blank = await store.GetBySlugAsync("   ", ct);
+        _ = blank.Should().BeNull();
+    }
+
     #endregion
 
     #region CustomOAuthApp

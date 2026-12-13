@@ -179,6 +179,31 @@ public sealed class SongRequestStore : ISongRequestStore
     }
 
     /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<WorkspaceSongQueueItem>> GetRecentHistoryAsync(
+        Guid workspaceId,
+        int limit = 25,
+        CancellationToken cancellationToken = default)
+    {
+        int clampedLimit = Math.Clamp(limit, 1, 100);
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            List<WorkspaceSongQueueItem> items = await db.WorkspaceSongQueueItems
+                .Where(x => x.WorkspaceId == workspaceId
+                    && (x.Status == SongQueueItemStatus.Played || x.Status == SongQueueItemStatus.Skipped))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            // Order DateTimeOffset in memory for SQLite compatibility.
+            return [.. items
+                .OrderByDescending(static x => x.CompletedAtUtc ?? x.StartedAtUtc ?? x.RequestedAtUtc)
+                .ThenByDescending(static x => x.Position)
+                .Take(clampedLimit)
+                .Select(CloneQueueItem)];
+        }
+    }
+
+    /// <inheritdoc/>
     public async ValueTask<int> CountQueuedAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default)

@@ -150,11 +150,9 @@ internal sealed class UiCultureResolutionMiddleware
             IWorkspaceStore? workspaceStore = context.RequestServices.GetService<IWorkspaceStore>();
             if (workspaceStore is not null)
             {
-                IReadOnlyList<Workspace> workspaces = await workspaceStore
-                    .GetAllAsync(context.RequestAborted)
+                Workspace? match = await workspaceStore
+                    .GetBySlugAsync(publicSlug, context.RequestAborted)
                     .ConfigureAwait(false);
-                Workspace? match = workspaces.FirstOrDefault(w =>
-                    string.Equals(w.Slug, publicSlug, StringComparison.OrdinalIgnoreCase));
                 if (match is not null && TryParseValidCulture(match.BotCulture, out CultureInfo fromBotCulture))
                 {
                     return fromBotCulture;

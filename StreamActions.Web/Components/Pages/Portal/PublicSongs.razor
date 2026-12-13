@@ -1,0 +1,577 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/songs"
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.SongRequests
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-songs-heading" data-portal-songs-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-songs-heading" data-portal-songs-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section"
+             aria-labelledby="portal-songs-now-playing-heading"
+             data-portal-songs-now-playing="true">
+        <h2 id="portal-songs-now-playing-heading">@_nowPlayingHeading</h2>
+        @if (_currentSong is WorkspaceSongQueueItem current)
+        {
+            <div class="sa-mobile-card-header">
+                <div>
+                    <div class="sa-chip-list">
+                        <strong data-portal-songs-current-title="true">@current.Title</strong>
+                        @if (current.IsBackupPlaylistItem)
+                        {
+                            <span class="sa-badge sa-badge-info" data-portal-songs-backup-badge="true">@_backupPlaylistLabel</span>
+                        }
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@current.VideoId</code>
+                        @if (!string.IsNullOrWhiteSpace(current.ChannelTitle))
+                        {
+                            <span>@current.ChannelTitle</span>
+                        }
+                        <span>@FormatDuration(current.DurationSeconds)</span>
+                        <span>@string.Format(CultureInfo.CurrentCulture, _requestedByFormat, current.RequesterDisplayName)</span>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <p class="sa-policy-notice" data-portal-songs-idle="true">@_idleMessage</p>
+        }
+    </section>
+
+    <section class="sa-card sa-page-section"
+             aria-labelledby="portal-songs-queue-heading"
+             data-portal-songs-queue="true">
+        <h2 id="portal-songs-queue-heading">@string.Format(CultureInfo.CurrentCulture, _queueHeadingFormat, _queuedSongs.Count)</h2>
+
+        <DataTableGrid TItem="WorkspaceSongQueueItem"
+                       GridId="portal-songs-queue-grid"
+                       Items="@_queuedSongs"
+                       PageSize="25"
+                       ShowSearchInput="true"
+                       SearchPlaceholder="@_searchPlaceholder"
+                       FilterPredicate="@MatchesSongSearch">
+            <EmptyContent>
+                <p data-portal-songs-queue-empty="true">@_queueEmptyMessage</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>@_colPositionLabel</th>
+                    <th>@_colTitleLabel</th>
+                    <th>@_colRequesterLabel</th>
+                    <th class="sa-col-hide-sm">@_colDurationLabel</th>
+                    <th class="sa-col-hide-md">@_colPriorityLabel</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="item">
+                <tr @key="item.Id" data-portal-song-row="@item.Id">
+                    <td>@item.Position</td>
+                    <td>
+                        <strong>@item.Title</strong>
+                        <div class="sa-form-help">
+                            <code class="sa-code-wrap">@item.VideoId</code>
+                            @if (!string.IsNullOrWhiteSpace(item.ChannelTitle))
+                            {
+                                <span>@($" — {item.ChannelTitle}")</span>
+                            }
+                        </div>
+                    </td>
+                    <td>@item.RequesterDisplayName</td>
+                    <td class="sa-col-hide-sm">@FormatDuration(item.DurationSeconds)</td>
+                    <td class="sa-col-hide-md">
+                        <span class="sa-badge sa-badge-neutral">@string.Format(CultureInfo.CurrentCulture, "Tier {0}", item.PriorityTier)</span>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="item">
+                <article data-portal-song-card="@item.Id">
+                    <div class="sa-mobile-card-header">
+                        <strong>@item.Title</strong>
+                        <span class="sa-badge sa-badge-neutral">@string.Format(CultureInfo.CurrentCulture, "Priority {0}", item.PriorityTier)</span>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@item.VideoId</code>
+                        <span>@FormatDuration(item.DurationSeconds)</span>
+                        <span>@string.Format(CultureInfo.CurrentCulture, _requestedByFormat, item.RequesterDisplayName)</span>
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    <section class="sa-card sa-page-section"
+             aria-labelledby="portal-songs-history-heading"
+             data-portal-songs-history="true">
+        <h2 id="portal-songs-history-heading">@string.Format(CultureInfo.CurrentCulture, _historyHeadingFormat, _historySongs.Count)</h2>
+
+        <DataTableGrid TItem="WorkspaceSongQueueItem"
+                       GridId="portal-songs-history-grid"
+                       Items="@_historySongs"
+                       PageSize="25"
+                       ShowSearchInput="true"
+                       SearchPlaceholder="@_historySearchPlaceholder"
+                       FilterPredicate="@MatchesSongSearch">
+            <EmptyContent>
+                <p data-portal-songs-history-empty="true">@_historyEmptyMessage</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>@_colTitleLabel</th>
+                    <th>@_colRequesterLabel</th>
+                    <th>@_colStatusLabel</th>
+                    <th class="sa-col-hide-sm">@_colDurationLabel</th>
+                    <th class="sa-col-hide-md">@_colPlayedAtLabel</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="item">
+                <tr @key="item.Id" data-portal-song-history-row="@item.Id">
+                    <td>
+                        <strong>@item.Title</strong>
+                        <div class="sa-form-help">
+                            <code class="sa-code-wrap">@item.VideoId</code>
+                            @if (!string.IsNullOrWhiteSpace(item.ChannelTitle))
+                            {
+                                <span>@($" — {item.ChannelTitle}")</span>
+                            }
+                        </div>
+                    </td>
+                    <td>@item.RequesterDisplayName</td>
+                    <td>
+                        <span class="sa-badge @(item.Status == SongQueueItemStatus.Played ? "sa-badge-success" : "sa-badge-warning")">
+                            @item.Status
+                        </span>
+                    </td>
+                    <td class="sa-col-hide-sm">@FormatDuration(item.DurationSeconds)</td>
+                    <td class="sa-col-hide-md">@FormatCompletedAt(item)</td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="item">
+                <article data-portal-song-history-card="@item.Id">
+                    <div class="sa-mobile-card-header">
+                        <strong>@item.Title</strong>
+                        <span class="sa-badge @(item.Status == SongQueueItemStatus.Played ? "sa-badge-success" : "sa-badge-warning")">
+                            @item.Status
+                        </span>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>@string.Format(CultureInfo.CurrentCulture, _requestedByFormat, item.RequesterDisplayName)</span>
+                        <span>@FormatDuration(item.DurationSeconds)</span>
+                        <span>@FormatCompletedAt(item)</span>
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Tracks disposal so background event callbacks do not mutate disposed component state.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Last loaded workspace slug used to detect route changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Effective workspace timezone used to localize history timestamps.
+    /// </summary>
+    private TimeZoneInfo _workspaceTimeZone = TimeZoneInfo.Utc;
+
+    /// <summary>
+    /// Currently playing song queue item, if any.
+    /// </summary>
+    private WorkspaceSongQueueItem? _currentSong;
+
+    /// <summary>
+    /// Upcoming queued song requests.
+    /// </summary>
+    private IReadOnlyList<WorkspaceSongQueueItem> _queuedSongs = [];
+
+    /// <summary>
+    /// Recently played or skipped song requests.
+    /// </summary>
+    private IReadOnlyList<WorkspaceSongQueueItem> _historySongs = [];
+
+    /// <summary>
+    /// Active <see cref="IEventBus"/> subscription for <see cref="SongQueueUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _songQueueSubscription;
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Song Queue";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Live playback queue and recent song history.";
+
+    /// <summary>
+    /// Localized Now Playing section heading.
+    /// </summary>
+    private string _nowPlayingHeading = "Now Playing";
+
+    /// <summary>
+    /// Localized backup playlist badge text.
+    /// </summary>
+    private string _backupPlaylistLabel = "Backup Playlist";
+
+    /// <summary>
+    /// Localized idle message when no song is playing.
+    /// </summary>
+    private string _idleMessage = "No song is currently playing.";
+
+    /// <summary>
+    /// Localized requested-by format string.
+    /// </summary>
+    private string _requestedByFormat = "Requested by {0}";
+
+    /// <summary>
+    /// Localized upcoming queue heading format string.
+    /// </summary>
+    private string _queueHeadingFormat = "Up Next ({0})";
+
+    /// <summary>
+    /// Localized queue search placeholder.
+    /// </summary>
+    private string _searchPlaceholder = "Search queue by title, video ID, channel, or requester...";
+
+    /// <summary>
+    /// Localized empty queue message.
+    /// </summary>
+    private string _queueEmptyMessage = "The song queue is currently empty.";
+
+    /// <summary>
+    /// Localized history heading format string.
+    /// </summary>
+    private string _historyHeadingFormat = "Recent History ({0})";
+
+    /// <summary>
+    /// Localized history search placeholder.
+    /// </summary>
+    private string _historySearchPlaceholder = "Search recent songs...";
+
+    /// <summary>
+    /// Localized empty history message.
+    /// </summary>
+    private string _historyEmptyMessage = "No recent song history yet.";
+
+    /// <summary>
+    /// Localized position column header.
+    /// </summary>
+    private string _colPositionLabel = "#";
+
+    /// <summary>
+    /// Localized title column header.
+    /// </summary>
+    private string _colTitleLabel = "Title";
+
+    /// <summary>
+    /// Localized requester column header.
+    /// </summary>
+    private string _colRequesterLabel = "Requester";
+
+    /// <summary>
+    /// Localized duration column header.
+    /// </summary>
+    private string _colDurationLabel = "Duration";
+
+    /// <summary>
+    /// Localized priority column header.
+    /// </summary>
+    private string _colPriorityLabel = "Priority";
+
+    /// <summary>
+    /// Localized status column header.
+    /// </summary>
+    private string _colStatusLabel = "Status";
+
+    /// <summary>
+    /// Localized played-at column header.
+    /// </summary>
+    private string _colPlayedAtLabel = "Played";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override void OnInitialized()
+    {
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _songQueueSubscription = eventBus.Subscribe<SongQueueUpdatedEvent>(OnSongQueueUpdatedAsync);
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        _songQueueSubscription?.Dispose();
+        _songQueueSubscription = null;
+    }
+
+    /// <summary>
+    /// Handles live <see cref="SongQueueUpdatedEvent"/> updates for the active workspace.
+    /// </summary>
+    /// <param name="evt">The song queue event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous refresh.</returns>
+    private async ValueTask OnSongQueueUpdatedAsync(SongQueueUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshQueueDataAsync(evt.WorkspaceId);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Evaluates portal access and loads localized strings, queue snapshot, and recent history into local buffers.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(WorkspaceSlug, BuiltInPermissionKeys.UiPublicSongsView)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.title", "Song Queue");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.subtitle", "Live playback queue and recent song history.");
+        string nowPlayingHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.nowPlaying", "Now Playing");
+        string backupLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.backupBadge", "Backup Playlist");
+        string idleMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.idle", "No song is currently playing.");
+        string requestedByFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.requestedByFormat", "Requested by {0}");
+        string queueHeadingFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.queueHeadingFormat", "Up Next ({0})");
+        string searchPlaceholder = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.searchPlaceholder", "Search queue by title, video ID, channel, or requester...");
+        string queueEmptyMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.queueEmpty", "The song queue is currently empty.");
+        string historyHeadingFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.historyHeadingFormat", "Recent History ({0})");
+        string historySearchPlaceholder = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.historySearchPlaceholder", "Search recent songs...");
+        string historyEmptyMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.historyEmpty", "No recent song history yet.");
+        string colPosition = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.colPosition", "#");
+        string colTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.colTitle", "Title");
+        string colRequester = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.colRequester", "Requester");
+        string colDuration = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.colDuration", "Duration");
+        string colPriority = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.colPriority", "Priority");
+        string colStatus = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.colStatus", "Status");
+        string colPlayedAt = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.songs.colPlayedAt", "Played");
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _workspaceTimeZone = context?.WorkspaceTimeZone ?? TimeZoneInfo.Utc;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _nowPlayingHeading = nowPlayingHeading;
+        _backupPlaylistLabel = backupLabel;
+        _idleMessage = idleMessage;
+        _requestedByFormat = requestedByFormat;
+        _queueHeadingFormat = queueHeadingFormat;
+        _searchPlaceholder = searchPlaceholder;
+        _queueEmptyMessage = queueEmptyMessage;
+        _historyHeadingFormat = historyHeadingFormat;
+        _historySearchPlaceholder = historySearchPlaceholder;
+        _historyEmptyMessage = historyEmptyMessage;
+        _colPositionLabel = colPosition;
+        _colTitleLabel = colTitle;
+        _colRequesterLabel = colRequester;
+        _colDurationLabel = colDuration;
+        _colPriorityLabel = colPriority;
+        _colStatusLabel = colStatus;
+        _colPlayedAtLabel = colPlayedAt;
+
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            await RefreshQueueDataAsync(workspaceId.Value);
+        }
+        else
+        {
+            _currentSong = null;
+            _queuedSongs = [];
+            _historySongs = [];
+        }
+    }
+
+    /// <summary>
+    /// Fetches current playing song, upcoming queue, and recent history into local buffers before mutating fields.
+    /// </summary>
+    /// <param name="workspaceId">The active workspace identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshQueueDataAsync(Guid workspaceId)
+    {
+        ISongRequestService? songService = ServiceProvider.GetService<ISongRequestService>();
+        if (songService is null)
+        {
+            _currentSong = null;
+            _queuedSongs = [];
+            _historySongs = [];
+            return;
+        }
+
+        SongQueueSnapshot queue = await songService.GetQueueAsync(workspaceId);
+        IReadOnlyList<WorkspaceSongQueueItem> history = await songService.GetRecentHistoryAsync(workspaceId, limit: 25);
+
+        _currentSong = queue.CurrentSong;
+        _queuedSongs = queue.QueuedSongs;
+        _historySongs = history;
+    }
+
+    /// <summary>
+    /// Formats a video duration in seconds as <c>mm:ss</c> or <c>h:mm:ss</c>.
+    /// </summary>
+    private static string FormatDuration(int durationSeconds)
+    {
+        int clamped = Math.Max(0, durationSeconds);
+        TimeSpan duration = TimeSpan.FromSeconds(clamped);
+        return duration.TotalHours >= 1.0
+            ? string.Format(CultureInfo.CurrentCulture, "{0}:{1:00}:{2:00}", (int)duration.TotalHours, duration.Minutes, duration.Seconds)
+            : string.Format(CultureInfo.CurrentCulture, "{0}:{1:00}", (int)duration.TotalMinutes, duration.Seconds);
+    }
+
+    /// <summary>
+    /// Formats the completion timestamp of a history item in <see cref="_workspaceTimeZone"/>.
+    /// </summary>
+    private string FormatCompletedAt(WorkspaceSongQueueItem item)
+    {
+        DateTimeOffset timestamp = item.CompletedAtUtc ?? item.StartedAtUtc ?? item.RequestedAtUtc;
+        return TimeZoneInfo.ConvertTime(timestamp, _workspaceTimeZone).ToString("g", CultureInfo.CurrentCulture);
+    }
+
+    /// <summary>
+    /// Filters song queue or history items by title, video ID, channel title, or requester display name.
+    /// </summary>
+    private static bool MatchesSongSearch(WorkspaceSongQueueItem item, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return item.Title.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.VideoId.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.ChannelTitle.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.RequesterDisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

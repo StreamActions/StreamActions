@@ -191,6 +191,61 @@ public sealed class SongRequestStoreTests
         _ = (await store.ListBlocklistAsync(workspaceId, ct)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Verifies that <see cref="SongRequestStore.GetRecentHistoryAsync"/> returns only <see cref="SongQueueItemStatus.Played"/>
+    /// and <see cref="SongQueueItemStatus.Skipped"/> items for the workspace ordered newest-first and clamped to <c>1..100</c>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "GetRecentHistoryAsync")]
+    public async Task GetRecentHistoryAsync_FiltersPlayedAndSkippedOrdersNewestFirstAndClampsLimit()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        (_, Guid workspaceId) = await factory.SeedWorkspaceAsync(ct);
+        (_, Guid otherWorkspaceId) = await factory.SeedWorkspaceAsync(ct);
+
+        DateTimeOffset t0 = new(2026, 12, 5, 14, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider fakeTime = new(t0);
+        SongRequestStore store = new(factory, fakeTime);
+
+        WorkspaceSongQueueItem CreateItem(Guid wsId, string videoId, int pos, SongQueueItemStatus status, DateTimeOffset? completedAt) =>
+            new()
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = wsId,
+                VideoId = videoId,
+                Title = $"Song {videoId}",
+                ChannelId = "ch1",
+                ChannelTitle = "Channel 1",
+                DurationSeconds = 180,
+                RequesterPlatformId = "twitch",
+                RequesterPlatformUserId = "u1",
+                RequesterDisplayName = "Viewer1",
+                PriorityTier = 0,
+                Position = pos,
+                Status = status,
+                RequestedAtUtc = t0.AddMinutes(pos),
+                CompletedAtUtc = completedAt,
+            };
+
+        _ = await store.AddQueueItemAsync(CreateItem(workspaceId, "playedOld01", 1, SongQueueItemStatus.Played, t0.AddMinutes(5)), ct);
+        _ = await store.AddQueueItemAsync(CreateItem(workspaceId, "removed0002", 2, SongQueueItemStatus.Removed, t0.AddMinutes(10)), ct);
+        _ = await store.AddQueueItemAsync(CreateItem(workspaceId, "skipped0003", 3, SongQueueItemStatus.Skipped, t0.AddMinutes(15)), ct);
+        _ = await store.AddQueueItemAsync(CreateItem(workspaceId, "playing0004", 4, SongQueueItemStatus.Playing, null), ct);
+        _ = await store.AddQueueItemAsync(CreateItem(workspaceId, "queued00005", 5, SongQueueItemStatus.Queued, null), ct);
+        _ = await store.AddQueueItemAsync(CreateItem(workspaceId, "playedNew06", 6, SongQueueItemStatus.Played, t0.AddMinutes(20)), ct);
+        _ = await store.AddQueueItemAsync(CreateItem(otherWorkspaceId, "otherWs0007", 1, SongQueueItemStatus.Played, t0.AddMinutes(30)), ct);
+
+        IReadOnlyList<WorkspaceSongQueueItem> history = await store.GetRecentHistoryAsync(workspaceId, 25, ct);
+        _ = history.Select(static x => x.VideoId).Should().Equal("playedNew06", "skipped0003", "playedOld01");
+
+        IReadOnlyList<WorkspaceSongQueueItem> clampedZero = await store.GetRecentHistoryAsync(workspaceId, 0, ct);
+        _ = clampedZero.Select(static x => x.VideoId).Should().Equal("playedNew06");
+
+        IReadOnlyList<WorkspaceSongQueueItem> limited = await store.GetRecentHistoryAsync(workspaceId, 2, ct);
+        _ = limited.Select(static x => x.VideoId).Should().Equal("playedNew06", "skipped0003");
+    }
+
     #endregion
 
     #region AddStreamActionsDatabase

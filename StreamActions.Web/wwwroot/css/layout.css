@@ -284,3 +284,102 @@ a:hover {
         padding-inline: max(var(--sa-space-3), env(safe-area-inset-left)) max(var(--sa-space-3), env(safe-area-inset-right));
     }
 }
+
+/* Public Viewer Portal lightweight shell (no desktop sidebar chrome) */
+.sa-portal-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    background-color: var(--sa-bg-canvas);
+}
+
+.sa-portal-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: var(--sa-z-topbar);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    background-color: var(--sa-bg-surface);
+    border-block-end: 1px solid var(--sa-border-subtle);
+    padding-block: var(--sa-space-2);
+    padding-inline: max(var(--sa-space-4), env(safe-area-inset-left)) max(var(--sa-space-4), env(safe-area-inset-right));
+    box-shadow: var(--sa-shadow-sm);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sa-portal-header-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    min-width: 0;
+}
+
+.sa-portal-brand-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sa-portal-brand {
+    font-weight: 700;
+    font-size: var(--sa-text-lg);
+    color: var(--sa-text-primary);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sa-portal-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--sa-space-2);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sa-portal-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    padding-block: var(--sa-space-4) max(var(--sa-space-6), env(safe-area-inset-bottom));
+    padding-inline: max(var(--sa-space-4), env(safe-area-inset-left)) max(var(--sa-space-4), env(safe-area-inset-right));
+}
+
+.sa-portal-content {
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    min-width: 0;
+}
+
+@media (max-width: 767px) {
+    .sa-portal-header {
+        padding-inline: max(var(--sa-space-3), env(safe-area-inset-left)) max(var(--sa-space-3), env(safe-area-inset-right));
+    }
+
+    .sa-portal-controls {
+        justify-content: flex-start;
+        width: 100%;
+    }
+
+    .sa-portal-main {
+        padding-inline: max(var(--sa-space-3), env(safe-area-inset-left)) max(var(--sa-space-3), env(safe-area-inset-right));
+    }
+}

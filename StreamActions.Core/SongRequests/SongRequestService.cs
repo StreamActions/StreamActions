@@ -628,6 +628,13 @@ public sealed class SongRequestService(
     }
 
     /// <inheritdoc/>
+    public ValueTask<IReadOnlyList<WorkspaceSongQueueItem>> GetRecentHistoryAsync(
+        Guid workspaceId,
+        int limit = 25,
+        CancellationToken cancellationToken = default) =>
+        this.RequireStore().GetRecentHistoryAsync(workspaceId, Math.Clamp(limit, 1, 100), cancellationToken);
+
+    /// <inheritdoc/>
     public async ValueTask<WorkspaceSongQueueItem?> PromoteItemAsync(
         Guid workspaceId,
         Guid itemId,

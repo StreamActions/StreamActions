@@ -1,0 +1,953 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/polls"
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Betting
+@using StreamActions.Core.Engagement
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Polls
+@using StreamActions.Core.Workspaces
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-polls-heading" data-portal-polls-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-polls-heading" data-portal-polls-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" role="status" data-portal-polls-status="true">
+            <div class="sa-banner-content">@_statusMessage</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-portal-polls-error="true">
+            <div class="sa-banner-content">@_errorMessage</div>
+        </div>
+    }
+
+    <section class="sa-page-section" aria-labelledby="public-polls-list-heading" data-portal-polls-section="true">
+        <h2 id="public-polls-list-heading" class="sa-sr-only">@_pageHeading</h2>
+
+        @if (_polls.Count == 0)
+        {
+            <div class="sa-card" data-portal-polls-empty="true">
+                <p class="sa-policy-notice">@_noPollsMessage</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-form-grid">
+                @foreach (PublicPollViewModel item in _polls)
+                {
+                    WorkspacePoll poll = item.Poll;
+                    PollResultsSnapshot snapshot = item.Snapshot;
+                    SimulcastPlatformEligibility eligibility = item.Eligibility;
+                    bool isOpen = poll.Status == EngagementInstanceStatus.Open;
+                    bool canVoteInPoll = _context?.CanInteract == true && _context.Viewer is not null && isOpen;
+                    bool voteLockedBySingleVote = snapshot.ViewerHasVoted && !poll.AllowVoteChange;
+                    HashSet<Guid> selectedIds = GetSelectedOptions(poll.Id);
+                    int maxChoices = Math.Max(1, poll.MaxChoices);
+
+                    <article @key="poll.Id" class="sa-card" data-portal-poll-card="@poll.Id">
+                        <div class="sa-mobile-card-header">
+                            <div class="sa-chip-list">
+                                <h3 data-portal-poll-title="@poll.Id">@poll.Title</h3>
+                                <span class="sa-badge @GetPollStatusBadgeClass(poll.Status)" data-portal-poll-status="@poll.Id">
+                                    @poll.Status
+                                </span>
+                                @if (poll.IsPrimary)
+                                {
+                                    <span class="sa-badge sa-badge-info" data-portal-poll-primary="@poll.Id">Primary</span>
+                                }
+                                @if (eligibility.HasPlatformRestriction && !string.IsNullOrWhiteSpace(eligibility.BadgeText))
+                                {
+                                    <span class="sa-badge sa-badge-warning" data-poll-platform-badge="@poll.Id">
+                                        @eligibility.BadgeText
+                                    </span>
+                                }
+                            </div>
+
+                            <div class="sa-mobile-card-meta">
+                                @if (maxChoices > 1)
+                                {
+                                    <span>@string.Format(CultureInfo.CurrentCulture, "Up to {0} choices", maxChoices)</span>
+                                }
+                                @if (poll.AllowVoteChange && isOpen)
+                                {
+                                    <span>Vote changes allowed</span>
+                                }
+                                @if (snapshot.ResultsVisible)
+                                {
+                                    <span data-portal-poll-total-votes="@poll.Id">
+                                        @string.Format(CultureInfo.CurrentCulture, "{0:N0} votes", snapshot.TotalVotes)
+                                    </span>
+                                }
+                            </div>
+                        </div>
+
+                        <PollChart Options="@BuildChartSlices(snapshot)"
+                                   DisplayType="@snapshot.DisplayType"
+                                   ShowVoteCount="@snapshot.ShowVoteCount"
+                                   ShowVotePercent="@snapshot.ShowVotePercent"
+                                   HideResults="@(!snapshot.ResultsVisible)"
+                                   HiddenResultsMessage="@GetHiddenResultsMessage(snapshot)" />
+
+                        @if (canVoteInPoll)
+                        {
+                            <div class="sa-subcard" data-portal-poll-vote-panel="@poll.Id">
+                                @if (!eligibility.IsEligible)
+                                {
+                                    <div class="sa-banner sa-banner-warning" role="status" data-poll-eligibility-prompt="@poll.Id">
+                                        <div class="sa-banner-content">
+                                            <span>@(string.IsNullOrWhiteSpace(eligibility.MissingPlatformPrompt) ? "Link an eligible platform account to vote in this poll." : eligibility.MissingPlatformPrompt)</span>
+                                        </div>
+                                        <div class="sa-banner-actions">
+                                            <a class="sa-btn sa-btn-secondary sa-touch-target"
+                                               href="@BuildProfileHref()"
+                                               data-poll-link-profile="@poll.Id">
+                                                Open Profile
+                                            </a>
+                                            @foreach (string platformId in ResolveLinkPlatforms(eligibility.AllowedPlatformIds))
+                                            {
+                                                <a class="sa-btn sa-btn-primary sa-touch-target"
+                                                   href="@BuildLinkHref(platformId)"
+                                                   data-poll-link-platform="@platformId">
+                                                    @($"Link {PortalPlatformFormatting.FormatDisplayName(platformId)}")
+                                                </a>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+
+                                @if (voteLockedBySingleVote)
+                                {
+                                    <p class="sa-policy-notice" role="status" data-poll-already-voted="@poll.Id">
+                                        Your vote has been recorded. Vote changes are disabled for this poll.
+                                    </p>
+                                }
+
+                                @if (_rateLimitErrorByPoll.TryGetValue(poll.Id, out string? rateLimitError) && !string.IsNullOrWhiteSpace(rateLimitError))
+                                {
+                                    <div class="sa-banner sa-banner-danger" role="alert" data-poll-rate-limit="@poll.Id">
+                                        <div class="sa-banner-content">@rateLimitError</div>
+                                    </div>
+                                }
+
+                                @if (_voteErrorByPoll.TryGetValue(poll.Id, out string? voteError) && !string.IsNullOrWhiteSpace(voteError))
+                                {
+                                    <div class="sa-banner sa-banner-danger" role="alert" data-poll-vote-error="@poll.Id">
+                                        <div class="sa-banner-content">@voteError</div>
+                                    </div>
+                                }
+
+                                @if (_voteStatusByPoll.TryGetValue(poll.Id, out string? voteStatus) && !string.IsNullOrWhiteSpace(voteStatus))
+                                {
+                                    <div class="sa-banner sa-banner-info" role="status" data-poll-vote-status="@poll.Id">
+                                        <div class="sa-banner-content">@voteStatus</div>
+                                    </div>
+                                }
+
+                                <fieldset class="sa-fieldset">
+                                    <legend>@(maxChoices > 1 ? string.Format(CultureInfo.CurrentCulture, "Select up to {0} options", maxChoices) : "Select an option")</legend>
+                                    <div class="sa-form-grid">
+                                        @foreach (PollOptionResult opt in snapshot.Options)
+                                        {
+                                            string inputId = $"poll-{poll.Id:N}-opt-{opt.OptionId:N}";
+                                            bool isSelected = selectedIds.Contains(opt.OptionId);
+                                            bool disableChoice = !eligibility.IsEligible || voteLockedBySingleVote || (maxChoices > 1 && !isSelected && selectedIds.Count >= maxChoices);
+
+                                            <div class="sa-form-row">
+                                                @if (maxChoices <= 1)
+                                                {
+                                                    <input id="@inputId"
+                                                           class="sa-touch-target"
+                                                           type="radio"
+                                                           name="@($"poll-choice-{poll.Id:N}")"
+                                                           value="@opt.OptionId.ToString("D")"
+                                                           checked="@isSelected"
+                                                           disabled="@(!eligibility.IsEligible || voteLockedBySingleVote)"
+                                                           data-poll-option-radio="@opt.OptionId"
+                                                           @onchange="() => SelectSingleOption(poll.Id, opt.OptionId)" />
+                                                }
+                                                else
+                                                {
+                                                    <input id="@inputId"
+                                                           class="sa-touch-target"
+                                                           type="checkbox"
+                                                           checked="@isSelected"
+                                                           disabled="@disableChoice"
+                                                           data-poll-option-checkbox="@opt.OptionId"
+                                                           @onchange="(ChangeEventArgs args) => ToggleMultiOption(poll.Id, opt.OptionId, args.Value is true, maxChoices)" />
+                                                }
+                                                <label class="sa-touch-target" for="@inputId">@($"{opt.OptionNumber}. {opt.Label}")</label>
+                                            </div>
+                                        }
+                                    </div>
+                                </fieldset>
+
+                                <div class="sa-form-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-primary sa-touch-target"
+                                            disabled="@(!eligibility.IsEligible || voteLockedBySingleVote || selectedIds.Count == 0)"
+                                            data-poll-vote-submit="@poll.Id"
+                                            @onclick="() => CastVoteAsync(poll)">
+                                        @(snapshot.ViewerHasVoted && poll.AllowVoteChange ? "Update Vote" : "Cast Vote")
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                        else if (isOpen && _context?.Viewer is null && _context?.AllowViewerLogin == true && _context.AvailableOAuthPlatforms.Count > 0)
+                        {
+                            <div class="sa-mobile-card-actions" data-portal-poll-login-hint="@poll.Id">
+                                @foreach (PortalOAuthPlatformOption platform in _context.AvailableOAuthPlatforms)
+                                {
+                                    <a class="sa-btn sa-btn-secondary sa-touch-target"
+                                       href="@BuildLoginHref(platform.PlatformId)"
+                                       data-portal-poll-signin="@platform.PlatformId">
+                                        @($"Sign in with {platform.DisplayName} to vote")
+                                    </a>
+                                }
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="sa-page-section" aria-labelledby="public-betting-heading" data-portal-betting-section="true">
+        <h2 id="public-betting-heading">@_bettingHeading</h2>
+
+        @if (_bettingPools.Count == 0)
+        {
+            <div class="sa-card" data-portal-betting-empty="true">
+                <p class="sa-policy-notice">@_noBettingMessage</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-form-grid">
+                @foreach (BettingPoolSummary pool in _bettingPools)
+                {
+                    <article @key="pool.PoolId" class="sa-card" data-portal-betting-pool="@pool.PoolId">
+                        <div class="sa-mobile-card-header">
+                            <div class="sa-chip-list">
+                                <h3>@pool.Title</h3>
+                                <span class="sa-badge @GetBettingStatusBadgeClass(pool.Status)" data-portal-betting-status="@pool.PoolId">
+                                    @pool.Status
+                                </span>
+                                <span class="sa-badge sa-badge-neutral">@pool.PayoutMode</span>
+                            </div>
+                            <div class="sa-mobile-card-meta">
+                                <span data-portal-betting-total="@pool.PoolId">
+                                    @string.Format(CultureInfo.CurrentCulture, "Total Pool: {0:N0} pts", pool.TotalPoolPoints)
+                                </span>
+                                <span>@string.Format(CultureInfo.CurrentCulture, "{0:N0} wagers", pool.TotalWagers)</span>
+                            </div>
+                        </div>
+
+                        <ul class="sa-compact-list" role="list">
+                            @foreach (BettingOptionSummary opt in pool.Options)
+                            {
+                                bool isWinner = pool.WinningOptionId == opt.OptionId;
+                                <li data-portal-betting-option="@opt.OptionId">
+                                    <strong>@($"{opt.OptionNumber}. {opt.Label}")</strong>
+                                    @if (isWinner)
+                                    {
+                                        <span class="sa-badge sa-badge-success">Winner</span>
+                                    }
+                                    <span> — @string.Format(CultureInfo.CurrentCulture, "{0:N0} pts", opt.TotalBetPoints)</span>
+                                    <span> · @string.Format(CultureInfo.CurrentCulture, "{0:0.0}% share", opt.PoolSharePercent)</span>
+                                    <span> · @string.Format(CultureInfo.CurrentCulture, "{0:0.00}x odds", opt.WinToBetRatio)</span>
+                                </li>
+                            }
+                        </ul>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Tracks disposal so background event callbacks do not mutate disposed component state.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Last loaded workspace slug used to detect route parameter changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Visible polls paired with viewer-scoped results snapshots and simulcast eligibility.
+    /// </summary>
+    private IReadOnlyList<PublicPollViewModel> _polls = [];
+
+    /// <summary>
+    /// Read-only summaries for workspace betting pools.
+    /// </summary>
+    private IReadOnlyList<BettingPoolSummary> _bettingPools = [];
+
+    /// <summary>
+    /// Current per-poll option selections keyed by poll identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, HashSet<Guid>> _selectedOptionsByPoll = [];
+
+    /// <summary>
+    /// Per-poll vote status banners keyed by poll identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _voteStatusByPoll = [];
+
+    /// <summary>
+    /// Per-poll vote error banners keyed by poll identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _voteErrorByPoll = [];
+
+    /// <summary>
+    /// Per-poll 429 rate-limit alert messages keyed by poll identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _rateLimitErrorByPoll = [];
+
+    /// <summary>
+    /// Active <see cref="IEventBus"/> subscription for <see cref="PollUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _pollSubscription;
+
+    /// <summary>
+    /// Active <see cref="IEventBus"/> subscription for <see cref="BettingPoolUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _bettingSubscription;
+
+    /// <summary>
+    /// Page-level status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Page-level error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Polls";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Live community polls and betting odds.";
+
+    /// <summary>
+    /// Localized empty polls notice.
+    /// </summary>
+    private string _noPollsMessage = "No polls are currently active or available.";
+
+    /// <summary>
+    /// Localized betting pools section heading.
+    /// </summary>
+    private string _bettingHeading = "Betting Pools (Read-Only)";
+
+    /// <summary>
+    /// Localized empty betting pools notice.
+    /// </summary>
+    private string _noBettingMessage = "No betting pools are currently available.";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override void OnInitialized()
+    {
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _pollSubscription = eventBus.Subscribe<PollUpdatedEvent>(OnPollUpdatedAsync);
+            _bettingSubscription = eventBus.Subscribe<BettingPoolUpdatedEvent>(OnBettingPoolUpdatedAsync);
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        _pollSubscription?.Dispose();
+        _pollSubscription = null;
+        _bettingSubscription?.Dispose();
+        _bettingSubscription = null;
+    }
+
+    /// <summary>
+    /// Handles live <see cref="PollUpdatedEvent"/> notifications for the active workspace without leaking hidden results.
+    /// </summary>
+    /// <param name="evt">The poll update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous refresh.</returns>
+    private async ValueTask OnPollUpdatedAsync(PollUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshPollsAndBettingAsync(_context);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Handles live <see cref="BettingPoolUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    /// <param name="evt">The betting pool update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous refresh.</returns>
+    private async ValueTask OnBettingPoolUpdatedAsync(BettingPoolUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshPollsAndBettingAsync(_context);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Evaluates portal access and loads localized strings, polls, and betting summaries into local variables.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(
+                WorkspaceSlug,
+                BuiltInPermissionKeys.UiPublicPollsView,
+                BuiltInPermissionKeys.UiPublicPollsVote)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.polls.title", "Polls");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.polls.subtitle", "Live community polls and betting odds.");
+        string noPollsMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.polls.empty", "No polls are currently active or available.");
+        string bettingHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.betting.title", "Betting Pools (Read-Only)");
+        string noBettingMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.betting.empty", "No betting pools are currently available.");
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _noPollsMessage = noPollsMessage;
+        _bettingHeading = bettingHeading;
+        _noBettingMessage = noBettingMessage;
+        _selectedOptionsByPoll.Clear();
+        _voteStatusByPoll.Clear();
+        _voteErrorByPoll.Clear();
+        _rateLimitErrorByPoll.Clear();
+
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            await RefreshPollsAndBettingAsync(context);
+        }
+        else
+        {
+            _polls = [];
+            _bettingPools = [];
+        }
+    }
+
+    /// <summary>
+    /// Refreshes visible polls (via <see cref="IPollService.GetPollResultsAsync"/> with <c>includeHiddenResults: false</c>)
+    /// and read-only betting pool summaries into local buffers before updating component state.
+    /// </summary>
+    /// <param name="context">The active portal page context.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshPollsAndBettingAsync(PortalPageContext context)
+    {
+        if (context.Workspace is null)
+        {
+            _polls = [];
+            _bettingPools = [];
+            return;
+        }
+
+        Guid workspaceId = context.Workspace.Id;
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        IPollService? pollService = ServiceProvider.GetService<IPollService>();
+        IBettingService? bettingService = ServiceProvider.GetService<IBettingService>();
+
+        List<PublicPollViewModel> nextPolls = [];
+        if (pollService is not null)
+        {
+            IReadOnlyList<WorkspacePoll> allPolls = await pollService.ListByWorkspaceAsync(
+                workspaceId,
+                includeClosed: true,
+                includeDetails: true);
+
+            IOrderedEnumerable<WorkspacePoll> visiblePolls = allPolls
+                .Where(static p => p.Status != EngagementInstanceStatus.Draft)
+                .OrderByDescending(static p => p.Status == EngagementInstanceStatus.Open)
+                .ThenByDescending(static p => p.IsPrimary)
+                .ThenByDescending(static p => p.UpdatedAtUtc);
+
+            ViewerSessionCookiePayload? viewer = context.Viewer;
+            foreach (WorkspacePoll poll in visiblePolls)
+            {
+                PollResultsSnapshot? snapshot = await pollService.GetPollResultsAsync(
+                    workspaceId,
+                    poll.Id,
+                    includeHiddenResults: false,
+                    viewerProfileId: viewer?.ViewerProfileId,
+                    platformId: viewer?.PlatformId,
+                    platformUserId: viewer?.PlatformUserId);
+
+                if (snapshot is null)
+                {
+                    continue;
+                }
+
+                SimulcastPlatformEligibility eligibility = portalService is not null
+                    ? portalService.EvaluateSimulcastEligibility(poll.EligibilityRulesJson, context.LinkedIdentities, WorkspaceSlug)
+                    : new SimulcastPlatformEligibility(true, false, [], null, null);
+
+                nextPolls.Add(new PublicPollViewModel(poll, snapshot, eligibility));
+
+                if (!_selectedOptionsByPoll.ContainsKey(poll.Id) && snapshot.ViewerVotedOptionIds.Count > 0)
+                {
+                    _selectedOptionsByPoll[poll.Id] = [.. snapshot.ViewerVotedOptionIds];
+                }
+            }
+        }
+
+        List<BettingPoolSummary> nextBetting = [];
+        if (bettingService is not null)
+        {
+            IReadOnlyList<WorkspaceBettingPool> rawPools = await bettingService.ListPoolsAsync(
+                workspaceId,
+                includeClosed: true,
+                includeDetails: true);
+
+            foreach (WorkspaceBettingPool pool in rawPools.Take(10))
+            {
+                BettingPoolSummary? summary = await bettingService.GetPoolSummaryAsync(workspaceId, pool.Id);
+                if (summary is not null)
+                {
+                    nextBetting.Add(summary);
+                }
+            }
+        }
+
+        _polls = nextPolls;
+        _bettingPools = nextBetting;
+    }
+
+    /// <summary>
+    /// Casts or replaces the signed-in viewer's vote on <paramref name="poll"/> after rate-limit and eligibility checks.
+    /// </summary>
+    /// <param name="poll">The target poll entity.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous vote operation.</returns>
+    private async Task CastVoteAsync(WorkspacePoll poll)
+    {
+        if (_context?.Workspace is null || _context.Viewer is null || !_context.CanInteract)
+        {
+            return;
+        }
+
+        _ = _voteStatusByPoll.Remove(poll.Id);
+        _ = _voteErrorByPoll.Remove(poll.Id);
+        _ = _rateLimitErrorByPoll.Remove(poll.Id);
+        _statusMessage = null;
+        _errorMessage = null;
+
+        Guid workspaceId = _context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = _context.Viewer;
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        if (portalService is not null)
+        {
+            SimulcastPlatformEligibility eligibility = portalService.EvaluateSimulcastEligibility(
+                poll.EligibilityRulesJson,
+                _context.LinkedIdentities,
+                WorkspaceSlug);
+
+            if (!eligibility.IsEligible)
+            {
+                _voteErrorByPoll[poll.Id] = string.IsNullOrWhiteSpace(eligibility.MissingPlatformPrompt)
+                    ? "Link an eligible platform account to vote in this poll."
+                    : eligibility.MissingPlatformPrompt;
+                return;
+            }
+        }
+
+        HashSet<Guid> selected = GetSelectedOptions(poll.Id);
+        if (selected.Count == 0)
+        {
+            _voteErrorByPoll[poll.Id] = "Select at least one option before submitting your vote.";
+            return;
+        }
+
+        IViewerPortalRateLimiter? rateLimiter = ServiceProvider.GetService<IViewerPortalRateLimiter>();
+        if (rateLimiter is not null)
+        {
+            IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+            string? clientIp = httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            ViewerPortalRateLimitResult limitResult = rateLimiter.TryConsume(workspaceId, viewer.ViewerProfileId, clientIp);
+            if (!limitResult.IsAllowed)
+            {
+                int retrySeconds = limitResult.RetryAfter.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling(limitResult.RetryAfter.Value.TotalSeconds))
+                    : 1;
+                _rateLimitErrorByPoll[poll.Id] = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "429 Too Many Requests: Rate limit reached. Please wait {0}s before voting again.",
+                    retrySeconds);
+                return;
+            }
+        }
+
+        IPollService? pollService = ServiceProvider.GetService<IPollService>();
+        if (pollService is null)
+        {
+            _voteErrorByPoll[poll.Id] = "Polling service is unavailable.";
+            return;
+        }
+
+        PollVoteResult result = await pollService.CastVoteByOptionIdsAsync(new PollVoteByOptionIdsRequest(
+            WorkspaceId: workspaceId,
+            PollId: poll.Id,
+            OptionIds: [.. selected],
+            PlatformId: viewer.PlatformId,
+            PlatformUserId: viewer.PlatformUserId,
+            DisplayName: viewer.DisplayName,
+            IsNonChatChannel: true,
+            ViewerProfileId: viewer.ViewerProfileId,
+            Designations: viewer.Designations));
+
+        if (result.Succeeded)
+        {
+            _voteStatusByPoll[poll.Id] = result.ReplacedPreviousVote
+                ? "Your vote has been updated."
+                : "Your vote has been recorded.";
+            await RefreshPollsAndBettingAsync(_context);
+        }
+        else
+        {
+            _voteErrorByPoll[poll.Id] = FormatVoteFailureMessage(result.FailureReason);
+        }
+    }
+
+    /// <summary>
+    /// Records a single-choice radio option selection for <paramref name="pollId"/>.
+    /// </summary>
+    /// <param name="pollId">The poll identifier.</param>
+    /// <param name="optionId">The chosen option identifier.</param>
+    private void SelectSingleOption(Guid pollId, Guid optionId)
+    {
+        _selectedOptionsByPoll[pollId] = [optionId];
+        _ = _voteErrorByPoll.Remove(pollId);
+    }
+
+    /// <summary>
+    /// Updates a multi-choice checkbox option selection for <paramref name="pollId"/> respecting <paramref name="maxChoices"/>.
+    /// </summary>
+    /// <param name="pollId">The poll identifier.</param>
+    /// <param name="optionId">The toggled option identifier.</param>
+    /// <param name="isChecked">Whether the option is checked.</param>
+    /// <param name="maxChoices">Maximum distinct selections allowed.</param>
+    private void ToggleMultiOption(Guid pollId, Guid optionId, bool isChecked, int maxChoices)
+    {
+        if (!_selectedOptionsByPoll.TryGetValue(pollId, out HashSet<Guid>? selected))
+        {
+            selected = [];
+            _selectedOptionsByPoll[pollId] = selected;
+        }
+
+        if (isChecked)
+        {
+            if (selected.Count < maxChoices)
+            {
+                _ = selected.Add(optionId);
+            }
+        }
+        else
+        {
+            _ = selected.Remove(optionId);
+        }
+
+        _ = _voteErrorByPoll.Remove(pollId);
+    }
+
+    /// <summary>
+    /// Returns the mutable option selection set for <paramref name="pollId"/>.
+    /// </summary>
+    /// <param name="pollId">The poll identifier.</param>
+    /// <returns>The selected option identifiers.</returns>
+    private HashSet<Guid> GetSelectedOptions(Guid pollId) =>
+        _selectedOptionsByPoll.TryGetValue(pollId, out HashSet<Guid>? existing)
+            ? existing
+            : [];
+
+    /// <summary>
+    /// Resolves which platform identifiers should be offered as direct <c>flow=link</c> links when ineligible.
+    /// </summary>
+    /// <param name="allowedPlatformIds">The poll's allowed platform identifiers.</param>
+    /// <returns>The ordered list of platform identifiers for linking links.</returns>
+    private IReadOnlyList<string> ResolveLinkPlatforms(IReadOnlyList<string> allowedPlatformIds)
+    {
+        if (allowedPlatformIds.Count == 0)
+        {
+            return [];
+        }
+
+        if (_context?.AvailableOAuthPlatforms is null || _context.AvailableOAuthPlatforms.Count == 0)
+        {
+            return allowedPlatformIds;
+        }
+
+        List<string> configured = [];
+        foreach (string platformId in allowedPlatformIds)
+        {
+            if (_context.AvailableOAuthPlatforms.Any(a => string.Equals(a.PlatformId, platformId, StringComparison.OrdinalIgnoreCase)))
+            {
+                configured.Add(platformId);
+            }
+        }
+
+        return configured.Count > 0 ? configured : allowedPlatformIds;
+    }
+
+    /// <summary>
+    /// Builds the viewer profile page href for the active workspace.
+    /// </summary>
+    /// <returns>The relative profile URL.</returns>
+    private string BuildProfileHref() =>
+        $"/c/{Uri.EscapeDataString((WorkspaceSlug ?? string.Empty).Trim())}/profile";
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=login</c> href preserving the current path.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The relative login initiation URL.</returns>
+    private string BuildLoginHref(string platformId) => BuildAuthHref(platformId, "login");
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=link</c> href preserving the current path.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The relative account-linking URL.</returns>
+    private string BuildLinkHref(string platformId) => BuildAuthHref(platformId, "link");
+
+    /// <summary>
+    /// Builds an OAuth initiation href for <paramref name="platformId"/> and <paramref name="flow"/>.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="flow">The OAuth flow (<c>login</c> or <c>link</c>).</param>
+    /// <returns>The relative OAuth initiation URL.</returns>
+    private string BuildAuthHref(string platformId, string flow)
+    {
+        string trimmedSlug = (WorkspaceSlug ?? string.Empty).Trim();
+        string slugPart = Uri.EscapeDataString(trimmedSlug);
+        string platformPart = Uri.EscapeDataString(platformId);
+        string fallback = string.IsNullOrWhiteSpace(trimmedSlug) ? "/" : $"/c/{slugPart}/polls";
+        string currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        string safeReturn = AuthClaims.SafeReturnUrlOrDefault(currentPath, fallback);
+        return $"/c/{slugPart}/auth/{platformPart}/login?flow={flow}&returnUrl={Uri.EscapeDataString(safeReturn)}";
+    }
+
+    /// <summary>
+    /// Converts a <see cref="PollResultsSnapshot"/> into <see cref="PollChartSlice"/> items.
+    /// </summary>
+    /// <param name="snapshot">The poll results snapshot.</param>
+    /// <returns>The ordered chart slices.</returns>
+    private static IReadOnlyList<PollChartSlice> BuildChartSlices(PollResultsSnapshot snapshot) =>
+        [.. snapshot.Options.Select(static o => new PollChartSlice(o.Label, o.VoteCount))];
+
+    /// <summary>
+    /// Returns an explanatory message when poll results are currently hidden.
+    /// </summary>
+    /// <param name="snapshot">The poll results snapshot.</param>
+    /// <returns>The hidden-results notice message.</returns>
+    private static string GetHiddenResultsMessage(PollResultsSnapshot snapshot) =>
+        snapshot.ResultsVisibility switch
+        {
+            PollResultsVisibility.AfterVoting => "Results will be revealed after you cast your vote.",
+            PollResultsVisibility.AfterClose => "Results will be revealed after this poll closes.",
+            _ => "Results are currently hidden.",
+        };
+
+    /// <summary>
+    /// Maps <see cref="EngagementInstanceStatus"/> to a CSS badge modifier.
+    /// </summary>
+    /// <param name="status">The poll lifecycle status.</param>
+    /// <returns>The CSS badge class.</returns>
+    private static string GetPollStatusBadgeClass(EngagementInstanceStatus status) => status switch
+    {
+        EngagementInstanceStatus.Open => "sa-badge-success",
+        EngagementInstanceStatus.Locked => "sa-badge-warning",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Maps <see cref="BettingPoolStatus"/> to a CSS badge modifier.
+    /// </summary>
+    /// <param name="status">The betting pool lifecycle status.</param>
+    /// <returns>The CSS badge class.</returns>
+    private static string GetBettingStatusBadgeClass(BettingPoolStatus status) => status switch
+    {
+        BettingPoolStatus.Open => "sa-badge-success",
+        BettingPoolStatus.Locked => "sa-badge-warning",
+        BettingPoolStatus.Resolved => "sa-badge-info",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Formats a machine-readable <see cref="PollVoteResult.FailureReason"/> into user-facing text.
+    /// </summary>
+    /// <param name="failureReason">The failure reason code.</param>
+    /// <returns>A readable failure message.</returns>
+    private static string FormatVoteFailureMessage(string? failureReason) => failureReason switch
+    {
+        "AlreadyVoted" => "You have already voted in this poll and vote changes are disabled.",
+        "TooManyChoices" => "You selected more options than this poll allows.",
+        "PollNotOpen" => "This poll is no longer open for voting.",
+        "NotEligible" => "You do not meet the eligibility requirements for this poll.",
+        null or "" => "Unable to cast vote. Please try again.",
+        _ => $"Vote rejected: {failureReason}",
+    };
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Pairs a poll entity with its viewer-scoped results snapshot and simulcast eligibility evaluation.
+    /// </summary>
+    private sealed record PublicPollViewModel(
+        WorkspacePoll Poll,
+        PollResultsSnapshot Snapshot,
+        SimulcastPlatformEligibility Eligibility);
+}

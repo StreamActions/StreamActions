@@ -1,0 +1,968 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/queue"
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Engagement
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Loyalty
+@using StreamActions.Core.Queues
+@using StreamActions.Core.Workspaces
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-queue-heading" data-portal-queue-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-queue-heading" data-portal-queue-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-page-section" aria-labelledby="public-queue-list-heading" data-portal-queue-section="true">
+        <h2 id="public-queue-list-heading" class="sa-sr-only">@_pageHeading</h2>
+
+        @if (_queues.Count == 0)
+        {
+            <div class="sa-card" data-portal-queue-empty="true">
+                <p class="sa-policy-notice">@_noQueuesMessage</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-form-grid">
+                @foreach (PublicQueueViewModel item in _queues)
+                {
+                    WorkspaceViewerQueue queue = item.Queue;
+                    IReadOnlyList<QueueWaitingEntryRow> waitingRows = item.WaitingEntries;
+                    QueueWaitingEntryRow? viewerEntry = item.ViewerWaitingEntry;
+                    SimulcastPlatformEligibility eligibility = item.Eligibility;
+                    bool isOpen = queue.Status == EngagementInstanceStatus.Open;
+                    bool canInteractInQueue = _context?.CanInteract == true && _context.Viewer is not null && isOpen;
+                    string noteInputId = $"queue-note-{queue.Id:N}";
+
+                    <article @key="queue.Id" class="sa-card" data-portal-queue-card="@queue.Id">
+                        <div class="sa-mobile-card-header">
+                            <div class="sa-chip-list">
+                                <h3 data-portal-queue-title="@queue.Id">@queue.Title</h3>
+                                <span class="sa-badge @GetStatusBadgeClass(queue.Status)" data-portal-queue-status="@queue.Id">
+                                    @queue.Status
+                                </span>
+                                @if (queue.IsPrimary)
+                                {
+                                    <span class="sa-badge sa-badge-info" data-portal-queue-primary="@queue.Id">Primary</span>
+                                }
+                                @if (eligibility.HasPlatformRestriction && !string.IsNullOrWhiteSpace(eligibility.BadgeText))
+                                {
+                                    <span class="sa-badge sa-badge-warning" data-queue-platform-badge="@queue.Id">
+                                        @eligibility.BadgeText
+                                    </span>
+                                }
+                            </div>
+
+                            <div class="sa-mobile-card-meta">
+                                <span data-portal-queue-cost="@queue.Id">
+                                    @(queue.EntryCostPoints > 0
+                                        ? string.Format(CultureInfo.CurrentCulture, "Cost: {0:N0} {1}", queue.EntryCostPoints, _currencyPluralName)
+                                        : "Free entry")
+                                </span>
+                                <span data-portal-queue-eligibility="@queue.Id">
+                                    @($"Eligibility: {item.EligibilitySummary}")
+                                </span>
+                                <span>
+                                    @(queue.MaxSize.HasValue
+                                        ? string.Format(CultureInfo.CurrentCulture, "{0:N0} / {1:N0} waiting", waitingRows.Count, queue.MaxSize.Value)
+                                        : string.Format(CultureInfo.CurrentCulture, "{0:N0} waiting", waitingRows.Count))
+                                </span>
+                            </div>
+                        </div>
+
+                        @if (viewerEntry is not null)
+                        {
+                            <div class="sa-banner sa-banner-info" role="status" data-portal-queue-viewer-position="@queue.Id">
+                                <div class="sa-banner-content">
+                                    <span>@string.Format(CultureInfo.CurrentCulture, "Your Queue Position: #{0}", viewerEntry.QueueRank)</span>
+                                </div>
+                            </div>
+                        }
+
+                        @if (canInteractInQueue)
+                        {
+                            <div class="sa-subcard" data-portal-queue-controls="@queue.Id">
+                                @if (!eligibility.IsEligible)
+                                {
+                                    <div class="sa-banner sa-banner-warning" role="status" data-queue-eligibility-prompt="@queue.Id">
+                                        <div class="sa-banner-content">
+                                            <span>@(string.IsNullOrWhiteSpace(eligibility.MissingPlatformPrompt) ? "Link an eligible platform account to join this queue." : eligibility.MissingPlatformPrompt)</span>
+                                        </div>
+                                        <div class="sa-banner-actions">
+                                            <a class="sa-btn sa-btn-secondary sa-touch-target"
+                                               href="@BuildProfileHref()"
+                                               data-queue-link-profile="@queue.Id">
+                                                Open Profile
+                                            </a>
+                                            @foreach (string platformId in ResolveLinkPlatforms(eligibility.AllowedPlatformIds))
+                                            {
+                                                <a class="sa-btn sa-btn-primary sa-touch-target"
+                                                   href="@BuildLinkHref(platformId)"
+                                                   data-queue-link-platform="@platformId">
+                                                    @($"Link {PortalPlatformFormatting.FormatDisplayName(platformId)}")
+                                                </a>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+
+                                @if (_rateLimitErrorByQueue.TryGetValue(queue.Id, out string? rateLimitError) && !string.IsNullOrWhiteSpace(rateLimitError))
+                                {
+                                    <div class="sa-banner sa-banner-danger" role="alert" data-queue-rate-limit="@queue.Id">
+                                        <div class="sa-banner-content">@rateLimitError</div>
+                                    </div>
+                                }
+
+                                @if (_actionErrorByQueue.TryGetValue(queue.Id, out string? actionError) && !string.IsNullOrWhiteSpace(actionError))
+                                {
+                                    <div class="sa-banner sa-banner-danger" role="alert" data-queue-action-error="@queue.Id">
+                                        <div class="sa-banner-content">@actionError</div>
+                                    </div>
+                                }
+
+                                @if (_actionStatusByQueue.TryGetValue(queue.Id, out string? actionStatus) && !string.IsNullOrWhiteSpace(actionStatus))
+                                {
+                                    <div class="sa-banner sa-banner-info" role="status" data-queue-action-status="@queue.Id">
+                                        <div class="sa-banner-content">@actionStatus</div>
+                                    </div>
+                                }
+
+                                @if (viewerEntry is null)
+                                {
+                                    <div class="sa-form-grid">
+                                        <div class="sa-form-field">
+                                            <label for="@noteInputId">Note or in-game tag (optional)</label>
+                                            <input id="@noteInputId"
+                                                   class="sa-input"
+                                                   type="text"
+                                                   maxlength="200"
+                                                   disabled="@(!eligibility.IsEligible)"
+                                                   value="@GetQueueNote(queue.Id)"
+                                                   placeholder="Optional note or tag..."
+                                                   data-queue-note="@queue.Id"
+                                                   @onchange="(ChangeEventArgs args) => SetQueueNote(queue.Id, args.Value?.ToString())" />
+                                        </div>
+                                        <div class="sa-form-actions">
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                                    disabled="@(!eligibility.IsEligible)"
+                                                    data-queue-join-submit="@queue.Id"
+                                                    @onclick="() => JoinQueueAsync(queue)">
+                                                Join Queue
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="sa-form-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-touch-target"
+                                                data-queue-leave-submit="@queue.Id"
+                                                @onclick="() => LeaveQueueAsync(queue)">
+                                            Leave Queue
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else if (queue.Status == EngagementInstanceStatus.Locked)
+                        {
+                            <p class="sa-policy-notice" role="status" data-portal-queue-locked="@queue.Id">
+                                This queue is currently locked and not accepting new entries.
+                            </p>
+                        }
+                        else if (isOpen && _context?.Viewer is null && _context?.AllowViewerLogin == true && _context.AvailableOAuthPlatforms.Count > 0)
+                        {
+                            <div class="sa-mobile-card-actions" data-portal-queue-login-hint="@queue.Id">
+                                @foreach (PortalOAuthPlatformOption platform in _context.AvailableOAuthPlatforms)
+                                {
+                                    <a class="sa-btn sa-btn-secondary sa-touch-target"
+                                       href="@BuildLoginHref(platform.PlatformId)"
+                                       data-portal-queue-signin="@platform.PlatformId">
+                                        @($"Sign in with {platform.DisplayName} to join")
+                                    </a>
+                                }
+                            </div>
+                        }
+
+                        <DataTableGrid TItem="QueueWaitingEntryRow"
+                                       GridId="@($"portal-queue-entries-{queue.Id:N}")"
+                                       Items="@waitingRows"
+                                       PageSize="25"
+                                       ShowSearchInput="true"
+                                       SearchPlaceholder="Search waiting viewers..."
+                                       FilterPredicate="@MatchesEntrySearch">
+                            <EmptyContent>
+                                <p data-portal-queue-entries-empty="@queue.Id">No viewers are currently waiting in this queue.</p>
+                            </EmptyContent>
+                            <HeaderContent>
+                                <tr>
+                                    <th>Position</th>
+                                    <th>Viewer</th>
+                                    <th class="sa-col-hide-sm">Platform</th>
+                                    <th>Note</th>
+                                </tr>
+                            </HeaderContent>
+                            <RowTemplate Context="row">
+                                <tr @key="row.Entry.Id" data-portal-queue-entry-row="@row.Entry.Id">
+                                    <td><strong>@($"#{row.QueueRank.ToString(CultureInfo.CurrentCulture)}")</strong></td>
+                                    <td>@row.Entry.DisplayName</td>
+                                    <td class="sa-col-hide-sm">
+                                        <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(row.Entry.PlatformId)</span>
+                                    </td>
+                                    <td>@(string.IsNullOrWhiteSpace(row.Entry.Note) ? "—" : row.Entry.Note)</td>
+                                </tr>
+                            </RowTemplate>
+                            <MobileCardTemplate Context="row">
+                                <article data-portal-queue-entry-card="@row.Entry.Id">
+                                    <div class="sa-mobile-card-header">
+                                        <div class="sa-chip-list">
+                                            <strong>@($"#{row.QueueRank.ToString(CultureInfo.CurrentCulture)} {row.Entry.DisplayName}")</strong>
+                                            <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(row.Entry.PlatformId)</span>
+                                        </div>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(row.Entry.Note))
+                                    {
+                                        <div class="sa-mobile-card-meta">
+                                            <span>@row.Entry.Note</span>
+                                        </div>
+                                    }
+                                </article>
+                            </MobileCardTemplate>
+                        </DataTableGrid>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Tracks disposal so background event callbacks do not mutate disposed component state.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Last loaded workspace slug used to detect route parameter changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Workspace loyalty currency plural display name.
+    /// </summary>
+    private string _currencyPluralName = "points";
+
+    /// <summary>
+    /// Active viewer queues paired with waiting entry rows and eligibility evaluation.
+    /// </summary>
+    private IReadOnlyList<PublicQueueViewModel> _queues = [];
+
+    /// <summary>
+    /// Optional join notes typed per queue identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _noteByQueue = [];
+
+    /// <summary>
+    /// Per-queue status banner messages keyed by queue identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _actionStatusByQueue = [];
+
+    /// <summary>
+    /// Per-queue error banner messages keyed by queue identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _actionErrorByQueue = [];
+
+    /// <summary>
+    /// Per-queue 429 rate-limit alert messages keyed by queue identifier.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _rateLimitErrorByQueue = [];
+
+    /// <summary>
+    /// Active <see cref="IEventBus"/> subscription for <see cref="ViewerQueueUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _queueSubscription;
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Viewer Queues";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Active play-with-streamers queues and waiting positions.";
+
+    /// <summary>
+    /// Localized empty queues notice.
+    /// </summary>
+    private string _noQueuesMessage = "No active viewer queues are currently open.";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override void OnInitialized()
+    {
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _queueSubscription = eventBus.Subscribe<ViewerQueueUpdatedEvent>(OnQueueUpdatedAsync);
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _disposed = true;
+        _queueSubscription?.Dispose();
+        _queueSubscription = null;
+    }
+
+    /// <summary>
+    /// Handles live <see cref="ViewerQueueUpdatedEvent"/> notifications for the active workspace.
+    /// </summary>
+    /// <param name="evt">The queue update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous refresh.</returns>
+    private async ValueTask OnQueueUpdatedAsync(ViewerQueueUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed || _context?.Workspace?.Id != evt.WorkspaceId)
+                {
+                    return;
+                }
+
+                await RefreshQueuesAsync(_context);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed concurrently.
+        }
+    }
+
+    /// <summary>
+    /// Evaluates portal access and loads localized strings, loyalty settings, and active queues into local variables.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(
+                WorkspaceSlug,
+                BuiltInPermissionKeys.UiPublicQueueView,
+                BuiltInPermissionKeys.UiPublicQueuesJoin)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.queue.title", "Viewer Queues");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.queue.subtitle", "Active play-with-streamers queues and waiting positions.");
+        string noQueuesMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.queue.empty", "No active viewer queues are currently open.");
+
+        string currencyPlural = "points";
+        if (workspaceId.HasValue)
+        {
+            ILoyaltySettingsStore? loyaltySettingsStore = ServiceProvider.GetService<ILoyaltySettingsStore>();
+            if (loyaltySettingsStore is not null)
+            {
+                WorkspaceLoyaltySettings loyaltySettings = await loyaltySettingsStore.GetOrDefaultAsync(workspaceId.Value);
+                if (!string.IsNullOrWhiteSpace(loyaltySettings.CurrencyPluralName))
+                {
+                    currencyPlural = loyaltySettings.CurrencyPluralName;
+                }
+            }
+        }
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _currencyPluralName = currencyPlural;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _noQueuesMessage = noQueuesMessage;
+        _noteByQueue.Clear();
+        _actionStatusByQueue.Clear();
+        _actionErrorByQueue.Clear();
+        _rateLimitErrorByQueue.Clear();
+
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            await RefreshQueuesAsync(context);
+        }
+        else
+        {
+            _queues = [];
+        }
+    }
+
+    /// <summary>
+    /// Refreshes active queues and waiting entries into local buffers before updating component state.
+    /// </summary>
+    /// <param name="context">The active portal page context.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task RefreshQueuesAsync(PortalPageContext context)
+    {
+        if (context.Workspace is null)
+        {
+            _queues = [];
+            return;
+        }
+
+        Guid workspaceId = context.Workspace.Id;
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        IViewerQueueService? queueService = ServiceProvider.GetService<IViewerQueueService>();
+
+        List<PublicQueueViewModel> nextQueues = [];
+        if (queueService is not null)
+        {
+            IReadOnlyList<WorkspaceViewerQueue> activeQueues = await queueService.ListByWorkspaceAsync(
+                workspaceId,
+                includeClosed: false,
+                includeEntries: true);
+
+            IOrderedEnumerable<WorkspaceViewerQueue> ordered = activeQueues
+                .Where(static q => q.Status == EngagementInstanceStatus.Open || q.Status == EngagementInstanceStatus.Locked)
+                .OrderByDescending(static q => q.Status == EngagementInstanceStatus.Open)
+                .ThenByDescending(static q => q.IsPrimary)
+                .ThenByDescending(static q => q.UpdatedAtUtc);
+
+            ViewerSessionCookiePayload? viewer = context.Viewer;
+            foreach (WorkspaceViewerQueue queue in ordered)
+            {
+                List<WorkspaceViewerQueueEntry> waiting = [.. queue.Entries
+                    .Where(static e => e.Status == ViewerQueueEntryStatus.Waiting)
+                    .OrderBy(static e => e.Position)];
+
+                List<QueueWaitingEntryRow> rows = new(waiting.Count);
+                QueueWaitingEntryRow? viewerRow = null;
+                for (int i = 0; i < waiting.Count; i++)
+                {
+                    WorkspaceViewerQueueEntry entry = waiting[i];
+                    QueueWaitingEntryRow row = new(i + 1, entry);
+                    rows.Add(row);
+
+                    if (viewer is not null && MatchesViewer(entry, viewer, context.LinkedIdentities))
+                    {
+                        viewerRow = row;
+                    }
+                }
+
+                SimulcastPlatformEligibility eligibility = portalService is not null
+                    ? portalService.EvaluateSimulcastEligibility(queue.EligibilityRulesJson, context.LinkedIdentities, WorkspaceSlug)
+                    : new SimulcastPlatformEligibility(true, false, [], null, null);
+
+                string summary = FormatEligibilitySummary(queue.EligibilityRulesJson);
+                nextQueues.Add(new PublicQueueViewModel(queue, rows, viewerRow, eligibility, summary));
+            }
+        }
+
+        _queues = nextQueues;
+    }
+
+    /// <summary>
+    /// Joins <paramref name="queue"/> on behalf of the signed-in viewer after simulcast eligibility and rate-limit checks.
+    /// </summary>
+    /// <param name="queue">The target queue entity.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous join operation.</returns>
+    private async Task JoinQueueAsync(WorkspaceViewerQueue queue)
+    {
+        if (_context?.Workspace is null || _context.Viewer is null || !_context.CanInteract)
+        {
+            return;
+        }
+
+        _ = _actionStatusByQueue.Remove(queue.Id);
+        _ = _actionErrorByQueue.Remove(queue.Id);
+        _ = _rateLimitErrorByQueue.Remove(queue.Id);
+
+        Guid workspaceId = _context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = _context.Viewer;
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        if (portalService is not null)
+        {
+            SimulcastPlatformEligibility eligibility = portalService.EvaluateSimulcastEligibility(
+                queue.EligibilityRulesJson,
+                _context.LinkedIdentities,
+                WorkspaceSlug);
+
+            if (!eligibility.IsEligible)
+            {
+                _actionErrorByQueue[queue.Id] = string.IsNullOrWhiteSpace(eligibility.MissingPlatformPrompt)
+                    ? "Link an eligible platform account to join this queue."
+                    : eligibility.MissingPlatformPrompt;
+                return;
+            }
+        }
+
+        IViewerPortalRateLimiter? rateLimiter = ServiceProvider.GetService<IViewerPortalRateLimiter>();
+        if (rateLimiter is not null)
+        {
+            IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+            string? clientIp = httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            ViewerPortalRateLimitResult limitResult = rateLimiter.TryConsume(workspaceId, viewer.ViewerProfileId, clientIp);
+            if (!limitResult.IsAllowed)
+            {
+                int retrySeconds = limitResult.RetryAfter.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling(limitResult.RetryAfter.Value.TotalSeconds))
+                    : 1;
+                _rateLimitErrorByQueue[queue.Id] = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "429 Too Many Requests: Rate limit reached. Please wait {0}s before trying again.",
+                    retrySeconds);
+                return;
+            }
+        }
+
+        IViewerQueueService? queueService = ServiceProvider.GetService<IViewerQueueService>();
+        if (queueService is null)
+        {
+            _actionErrorByQueue[queue.Id] = "Queue service is unavailable.";
+            return;
+        }
+
+        string? note = GetQueueNote(queue.Id);
+        string? trimmedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+        ViewerQueueJoinResult result = await queueService.JoinAsync(new ViewerQueueJoinRequest(
+            WorkspaceId: workspaceId,
+            QueueId: queue.Id,
+            PlatformId: viewer.PlatformId,
+            PlatformUserId: viewer.PlatformUserId,
+            DisplayName: viewer.DisplayName,
+            Note: trimmedNote,
+            IsNonChatChannel: true,
+            ViewerProfileId: viewer.ViewerProfileId,
+            Designations: viewer.Designations));
+
+        if (result.Succeeded)
+        {
+            _ = _noteByQueue.Remove(queue.Id);
+            _actionStatusByQueue[queue.Id] = result.Entry is not null
+                ? string.Format(CultureInfo.CurrentCulture, "You joined {0} at ticket #{1}.", queue.Title, result.Entry.Position)
+                : string.Format(CultureInfo.CurrentCulture, "You joined {0}.", queue.Title);
+            await RefreshQueuesAsync(_context);
+        }
+        else
+        {
+            _actionErrorByQueue[queue.Id] = FormatJoinFailureReason(result.FailureReason);
+        }
+    }
+
+    /// <summary>
+    /// Removes the signed-in viewer from <paramref name="queue"/> after rate-limit verification.
+    /// </summary>
+    /// <param name="queue">The target queue entity.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous leave operation.</returns>
+    private async Task LeaveQueueAsync(WorkspaceViewerQueue queue)
+    {
+        if (_context?.Workspace is null || _context.Viewer is null || !_context.CanInteract)
+        {
+            return;
+        }
+
+        _ = _actionStatusByQueue.Remove(queue.Id);
+        _ = _actionErrorByQueue.Remove(queue.Id);
+        _ = _rateLimitErrorByQueue.Remove(queue.Id);
+
+        Guid workspaceId = _context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = _context.Viewer;
+
+        IViewerPortalRateLimiter? rateLimiter = ServiceProvider.GetService<IViewerPortalRateLimiter>();
+        if (rateLimiter is not null)
+        {
+            IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+            string? clientIp = httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            ViewerPortalRateLimitResult limitResult = rateLimiter.TryConsume(workspaceId, viewer.ViewerProfileId, clientIp);
+            if (!limitResult.IsAllowed)
+            {
+                int retrySeconds = limitResult.RetryAfter.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling(limitResult.RetryAfter.Value.TotalSeconds))
+                    : 1;
+                _rateLimitErrorByQueue[queue.Id] = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "429 Too Many Requests: Rate limit reached. Please wait {0}s before trying again.",
+                    retrySeconds);
+                return;
+            }
+        }
+
+        IViewerQueueService? queueService = ServiceProvider.GetService<IViewerQueueService>();
+        if (queueService is null)
+        {
+            _actionErrorByQueue[queue.Id] = "Queue service is unavailable.";
+            return;
+        }
+
+        ViewerQueueLeaveResult result = await queueService.LeaveAsync(
+            workspaceId,
+            queue.Id,
+            viewer.PlatformId,
+            viewer.PlatformUserId,
+            viewer.ViewerProfileId);
+
+        if (result.Succeeded)
+        {
+            _actionStatusByQueue[queue.Id] = result.PointsRefunded && result.RefundedAmount > 0
+                ? string.Format(CultureInfo.CurrentCulture, "You left {0} and {1:N0} {2} were refunded.", queue.Title, result.RefundedAmount, _currencyPluralName)
+                : string.Format(CultureInfo.CurrentCulture, "You left {0}.", queue.Title);
+            await RefreshQueuesAsync(_context);
+        }
+        else
+        {
+            _actionErrorByQueue[queue.Id] = string.IsNullOrWhiteSpace(result.FailureReason)
+                ? "Unable to leave the queue."
+                : $"Leave failed: {result.FailureReason}";
+        }
+    }
+
+    /// <summary>
+    /// Retrieves the buffered optional join note for <paramref name="queueId"/>.
+    /// </summary>
+    /// <param name="queueId">The queue identifier.</param>
+    /// <returns>The buffered note text.</returns>
+    private string GetQueueNote(Guid queueId) =>
+        _noteByQueue.TryGetValue(queueId, out string? note) ? note : string.Empty;
+
+    /// <summary>
+    /// Updates the buffered optional join note for <paramref name="queueId"/>.
+    /// </summary>
+    /// <param name="queueId">The queue identifier.</param>
+    /// <param name="note">The updated note value.</param>
+    private void SetQueueNote(Guid queueId, string? note) =>
+        _noteByQueue[queueId] = note ?? string.Empty;
+
+    /// <summary>
+    /// Resolves which platform identifiers should be offered as direct <c>flow=link</c> links when ineligible.
+    /// </summary>
+    /// <param name="allowedPlatformIds">The queue's allowed platform identifiers.</param>
+    /// <returns>The ordered list of platform identifiers for linking links.</returns>
+    private IReadOnlyList<string> ResolveLinkPlatforms(IReadOnlyList<string> allowedPlatformIds)
+    {
+        if (allowedPlatformIds.Count == 0)
+        {
+            return [];
+        }
+
+        if (_context?.AvailableOAuthPlatforms is null || _context.AvailableOAuthPlatforms.Count == 0)
+        {
+            return allowedPlatformIds;
+        }
+
+        List<string> configured = [];
+        foreach (string platformId in allowedPlatformIds)
+        {
+            if (_context.AvailableOAuthPlatforms.Any(a => string.Equals(a.PlatformId, platformId, StringComparison.OrdinalIgnoreCase)))
+            {
+                configured.Add(platformId);
+            }
+        }
+
+        return configured.Count > 0 ? configured : allowedPlatformIds;
+    }
+
+    /// <summary>
+    /// Builds the viewer profile page href for the active workspace.
+    /// </summary>
+    /// <returns>The relative profile URL.</returns>
+    private string BuildProfileHref() =>
+        $"/c/{Uri.EscapeDataString((WorkspaceSlug ?? string.Empty).Trim())}/profile";
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=login</c> href preserving the current path.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The relative login initiation URL.</returns>
+    private string BuildLoginHref(string platformId) => BuildAuthHref(platformId, "login");
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=link</c> href preserving the current path.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The relative account-linking URL.</returns>
+    private string BuildLinkHref(string platformId) => BuildAuthHref(platformId, "link");
+
+    /// <summary>
+    /// Builds an OAuth initiation href for <paramref name="platformId"/> and <paramref name="flow"/>.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="flow">The OAuth flow (<c>login</c> or <c>link</c>).</param>
+    /// <returns>The relative OAuth initiation URL.</returns>
+    private string BuildAuthHref(string platformId, string flow)
+    {
+        string trimmedSlug = (WorkspaceSlug ?? string.Empty).Trim();
+        string slugPart = Uri.EscapeDataString(trimmedSlug);
+        string platformPart = Uri.EscapeDataString(platformId);
+        string fallback = string.IsNullOrWhiteSpace(trimmedSlug) ? "/" : $"/c/{slugPart}/queue";
+        string currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        string safeReturn = AuthClaims.SafeReturnUrlOrDefault(currentPath, fallback);
+        return $"/c/{slugPart}/auth/{platformPart}/login?flow={flow}&returnUrl={Uri.EscapeDataString(safeReturn)}";
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="entry"/> belongs to the signed-in <paramref name="viewer"/> or one of their linked identities.
+    /// </summary>
+    /// <param name="entry">The queue entry.</param>
+    /// <param name="viewer">The signed-in viewer session payload.</param>
+    /// <param name="linkedIdentities">The viewer's linked identities.</param>
+    /// <returns><see langword="true"/> when the entry matches the viewer; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesViewer(
+        WorkspaceViewerQueueEntry entry,
+        ViewerSessionCookiePayload viewer,
+        IReadOnlyList<WorkspaceViewerIdentity> linkedIdentities)
+    {
+        if (entry.ViewerProfileId.HasValue && entry.ViewerProfileId.Value == viewer.ViewerProfileId)
+        {
+            return true;
+        }
+
+        if (string.Equals(entry.PlatformId, viewer.PlatformId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(entry.PlatformUserId, viewer.PlatformUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return linkedIdentities.Any(i =>
+            string.Equals(i.PlatformId, entry.PlatformId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(i.PlatformUserId, entry.PlatformUserId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Filters waiting queue entries by display name, platform, or note.
+    /// </summary>
+    /// <param name="row">The waiting entry row.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if the row matches; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesEntrySearch(QueueWaitingEntryRow row, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return row.Entry.DisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || row.Entry.PlatformId.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(row.Entry.Note) && row.Entry.Note.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Builds a concise human-readable eligibility summary from serialized <see cref="EngagementEligibilityRules"/>.
+    /// </summary>
+    /// <param name="eligibilityRulesJson">The serialized rules JSON.</param>
+    /// <returns>A readable eligibility summary.</returns>
+    private static string FormatEligibilitySummary(string? eligibilityRulesJson)
+    {
+        EngagementEligibilityRules rules = EngagementEligibilityRules.FromJsonOrDefault(eligibilityRulesJson);
+        List<string> parts = [];
+        if (rules.AllowEveryone)
+        {
+            parts.Add("Everyone");
+        }
+        else
+        {
+            if (rules.RequireFollower)
+            {
+                parts.Add("Followers");
+            }
+
+            if (rules.RequireVip)
+            {
+                parts.Add("VIPs");
+            }
+
+            if (rules.MinimumSubscriptionTier is > 0)
+            {
+                parts.Add(string.Format(CultureInfo.CurrentCulture, "Tier {0}+ Subs", rules.MinimumSubscriptionTier.Value));
+            }
+
+            if (rules.AllowedDiscordRoleIds is { Count: > 0 })
+            {
+                parts.Add("Discord Role");
+            }
+
+            if (rules.AllowedCustomGroupIds is { Count: > 0 })
+            {
+                parts.Add("Permission Group");
+            }
+        }
+
+        if (rules.MinimumPointsBalance is > 0)
+        {
+            parts.Add(string.Format(CultureInfo.CurrentCulture, "Min {0:N0} pts", rules.MinimumPointsBalance.Value));
+        }
+
+        return parts.Count > 0 ? string.Join(" · ", parts) : "Restricted";
+    }
+
+    /// <summary>
+    /// Maps a machine-readable <see cref="ViewerQueueJoinResult.FailureReason"/> into user-facing text.
+    /// </summary>
+    /// <param name="reason">The failure reason code.</param>
+    /// <returns>A readable failure message.</returns>
+    private static string FormatJoinFailureReason(string? reason) => reason switch
+    {
+        "queue_not_open" => "This queue is not currently open for new entries.",
+        "already_in_queue" => "You are already waiting in this queue.",
+        "queue_full" => "This queue has reached its maximum capacity.",
+        "insufficient_points" => "You do not have enough loyalty points to join this queue.",
+        "insufficient_points_balance" => "You do not meet the minimum points balance for this queue.",
+        "platform_not_allowed" => "Your linked accounts do not include an allowed platform for this queue.",
+        "linked_platform_required" => "An eligible linked platform account is required to join this queue.",
+        "follower_required" => "This queue is restricted to channel followers.",
+        "vip_required" => "This queue is restricted to VIP members.",
+        "subscription_tier_required" => "This queue requires a qualifying subscription tier.",
+        "discord_role_required" => "This queue requires a qualifying Discord role.",
+        "custom_group_required" => "This queue requires a qualifying permission group.",
+        null or "" => "Unable to join queue. Please check eligibility and try again.",
+        _ => $"Unable to join queue: {reason}",
+    };
+
+    /// <summary>
+    /// Maps <see cref="EngagementInstanceStatus"/> to a CSS badge modifier.
+    /// </summary>
+    /// <param name="status">The queue lifecycle status.</param>
+    /// <returns>The CSS badge class.</returns>
+    private static string GetStatusBadgeClass(EngagementInstanceStatus status) => status switch
+    {
+        EngagementInstanceStatus.Open => "sa-badge-success",
+        EngagementInstanceStatus.Locked => "sa-badge-warning",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional workspace identifier.</param>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback literal text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Pairs a waiting queue entry with its 1-based waiting line rank.
+    /// </summary>
+    /// <param name="QueueRank">The 1-based rank among waiting entries.</param>
+    /// <param name="Entry">The underlying queue entry.</param>
+    private sealed record QueueWaitingEntryRow(
+        int QueueRank,
+        WorkspaceViewerQueueEntry Entry);
+
+    /// <summary>
+    /// Pairs a queue entity with waiting entry rows, viewer entry, simulcast eligibility, and summary text.
+    /// </summary>
+    /// <param name="Queue">The queue entity.</param>
+    /// <param name="WaitingEntries">Ordered waiting entry rows.</param>
+    /// <param name="ViewerWaitingEntry">The signed-in viewer's waiting row, if joined.</param>
+    /// <param name="Eligibility">Evaluated simulcast platform eligibility.</param>
+    /// <param name="EligibilitySummary">Formatted eligibility summary.</param>
+    private sealed record PublicQueueViewModel(
+        WorkspaceViewerQueue Queue,
+        IReadOnlyList<QueueWaitingEntryRow> WaitingEntries,
+        QueueWaitingEntryRow? ViewerWaitingEntry,
+        SimulcastPlatformEligibility Eligibility,
+        string EligibilitySummary);
+}

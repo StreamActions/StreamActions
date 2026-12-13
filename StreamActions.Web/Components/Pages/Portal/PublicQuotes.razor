@@ -1,0 +1,325 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/quotes"
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Quotes
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-quotes-heading" data-portal-quotes-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-quotes-heading" data-portal-quotes-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+            <span class="sa-badge sa-badge-neutral" data-portal-quotes-count="true">
+                @string.Format(CultureInfo.CurrentCulture, _countFormat, _quotes.Count)
+            </span>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="public-quotes-list-heading" data-portal-quotes-list="true">
+        <h2 id="public-quotes-list-heading" class="sa-sr-only">@_pageHeading</h2>
+
+        <DataTableGrid TItem="WorkspaceQuote"
+                       GridId="portal-quotes-grid"
+                       Items="@_quotes"
+                       PageSize="25"
+                       ShowSearchInput="true"
+                       SearchPlaceholder="@_searchPlaceholder"
+                       FilterPredicate="@MatchesSearch">
+            <EmptyContent>
+                <p data-portal-quotes-empty="true">@_emptyMessage</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>@_colNumberLabel</th>
+                    <th>@_colQuoteLabel</th>
+                    <th class="sa-col-hide-sm">@_colCategoryLabel</th>
+                    <th class="sa-col-hide-md">@_colDateLabel</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="quote">
+                <tr @key="quote.Id" data-portal-quote-row="@quote.QuoteNumber">
+                    <td data-portal-quote-number="@quote.QuoteNumber">
+                        <strong>@($"#{quote.QuoteNumber}")</strong>
+                    </td>
+                    <td>
+                        <blockquote class="sa-code-wrap" data-portal-quote-text="@quote.QuoteNumber">@quote.Text</blockquote>
+                        @if (!string.IsNullOrWhiteSpace(quote.AuthorDisplayName))
+                        {
+                            <div class="sa-form-help" data-portal-quote-author="@quote.QuoteNumber">@($"— {quote.AuthorDisplayName}")</div>
+                        }
+                    </td>
+                    <td class="sa-col-hide-sm" data-portal-quote-category="@quote.QuoteNumber">
+                        @if (!string.IsNullOrWhiteSpace(quote.GameCategory))
+                        {
+                            <span class="sa-chip">@quote.GameCategory</span>
+                        }
+                        else
+                        {
+                            <span class="sa-policy-notice">@_unspecifiedCategoryLabel</span>
+                        }
+                    </td>
+                    <td class="sa-col-hide-md" data-portal-quote-date="@quote.QuoteNumber">
+                        @FormatWorkspaceDate(quote.CreatedAtUtc)
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="quote">
+                <article data-portal-quote-card="@quote.QuoteNumber">
+                    <div class="sa-mobile-card-header">
+                        <strong>@($"#{quote.QuoteNumber}")</strong>
+                        @if (!string.IsNullOrWhiteSpace(quote.GameCategory))
+                        {
+                            <span class="sa-chip">@quote.GameCategory</span>
+                        }
+                    </div>
+                    <p class="sa-code-wrap">@quote.Text</p>
+                    <div class="sa-mobile-card-meta">
+                        @if (!string.IsNullOrWhiteSpace(quote.AuthorDisplayName))
+                        {
+                            <span>@quote.AuthorDisplayName</span>
+                        }
+                        <span data-portal-quote-mobile-date="@quote.QuoteNumber">@FormatWorkspaceDate(quote.CreatedAtUtc)</span>
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Last loaded workspace slug used to detect route changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Effective workspace timezone used to localize quote timestamps.
+    /// </summary>
+    private TimeZoneInfo _workspaceTimeZone = TimeZoneInfo.Utc;
+
+    /// <summary>
+    /// Loaded workspace quotes ordered by quote number ascending.
+    /// </summary>
+    private IReadOnlyList<WorkspaceQuote> _quotes = [];
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Quotes";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Memorable moments from the stream.";
+
+    /// <summary>
+    /// Localized search placeholder.
+    /// </summary>
+    private string _searchPlaceholder = "Search quotes, games, or authors...";
+
+    /// <summary>
+    /// Localized empty state message.
+    /// </summary>
+    private string _emptyMessage = "No quotes have been recorded yet.";
+
+    /// <summary>
+    /// Localized count badge format string.
+    /// </summary>
+    private string _countFormat = "{0} quotes";
+
+    /// <summary>
+    /// Localized quote number column header.
+    /// </summary>
+    private string _colNumberLabel = "#";
+
+    /// <summary>
+    /// Localized quote text column header.
+    /// </summary>
+    private string _colQuoteLabel = "Quote";
+
+    /// <summary>
+    /// Localized category column header.
+    /// </summary>
+    private string _colCategoryLabel = "Game / Category";
+
+    /// <summary>
+    /// Localized date column header.
+    /// </summary>
+    private string _colDateLabel = "Date";
+
+    /// <summary>
+    /// Localized fallback category text.
+    /// </summary>
+    private string _unspecifiedCategoryLabel = "Unspecified";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Evaluates portal access and loads localized strings and quotes into local buffers before updating fields.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(WorkspaceSlug, BuiltInPermissionKeys.UiPublicQuotesView)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.title", "Quotes");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.subtitle", "Memorable moments from the stream.");
+        string searchPlaceholder = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.searchPlaceholder", "Search quotes, games, or authors...");
+        string emptyMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.empty", "No quotes have been recorded yet.");
+        string countFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.countFormat", "{0} quotes");
+        string colNumber = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.colNumber", "#");
+        string colQuote = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.colQuote", "Quote");
+        string colCategory = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.colCategory", "Game / Category");
+        string colDate = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.colDate", "Date");
+        string unspecified = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.quotes.unspecifiedCategory", "Unspecified");
+
+        IReadOnlyList<WorkspaceQuote> quotes = [];
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            IQuoteService? quoteService = ServiceProvider.GetService<IQuoteService>();
+            if (quoteService is not null)
+            {
+                quotes = [.. (await quoteService.ListAsync(workspaceId.Value)).OrderBy(static q => q.QuoteNumber)];
+            }
+        }
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _workspaceTimeZone = context?.WorkspaceTimeZone ?? TimeZoneInfo.Utc;
+        _quotes = quotes;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _searchPlaceholder = searchPlaceholder;
+        _emptyMessage = emptyMessage;
+        _countFormat = countFormat;
+        _colNumberLabel = colNumber;
+        _colQuoteLabel = colQuote;
+        _colCategoryLabel = colCategory;
+        _colDateLabel = colDate;
+        _unspecifiedCategoryLabel = unspecified;
+    }
+
+    /// <summary>
+    /// Converts <paramref name="utcTimestamp"/> to <see cref="_workspaceTimeZone"/> and formats it using <see cref="CultureInfo.CurrentCulture"/>.
+    /// </summary>
+    /// <param name="utcTimestamp">The UTC timestamp to format.</param>
+    /// <returns>The localized workspace date-time string.</returns>
+    private string FormatWorkspaceDate(DateTimeOffset utcTimestamp) =>
+        TimeZoneInfo.ConvertTime(utcTimestamp, _workspaceTimeZone).ToString("g", CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// Filters quotes by quote number, text, author, or game/category.
+    /// </summary>
+    private static bool MatchesSearch(WorkspaceQuote quote, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        string numberText = quote.QuoteNumber.ToString(CultureInfo.InvariantCulture);
+        return numberText.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || $"#{numberText}".Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || quote.Text.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || quote.AuthorDisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(quote.GameCategory)
+                && quote.GameCategory.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

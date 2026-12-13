@@ -89,6 +89,24 @@ public sealed class WorkspaceStore : IWorkspaceStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<Workspace?> GetBySlugAsync(string slug, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(slug))
+        {
+            return null;
+        }
+
+        string normalizedSlug = slug.Trim().ToLowerInvariant();
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            return await db.Workspaces
+                .FirstOrDefaultAsync(x => x.Slug == normalizedSlug, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
     public async ValueTask<IReadOnlyList<Workspace>> GetByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default)
     {
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -176,6 +194,8 @@ public sealed class WorkspaceStore : IWorkspaceStore
                 Slug = resolvedSlug,
                 PrimaryPlatformId = NormalizePlatformId(workspace.PrimaryPlatformId),
                 AllowCustomBotAccountOverride = workspace.AllowCustomBotAccountOverride,
+                AllowAnonymousPublicPages = workspace.AllowAnonymousPublicPages,
+                AllowViewerLogin = workspace.AllowViewerLogin,
                 RequireExternalOidcLogin = workspace.RequireExternalOidcLogin,
                 MfaPasskeyAvailability = workspace.MfaPasskeyAvailability,
                 MfaTotpAvailability = workspace.MfaTotpAvailability,
@@ -237,6 +257,8 @@ public sealed class WorkspaceStore : IWorkspaceStore
 
             existing.PrimaryPlatformId = NormalizePlatformId(workspace.PrimaryPlatformId);
             existing.AllowCustomBotAccountOverride = workspace.AllowCustomBotAccountOverride;
+            existing.AllowAnonymousPublicPages = workspace.AllowAnonymousPublicPages;
+            existing.AllowViewerLogin = workspace.AllowViewerLogin;
             existing.RequireExternalOidcLogin = workspace.RequireExternalOidcLogin;
             existing.MfaPasskeyAvailability = workspace.MfaPasskeyAvailability;
             existing.MfaTotpAvailability = workspace.MfaTotpAvailability;

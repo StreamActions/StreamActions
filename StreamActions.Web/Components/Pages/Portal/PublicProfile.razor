@@ -1,0 +1,1204 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/profile"
+@rendermode InteractiveServer
+
+@using System.Diagnostics.CodeAnalysis
+@using System.Globalization
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Abstractions.Commands
+@using StreamActions.Core.Actions
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Loyalty
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_gateContext" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-profile-heading" data-portal-profile-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-profile-heading" data-portal-profile-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_linkStatusMessage))
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" role="status" data-portal-profile-link-status="true">
+            <div class="sa-banner-content">@_linkStatusMessage</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_linkErrorMessage))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-portal-profile-link-error="true">
+            <div class="sa-banner-content">@_linkErrorMessage</div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section"
+             aria-labelledby="portal-profile-balance-heading"
+             data-portal-profile-balance-section="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="portal-profile-balance-heading">@(_context?.Viewer?.DisplayName ?? "Viewer Profile")</h2>
+                <p class="sa-policy-notice">
+                    Canonical loyalty balance and activity aggregated across your linked accounts.
+                </p>
+            </div>
+        </div>
+
+        <div class="sa-metric-grid">
+            <article class="sa-metric-card">
+                <span>Loyalty Points</span>
+                <strong data-portal-profile-points="true">
+                    @($"{_canonicalPoints.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")
+                </strong>
+            </article>
+            <article class="sa-metric-card">
+                <span>Watch-Time</span>
+                <strong data-portal-profile-watchtime="true">@FormatWatchTime(_canonicalWatchTimeSeconds)</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span>Chat XP</span>
+                <strong data-portal-profile-xp="true">
+                    @($"{_canonicalChatXp.ToString("N0", CultureInfo.CurrentCulture)} XP")
+                </strong>
+            </article>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section"
+             aria-labelledby="portal-profile-identities-heading"
+             data-portal-profile-identities="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="portal-profile-identities-heading">Linked Platform Accounts</h2>
+                <p class="sa-policy-notice" data-profile-unlink-notice="true">
+                    Your canonical loyalty balance, watch-time, XP, and redemption history stay on your primary profile. Any disconnected platform account starts at 0 points on a new standalone profile.
+                </p>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_unlinkRateLimitError))
+        {
+            <div class="sa-banner sa-banner-danger" role="alert" data-profile-unlink-rate-limit="true">
+                <div class="sa-banner-content">@_unlinkRateLimitError</div>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_unlinkStatusMessage))
+        {
+            <div class="sa-banner sa-banner-info" role="status" data-profile-unlink-status="true">
+                <div class="sa-banner-content">@_unlinkStatusMessage</div>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_unlinkErrorMessage))
+        {
+            <div class="sa-banner sa-banner-danger" role="alert" data-profile-unlink-error="true">
+                <div class="sa-banner-content">@_unlinkErrorMessage</div>
+            </div>
+        }
+
+        @if (_context?.CanInteract == true && _unlinkedConnectPlatforms.Count > 0)
+        {
+            <div class="sa-subcard" data-portal-profile-connect-options="true">
+                <p class="sa-form-help">Connect another supported platform account to share your canonical balance:</p>
+                <div class="sa-form-actions">
+                    @foreach (PortalOAuthPlatformOption platform in _unlinkedConnectPlatforms)
+                    {
+                        <a class="sa-btn sa-btn-primary sa-touch-target"
+                           href="@BuildLinkHref(platform.PlatformId)"
+                           data-profile-connect="@platform.PlatformId">
+                            @($"Connect {platform.DisplayName}")
+                        </a>
+                    }
+                </div>
+            </div>
+        }
+
+        <DataTableGrid TItem="WorkspaceViewerIdentity"
+                       GridId="portal-profile-identities-grid"
+                       Items="@_linkedIdentities"
+                       PageSize="25"
+                       ShowSearchInput="false">
+            <EmptyContent>
+                <p data-portal-profile-identities-empty="true">No linked platform identities found.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Platform</th>
+                    <th>Account</th>
+                    <th>Role</th>
+                    <th class="sa-col-hide-sm">Linked At</th>
+                    @if (_context?.CanInteract == true)
+                    {
+                        <th>Action</th>
+                    }
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="identity">
+                <tr @key="identity.Id" data-portal-identity-row="@($"{identity.PlatformId}:{identity.PlatformUserId}")">
+                    <td>
+                        <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(identity.PlatformId)</span>
+                    </td>
+                    <td>
+                        <strong>@(string.IsNullOrWhiteSpace(identity.DisplayName) ? identity.PlatformUserId : identity.DisplayName)</strong>
+                        @if (!string.IsNullOrWhiteSpace(identity.NormalizedLogin))
+                        {
+                            <div class="sa-form-help">@($"@{identity.NormalizedLogin}")</div>
+                        }
+                    </td>
+                    <td>
+                        @if (identity.IsPrimary)
+                        {
+                            <span class="sa-badge sa-badge-info" data-profile-identity-primary="@identity.PlatformId">Primary</span>
+                        }
+                        else
+                        {
+                            <span class="sa-badge sa-badge-neutral">Linked</span>
+                        }
+                    </td>
+                    <td class="sa-col-hide-sm" data-profile-identity-linked-at="@identity.PlatformId">
+                        @FormatTimestamp(identity.LinkedAtUtc)
+                    </td>
+                    @if (_context?.CanInteract == true)
+                    {
+                        <td>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    disabled="@(_linkedIdentities.Count <= 1)"
+                                    data-profile-disconnect="@($"{identity.PlatformId}:{identity.PlatformUserId}")"
+                                    @onclick="() => DisconnectIdentityAsync(identity)">
+                                Disconnect
+                            </button>
+                        </td>
+                    }
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="identity">
+                <article data-portal-identity-card="@($"{identity.PlatformId}:{identity.PlatformUserId}")">
+                    <div class="sa-mobile-card-header">
+                        <div class="sa-chip-list">
+                            <strong>@(string.IsNullOrWhiteSpace(identity.DisplayName) ? identity.PlatformUserId : identity.DisplayName)</strong>
+                            <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(identity.PlatformId)</span>
+                            @if (identity.IsPrimary)
+                            {
+                                <span class="sa-badge sa-badge-info">Primary</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        @if (!string.IsNullOrWhiteSpace(identity.NormalizedLogin))
+                        {
+                            <span>@($"@{identity.NormalizedLogin}")</span>
+                        }
+                        <span>@($"Linked: {FormatTimestamp(identity.LinkedAtUtc)}")</span>
+                    </div>
+                    @if (_context?.CanInteract == true)
+                    {
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    disabled="@(_linkedIdentities.Count <= 1)"
+                                    data-profile-disconnect-mobile="@($"{identity.PlatformId}:{identity.PlatformUserId}")"
+                                    @onclick="() => DisconnectIdentityAsync(identity)">
+                                Disconnect
+                            </button>
+                        </div>
+                    }
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+
+    @if (_canTransferPoints)
+    {
+        <section class="sa-card sa-page-section"
+                 aria-labelledby="portal-profile-transfer-heading"
+                 data-portal-profile-transfer="true">
+            <h2 id="portal-profile-transfer-heading">Transfer Loyalty Points</h2>
+            <p class="sa-policy-notice">
+                @(_leaderboardsEnabled
+                    ? "Send loyalty points to another viewer across supported platforms."
+                    : "Exact-handle transfer mode: enter the recipient's exact platform handle to send loyalty points.")
+            </p>
+
+            @if (!string.IsNullOrWhiteSpace(_transferRateLimitError))
+            {
+                <div class="sa-banner sa-banner-danger" role="alert" data-profile-transfer-rate-limit="true">
+                    <div class="sa-banner-content">@_transferRateLimitError</div>
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_transferStatusMessage))
+            {
+                <div class="sa-banner sa-banner-info" role="status" data-profile-transfer-status="true">
+                    <div class="sa-banner-content">@_transferStatusMessage</div>
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_transferErrorMessage))
+            {
+                <div class="sa-banner sa-banner-danger" role="alert" data-profile-transfer-error="true">
+                    <div class="sa-banner-content">@_transferErrorMessage</div>
+                </div>
+            }
+
+            <form class="sa-form-grid"
+                  data-portal-profile-transfer-form="true"
+                  autocomplete="@(_leaderboardsEnabled ? "on" : "off")"
+                  @onsubmit="TransferPointsAsync"
+                  @onsubmit:preventDefault="true">
+                <div class="sa-form-field">
+                    <label for="portal-transfer-platform">Recipient Platform</label>
+                    <select id="portal-transfer-platform"
+                            class="sa-select"
+                            value="@_transferPlatformId"
+                            data-transfer-platform="true"
+                            @onchange="OnTransferPlatformChanged">
+                        @foreach (string platformId in _transferPlatformOptions)
+                        {
+                            <option value="@platformId">@PortalPlatformFormatting.FormatDisplayName(platformId)</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="portal-transfer-handle">Recipient Handle</label>
+                    <input id="portal-transfer-handle"
+                           class="sa-input"
+                           type="text"
+                           autocomplete="@(_leaderboardsEnabled ? "on" : "off")"
+                           data-exact-handle-only="@(!_leaderboardsEnabled ? "true" : null)"
+                           data-transfer-handle="true"
+                           value="@_transferRecipientHandle"
+                           placeholder="Exact username..."
+                           @onchange="(ChangeEventArgs args) => _transferRecipientHandle = args.Value?.ToString() ?? string.Empty" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="portal-transfer-amount">Amount</label>
+                    <input id="portal-transfer-amount"
+                           class="sa-input"
+                           type="number"
+                           min="@_minTransferAmount"
+                           max="@(_maxTransferAmount > 0 ? _maxTransferAmount : null)"
+                           data-transfer-amount="true"
+                           value="@_transferAmountText"
+                           @onchange="(ChangeEventArgs args) => _transferAmountText = args.Value?.ToString() ?? string.Empty" />
+                    <p class="sa-form-help">@FormatTransferBoundsHelp()</p>
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="submit"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-transfer-submit="true">
+                        Transfer Points
+                    </button>
+                </div>
+            </form>
+        </section>
+    }
+
+    <section class="sa-card sa-page-section"
+             aria-labelledby="portal-profile-redemptions-heading"
+             data-portal-profile-redemptions="true">
+        <h2 id="portal-profile-redemptions-heading">Recent Store Redemptions</h2>
+
+        <DataTableGrid TItem="WorkspaceLoyaltyRedemption"
+                       GridId="portal-profile-redemptions-grid"
+                       Items="@_redemptions"
+                       PageSize="10"
+                       ShowSearchInput="true"
+                       SearchPlaceholder="Search redemptions..."
+                       FilterPredicate="@MatchesRedemptionSearch">
+            <EmptyContent>
+                <p data-portal-profile-redemptions-empty="true">No store redemptions recorded yet.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Item</th>
+                    <th>Cost</th>
+                    <th>Status</th>
+                    <th class="sa-col-hide-sm">Platform</th>
+                    <th class="sa-col-hide-md">Redeemed At</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="redemption">
+                <tr @key="redemption.Id" data-portal-redemption-row="@redemption.Id">
+                    <td>
+                        <strong>@redemption.ItemTitle</strong>
+                        <div class="sa-form-help"><code class="sa-code-wrap">@($"!redeem {redemption.ItemSlug}")</code></div>
+                    </td>
+                    <td>@($"{redemption.CostPoints.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")</td>
+                    <td>
+                        <span class="sa-badge @GetRedemptionStatusBadgeClass(redemption.Status)">@redemption.Status</span>
+                    </td>
+                    <td class="sa-col-hide-sm">
+                        <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(redemption.PlatformId)</span>
+                    </td>
+                    <td class="sa-col-hide-md">@FormatTimestamp(redemption.RedeemedAtUtc)</td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="redemption">
+                <article data-portal-redemption-card="@redemption.Id">
+                    <div class="sa-mobile-card-header">
+                        <strong>@redemption.ItemTitle</strong>
+                        <span class="sa-badge @GetRedemptionStatusBadgeClass(redemption.Status)">@redemption.Status</span>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>@($"{redemption.CostPoints.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")</span>
+                        <span>@PortalPlatformFormatting.FormatDisplayName(redemption.PlatformId)</span>
+                        <span>@FormatTimestamp(redemption.RedeemedAtUtc)</span>
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Generic non-enumerating transfer error shown when public leaderboards are disabled.
+    /// </summary>
+    private const string _genericNonEnumeratingTransferError =
+        "Unable to complete point transfer. Verify the exact recipient handle, platform, your balance, and transfer limits.";
+
+    /// <summary>
+    /// Last loaded workspace slug used to detect route changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Portal access context passed to <see cref="PortalAccessGate"/>, elevating anonymous visitors to login prompt when permitted.
+    /// </summary>
+    private PortalPageContext? _gateContext;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Effective workspace timezone used to localize linked and redemption timestamps.
+    /// </summary>
+    private TimeZoneInfo _workspaceTimeZone = TimeZoneInfo.Utc;
+
+    /// <summary>
+    /// Workspace loyalty currency plural display name.
+    /// </summary>
+    private string _currencyPluralName = "points";
+
+    /// <summary>
+    /// Canonical loyalty points balance.
+    /// </summary>
+    private long _canonicalPoints;
+
+    /// <summary>
+    /// Canonical watch-time in seconds.
+    /// </summary>
+    private long _canonicalWatchTimeSeconds;
+
+    /// <summary>
+    /// Canonical chat XP total.
+    /// </summary>
+    private long _canonicalChatXp;
+
+    /// <summary>
+    /// Linked platform identities belonging to the signed-in viewer's canonical profile.
+    /// </summary>
+    private IReadOnlyList<WorkspaceViewerIdentity> _linkedIdentities = [];
+
+    /// <summary>
+    /// Available OAuth platforms not yet linked to the viewer's canonical profile.
+    /// </summary>
+    private IReadOnlyList<PortalOAuthPlatformOption> _unlinkedConnectPlatforms = [];
+
+    /// <summary>
+    /// Recent store redemptions belonging to the viewer's linked identities.
+    /// </summary>
+    private IReadOnlyList<WorkspaceLoyaltyRedemption> _redemptions = [];
+
+    /// <summary>
+    /// Whether public leaderboards are enabled for the current visitor.
+    /// </summary>
+    private bool _leaderboardsEnabled;
+
+    /// <summary>
+    /// Whether portal point transfers are permitted for the signed-in viewer.
+    /// </summary>
+    private bool _canTransferPoints;
+
+    /// <summary>
+    /// Minimum transfer amount configured by workspace loyalty settings.
+    /// </summary>
+    private long _minTransferAmount = 1;
+
+    /// <summary>
+    /// Maximum transfer amount configured by workspace loyalty settings (<c>0</c> = unlimited).
+    /// </summary>
+    private long _maxTransferAmount;
+
+    /// <summary>
+    /// Available recipient platform options for cross-platform point transfers.
+    /// </summary>
+    private IReadOnlyList<string> _transferPlatformOptions = [];
+
+    /// <summary>
+    /// Selected recipient platform identifier for point transfers.
+    /// </summary>
+    private string _transferPlatformId = "twitch";
+
+    /// <summary>
+    /// Entered recipient handle for point transfers.
+    /// </summary>
+    private string _transferRecipientHandle = string.Empty;
+
+    /// <summary>
+    /// Entered point transfer amount string.
+    /// </summary>
+    private string _transferAmountText = "1";
+
+    /// <summary>
+    /// Callback status banner message parsed from <see cref="LinkStatus"/>.
+    /// </summary>
+    private string? _linkStatusMessage;
+
+    /// <summary>
+    /// Callback error banner message parsed from <see cref="LinkError"/>.
+    /// </summary>
+    private string? _linkErrorMessage;
+
+    /// <summary>
+    /// Status banner message after disconnecting a linked identity.
+    /// </summary>
+    private string? _unlinkStatusMessage;
+
+    /// <summary>
+    /// Error banner message after failing to disconnect a linked identity.
+    /// </summary>
+    private string? _unlinkErrorMessage;
+
+    /// <summary>
+    /// 429 rate-limit alert banner text for identity disconnect actions.
+    /// </summary>
+    private string? _unlinkRateLimitError;
+
+    /// <summary>
+    /// Status banner message after a successful point transfer.
+    /// </summary>
+    private string? _transferStatusMessage;
+
+    /// <summary>
+    /// Error banner message after a rejected point transfer.
+    /// </summary>
+    private string? _transferErrorMessage;
+
+    /// <summary>
+    /// 429 rate-limit alert banner text for point transfer actions.
+    /// </summary>
+    private string? _transferRateLimitError;
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Viewer Profile";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Manage linked platform accounts, canonical loyalty balances, and transfers.";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the optional OAuth <c>flow=link</c> status query parameter.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "linkStatus")]
+    public string? LinkStatus { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional OAuth <c>flow=link</c> error query parameter.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "linkError")]
+    public string? LinkError { get; set; }
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        UpdateLinkCallbackFeedback();
+
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Evaluates portal access, enforces the viewer sign-in gate, and loads profile, identity, redemption, and transfer state.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(
+                WorkspaceSlug,
+                BuiltInPermissionKeys.UiPublicProfileView,
+                BuiltInPermissionKeys.UiPublicProfileLink)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.profile.title", "Viewer Profile");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.profile.subtitle", "Manage linked platform accounts, canonical loyalty balances, and transfers.");
+
+        PortalPageContext? gateContext = context;
+        if (context is not null
+            && context.Viewer is null
+            && context.AccessStatus != PortalAccessStatus.Forbidden
+            && context.AccessStatus != PortalAccessStatus.NotFound
+            && context.AccessStatus != PortalAccessStatus.RequireViewerLogin)
+        {
+            gateContext = context with
+            {
+                AccessStatus = PortalAccessStatus.RequireViewerLogin,
+                DenialReason = string.IsNullOrWhiteSpace(context.DenialReason)
+                    ? "Sign in with a supported platform account to view and manage your profile."
+                    : context.DenialReason,
+            };
+        }
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _gateContext = gateContext;
+        _siteTitle = siteTitle;
+        _workspaceTimeZone = context?.WorkspaceTimeZone ?? TimeZoneInfo.Utc;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _unlinkStatusMessage = null;
+        _unlinkErrorMessage = null;
+        _unlinkRateLimitError = null;
+        _transferStatusMessage = null;
+        _transferErrorMessage = null;
+        _transferRateLimitError = null;
+
+        if (context is not null
+            && workspaceId.HasValue
+            && context.Viewer is not null
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            await LoadViewerProfileDataAsync(context);
+        }
+        else
+        {
+            _linkedIdentities = [];
+            _unlinkedConnectPlatforms = [];
+            _redemptions = [];
+            _canonicalPoints = 0L;
+            _canonicalWatchTimeSeconds = 0L;
+            _canonicalChatXp = 0L;
+            _canTransferPoints = false;
+            _leaderboardsEnabled = false;
+        }
+    }
+
+    /// <summary>
+    /// Loads linked identities, canonical balance, redemption history, and transfer eligibility into local buffers first.
+    /// </summary>
+    /// <param name="context">The active portal page context with a signed-in viewer.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Platform identifiers are normalized to lowercase invariant.")]
+    private async Task LoadViewerProfileDataAsync(PortalPageContext context)
+    {
+        if (context.Workspace is null || context.Viewer is null)
+        {
+            return;
+        }
+
+        Guid workspaceId = context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = context.Viewer;
+
+        IViewerIdentityService? identityService = ServiceProvider.GetService<IViewerIdentityService>();
+        IReadOnlyList<WorkspaceViewerIdentity> identities = identityService is not null
+            ? await identityService.GetIdentitiesAsync(workspaceId, viewer.ViewerProfileId)
+            : context.LinkedIdentities;
+
+        if (identities.Count == 0 && context.LinkedIdentities.Count > 0)
+        {
+            identities = context.LinkedIdentities;
+        }
+
+        List<PortalOAuthPlatformOption> unlinkedPlatforms = [.. context.AvailableOAuthPlatforms
+            .Where(opt => !identities.Any(i => string.Equals(i.PlatformId, opt.PlatformId, StringComparison.OrdinalIgnoreCase)))];
+
+        string currencyPlural = "points";
+        bool allowTransfersSetting = true;
+        bool allowPortalTransfersSetting = true;
+        long minTransfer = 1L;
+        long maxTransfer = 0L;
+
+        ILoyaltySettingsStore? loyaltySettingsStore = ServiceProvider.GetService<ILoyaltySettingsStore>();
+        if (loyaltySettingsStore is not null)
+        {
+            WorkspaceLoyaltySettings settings = await loyaltySettingsStore.GetOrDefaultAsync(workspaceId);
+            if (!string.IsNullOrWhiteSpace(settings.CurrencyPluralName))
+            {
+                currencyPlural = settings.CurrencyPluralName;
+            }
+
+            allowTransfersSetting = settings.AllowPointTransfers;
+            allowPortalTransfersSetting = settings.AllowPortalPointTransfers;
+            minTransfer = Math.Max(1L, settings.MinPointTransferAmount);
+            maxTransfer = Math.Max(0L, settings.MaxPointTransferAmount);
+        }
+
+        long points = 0L;
+        long watchTimeSeconds = 0L;
+        long chatXp = 0L;
+
+        IViewerProfileStore? profileStore = ServiceProvider.GetService<IViewerProfileStore>();
+        WorkspaceViewerProfile? canonical = profileStore is not null
+            ? await profileStore.GetCanonicalProfileAsync(workspaceId, viewer.ViewerProfileId)
+            : null;
+
+        if (canonical is not null)
+        {
+            points = canonical.Points;
+            watchTimeSeconds = canonical.WatchTimeSeconds;
+            chatXp = canonical.ChatXp;
+        }
+        else
+        {
+            IViewerLoyaltyStore? loyaltyStore = ServiceProvider.GetService<IViewerLoyaltyStore>() ?? profileStore;
+            ViewerLoyaltyProfile? singleProfile = loyaltyStore is not null
+                ? await loyaltyStore.GetProfileAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId)
+                : null;
+
+            if (singleProfile is not null)
+            {
+                points = singleProfile.Points;
+                watchTimeSeconds = singleProfile.WatchTimeSeconds;
+                chatXp = singleProfile.ChatXp;
+            }
+            else
+            {
+                ILoyaltyPointsService? pointsService = ServiceProvider.GetService<ILoyaltyPointsService>();
+                if (pointsService is not null)
+                {
+                    points = await pointsService.GetBalanceAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId);
+                }
+            }
+        }
+
+        IReadOnlyList<WorkspaceLoyaltyRedemption> viewerRedemptions = [];
+        ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+        if (storeService is not null)
+        {
+            IReadOnlyList<WorkspaceLoyaltyRedemption> allRedemptions = await storeService.GetRedemptionsAsync(workspaceId, limit: 100);
+            viewerRedemptions = [.. allRedemptions
+                .Where(r => MatchesViewerIdentity(r, viewer, identities))
+                .OrderByDescending(static r => r.RedeemedAtUtc)];
+        }
+
+        bool hasTransferPermission = false;
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+        if (permissionService is not null)
+        {
+            string username = string.IsNullOrWhiteSpace(viewer.Login) ? viewer.DisplayName : viewer.Login;
+            PlatformUserIdentity actor = new(
+                viewer.PlatformId.Trim().ToLowerInvariant(),
+                viewer.PlatformUserId.Trim(),
+                string.IsNullOrWhiteSpace(username) ? viewer.PlatformUserId : username.Trim(),
+                viewer.Designations | PlatformUserDesignations.Everyone);
+
+            PermissionEvaluationResult eval = await permissionService.EvaluateAsync(
+                workspaceId,
+                actor,
+                BuiltInPermissionKeys.UiPublicPointsTransfer);
+            hasTransferPermission = eval.IsAllowed;
+        }
+
+        bool leaderboardsEnabled = context.EnabledPages.Any(p =>
+            string.Equals(p.ViewPermissionKey, BuiltInPermissionKeys.UiPublicLeaderboardsView, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p.Key, "leaderboards", StringComparison.OrdinalIgnoreCase));
+
+        bool canTransfer = allowTransfersSetting
+            && allowPortalTransfersSetting
+            && context.AllowViewerActions
+            && hasTransferPermission;
+
+        List<string> transferPlatforms = BuildTransferPlatformOptions(context, identities, viewer);
+        string defaultTransferPlatform = transferPlatforms.Contains(viewer.PlatformId, StringComparer.OrdinalIgnoreCase)
+            ? viewer.PlatformId.Trim().ToLowerInvariant()
+            : transferPlatforms[0];
+
+        _linkedIdentities = [.. identities.OrderByDescending(static i => i.IsPrimary).ThenBy(static i => i.LinkedAtUtc)];
+        _unlinkedConnectPlatforms = unlinkedPlatforms;
+        _currencyPluralName = currencyPlural;
+        _canonicalPoints = points;
+        _canonicalWatchTimeSeconds = watchTimeSeconds;
+        _canonicalChatXp = chatXp;
+        _redemptions = viewerRedemptions;
+        _leaderboardsEnabled = leaderboardsEnabled;
+        _canTransferPoints = canTransfer;
+        _minTransferAmount = minTransfer;
+        _maxTransferAmount = maxTransfer;
+        _transferPlatformOptions = transferPlatforms;
+        _transferPlatformId = defaultTransferPlatform;
+        _transferAmountText = minTransfer.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Disconnects <paramref name="identity"/> onto a standalone zero-balance profile after rate-limit and last-platform checks.
+    /// </summary>
+    /// <param name="identity">The linked identity to disconnect.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unlink operation.</returns>
+    private async Task DisconnectIdentityAsync(WorkspaceViewerIdentity identity)
+    {
+        if (_context?.Workspace is null || _context.Viewer is null || !_context.CanInteract)
+        {
+            return;
+        }
+
+        _unlinkStatusMessage = null;
+        _unlinkErrorMessage = null;
+        _unlinkRateLimitError = null;
+
+        if (_linkedIdentities.Count <= 1)
+        {
+            _unlinkErrorMessage = "You cannot disconnect your last remaining platform account.";
+            return;
+        }
+
+        Guid workspaceId = _context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = _context.Viewer;
+
+        IViewerPortalRateLimiter? rateLimiter = ServiceProvider.GetService<IViewerPortalRateLimiter>();
+        if (rateLimiter is not null)
+        {
+            IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+            string? clientIp = httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            ViewerPortalRateLimitResult limitResult = rateLimiter.TryConsume(workspaceId, viewer.ViewerProfileId, clientIp);
+            if (!limitResult.IsAllowed)
+            {
+                int retrySeconds = limitResult.RetryAfter.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling(limitResult.RetryAfter.Value.TotalSeconds))
+                    : 1;
+                _unlinkRateLimitError = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "429 Too Many Requests: Rate limit reached. Please wait {0}s before modifying linked accounts.",
+                    retrySeconds);
+                return;
+            }
+        }
+
+        IViewerIdentityService? identityService = ServiceProvider.GetService<IViewerIdentityService>();
+        if (identityService is null)
+        {
+            _unlinkErrorMessage = "Viewer identity service is unavailable.";
+            return;
+        }
+
+        ViewerIdentityUnlinkResult result = await identityService.DisconnectIdentityAsync(
+            workspaceId,
+            viewer.ViewerProfileId,
+            identity.PlatformId,
+            identity.PlatformUserId,
+            actorDisplayName: viewer.DisplayName,
+            auditSource: AuditSource.WebUI);
+
+        if (result.Succeeded)
+        {
+            _unlinkStatusMessage = string.Format(
+                CultureInfo.CurrentCulture,
+                "Disconnected {0}. Your canonical balance remains on your primary profile, and the disconnected account starts at 0 points.",
+                PortalPlatformFormatting.FormatDisplayName(identity.PlatformId));
+            await LoadViewerProfileDataAsync(_context);
+        }
+        else
+        {
+            _unlinkErrorMessage = string.IsNullOrWhiteSpace(result.FailureReason)
+                ? "Unable to disconnect platform account."
+                : result.FailureReason;
+        }
+    }
+
+    /// <summary>
+    /// Validates and submits a cross-platform loyalty point transfer while enforcing the leaderboard privacy guard.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous transfer operation.</returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Platform identifiers and login handles are normalized to lowercase invariant.")]
+    private async Task TransferPointsAsync()
+    {
+        if (_context?.Workspace is null || _context.Viewer is null || !_canTransferPoints)
+        {
+            return;
+        }
+
+        _transferStatusMessage = null;
+        _transferErrorMessage = null;
+        _transferRateLimitError = null;
+
+        Guid workspaceId = _context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = _context.Viewer;
+
+        if (!long.TryParse(_transferAmountText, NumberStyles.Integer, CultureInfo.InvariantCulture, out long amount) || amount <= 0L)
+        {
+            _transferErrorMessage = "Enter a valid positive amount to transfer.";
+            return;
+        }
+
+        if (amount < _minTransferAmount)
+        {
+            _transferErrorMessage = string.Format(
+                CultureInfo.CurrentCulture,
+                "Transfer amount must be at least {0:N0} {1}.",
+                _minTransferAmount,
+                _currencyPluralName);
+            return;
+        }
+
+        if (_maxTransferAmount > 0L && amount > _maxTransferAmount)
+        {
+            _transferErrorMessage = string.Format(
+                CultureInfo.CurrentCulture,
+                "Transfer amount cannot exceed {0:N0} {1}.",
+                _maxTransferAmount,
+                _currencyPluralName);
+            return;
+        }
+
+        string cleanHandle = (_transferRecipientHandle ?? string.Empty).Trim().TrimStart('@').ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(cleanHandle))
+        {
+            _transferErrorMessage = "Enter the recipient's platform handle.";
+            return;
+        }
+
+        IViewerPortalRateLimiter? rateLimiter = ServiceProvider.GetService<IViewerPortalRateLimiter>();
+        if (rateLimiter is not null)
+        {
+            IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+            string? clientIp = httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            ViewerPortalRateLimitResult limitResult = rateLimiter.TryConsume(workspaceId, viewer.ViewerProfileId, clientIp);
+            if (!limitResult.IsAllowed)
+            {
+                int retrySeconds = limitResult.RetryAfter.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling(limitResult.RetryAfter.Value.TotalSeconds))
+                    : 1;
+                _transferRateLimitError = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "429 Too Many Requests: Rate limit reached. Please wait {0}s before transferring again.",
+                    retrySeconds);
+                return;
+            }
+        }
+
+        IViewerLoyaltyStore? loyaltyStore = ServiceProvider.GetService<IViewerLoyaltyStore>()
+            ?? ServiceProvider.GetService<IViewerProfileStore>();
+        ILoyaltyPointsService? pointsService = ServiceProvider.GetService<ILoyaltyPointsService>();
+        if (loyaltyStore is null || pointsService is null)
+        {
+            _transferErrorMessage = "Loyalty transfer service is unavailable.";
+            return;
+        }
+
+        string recipientPlatform = string.IsNullOrWhiteSpace(_transferPlatformId)
+            ? viewer.PlatformId.Trim().ToLowerInvariant()
+            : _transferPlatformId.Trim().ToLowerInvariant();
+
+        ViewerLoyaltyProfile? recipient = await loyaltyStore.GetProfileByLoginAsync(workspaceId, recipientPlatform, cleanHandle);
+        if (recipient is null)
+        {
+            _transferErrorMessage = _leaderboardsEnabled
+                ? string.Format(CultureInfo.CurrentCulture, "Recipient '{0}' was not found on {1}.", cleanHandle, PortalPlatformFormatting.FormatDisplayName(recipientPlatform))
+                : _genericNonEnumeratingTransferError;
+            return;
+        }
+
+        PointTransferResult result = await pointsService.TransferPointsAsync(
+            workspaceId,
+            viewer.PlatformId,
+            viewer.PlatformUserId,
+            recipientPlatform,
+            recipient.PlatformUserId,
+            amount,
+            isPortalTransfer: true);
+
+        if (result.Succeeded)
+        {
+            _transferRecipientHandle = string.Empty;
+            _transferStatusMessage = string.Format(
+                CultureInfo.CurrentCulture,
+                "Transferred {0:N0} {1} to {2} ({3}).",
+                amount,
+                _currencyPluralName,
+                string.IsNullOrWhiteSpace(recipient.LastKnownDisplayName) ? cleanHandle : recipient.LastKnownDisplayName,
+                PortalPlatformFormatting.FormatDisplayName(recipientPlatform));
+            await LoadViewerProfileDataAsync(_context);
+        }
+        else
+        {
+            _transferErrorMessage = _leaderboardsEnabled
+                ? (string.IsNullOrWhiteSpace(result.FailureReason) ? "Point transfer failed." : result.FailureReason)
+                : _genericNonEnumeratingTransferError;
+        }
+    }
+
+    /// <summary>
+    /// Updates <see cref="_transferPlatformId"/> when the recipient platform dropdown changes.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnTransferPlatformChanged(ChangeEventArgs args)
+    {
+        string? selected = args.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(selected))
+        {
+            _transferPlatformId = selected.Trim();
+        }
+    }
+
+    /// <summary>
+    /// Updates OAuth <c>flow=link</c> callback banner messages from <see cref="LinkStatus"/> and <see cref="LinkError"/>.
+    /// </summary>
+    private void UpdateLinkCallbackFeedback()
+    {
+        _linkStatusMessage = string.Equals(LinkStatus, "linked", StringComparison.OrdinalIgnoreCase)
+            ? "Platform account linked to your canonical profile."
+            : null;
+
+        _linkErrorMessage = string.IsNullOrWhiteSpace(LinkError)
+            ? null
+            : LinkError.Trim() switch
+            {
+                "oauth_not_configured" => "Platform linking could not start because OAuth is not configured for that provider.",
+                "identity_missing" => "The platform provider did not return a valid account identity.",
+                "link_failed" => "Unable to link that platform account. Please try again.",
+                string other => other,
+            };
+    }
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=link</c> href returning to the viewer profile page.
+    /// </summary>
+    /// <param name="platformId">The platform identifier to link.</param>
+    /// <returns>The relative OAuth initiation URL.</returns>
+    private string BuildLinkHref(string platformId)
+    {
+        string trimmedSlug = (WorkspaceSlug ?? string.Empty).Trim();
+        string slugPart = Uri.EscapeDataString(trimmedSlug);
+        string platformPart = Uri.EscapeDataString(platformId);
+        string profileReturn = string.IsNullOrWhiteSpace(trimmedSlug) ? "/" : $"/c/{slugPart}/profile";
+        return $"/c/{slugPart}/auth/{platformPart}/login?flow=link&returnUrl={Uri.EscapeDataString(profileReturn)}";
+    }
+
+    /// <summary>
+    /// Formats a UTC timestamp into <see cref="_workspaceTimeZone"/>.
+    /// </summary>
+    /// <param name="timestamp">The UTC timestamp.</param>
+    /// <returns>The localized formatted string.</returns>
+    private string FormatTimestamp(DateTimeOffset timestamp) =>
+        TimeZoneInfo.ConvertTime(timestamp, _workspaceTimeZone).ToString("g", CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// Formats configured min/max transfer bounds for helper display.
+    /// </summary>
+    /// <returns>A readable transfer limit description.</returns>
+    private string FormatTransferBoundsHelp() => _maxTransferAmount > 0L
+        ? string.Format(CultureInfo.CurrentCulture, "Allowed range: {0:N0} – {1:N0} {2}.", _minTransferAmount, _maxTransferAmount, _currencyPluralName)
+        : string.Format(CultureInfo.CurrentCulture, "Minimum transfer: {0:N0} {1}.", _minTransferAmount, _currencyPluralName);
+
+    /// <summary>
+    /// Builds the ordered, deduplicated list of recipient platform options for transfers.
+    /// </summary>
+    /// <param name="context">The active portal page context.</param>
+    /// <param name="identities">The viewer's linked identities.</param>
+    /// <param name="viewer">The signed-in viewer session payload.</param>
+    /// <returns>The normalized list of platform identifiers.</returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Platform identifiers are normalized to lowercase invariant.")]
+    private static List<string> BuildTransferPlatformOptions(
+        PortalPageContext context,
+        IReadOnlyList<WorkspaceViewerIdentity> identities,
+        ViewerSessionCookiePayload viewer)
+    {
+        List<string> platforms = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+
+        void AddPlatform(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return;
+            }
+
+            string normalized = raw.Trim().ToLowerInvariant();
+            if (seen.Add(normalized))
+            {
+                platforms.Add(normalized);
+            }
+        }
+
+        AddPlatform(viewer.PlatformId);
+        foreach (PortalOAuthPlatformOption opt in context.AvailableOAuthPlatforms)
+        {
+            AddPlatform(opt.PlatformId);
+        }
+
+        foreach (WorkspaceViewerIdentity id in identities)
+        {
+            AddPlatform(id.PlatformId);
+        }
+
+        AddPlatform("twitch");
+        AddPlatform("kick");
+        AddPlatform("youtube");
+        AddPlatform("discord");
+        return platforms;
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="redemption"/> belongs to the signed-in viewer or one of their linked identities.
+    /// </summary>
+    /// <param name="redemption">The store redemption record.</param>
+    /// <param name="viewer">The signed-in viewer session payload.</param>
+    /// <param name="identities">The viewer's linked identities.</param>
+    /// <returns><see langword="true"/> if the redemption belongs to the viewer; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesViewerIdentity(
+        WorkspaceLoyaltyRedemption redemption,
+        ViewerSessionCookiePayload viewer,
+        IReadOnlyList<WorkspaceViewerIdentity> identities)
+    {
+        if (string.Equals(redemption.PlatformId, viewer.PlatformId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(redemption.PlatformUserId, viewer.PlatformUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return identities.Any(i =>
+            string.Equals(i.PlatformId, redemption.PlatformId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(i.PlatformUserId, redemption.PlatformUserId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Filters redemptions by item title, item slug, or platform identifier.
+    /// </summary>
+    /// <param name="redemption">The redemption record.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if the record matches; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesRedemptionSearch(WorkspaceLoyaltyRedemption redemption, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return redemption.ItemTitle.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || redemption.ItemSlug.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || redemption.PlatformId.Contains(trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Formats accumulated watch-time in seconds as <c>Xh Ym</c> or <c>Ym</c>.
+    /// </summary>
+    /// <param name="watchTimeSeconds">Total watch-time in seconds.</param>
+    /// <returns>A readable duration string.</returns>
+    private static string FormatWatchTime(long watchTimeSeconds)
+    {
+        long clamped = Math.Max(0L, watchTimeSeconds);
+        TimeSpan duration = TimeSpan.FromSeconds(clamped);
+        long totalHours = (long)duration.TotalHours;
+        return totalHours > 0L
+            ? string.Format(CultureInfo.CurrentCulture, "{0}h {1}m", totalHours, duration.Minutes)
+            : string.Format(CultureInfo.CurrentCulture, "{0}m", duration.Minutes);
+    }
+
+    /// <summary>
+    /// Maps <see cref="LoyaltyRedemptionStatus"/> to a CSS badge modifier.
+    /// </summary>
+    /// <param name="status">The redemption status.</param>
+    /// <returns>The CSS badge class.</returns>
+    private static string GetRedemptionStatusBadgeClass(LoyaltyRedemptionStatus status) => status switch
+    {
+        LoyaltyRedemptionStatus.Fulfilled => "sa-badge-success",
+        LoyaltyRedemptionStatus.Pending => "sa-badge-warning",
+        LoyaltyRedemptionStatus.Refunded => "sa-badge-info",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional workspace identifier.</param>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback literal text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

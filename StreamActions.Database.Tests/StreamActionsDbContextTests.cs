@@ -173,6 +173,10 @@ public sealed class StreamActionsDbContextTests
         IEntityType panelUserType = designTimeModel.FindEntityType(typeof(PanelUser))!;
         _ = panelUserType.FindProperty(nameof(PanelUser.PreferredTheme)).Should().NotBeNull();
         _ = panelUserType.FindProperty(nameof(PanelUser.PreferredCulture)).Should().NotBeNull();
+
+        IEntityType workspaceType = designTimeModel.FindEntityType(typeof(Workspace))!;
+        _ = workspaceType.FindProperty(nameof(Workspace.AllowAnonymousPublicPages)).Should().NotBeNull();
+        _ = workspaceType.FindProperty(nameof(Workspace.AllowViewerLogin)).Should().NotBeNull();
     }
 
     [Fact]

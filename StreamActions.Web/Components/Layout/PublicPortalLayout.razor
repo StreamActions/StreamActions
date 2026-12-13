@@ -1,0 +1,520 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@inherits LayoutComponentBase
+@implements IDisposable
+
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Workspaces
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<a class="sa-skip-link" href="#portal-main-content">@_skipToContentLabel</a>
+
+<div class="sa-portal-shell" data-portal-shell="true">
+    <header class="sa-portal-header" data-portal-header="true">
+        <div class="sa-portal-header-top">
+            <div class="sa-portal-brand-group">
+                <a class="sa-portal-brand" href="@WorkspaceHomeHref" data-portal-brand="true">
+                    @WorkspaceBrandText
+                </a>
+                @if (!string.IsNullOrWhiteSpace(_currentSlug))
+                {
+                    <span class="sa-badge sa-badge-neutral sa-portal-slug-badge" data-portal-slug="true">@($"/{_currentSlug}")</span>
+                }
+            </div>
+
+            <div class="sa-portal-controls" data-portal-controls="true">
+                <form class="sa-inline-form sa-portal-pref-form" method="post" action="/theme/set" data-portal-theme-switcher="true">
+                    @if (_hasAntiforgery)
+                    {
+                        <AntiforgeryToken />
+                    }
+                    <input type="hidden" name="returnUrl" value="@GetCurrentLocalPath()" />
+                    <label class="sa-sr-only" for="sa-portal-theme-select">@_themeLabel</label>
+                    <select id="sa-portal-theme-select"
+                            class="sa-select sa-portal-select"
+                            name="theme"
+                            aria-label="@_themeLabel"
+                            onchange="this.form.submit()">
+                        <option value="system" selected="@(string.Equals(_currentTheme, "system", StringComparison.Ordinal))">@_themeSystemLabel</option>
+                        <option value="dark" selected="@(string.Equals(_currentTheme, "dark", StringComparison.Ordinal))">@_themeDarkLabel</option>
+                        <option value="light" selected="@(string.Equals(_currentTheme, "light", StringComparison.Ordinal))">@_themeLightLabel</option>
+                    </select>
+                </form>
+
+                <form class="sa-inline-form sa-portal-pref-form" method="post" action="/culture/set" data-portal-culture-switcher="true">
+                    @if (_hasAntiforgery)
+                    {
+                        <AntiforgeryToken />
+                    }
+                    <input type="hidden" name="returnUrl" value="@GetCurrentLocalPath()" />
+                    <label class="sa-sr-only" for="sa-portal-culture-select">@_languageLabel</label>
+                    <select id="sa-portal-culture-select"
+                            class="sa-select sa-portal-select"
+                            name="culture"
+                            aria-label="@_languageLabel"
+                            onchange="this.form.submit()">
+                        @foreach (string cultureCode in _availableCultures)
+                        {
+                            <option value="@cultureCode" selected="@(string.Equals(cultureCode, _currentCulture, StringComparison.OrdinalIgnoreCase))">
+                                @FormatCultureDisplayName(cultureCode)
+                            </option>
+                        }
+                    </select>
+                </form>
+
+                <div class="sa-portal-viewer-controls" data-portal-viewer-controls="true">
+                    @if (_context?.Viewer is not null && !string.IsNullOrWhiteSpace(_currentSlug))
+                    {
+                        <a class="sa-btn sa-btn-ghost sa-btn-sm sa-portal-viewer-link"
+                           href="@BuildProfileHref()"
+                           data-portal-profile-link="true">
+                            @_context.Viewer.DisplayName
+                        </a>
+                        <form class="sa-inline-form"
+                              method="post"
+                              action="@BuildLogoutActionHref()"
+                              data-portal-logout-form="true">
+                            @if (_hasAntiforgery)
+                            {
+                                <AntiforgeryToken />
+                            }
+                            <input type="hidden" name="returnUrl" value="@GetCurrentLocalPath()" />
+                            <button class="sa-btn sa-btn-secondary sa-btn-sm"
+                                    type="submit"
+                                    data-portal-signout-btn="true">
+                                @_signOutLabel
+                            </button>
+                        </form>
+                    }
+                    else if (_context?.AllowViewerLogin == true && _context.AvailableOAuthPlatforms.Count > 0 && !string.IsNullOrWhiteSpace(_currentSlug))
+                    {
+                        @foreach (PortalOAuthPlatformOption platform in _context.AvailableOAuthPlatforms)
+                        {
+                            <a class="sa-btn sa-btn-primary sa-btn-sm sa-portal-signin-btn"
+                               href="@BuildLoginHref(platform.PlatformId)"
+                               data-portal-signin-platform="@platform.PlatformId">
+                                @string.Format(CultureInfo.CurrentCulture, _signInWithFormat, platform.DisplayName)
+                            </a>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        @if (_context?.EnabledPages.Count > 0)
+        {
+            <nav class="sa-portal-nav" aria-label="@_portalNavLabel" data-portal-nav="true">
+                @foreach (PortalPageLink item in _context.EnabledPages)
+                {
+                    <NavLink class="sa-portal-nav-link"
+                             href="@item.Href"
+                             Match="NavLinkMatch.Prefix"
+                             data-portal-nav-item="@item.Key">
+                        @GetNavLabel(item)
+                    </NavLink>
+                }
+            </nav>
+        }
+    </header>
+
+    <main id="portal-main-content" class="sa-portal-main" tabindex="-1">
+        <div class="sa-portal-content">
+            <CascadingValue Value="_context" Name="PortalContext">
+                @Body
+            </CascadingValue>
+        </div>
+    </main>
+</div>
+
+@code {
+    /// <summary>
+    /// Fallback brand name used when no workspace or instance settings name is available.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Current workspace slug extracted from the active route.
+    /// </summary>
+    private string? _currentSlug;
+
+    /// <summary>
+    /// Resolved portal context for the current workspace slug.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Indicates whether <see cref="AntiforgeryStateProvider"/> is registered for form token rendering.
+    /// </summary>
+    private bool _hasAntiforgery;
+
+    /// <summary>
+    /// Active theme attribute value (<c>system</c>, <c>dark</c>, or <c>light</c>).
+    /// </summary>
+    private string _currentTheme = "system";
+
+    /// <summary>
+    /// Active UI culture BCP-47 code.
+    /// </summary>
+    private string _currentCulture = UiCultureResolutionMiddleware.FallbackCulture;
+
+    /// <summary>
+    /// Available UI cultures offered in the portal language switcher.
+    /// </summary>
+    private IReadOnlyList<string> _availableCultures = [UiCultureResolutionMiddleware.FallbackCulture];
+
+    /// <summary>
+    /// Localized skip-to-content link text.
+    /// </summary>
+    private string _skipToContentLabel = "Skip to main content";
+
+    /// <summary>
+    /// Localized portal navigation region label.
+    /// </summary>
+    private string _portalNavLabel = "Public portal navigation";
+
+    /// <summary>
+    /// Localized theme selector label.
+    /// </summary>
+    private string _themeLabel = "Theme";
+
+    /// <summary>
+    /// Localized system default theme label.
+    /// </summary>
+    private string _themeSystemLabel = "System Default";
+
+    /// <summary>
+    /// Localized dark theme label.
+    /// </summary>
+    private string _themeDarkLabel = "Dark";
+
+    /// <summary>
+    /// Localized light theme label.
+    /// </summary>
+    private string _themeLightLabel = "Light";
+
+    /// <summary>
+    /// Localized language selector label.
+    /// </summary>
+    private string _languageLabel = "Language";
+
+    /// <summary>
+    /// Localized sign-out button label.
+    /// </summary>
+    private string _signOutLabel = "Sign Out";
+
+    /// <summary>
+    /// Localized sign-in button format string.
+    /// </summary>
+    private string _signInWithFormat = "Sign in with {0}";
+
+    /// <summary>
+    /// Localized navigation labels keyed by portal page key.
+    /// </summary>
+    private Dictionary<string, string> _localizedNavLabels = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Tracks disposal so async location-change callbacks do not mutate disposed component state.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Gets the portal workspace home href.
+    /// </summary>
+    private string WorkspaceHomeHref =>
+        string.IsNullOrWhiteSpace(_currentSlug)
+            ? "/"
+            : $"/c/{Uri.EscapeDataString(_currentSlug)}";
+
+    /// <summary>
+    /// Gets the header brand text for the active workspace or instance fallback.
+    /// </summary>
+    private string WorkspaceBrandText =>
+        _context?.Workspace is not null && !string.IsNullOrWhiteSpace(_context.Workspace.Name)
+            ? _context.Workspace.Name
+            : !string.IsNullOrWhiteSpace(_currentSlug)
+                ? _currentSlug
+                : _instanceName;
+
+    /// <summary>
+    /// Loads portal context, preferences, and localized shell labels for the current route.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous initialization operation.</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        _hasAntiforgery = ServiceProvider.GetService<AntiforgeryStateProvider>() is not null;
+
+        await LoadShellStateAsync();
+    }
+
+    /// <summary>
+    /// Unsubscribes from navigation location events.
+    /// </summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+
+    /// <summary>
+    /// Refreshes portal context when navigating across workspace slugs.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The location changed event arguments.</param>
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        string? nextSlug = ExtractSlugFromUri(args.Location);
+        if (!string.Equals(nextSlug, _currentSlug, StringComparison.OrdinalIgnoreCase))
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                await LoadShellStateAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    /// <summary>
+    /// Resolves the active portal context, theme, culture, and localized labels into local variables before mutating fields.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadShellStateAsync()
+    {
+        string? slug = ExtractSlugFromUri(Navigation.Uri);
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string instanceName = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? portalContext = !string.IsNullOrWhiteSpace(slug) && portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(slug, string.Empty)
+            : null;
+
+        Guid? workspaceId = portalContext?.Workspace?.Id;
+
+        IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        UiThemeMode resolvedTheme = await ThemePreferenceResolver.ResolveThemeAsync(
+            httpContextAccessor?.HttpContext,
+            httpContextAccessor?.HttpContext?.User,
+            panelUserStore,
+            settingsService);
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        IReadOnlyList<string> cultures = localizer is not null
+            ? await localizer.GetAvailableCulturesAsync()
+            : [UiCultureResolutionMiddleware.FallbackCulture];
+        if (cultures.Count == 0)
+        {
+            cultures = [UiCultureResolutionMiddleware.FallbackCulture];
+        }
+
+        string currentCulture = string.IsNullOrWhiteSpace(CultureInfo.CurrentUICulture.Name)
+            ? UiCultureResolutionMiddleware.FallbackCulture
+            : CultureInfo.CurrentUICulture.Name;
+        if (!cultures.Contains(currentCulture, StringComparer.OrdinalIgnoreCase))
+        {
+            cultures = [currentCulture, .. cultures];
+        }
+
+        string skipLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.shell.skipToContent", "Skip to main content");
+        string portalNavLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.nav.label", "Public portal navigation");
+        string themeLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.theme.label", "Theme");
+        string themeSystemLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.theme.systemDefault", "System Default");
+        string themeDarkLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.theme.dark", "Dark");
+        string themeLightLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.theme.light", "Light");
+        string languageLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.language.label", "Language");
+        string signOutLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.shell.signOut", "Sign Out");
+        string signInWithFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.auth.signInWith", "Sign in with {0}");
+
+        Dictionary<string, string> navLabels = new(StringComparer.OrdinalIgnoreCase);
+        if (portalContext is not null)
+        {
+            foreach (PortalPageLink page in portalContext.EnabledPages)
+            {
+                string label = !string.IsNullOrWhiteSpace(page.LocalizationKey)
+                    ? await ResolveUiStringAsync(localizer, workspaceId, page.LocalizationKey, page.Title)
+                    : page.Title;
+                navLabels[page.Key] = label;
+            }
+        }
+
+        _currentSlug = slug;
+        _instanceName = instanceName;
+        _context = portalContext;
+        _currentTheme = ThemePreferenceResolver.ToAttributeValue(resolvedTheme);
+        _currentCulture = currentCulture;
+        _availableCultures = cultures;
+        _skipToContentLabel = skipLabel;
+        _portalNavLabel = portalNavLabel;
+        _themeLabel = themeLabel;
+        _themeSystemLabel = themeSystemLabel;
+        _themeDarkLabel = themeDarkLabel;
+        _themeLightLabel = themeLightLabel;
+        _languageLabel = languageLabel;
+        _signOutLabel = signOutLabel;
+        _signInWithFormat = signInWithFormat;
+        _localizedNavLabels = navLabels;
+    }
+
+    /// <summary>
+    /// Extracts the workspace slug from a <c>/c/{slug}/...</c> URI.
+    /// </summary>
+    /// <param name="uri">The absolute or relative URI string.</param>
+    /// <returns>The extracted workspace slug, or <see langword="null"/> if not on a portal route.</returns>
+    private string? ExtractSlugFromUri(string uri)
+    {
+        if (string.IsNullOrWhiteSpace(uri))
+        {
+            return null;
+        }
+
+        string relative = Navigation.ToBaseRelativePath(uri);
+        int queryOrFragment = relative.IndexOfAny(['?', '#']);
+        string pathOnly = queryOrFragment >= 0 ? relative[..queryOrFragment] : relative;
+        pathOnly = pathOnly.TrimStart('/');
+
+        if (!pathOnly.StartsWith("c/", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        ReadOnlySpan<char> remainder = pathOnly.AsSpan(2);
+        int slashIndex = remainder.IndexOf('/');
+        ReadOnlySpan<char> rawSlug = slashIndex >= 0 ? remainder[..slashIndex] : remainder;
+        if (rawSlug.IsWhiteSpace())
+        {
+            return null;
+        }
+
+        return Uri.UnescapeDataString(rawSlug.ToString().Trim());
+    }
+
+    /// <summary>
+    /// Returns the localized navigation label for <paramref name="item"/>.
+    /// </summary>
+    /// <param name="item">The portal page navigation link.</param>
+    /// <returns>The resolved label text.</returns>
+    private string GetNavLabel(PortalPageLink item) =>
+        _localizedNavLabels.TryGetValue(item.Key, out string? localized)
+            ? localized
+            : item.Title;
+
+    /// <summary>
+    /// Builds the viewer login URL for <paramref name="platformId"/> preserving a safe local return URL.
+    /// </summary>
+    /// <param name="platformId">The normalized platform identifier.</param>
+    /// <returns>The login initiation URL.</returns>
+    private string BuildLoginHref(string platformId)
+    {
+        string slugPart = Uri.EscapeDataString(_currentSlug ?? string.Empty);
+        string platformPart = Uri.EscapeDataString(platformId);
+        string returnUrl = Uri.EscapeDataString(GetCurrentLocalPath());
+        return $"/c/{slugPart}/auth/{platformPart}/login?flow=login&returnUrl={returnUrl}";
+    }
+
+    /// <summary>
+    /// Builds the viewer profile route URL for the active workspace.
+    /// </summary>
+    /// <returns>The relative viewer profile URL.</returns>
+    private string BuildProfileHref() =>
+        $"/c/{Uri.EscapeDataString(_currentSlug ?? string.Empty)}/profile";
+
+    /// <summary>
+    /// Builds the viewer sign-out endpoint URL for the active workspace.
+    /// </summary>
+    /// <returns>The relative viewer logout action URL.</returns>
+    private string BuildLogoutActionHref() =>
+        $"/c/{Uri.EscapeDataString(_currentSlug ?? string.Empty)}/auth/logout";
+
+    /// <summary>
+    /// Returns the current relative local path for safe preference and auth redirects.
+    /// </summary>
+    /// <returns>A validated local redirect path.</returns>
+    private string GetCurrentLocalPath()
+    {
+        string relative = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        return AuthClaims.SafeReturnUrlOrDefault(relative, WorkspaceHomeHref);
+    }
+
+    /// <summary>
+    /// Formats a BCP-47 culture code as its native display name.
+    /// </summary>
+    /// <param name="cultureCode">The BCP-47 culture code.</param>
+    /// <returns>The human-readable culture display name.</returns>
+    private static string FormatCultureDisplayName(string cultureCode)
+    {
+        try
+        {
+            return CultureInfo.GetCultureInfo(cultureCode).NativeName;
+        }
+        catch (CultureNotFoundException)
+        {
+            return cultureCode;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional workspace identifier.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

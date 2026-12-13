@@ -1,0 +1,760 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/leaderboards"
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Loyalty
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-leaderboards-heading" data-portal-leaderboards-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-leaderboards-heading" data-portal-leaderboards-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+        </div>
+    </section>
+
+    @if (_viewerSummary is not null)
+    {
+        <section class="sa-card sa-page-section"
+                 aria-labelledby="portal-viewer-summary-heading"
+                 data-portal-viewer-summary="true">
+            <div class="sa-mobile-card-header">
+                <div class="sa-chip-list">
+                    <h2 id="portal-viewer-summary-heading">@_viewerSummary.DisplayName</h2>
+                    @if (!string.IsNullOrWhiteSpace(_viewerSummary.RankTitle))
+                    {
+                        <span class="sa-badge sa-badge-info" data-portal-viewer-rank="true">@_viewerSummary.RankTitle</span>
+                    }
+                    <span class="sa-badge sa-badge-success" data-portal-viewer-level="true">
+                        @string.Format(CultureInfo.CurrentCulture, "Level {0}", _viewerSummary.Level)
+                    </span>
+                </div>
+            </div>
+
+            <div class="sa-metric-grid">
+                <article class="sa-metric-card">
+                    <span>@_pointsTabLabel</span>
+                    <strong data-portal-viewer-points="true">
+                        @($"{_viewerSummary.Points.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")
+                    </strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span>@_watchTimeTabLabel</span>
+                    <strong data-portal-viewer-watchtime="true">
+                        @FormatWatchTime(_viewerSummary.WatchTimeSeconds)
+                    </strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span>@_xpProgressLabel</span>
+                    <strong data-portal-viewer-xp="true">
+                        @($"{_viewerSummary.ChatXp.ToString("N0", CultureInfo.CurrentCulture)} / {_viewerSummary.NextLevelTotalXp.ToString("N0", CultureInfo.CurrentCulture)} XP")
+                    </strong>
+                    <progress class="sa-progress-bar"
+                              value="@_viewerSummary.XpIntoLevel"
+                              max="@_viewerSummary.XpLevelSpan"
+                              aria-label="@string.Format(CultureInfo.CurrentCulture, "Chat XP progress for level {0}", _viewerSummary.Level)"
+                              data-portal-viewer-xp-progress="true"></progress>
+                </article>
+            </div>
+        </section>
+    }
+
+    <div class="sa-tabs sa-page-section" role="tablist" aria-label="@_tabsAriaLabel" data-portal-leaderboard-tabs="true">
+        <button type="button"
+                role="tab"
+                class="sa-tab sa-touch-target @(_activeTab == LeaderboardTab.Points ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == LeaderboardTab.Points ? "true" : "false")"
+                data-leaderboard-tab="points"
+                @onclick="() => SelectTab(LeaderboardTab.Points)">
+            @_pointsTabLabel
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab sa-touch-target @(_activeTab == LeaderboardTab.WatchTime ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == LeaderboardTab.WatchTime ? "true" : "false")"
+                data-leaderboard-tab="watchtime"
+                @onclick="() => SelectTab(LeaderboardTab.WatchTime)">
+            @_watchTimeTabLabel
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab sa-touch-target @(_activeTab == LeaderboardTab.ChatXp ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == LeaderboardTab.ChatXp ? "true" : "false")"
+                data-leaderboard-tab="xp"
+                @onclick="() => SelectTab(LeaderboardTab.ChatXp)">
+            @_chatXpTabLabel
+        </button>
+    </div>
+
+    <section class="sa-card sa-page-section" aria-labelledby="public-leaderboards-list-heading" data-portal-leaderboards-list="true">
+        <h2 id="public-leaderboards-list-heading" class="sa-sr-only">@_pageHeading</h2>
+
+        <DataTableGrid TItem="LeaderboardRow"
+                       GridId="portal-leaderboards-grid"
+                       Items="@_activeRows"
+                       PageSize="25"
+                       ShowSearchInput="true"
+                       SearchPlaceholder="@_searchPlaceholder"
+                       FilterPredicate="@MatchesSearch">
+            <EmptyContent>
+                <p data-portal-leaderboards-empty="true">@_emptyMessage</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>@_colRankLabel</th>
+                    <th>@_colViewerLabel</th>
+                    <th class="sa-col-hide-sm">@_colPlatformLabel</th>
+                    <th>@_pointsTabLabel</th>
+                    <th class="sa-col-hide-sm">@_watchTimeTabLabel</th>
+                    <th>@_chatXpTabLabel</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="row">
+                <tr @key="row.Key" data-portal-leaderboard-row="@row.Rank">
+                    <td><strong>@($"#{row.Rank.ToString(CultureInfo.CurrentCulture)}")</strong></td>
+                    <td>
+                        <strong>@row.DisplayName</strong>
+                        @if (!string.IsNullOrWhiteSpace(row.Login))
+                        {
+                            <div class="sa-form-help">@($"@{row.Login}")</div>
+                        }
+                    </td>
+                    <td class="sa-col-hide-sm">
+                        <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(row.PlatformId)</span>
+                    </td>
+                    <td data-portal-leaderboard-points="@row.Rank">@row.Points.ToString("N0", CultureInfo.CurrentCulture)</td>
+                    <td class="sa-col-hide-sm" data-portal-leaderboard-watchtime="@row.Rank">@FormatWatchTime(row.WatchTimeSeconds)</td>
+                    <td data-portal-leaderboard-xp="@row.Rank">
+                        @string.Format(CultureInfo.CurrentCulture, "Lv. {0} ({1:N0} XP)", row.Level, row.ChatXp)
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="row">
+                <article data-portal-leaderboard-card="@row.Rank">
+                    <div class="sa-mobile-card-header">
+                        <div class="sa-chip-list">
+                            <strong>@($"#{row.Rank.ToString(CultureInfo.CurrentCulture)} {row.DisplayName}")</strong>
+                            <span class="sa-badge sa-badge-neutral">@PortalPlatformFormatting.FormatDisplayName(row.PlatformId)</span>
+                        </div>
+                        <span class="sa-badge sa-badge-info">
+                            @($"{row.Points.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")
+                        </span>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>@($"Watch-Time: {FormatWatchTime(row.WatchTimeSeconds)}")</span>
+                        <span>@string.Format(CultureInfo.CurrentCulture, "Lv. {0} ({1:N0} XP)", row.Level, row.ChatXp)</span>
+                    </div>
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Maximum number of top leaderboard profiles requested from the store.
+    /// </summary>
+    private const int _leaderboardQueryLimit = 250;
+
+    /// <summary>
+    /// Last loaded workspace slug used to detect route changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Active leaderboard sort tab.
+    /// </summary>
+    private LeaderboardTab _activeTab = LeaderboardTab.Points;
+
+    /// <summary>
+    /// Raw loyalty profiles loaded for the workspace.
+    /// </summary>
+    private IReadOnlyList<ViewerLoyaltyProfile> _rawProfiles = [];
+
+    /// <summary>
+    /// Active sorted leaderboard rows bound to <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private IReadOnlyList<LeaderboardRow> _activeRows = [];
+
+    /// <summary>
+    /// Pinned summary model for the currently signed-in viewer, if available.
+    /// </summary>
+    private ViewerSummaryModel? _viewerSummary;
+
+    /// <summary>
+    /// Workspace loyalty currency plural display name.
+    /// </summary>
+    private string _currencyPluralName = "Points";
+
+    /// <summary>
+    /// Configured chat XP curve base requirement.
+    /// </summary>
+    private double _xpBaseRequirement = 100.0;
+
+    /// <summary>
+    /// Configured chat XP curve growth factor.
+    /// </summary>
+    private double _xpGrowthFactor = 1.5;
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Leaderboards";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Top community members by points, watch-time, and chat XP.";
+
+    /// <summary>
+    /// Localized search placeholder.
+    /// </summary>
+    private string _searchPlaceholder = "Search viewers...";
+
+    /// <summary>
+    /// Localized empty state message.
+    /// </summary>
+    private string _emptyMessage = "No leaderboard entries recorded yet.";
+
+    /// <summary>
+    /// Localized tablist aria-label.
+    /// </summary>
+    private string _tabsAriaLabel = "Leaderboard Categories";
+
+    /// <summary>
+    /// Localized Points tab label.
+    /// </summary>
+    private string _pointsTabLabel = "Points";
+
+    /// <summary>
+    /// Localized Watch-Time tab label.
+    /// </summary>
+    private string _watchTimeTabLabel = "Watch-Time";
+
+    /// <summary>
+    /// Localized Chat XP Level tab label.
+    /// </summary>
+    private string _chatXpTabLabel = "Chat XP Level";
+
+    /// <summary>
+    /// Localized XP progress card label.
+    /// </summary>
+    private string _xpProgressLabel = "Chat XP Progress";
+
+    /// <summary>
+    /// Localized rank column header.
+    /// </summary>
+    private string _colRankLabel = "Rank";
+
+    /// <summary>
+    /// Localized viewer column header.
+    /// </summary>
+    private string _colViewerLabel = "Viewer";
+
+    /// <summary>
+    /// Localized platform column header.
+    /// </summary>
+    private string _colPlatformLabel = "Platform";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Evaluates portal access, loads leaderboard entries and signed-in viewer summary into local buffers.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(WorkspaceSlug, BuiltInPermissionKeys.UiPublicLeaderboardsView)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.title", "Leaderboards");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.subtitle", "Top community members by points, watch-time, and chat XP.");
+        string searchPlaceholder = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.searchPlaceholder", "Search viewers...");
+        string emptyMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.empty", "No leaderboard entries recorded yet.");
+        string tabsLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.tabsLabel", "Leaderboard Categories");
+        string pointsTabLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.pointsTab", "Points");
+        string watchTimeTabLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.watchTimeTab", "Watch-Time");
+        string chatXpTabLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.chatXpTab", "Chat XP Level");
+        string xpProgressLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.xpProgress", "Chat XP Progress");
+        string colRank = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.colRank", "Rank");
+        string colViewer = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.colViewer", "Viewer");
+        string colPlatform = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.leaderboards.colPlatform", "Platform");
+
+        IReadOnlyList<ViewerLoyaltyProfile> rawProfiles = [];
+        ViewerSummaryModel? viewerSummary = null;
+        string currencyPlural = "Points";
+        double xpBase = 100.0;
+        double xpGrowth = 1.5;
+
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            ILoyaltySettingsStore? loyaltySettingsStore = ServiceProvider.GetService<ILoyaltySettingsStore>();
+            WorkspaceLoyaltySettings? loyaltySettings = loyaltySettingsStore is not null
+                ? await loyaltySettingsStore.GetOrDefaultAsync(workspaceId.Value)
+                : null;
+            if (loyaltySettings is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(loyaltySettings.CurrencyPluralName))
+                {
+                    currencyPlural = loyaltySettings.CurrencyPluralName;
+                }
+
+                if (loyaltySettings.XpBaseRequirement > 0.0)
+                {
+                    xpBase = loyaltySettings.XpBaseRequirement;
+                }
+
+                if (loyaltySettings.XpGrowthFactor > 0.0)
+                {
+                    xpGrowth = loyaltySettings.XpGrowthFactor;
+                }
+            }
+
+            ILoyaltyPointsService? loyaltyService = ServiceProvider.GetService<ILoyaltyPointsService>();
+            IViewerProfileStore? profileStore = ServiceProvider.GetService<IViewerProfileStore>();
+            IViewerLoyaltyStore? loyaltyStore = ServiceProvider.GetService<IViewerLoyaltyStore>() ?? profileStore;
+            IViewerProfileService? profileService = ServiceProvider.GetService<IViewerProfileService>();
+            ILoyaltyRankProvider? rankProvider = ServiceProvider.GetService<ILoyaltyRankProvider>();
+
+            if (loyaltyService is not null)
+            {
+                rawProfiles = await loyaltyService.GetLeaderboardAsync(workspaceId.Value, _leaderboardQueryLimit);
+            }
+            else if (loyaltyStore is not null)
+            {
+                rawProfiles = await loyaltyStore.GetTopByPointsAsync(workspaceId.Value, _leaderboardQueryLimit);
+            }
+
+            if (context.Viewer is not null)
+            {
+                viewerSummary = await LoadViewerSummaryAsync(
+                    workspaceId.Value,
+                    context.Viewer,
+                    rawProfiles,
+                    loyaltySettings,
+                    xpBase,
+                    xpGrowth,
+                    loyaltyService,
+                    profileStore,
+                    loyaltyStore,
+                    profileService,
+                    rankProvider);
+            }
+        }
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _rawProfiles = rawProfiles;
+        _viewerSummary = viewerSummary;
+        _currencyPluralName = currencyPlural;
+        _xpBaseRequirement = xpBase;
+        _xpGrowthFactor = xpGrowth;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _searchPlaceholder = searchPlaceholder;
+        _emptyMessage = emptyMessage;
+        _tabsAriaLabel = tabsLabel;
+        _pointsTabLabel = pointsTabLabel;
+        _watchTimeTabLabel = watchTimeTabLabel;
+        _chatXpTabLabel = chatXpTabLabel;
+        _xpProgressLabel = xpProgressLabel;
+        _colRankLabel = colRank;
+        _colViewerLabel = colViewer;
+        _colPlatformLabel = colPlatform;
+        _activeRows = BuildSortedRows(rawProfiles, _activeTab, xpBase, xpGrowth, ServiceProvider.GetService<IViewerProfileService>());
+    }
+
+    /// <summary>
+    /// Switches the active leaderboard sort category and re-sorts rows.
+    /// </summary>
+    /// <param name="tab">The target sort tab.</param>
+    private void SelectTab(LeaderboardTab tab)
+    {
+        _activeTab = tab;
+        _activeRows = BuildSortedRows(
+            _rawProfiles,
+            tab,
+            _xpBaseRequirement,
+            _xpGrowthFactor,
+            ServiceProvider.GetService<IViewerProfileService>());
+    }
+
+    /// <summary>
+    /// Resolves the canonical viewer summary card model for the signed-in viewer.
+    /// </summary>
+    private static async ValueTask<ViewerSummaryModel> LoadViewerSummaryAsync(
+        Guid workspaceId,
+        ViewerSessionCookiePayload viewer,
+        IReadOnlyList<ViewerLoyaltyProfile> leaderboardEntries,
+        WorkspaceLoyaltySettings? loyaltySettings,
+        double xpBase,
+        double xpGrowth,
+        ILoyaltyPointsService? loyaltyService,
+        IViewerProfileStore? profileStore,
+        IViewerLoyaltyStore? loyaltyStore,
+        IViewerProfileService? profileService,
+        ILoyaltyRankProvider? rankProvider)
+    {
+        long points = 0L;
+        long watchTimeSeconds = 0L;
+        long chatXp = 0L;
+        string displayName = viewer.DisplayName;
+
+        WorkspaceViewerProfile? canonical = profileStore is not null
+            ? await profileStore.GetCanonicalProfileAsync(workspaceId, viewer.ViewerProfileId)
+            : null;
+
+        if (canonical is not null)
+        {
+            points = canonical.Points;
+            watchTimeSeconds = canonical.WatchTimeSeconds;
+            chatXp = canonical.ChatXp;
+            if (!string.IsNullOrWhiteSpace(canonical.LastKnownDisplayName))
+            {
+                displayName = canonical.LastKnownDisplayName;
+            }
+        }
+        else
+        {
+            ViewerLoyaltyProfile? profile = null;
+            if (profileService is not null)
+            {
+                profile = await profileService.GetEffectiveProfileAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId);
+            }
+
+            if (profile is null && loyaltyStore is not null)
+            {
+                profile = await loyaltyStore.GetProfileAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId);
+            }
+
+            profile ??= leaderboardEntries.FirstOrDefault(p =>
+                p.Id == viewer.ViewerProfileId
+                || (string.Equals(p.PlatformId, viewer.PlatformId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(p.PlatformUserId, viewer.PlatformUserId, StringComparison.Ordinal)));
+
+            if (profile is not null)
+            {
+                points = profile.Points;
+                watchTimeSeconds = profile.WatchTimeSeconds;
+                chatXp = profile.ChatXp;
+                if (!string.IsNullOrWhiteSpace(profile.LastKnownDisplayName))
+                {
+                    displayName = profile.LastKnownDisplayName;
+                }
+            }
+            else if (loyaltyService is not null)
+            {
+                points = await loyaltyService.GetBalanceAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId);
+            }
+        }
+
+        int level = profileService is not null
+            ? profileService.CalculateLevel(chatXp, xpBase, xpGrowth)
+            : CalculateLevelFallback(chatXp, xpBase, xpGrowth);
+
+        long currentFloorXp = profileService is not null
+            ? profileService.GetRequiredXpForLevel(level, xpBase, xpGrowth)
+            : GetRequiredXpForLevelFallback(level, xpBase, xpGrowth);
+
+        long nextLevelXp = profileService is not null
+            ? profileService.GetRequiredXpForLevel(level + 1, xpBase, xpGrowth)
+            : GetRequiredXpForLevelFallback(level + 1, xpBase, xpGrowth);
+
+        long span = Math.Max(1L, nextLevelXp - currentFloorXp);
+        long intoLevel = Math.Clamp(chatXp - currentFloorXp, 0L, span);
+
+        string? rankTitle = rankProvider is not null
+            ? await rankProvider.GetRankTitleAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId)
+            : profileService?.GetRankTitleForLevel(level, loyaltySettings?.RankTiersJson);
+
+        return new ViewerSummaryModel(
+            DisplayName: displayName,
+            Points: points,
+            WatchTimeSeconds: watchTimeSeconds,
+            ChatXp: chatXp,
+            Level: level,
+            XpIntoLevel: intoLevel,
+            XpLevelSpan: span,
+            NextLevelTotalXp: nextLevelXp,
+            RankTitle: rankTitle);
+    }
+
+    /// <summary>
+    /// Sorts <paramref name="profiles"/> for <paramref name="tab"/> and assigns 1-based ranks.
+    /// </summary>
+    private static IReadOnlyList<LeaderboardRow> BuildSortedRows(
+        IReadOnlyList<ViewerLoyaltyProfile> profiles,
+        LeaderboardTab tab,
+        double xpBase,
+        double xpGrowth,
+        IViewerProfileService? profileService)
+    {
+        if (profiles.Count == 0)
+        {
+            return [];
+        }
+
+        IOrderedEnumerable<ViewerLoyaltyProfile> sorted = tab switch
+        {
+            LeaderboardTab.WatchTime => profiles
+                .OrderByDescending(static p => p.WatchTimeSeconds)
+                .ThenByDescending(static p => p.Points)
+                .ThenBy(static p => p.LastKnownDisplayName, StringComparer.OrdinalIgnoreCase),
+            LeaderboardTab.ChatXp => profiles
+                .OrderByDescending(static p => p.ChatXp)
+                .ThenByDescending(static p => p.Points)
+                .ThenBy(static p => p.LastKnownDisplayName, StringComparer.OrdinalIgnoreCase),
+            _ => profiles
+                .OrderByDescending(static p => p.Points)
+                .ThenByDescending(static p => p.WatchTimeSeconds)
+                .ThenBy(static p => p.LastKnownDisplayName, StringComparer.OrdinalIgnoreCase),
+        };
+
+        List<LeaderboardRow> rows = new(profiles.Count);
+        int rank = 1;
+        foreach (ViewerLoyaltyProfile profile in sorted)
+        {
+            int level = profileService is not null
+                ? profileService.CalculateLevel(profile.ChatXp, xpBase, xpGrowth)
+                : CalculateLevelFallback(profile.ChatXp, xpBase, xpGrowth);
+            string displayName = string.IsNullOrWhiteSpace(profile.LastKnownDisplayName)
+                ? (string.IsNullOrWhiteSpace(profile.LastKnownLogin) ? profile.PlatformUserId : profile.LastKnownLogin)
+                : profile.LastKnownDisplayName;
+            string key = $"{profile.Id:N}-{profile.PlatformId}-{profile.PlatformUserId}";
+
+            rows.Add(new LeaderboardRow(
+                Key: key,
+                Rank: rank++,
+                DisplayName: displayName,
+                Login: profile.LastKnownLogin,
+                PlatformId: profile.PlatformId,
+                Points: profile.Points,
+                WatchTimeSeconds: profile.WatchTimeSeconds,
+                ChatXp: profile.ChatXp,
+                Level: level));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Computes the viewer's XP level using the canonical <c>BaseXp * Math.Pow(level, GrowthFactor)</c> curve.
+    /// </summary>
+    private static int CalculateLevelFallback(long totalChatXp, double baseRequirement, double growthFactor)
+    {
+        if (totalChatXp <= 0L)
+        {
+            return 0;
+        }
+
+        double effectiveBase = baseRequirement > 0.0 ? baseRequirement : 100.0;
+        double effectiveGrowth = growthFactor > 0.0 ? growthFactor : 1.5;
+        double estimate = Math.Pow(totalChatXp / effectiveBase, 1.0 / effectiveGrowth);
+        int level = estimate >= int.MaxValue ? int.MaxValue - 1 : Math.Max(0, (int)Math.Floor(estimate));
+
+        while (level > 0 && totalChatXp < GetRequiredXpForLevelFallback(level, effectiveBase, effectiveGrowth))
+        {
+            level--;
+        }
+
+        while (level < int.MaxValue && totalChatXp >= GetRequiredXpForLevelFallback(level + 1, effectiveBase, effectiveGrowth))
+        {
+            level++;
+        }
+
+        return level;
+    }
+
+    /// <summary>
+    /// Computes the cumulative XP required for <paramref name="level"/>.
+    /// </summary>
+    private static long GetRequiredXpForLevelFallback(int level, double baseRequirement, double growthFactor)
+    {
+        if (level <= 0)
+        {
+            return 0L;
+        }
+
+        double effectiveBase = baseRequirement > 0.0 ? baseRequirement : 100.0;
+        double effectiveGrowth = growthFactor > 0.0 ? growthFactor : 1.5;
+        double raw = effectiveBase * Math.Pow(level, effectiveGrowth);
+        return double.IsInfinity(raw) || raw >= long.MaxValue
+            ? long.MaxValue
+            : (long)Math.Floor(raw);
+    }
+
+    /// <summary>
+    /// Formats watch-time seconds into a compact human-readable duration.
+    /// </summary>
+    private static string FormatWatchTime(long totalSeconds)
+    {
+        long clamped = Math.Max(0L, totalSeconds);
+        TimeSpan duration = TimeSpan.FromSeconds(clamped);
+        if (duration.TotalHours >= 1.0)
+        {
+            long hours = (long)Math.Floor(duration.TotalHours);
+            return string.Format(CultureInfo.CurrentCulture, "{0:N0}h {1:00}m", hours, duration.Minutes);
+        }
+
+        return string.Format(CultureInfo.CurrentCulture, "{0}m {1:00}s", duration.Minutes, duration.Seconds);
+    }
+
+    /// <summary>
+    /// Filters leaderboard rows by display name, login handle, or platform identifier.
+    /// </summary>
+    private static bool MatchesSearch(LeaderboardRow row, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return row.DisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || row.Login.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || row.PlatformId.Contains(trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Identifies the active leaderboard sort category tab.
+    /// </summary>
+    private enum LeaderboardTab
+    {
+        /// <summary>
+        /// Sort by loyalty points descending.
+        /// </summary>
+        Points = 0,
+
+        /// <summary>
+        /// Sort by accumulated watch-time descending.
+        /// </summary>
+        WatchTime = 1,
+
+        /// <summary>
+        /// Sort by accumulated chat XP descending.
+        /// </summary>
+        ChatXp = 2,
+    }
+
+    /// <summary>
+    /// View-model row rendered in the public leaderboard table and mobile cards.
+    /// </summary>
+    private sealed record LeaderboardRow(
+        string Key,
+        int Rank,
+        string DisplayName,
+        string Login,
+        string PlatformId,
+        long Points,
+        long WatchTimeSeconds,
+        long ChatXp,
+        int Level);
+
+    /// <summary>
+    /// Pinned summary model for the signed-in viewer.
+    /// </summary>
+    private sealed record ViewerSummaryModel(
+        string DisplayName,
+        long Points,
+        long WatchTimeSeconds,
+        long ChatXp,
+        int Level,
+        long XpIntoLevel,
+        long XpLevelSpan,
+        long NextLevelTotalXp,
+        string? RankTitle);
+}

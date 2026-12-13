@@ -1,0 +1,241 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+@if (Context is null)
+{
+    <p class="sa-policy-notice" role="status" data-portal-gate-loading="true">@_loadingLabel</p>
+}
+else if (Context.AccessStatus == PortalAccessStatus.NotFound)
+{
+    <section class="sa-banner sa-banner-danger sa-page-section"
+             role="alert"
+             aria-labelledby="portal-gate-notfound-heading"
+             data-portal-gate="not-found">
+        <div class="sa-banner-content">
+            <div>
+                <h1 id="portal-gate-notfound-heading">@_notFoundHeading</h1>
+                <p>@(string.IsNullOrWhiteSpace(Context.DenialReason) ? _notFoundMessage : Context.DenialReason)</p>
+            </div>
+        </div>
+    </section>
+}
+else if (Context.AccessStatus == PortalAccessStatus.Forbidden)
+{
+    <section class="sa-banner sa-banner-danger sa-page-section"
+             role="alert"
+             aria-labelledby="portal-gate-forbidden-heading"
+             data-portal-gate="forbidden">
+        <div class="sa-banner-content">
+            <div>
+                <h1 id="portal-gate-forbidden-heading">@(string.IsNullOrWhiteSpace(PageTitle) ? _forbiddenHeading : PageTitle)</h1>
+                <p data-portal-gate-denial-reason="true">@(string.IsNullOrWhiteSpace(Context.DenialReason) ? _forbiddenMessage : Context.DenialReason)</p>
+            </div>
+        </div>
+    </section>
+}
+else if (Context.AccessStatus == PortalAccessStatus.RequireViewerLogin)
+{
+    <section class="sa-card sa-page-section"
+             aria-labelledby="portal-gate-login-heading"
+             data-portal-gate="require-login">
+        <div class="sa-form-grid">
+            <h1 id="portal-gate-login-heading">@(string.IsNullOrWhiteSpace(PageTitle) ? _loginHeading : PageTitle)</h1>
+            <p data-portal-gate-denial-reason="true">
+                @(string.IsNullOrWhiteSpace(Context.DenialReason) ? _loginMessage : Context.DenialReason)
+            </p>
+
+            @if (Context.AvailableOAuthPlatforms.Count > 0)
+            {
+                <div class="sa-form-actions" data-portal-gate-login-options="true">
+                    @foreach (PortalOAuthPlatformOption platform in Context.AvailableOAuthPlatforms)
+                    {
+                        <a class="sa-btn sa-btn-primary sa-touch-target"
+                           href="@BuildLoginHref(platform.PlatformId)"
+                           data-portal-gate-signin="@platform.PlatformId">
+                            @string.Format(CultureInfo.CurrentCulture, _signInWithFormat, platform.DisplayName)
+                        </a>
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="sa-policy-notice" data-portal-gate-no-providers="true">@_noOAuthProvidersMessage</p>
+            }
+        </div>
+    </section>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    /// <summary>
+    /// Cached workspace identifier for which localized strings were resolved.
+    /// </summary>
+    private Guid? _localizedWorkspaceId;
+
+    /// <summary>
+    /// Localized loading notice text.
+    /// </summary>
+    private string _loadingLabel = "Loading...";
+
+    /// <summary>
+    /// Localized heading for missing workspaces.
+    /// </summary>
+    private string _notFoundHeading = "Workspace Not Found";
+
+    /// <summary>
+    /// Localized fallback message for missing workspaces.
+    /// </summary>
+    private string _notFoundMessage = "No public portal exists for this workspace.";
+
+    /// <summary>
+    /// Localized fallback heading when access is forbidden.
+    /// </summary>
+    private string _forbiddenHeading = "Access Denied";
+
+    /// <summary>
+    /// Localized fallback message when access is forbidden.
+    /// </summary>
+    private string _forbiddenMessage = "You do not have permission to view this public portal page.";
+
+    /// <summary>
+    /// Localized fallback heading when viewer sign-in is required.
+    /// </summary>
+    private string _loginHeading = "Viewer Sign-In Required";
+
+    /// <summary>
+    /// Localized fallback message when viewer sign-in is required.
+    /// </summary>
+    private string _loginMessage = "Sign in with a supported platform account to access this page.";
+
+    /// <summary>
+    /// Localized sign-in button format string.
+    /// </summary>
+    private string _signInWithFormat = "Sign in with {0}";
+
+    /// <summary>
+    /// Localized notice shown when no OAuth providers are available for login.
+    /// </summary>
+    private string _noOAuthProvidersMessage = "No platform sign-in providers are currently configured for this workspace.";
+
+    /// <summary>
+    /// Gets or sets the resolved <see cref="PortalPageContext"/> for the current page.
+    /// </summary>
+    [Parameter]
+    public PortalPageContext? Context { get; set; }
+
+    /// <summary>
+    /// Gets or sets the display title of the gated portal page.
+    /// </summary>
+    [Parameter]
+    public string PageTitle { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the active workspace URL slug.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the protected page content rendered when access is allowed.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        Guid? workspaceId = Context?.Workspace?.Id;
+        if (_localizedWorkspaceId == workspaceId && _localizedWorkspaceId.HasValue)
+        {
+            return;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string loadingLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.shell.loading", "Loading...");
+        string notFoundHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.gate.notFoundHeading", "Workspace Not Found");
+        string notFoundMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.gate.notFoundMessage", "No public portal exists for this workspace.");
+        string forbiddenHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.gate.forbiddenHeading", "Access Denied");
+        string forbiddenMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.gate.forbiddenMessage", "You do not have permission to view this public portal page.");
+        string loginHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.gate.loginHeading", "Viewer Sign-In Required");
+        string loginMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.gate.loginMessage", "Sign in with a supported platform account to access this page.");
+        string signInWithFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.auth.signInWith", "Sign in with {0}");
+        string noOAuthMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.gate.noProviders", "No platform sign-in providers are currently configured for this workspace.");
+
+        _localizedWorkspaceId = workspaceId;
+        _loadingLabel = loadingLabel;
+        _notFoundHeading = notFoundHeading;
+        _notFoundMessage = notFoundMessage;
+        _forbiddenHeading = forbiddenHeading;
+        _forbiddenMessage = forbiddenMessage;
+        _loginHeading = loginHeading;
+        _loginMessage = loginMessage;
+        _signInWithFormat = signInWithFormat;
+        _noOAuthProvidersMessage = noOAuthMessage;
+    }
+
+    /// <summary>
+    /// Builds the OAuth <c>flow=login</c> link preserving a safe local return URL.
+    /// </summary>
+    /// <param name="platformId">The normalized platform identifier.</param>
+    /// <returns>The relative login initiation URL.</returns>
+    private string BuildLoginHref(string platformId)
+    {
+        string trimmedSlug = (WorkspaceSlug ?? string.Empty).Trim();
+        string slugPart = Uri.EscapeDataString(trimmedSlug);
+        string platformPart = Uri.EscapeDataString(platformId);
+        string fallbackPath = string.IsNullOrWhiteSpace(trimmedSlug) ? "/" : $"/c/{slugPart}";
+        string currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        string safeReturn = AuthClaims.SafeReturnUrlOrDefault(currentPath, fallbackPath);
+        return $"/c/{slugPart}/auth/{platformPart}/login?flow=login&returnUrl={Uri.EscapeDataString(safeReturn)}";
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional workspace identifier.</param>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback literal text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

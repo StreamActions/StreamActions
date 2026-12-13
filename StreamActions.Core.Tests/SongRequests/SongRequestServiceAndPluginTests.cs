@@ -518,6 +518,56 @@ public sealed class SongRequestServiceAndPluginTests
 
     #endregion
 
+    #region GetRecentHistoryAsync
+
+    /// <summary>
+    /// Verifies that <see cref="SongRequestService.GetRecentHistoryAsync"/> returns played and skipped items
+    /// ordered most recent first, excludes queued/playing/removed items, and clamps the requested limit.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "GetRecentHistoryAsync")]
+    public async Task GetRecentHistoryAsyncReturnsPlayedAndSkippedItemsNewestFirstAndClampsLimit()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.CreateVersion7();
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero));
+        InMemorySongRequestStore store = new(fakeTime);
+
+        Dictionary<string, YouTubeVideoMetadata> catalog = new(StringComparer.Ordinal)
+        {
+            ["histSong001"] = new("histSong001", "First Song", "ch", "Ch", 120, 100, 10, true, false, false),
+            ["histSong002"] = new("histSong002", "Second Song", "ch", "Ch", 120, 100, 10, true, false, false),
+            ["histSong003"] = new("histSong003", "Removed Song", "ch", "Ch", 120, 100, 10, true, false, false),
+            ["histSong004"] = new("histSong004", "Current Song", "ch", "Ch", 120, 100, 10, true, false, false),
+        };
+
+        SongRequestService service = new(store, new StubMetadataResolver(catalog), timeProvider: fakeTime);
+        _ = await service.RequestSongAsync(new SongRequestSubmission(workspaceId, "histSong001", "twitch", "u1", "Viewer1"), ct);
+        _ = await service.RequestSongAsync(new SongRequestSubmission(workspaceId, "histSong002", "twitch", "u2", "Viewer2"), ct);
+        _ = await service.RequestSongAsync(new SongRequestSubmission(workspaceId, "histSong003", "twitch", "u3", "Viewer3"), ct);
+        _ = await service.RemoveLastViewerRequestAsync(workspaceId, "twitch", "u3", cancellationToken: ct);
+        _ = await service.RequestSongAsync(new SongRequestSubmission(workspaceId, "histSong004", "twitch", "u4", "Viewer4"), ct);
+
+        fakeTime.Advance(TimeSpan.FromMinutes(1));
+        _ = await service.AdvanceAsync(workspaceId, ct); // Starts histSong001.
+
+        fakeTime.Advance(TimeSpan.FromMinutes(2));
+        _ = await service.AdvanceAsync(workspaceId, ct); // Marks histSong001 Played, starts histSong002.
+
+        fakeTime.Advance(TimeSpan.FromMinutes(3));
+        _ = await service.SkipCurrentAsync(workspaceId, ct); // Marks histSong002 Skipped, starts histSong004.
+
+        IReadOnlyList<WorkspaceSongQueueItem> history = await service.GetRecentHistoryAsync(workspaceId, 25, ct);
+        _ = history.Select(static x => (x.VideoId, x.Status)).Should().Equal(
+            ("histSong002", SongQueueItemStatus.Skipped),
+            ("histSong001", SongQueueItemStatus.Played));
+
+        IReadOnlyList<WorkspaceSongQueueItem> clampedMin = await service.GetRecentHistoryAsync(workspaceId, 0, ct);
+        _ = clampedMin.Select(static x => x.VideoId).Should().Equal("histSong002");
+    }
+
+    #endregion
+
     #region SongRequestsPlugin
 
     /// <summary>
@@ -797,6 +847,14 @@ public sealed class SongRequestServiceAndPluginTests
         /// <inheritdoc/>
         public ValueTask<IReadOnlyList<WorkspaceSongQueueItem>> ListQueuedItemsAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<WorkspaceSongQueueItem>>([.. this._queue.Where(x => x.WorkspaceId == workspaceId && x.Status == SongQueueItemStatus.Queued).OrderByDescending(static x => x.PriorityTier).ThenBy(static x => x.Position)]);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspaceSongQueueItem>> GetRecentHistoryAsync(Guid workspaceId, int limit = 25, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceSongQueueItem>>([.. this._queue
+                .Where(x => x.WorkspaceId == workspaceId && (x.Status == SongQueueItemStatus.Played || x.Status == SongQueueItemStatus.Skipped))
+                .OrderByDescending(static x => x.CompletedAtUtc ?? x.StartedAtUtc ?? x.RequestedAtUtc)
+                .ThenByDescending(static x => x.Position)
+                .Take(Math.Clamp(limit, 1, 100))]);
 
         /// <inheritdoc/>
         public ValueTask<int> CountQueuedAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>

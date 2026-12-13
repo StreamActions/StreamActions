@@ -1,0 +1,627 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/c/{WorkspaceSlug}/store"
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using Microsoft.AspNetCore.Http
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Abstractions.Commands
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Loyalty
+@using StreamActions.Core.Workspaces
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageHeading, _siteTitle)</PageTitle>
+
+<PortalAccessGate Context="_context" PageTitle="@_pageHeading" WorkspaceSlug="@WorkspaceSlug">
+    <section class="sa-page-section" aria-labelledby="public-store-heading" data-portal-store-page="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="public-store-heading" data-portal-store-title="true">@_pageHeading</h1>
+                <p class="sa-policy-notice">@_pageSubtitle</p>
+            </div>
+        </div>
+    </section>
+
+    @if (_context?.Viewer is not null)
+    {
+        <section class="sa-card sa-page-section"
+                 aria-labelledby="public-store-balance-heading"
+                 data-portal-store-balance-card="true">
+            <div class="sa-mobile-card-header">
+                <div>
+                    <h2 id="public-store-balance-heading">@_context.Viewer.DisplayName</h2>
+                    <p class="sa-policy-notice">@_balanceSubtitle</p>
+                </div>
+                <div class="sa-metric-card">
+                    <span>@_balanceLabel</span>
+                    <strong data-portal-store-balance="true">
+                        @($"{_viewerBalance.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")
+                    </strong>
+                </div>
+            </div>
+        </section>
+    }
+    else if (_context?.AllowViewerLogin == true && _context.AvailableOAuthPlatforms.Count > 0)
+    {
+        <section class="sa-card sa-page-section" aria-label="Sign in to redeem" data-portal-store-login-hint="true">
+            <div class="sa-mobile-card-actions">
+                @foreach (PortalOAuthPlatformOption platform in _context.AvailableOAuthPlatforms)
+                {
+                    <a class="sa-btn sa-btn-secondary sa-touch-target"
+                       href="@BuildLoginHref(platform.PlatformId)"
+                       data-portal-store-signin="@platform.PlatformId">
+                        @($"Sign in with {platform.DisplayName} to redeem")
+                    </a>
+                }
+            </div>
+        </section>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_rateLimitError))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-portal-store-rate-limit="true">
+            <div class="sa-banner-content">@_rateLimitError</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" role="status" data-portal-store-status="true">
+            <div class="sa-banner-content">@_statusMessage</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-portal-store-error="true">
+            <div class="sa-banner-content">@_errorMessage</div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="public-store-catalog-heading" data-portal-store-catalog="true">
+        <h2 id="public-store-catalog-heading" class="sa-sr-only">@_pageHeading</h2>
+
+        <DataTableGrid TItem="WorkspaceLoyaltyStoreItem"
+                       GridId="portal-store-grid"
+                       Items="@_items"
+                       PageSize="25"
+                       ShowSearchInput="true"
+                       SearchPlaceholder="Search store items..."
+                       FilterPredicate="@MatchesItemSearch">
+            <EmptyContent>
+                <p data-portal-store-empty="true">@_noItemsMessage</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Item</th>
+                    <th class="sa-col-hide-sm">Type</th>
+                    <th>Cost</th>
+                    <th class="sa-col-hide-md">Cooldowns</th>
+                    <th class="sa-col-hide-sm">Chat Command</th>
+                    @if (_canRedeem)
+                    {
+                        <th>Action</th>
+                    }
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="item">
+                <tr @key="item.Id" data-portal-store-row="@item.Id">
+                    <td>
+                        <strong>@item.Title</strong>
+                        @if (!string.IsNullOrWhiteSpace(item.Description))
+                        {
+                            <div class="sa-form-help">@item.Description</div>
+                        }
+                    </td>
+                    <td class="sa-col-hide-sm">
+                        <span class="sa-badge sa-badge-neutral">@FormatItemType(item.ItemType)</span>
+                    </td>
+                    <td data-portal-store-cost="@item.Id">
+                        <strong>@($"{item.CostPoints.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")</strong>
+                    </td>
+                    <td class="sa-col-hide-md">
+                        <span>@FormatCooldowns(item)</span>
+                        @if (item.RequireStreamLive)
+                        {
+                            <div class="sa-form-help">Requires live stream</div>
+                        }
+                    </td>
+                    <td class="sa-col-hide-sm">
+                        <code class="sa-code-wrap">@($"!redeem {item.Slug}")</code>
+                    </td>
+                    @if (_canRedeem)
+                    {
+                        <td>
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-store-redeem="@item.Id"
+                                    @onclick="() => RedeemItemAsync(item)">
+                                Redeem
+                            </button>
+                        </td>
+                    }
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="item">
+                <article data-portal-store-card="@item.Id">
+                    <div class="sa-mobile-card-header">
+                        <div class="sa-chip-list">
+                            <strong>@item.Title</strong>
+                            <span class="sa-badge sa-badge-neutral">@FormatItemType(item.ItemType)</span>
+                        </div>
+                        <span class="sa-badge sa-badge-info">
+                            @($"{item.CostPoints.ToString("N0", CultureInfo.CurrentCulture)} {_currencyPluralName}")
+                        </span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(item.Description))
+                    {
+                        <p class="sa-form-help">@item.Description</p>
+                    }
+                    <div class="sa-mobile-card-meta">
+                        <span>@FormatCooldowns(item)</span>
+                        @if (item.RequireStreamLive)
+                        {
+                            <span>Requires live stream</span>
+                        }
+                        <code class="sa-code-wrap">@($"!redeem {item.Slug}")</code>
+                    </div>
+                    @if (_canRedeem)
+                    {
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-store-redeem-mobile="@item.Id"
+                                    @onclick="() => RedeemItemAsync(item)">
+                                Redeem
+                            </button>
+                        </div>
+                    }
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+</PortalAccessGate>
+
+@code {
+    /// <summary>
+    /// Last loaded workspace slug used to detect route parameter changes.
+    /// </summary>
+    private string? _loadedSlug;
+
+    /// <summary>
+    /// Resolved portal access context for the current workspace and visitor.
+    /// </summary>
+    private PortalPageContext? _context;
+
+    /// <summary>
+    /// Resolved site or workspace title for browser tab formatting.
+    /// </summary>
+    private string _siteTitle = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Enabled loyalty store catalog items for the active workspace.
+    /// </summary>
+    private IReadOnlyList<WorkspaceLoyaltyStoreItem> _items = [];
+
+    /// <summary>
+    /// Signed-in viewer's canonical loyalty points balance.
+    /// </summary>
+    private long _viewerBalance;
+
+    /// <summary>
+    /// Whether the signed-in viewer is permitted to redeem items interactively.
+    /// </summary>
+    private bool _canRedeem;
+
+    /// <summary>
+    /// Workspace loyalty currency plural display name.
+    /// </summary>
+    private string _currencyPluralName = "points";
+
+    /// <summary>
+    /// Status banner text after a successful redemption.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner text after a rejected or failed redemption.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// 429 rate-limit alert banner text.
+    /// </summary>
+    private string? _rateLimitError;
+
+    /// <summary>
+    /// Localized page heading.
+    /// </summary>
+    private string _pageHeading = "Loyalty Store";
+
+    /// <summary>
+    /// Localized page subtitle.
+    /// </summary>
+    private string _pageSubtitle = "Browse channel rewards and redeem with your loyalty points.";
+
+    /// <summary>
+    /// Localized balance card label.
+    /// </summary>
+    private string _balanceLabel = "Your Balance";
+
+    /// <summary>
+    /// Localized balance card subtitle.
+    /// </summary>
+    private string _balanceSubtitle = "Canonical balance shared across linked platforms.";
+
+    /// <summary>
+    /// Localized empty catalog notice.
+    /// </summary>
+    private string _noItemsMessage = "No loyalty store items are currently available.";
+
+    /// <summary>
+    /// Gets or sets the workspace URL slug from the route.
+    /// </summary>
+    [Parameter]
+    public string WorkspaceSlug { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (string.Equals(_loadedSlug, WorkspaceSlug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Evaluates portal access and loads store items, loyalty settings, and viewer balance into local variables.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string siteTitle = AuthPolicyParser.DefaultInstanceName;
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            siteTitle = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        IViewerPortalService? portalService = ServiceProvider.GetService<IViewerPortalService>();
+        PortalPageContext? context = portalService is not null
+            ? await portalService.EvaluatePageAccessAsync(
+                WorkspaceSlug,
+                BuiltInPermissionKeys.UiPublicStoreView,
+                BuiltInPermissionKeys.UiPublicStoreRedeem)
+            : null;
+
+        Guid? workspaceId = context?.Workspace?.Id;
+        if (context?.Workspace is not null && !string.IsNullOrWhiteSpace(context.Workspace.Name))
+        {
+            siteTitle = context.Workspace.Name;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageHeading = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.store.title", "Loyalty Store");
+        string pageSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.store.subtitle", "Browse channel rewards and redeem with your loyalty points.");
+        string balanceLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.store.balanceLabel", "Your Balance");
+        string balanceSubtitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.store.balanceSubtitle", "Canonical balance shared across linked platforms.");
+        string noItemsMessage = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.store.empty", "No loyalty store items are currently available.");
+
+        string currencyPlural = "points";
+        IReadOnlyList<WorkspaceLoyaltyStoreItem> items = [];
+        long viewerBalance = 0L;
+
+        if (context is not null
+            && workspaceId.HasValue
+            && (context.AccessStatus == PortalAccessStatus.AllowedReadOnly
+                || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
+        {
+            ILoyaltySettingsStore? loyaltySettingsStore = ServiceProvider.GetService<ILoyaltySettingsStore>();
+            if (loyaltySettingsStore is not null)
+            {
+                WorkspaceLoyaltySettings loyaltySettings = await loyaltySettingsStore.GetOrDefaultAsync(workspaceId.Value);
+                if (!string.IsNullOrWhiteSpace(loyaltySettings.CurrencyPluralName))
+                {
+                    currencyPlural = loyaltySettings.CurrencyPluralName;
+                }
+            }
+
+            ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+            if (storeService is not null)
+            {
+                IReadOnlyList<WorkspaceLoyaltyStoreItem> fetched = await storeService.GetItemsAsync(workspaceId.Value, enabledOnly: true);
+                items = [.. fetched
+                    .Where(static i => i.IsEnabled)
+                    .OrderBy(static i => i.CostPoints)
+                    .ThenBy(static i => i.Title, StringComparer.OrdinalIgnoreCase)];
+            }
+
+            if (context.Viewer is not null)
+            {
+                viewerBalance = await ResolveViewerBalanceAsync(workspaceId.Value, context.Viewer);
+            }
+        }
+
+        _loadedSlug = WorkspaceSlug;
+        _context = context;
+        _siteTitle = siteTitle;
+        _currencyPluralName = currencyPlural;
+        _items = items;
+        _viewerBalance = viewerBalance;
+        _canRedeem = context?.CanInteract == true && context.Viewer is not null;
+        _statusMessage = null;
+        _errorMessage = null;
+        _rateLimitError = null;
+        _pageHeading = pageHeading;
+        _pageSubtitle = pageSubtitle;
+        _balanceLabel = balanceLabel;
+        _balanceSubtitle = balanceSubtitle;
+        _noItemsMessage = noItemsMessage;
+    }
+
+    /// <summary>
+    /// Redeems <paramref name="item"/> in one tap after checking <see cref="IViewerPortalRateLimiter"/>.
+    /// </summary>
+    /// <param name="item">The store item to redeem.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous redemption operation.</returns>
+    private async Task RedeemItemAsync(WorkspaceLoyaltyStoreItem item)
+    {
+        if (_context?.Workspace is null || _context.Viewer is null || !_canRedeem)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        _rateLimitError = null;
+
+        Guid workspaceId = _context.Workspace.Id;
+        ViewerSessionCookiePayload viewer = _context.Viewer;
+
+        IViewerPortalRateLimiter? rateLimiter = ServiceProvider.GetService<IViewerPortalRateLimiter>();
+        if (rateLimiter is not null)
+        {
+            IHttpContextAccessor? httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
+            string? clientIp = httpContextAccessor?.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            ViewerPortalRateLimitResult limitResult = rateLimiter.TryConsume(workspaceId, viewer.ViewerProfileId, clientIp);
+            if (!limitResult.IsAllowed)
+            {
+                int retrySeconds = limitResult.RetryAfter.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling(limitResult.RetryAfter.Value.TotalSeconds))
+                    : 1;
+                _rateLimitError = string.Format(
+                    CultureInfo.CurrentCulture,
+                    "429 Too Many Requests: Rate limit reached. Please wait {0}s before redeeming again.",
+                    retrySeconds);
+                return;
+            }
+        }
+
+        ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+        if (storeService is null)
+        {
+            _errorMessage = "Loyalty store service is unavailable.";
+            return;
+        }
+
+        string redeemerLogin = string.IsNullOrWhiteSpace(viewer.Login) ? viewer.DisplayName : viewer.Login;
+        LoyaltyRedemptionResult result = await storeService.RedeemAsync(new LoyaltyRedemptionRequest(
+            WorkspaceId: workspaceId,
+            PlatformId: viewer.PlatformId,
+            PlatformUserId: viewer.PlatformUserId,
+            RedeemerLogin: redeemerLogin,
+            RedeemerDisplayName: viewer.DisplayName,
+            ItemSlug: item.Slug,
+            ActorDesignations: viewer.Designations));
+
+        if (result.RemainingBalance.HasValue)
+        {
+            _viewerBalance = result.RemainingBalance.Value;
+        }
+        else
+        {
+            _viewerBalance = await ResolveViewerBalanceAsync(workspaceId, viewer);
+        }
+
+        if (result.Succeeded)
+        {
+            _statusMessage = result.Outcome == LoyaltyRedemptionOutcome.PendingModeration
+                ? string.Format(CultureInfo.CurrentCulture, "Redemption for {0} was submitted for moderator review.", item.Title)
+                : string.Format(CultureInfo.CurrentCulture, "Redeemed {0} for {1:N0} {2}.", item.Title, result.PointsSpent, _currencyPluralName);
+        }
+        else
+        {
+            _errorMessage = FormatRedemptionError(result);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the viewer's canonical loyalty points balance using <see cref="IViewerProfileStore"/> and <see cref="ILoyaltyPointsService"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="viewer">The signed-in viewer session payload.</param>
+    /// <returns>The viewer's current points balance.</returns>
+    private async ValueTask<long> ResolveViewerBalanceAsync(Guid workspaceId, ViewerSessionCookiePayload viewer)
+    {
+        IViewerProfileStore? profileStore = ServiceProvider.GetService<IViewerProfileStore>();
+        if (profileStore is not null)
+        {
+            WorkspaceViewerProfile? canonical = await profileStore.GetCanonicalProfileAsync(workspaceId, viewer.ViewerProfileId);
+            if (canonical is not null)
+            {
+                return canonical.Points;
+            }
+
+            ViewerLoyaltyProfile? profile = await profileStore.GetProfileAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId);
+            if (profile is not null)
+            {
+                return profile.Points;
+            }
+        }
+
+        ILoyaltyPointsService? pointsService = ServiceProvider.GetService<ILoyaltyPointsService>();
+        if (pointsService is not null)
+        {
+            return await pointsService.GetBalanceAsync(workspaceId, viewer.PlatformId, viewer.PlatformUserId);
+        }
+
+        return 0L;
+    }
+
+    /// <summary>
+    /// Builds an OAuth <c>flow=login</c> href preserving the current store path.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <returns>The relative login initiation URL.</returns>
+    private string BuildLoginHref(string platformId)
+    {
+        string trimmedSlug = (WorkspaceSlug ?? string.Empty).Trim();
+        string slugPart = Uri.EscapeDataString(trimmedSlug);
+        string platformPart = Uri.EscapeDataString(platformId);
+        string fallback = string.IsNullOrWhiteSpace(trimmedSlug) ? "/" : $"/c/{slugPart}/store";
+        string currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+        string safeReturn = AuthClaims.SafeReturnUrlOrDefault(currentPath, fallback);
+        return $"/c/{slugPart}/auth/{platformPart}/login?flow=login&returnUrl={Uri.EscapeDataString(safeReturn)}";
+    }
+
+    /// <summary>
+    /// Filters store items by title, description, or command slug.
+    /// </summary>
+    /// <param name="item">The store item.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if the item matches; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesItemSearch(WorkspaceLoyaltyStoreItem item, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return item.Title.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.Description.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || item.Slug.Contains(trimmed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Formats a <see cref="LoyaltyStoreItemType"/> into a readable label.
+    /// </summary>
+    /// <param name="itemType">The store item type.</param>
+    /// <returns>A readable label.</returns>
+    private static string FormatItemType(LoyaltyStoreItemType itemType) => itemType switch
+    {
+        LoyaltyStoreItemType.CustomRoutine => "Custom Reward",
+        LoyaltyStoreItemType.ActionBlockTask => "Action Flow",
+        LoyaltyStoreItemType.SoundboardAlert => "Soundboard Alert",
+        LoyaltyStoreItemType.CountdownTimerIncrease => "Timer Extension",
+        LoyaltyStoreItemType.TtsMessage => "TTS Message",
+        LoyaltyStoreItemType.MediaAlert => "Media Alert",
+        _ => itemType.ToString(),
+    };
+
+    /// <summary>
+    /// Formats global and per-user cooldown values for display.
+    /// </summary>
+    /// <param name="item">The store item.</param>
+    /// <returns>A readable cooldown summary.</returns>
+    private static string FormatCooldowns(WorkspaceLoyaltyStoreItem item)
+    {
+        if (item.GlobalCooldownSeconds <= 0 && item.UserCooldownSeconds <= 0)
+        {
+            return "No cooldown";
+        }
+
+        List<string> parts = [];
+        if (item.GlobalCooldownSeconds > 0)
+        {
+            parts.Add(string.Format(CultureInfo.CurrentCulture, "Global: {0}s", item.GlobalCooldownSeconds));
+        }
+
+        if (item.UserCooldownSeconds > 0)
+        {
+            parts.Add(string.Format(CultureInfo.CurrentCulture, "User: {0}s", item.UserCooldownSeconds));
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// Formats a failed <see cref="LoyaltyRedemptionResult"/> into a user-friendly message.
+    /// </summary>
+    /// <param name="result">The redemption result.</param>
+    /// <returns>A readable failure message.</returns>
+    private static string FormatRedemptionError(LoyaltyRedemptionResult result)
+    {
+        if (!string.IsNullOrWhiteSpace(result.FailureReason))
+        {
+            return result.FailureReason;
+        }
+
+        return result.Outcome switch
+        {
+            LoyaltyRedemptionOutcome.InsufficientPoints => "You do not have enough loyalty points for this item.",
+            LoyaltyRedemptionOutcome.StreamOffline => "This item can only be redeemed while the stream is live.",
+            LoyaltyRedemptionOutcome.OutOfStock => "This item has reached its maximum redemptions for the current stream.",
+            LoyaltyRedemptionOutcome.GlobalCooldownActive => result.RetryAfter.HasValue
+                ? string.Format(CultureInfo.CurrentCulture, "Global cooldown active. Try again in {0}s.", Math.Max(1, (int)Math.Ceiling(result.RetryAfter.Value.TotalSeconds)))
+                : "Global cooldown is currently active for this item.",
+            LoyaltyRedemptionOutcome.UserCooldownActive => result.RetryAfter.HasValue
+                ? string.Format(CultureInfo.CurrentCulture, "Your cooldown is active. Try again in {0}s.", Math.Max(1, (int)Math.Ceiling(result.RetryAfter.Value.TotalSeconds)))
+                : "Your per-user cooldown is currently active for this item.",
+            LoyaltyRedemptionOutcome.ItemDisabled => "This store item is currently disabled.",
+            LoyaltyRedemptionOutcome.ItemNotFound => "This store item is no longer available.",
+            LoyaltyRedemptionOutcome.ModerationBlocked => "Redemption was blocked by moderation.",
+            _ => "Unable to complete redemption. Please try again.",
+        };
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional workspace identifier.</param>
+    /// <param name="key">The localization key.</param>
+    /// <param name="fallback">The fallback literal text.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}
