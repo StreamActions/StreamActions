@@ -28,6 +28,8 @@ All commands run with `BypassSandbox: true`. They are auto-approved (see `05-san
 	- `dotnet build` never reports info-level diagnostics, and `dotnet format` misses some analyzer warnings (for example `CA1311`). Both steps are required
 	- `Directory.Build.props` already enables `EnforceCodeStyleInBuild` and `latest-all` analysis, so do not add extra properties
 4. Test: `dotnet test <tests> --filter <expr> -v q -nologo`. Only address failures in the files being created or edited, unless told otherwise
+	- For UI changes (`.razor`, `.css`, `wwwroot/js`, `StreamActions.Web`, `StreamActions.*.UI`, `StreamActions.Web.Abstractions`, or `StreamActions.Web.E2E.Tests`), verify Playwright + Deque AxeCore E2E tests via `dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj --filter "Category=E2E&FullyQualifiedName~<expr>" -v q -nologo` (or `--filter "Category=E2E"` for a full E2E pass)
+	- If Playwright Chromium is not installed locally (fails looking for the browser executable), report it as `ENV:PLAYWRIGHT` and instruct the operator to run `playwright.ps1 install chromium` (never run browser installation unattended or without approval)
 5. Collect every remaining diagnostic (ignore duplicate lines for the same diagnostic) and normalize each to a SIG (`00-global-discipline.md` § Escalation contract)
 
 ## Remediate (IMPLEMENTER only)
@@ -43,7 +45,8 @@ All commands run with `BypassSandbox: true`. They are auto-approved (see `05-san
 ## Final verification (VALIDATOR)
 - Run once, after all subagent edits are integrated
 - Skip any project that a subagent already reported as passing, with no files changed since
-- Run the solution-wide `dotnet build StreamActions.sln -v q -nologo` and `dotnet test StreamActions.sln -v q -nologo` only when changes span multiple projects
+- Run the solution-wide `dotnet build StreamActions.sln -v q -nologo` and `dotnet test StreamActions.sln --filter "Category!=E2E" -v q -nologo` only when changes span multiple projects (excluding headless browser E2E tests, matching `.github/workflows/ci.yml`)
+- When changes touch `StreamActions.Web`, `StreamActions.Web.Abstractions`, platform UI RCLs (`StreamActions.*.UI`), `StreamActions.Daemon`, or `StreamActions.Web.E2E.Tests`, also run `dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj --no-build --filter "Category=E2E" -v q -nologo` separately after the solution build
 - A failure in a file no subagent touched is a new SIG: dispatch `rapid-coder` first
 
 ## Validation
