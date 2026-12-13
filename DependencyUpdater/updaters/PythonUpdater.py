@@ -26,6 +26,8 @@ upgrades `uv.lock` via `uv lock --upgrade`, synchronizes `>=` / `==` version bou
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import tomllib
 
@@ -33,7 +35,10 @@ from updaters.BaseUpdater import (
     BaseUpdater,
     DependencyUpdate,
     EcosystemResult,
+    VerificationFailure,
+    combine_command_output,
     detect_newline_style,
+    extract_failure_summary,
     write_text_preserving_newlines,
 )
 
@@ -161,7 +166,11 @@ class PythonUpdater(BaseUpdater):
 
     ecosystem = "python"
 
-    def _run_uv_upgrade(self, project_dir: Path, has_lock: bool) -> tuple[bool, dict[str, str], str]:
+    def _run_uv_upgrade(
+        self,
+        project_dir: Path,
+        has_lock: bool,
+    ) -> tuple[bool, dict[str, str], subprocess.CompletedProcess[str], list[str]]:
         """
         Run `uv lock --upgrade` for a project directory (or an isolated temp copy during dry-run).
 
@@ -170,7 +179,8 @@ class PythonUpdater(BaseUpdater):
             has_lock (bool): Whether `uv.lock` already exists in `project_dir`.
 
         Returns:
-            tuple[bool, dict[str, str], str]: `(success, resolved_versions, error_message)`.
+            tuple[bool, dict[str, str], subprocess.CompletedProcess[str], list[str]]:
+                `(success, resolved_versions, completed_process, executed_command)`.
         """
         if self.dry_run:
             with tempfile.TemporaryDirectory() as tmpdir:
@@ -181,15 +191,17 @@ class PythonUpdater(BaseUpdater):
                 py_ver = project_dir / ".python-version"
                 if py_ver.is_file():
                     shutil.copy2(py_ver, tmp_path / ".python-version")
-                proc = self.run_command(["uv", "lock", "--upgrade", "--project", str(tmp_path)], cwd=tmp_path)
+                cmd = ["uv", "lock", "--upgrade", "--project", str(tmp_path)]
+                proc = self.run_command(cmd, cwd=tmp_path)
                 if proc.returncode != 0:
-                    return False, {}, proc.stderr.strip() or proc.stdout.strip()
-                return True, _parse_uv_lock_versions(tmp_path / "uv.lock"), ""
+                    return False, {}, proc, cmd
+                return True, _parse_uv_lock_versions(tmp_path / "uv.lock"), proc, cmd
 
-        proc = self.run_command(["uv", "lock", "--upgrade", "--project", str(project_dir)])
+        cmd = ["uv", "lock", "--upgrade", "--project", str(project_dir)]
+        proc = self.run_command(cmd)
         if proc.returncode != 0:
-            return False, {}, proc.stderr.strip() or proc.stdout.strip()
-        return True, _parse_uv_lock_versions(project_dir / "uv.lock"), ""
+            return False, {}, proc, cmd
+        return True, _parse_uv_lock_versions(project_dir / "uv.lock"), proc, cmd
 
     def update(self) -> EcosystemResult:
         """
@@ -197,7 +209,7 @@ class PythonUpdater(BaseUpdater):
         and run `uv sync --locked` when verification is enabled.
 
         Returns:
-            EcosystemResult: Summary of Python dependency updates, verification checks, and errors.
+            EcosystemResult: Summary of Python dependency updates, verification checks, failures, and errors.
         """
         result = EcosystemResult(ecosystem=self.ecosystem)
         pyproject_files = self.discover_files("pyproject.toml")
@@ -205,6 +217,7 @@ class PythonUpdater(BaseUpdater):
         for pyproject_path in pyproject_files:
             project_dir = pyproject_path.parent
             rel_pyproject = self.rel_path(pyproject_path)
+            rel_project_dir = self.rel_path(project_dir)
             lock_path = project_dir / "uv.lock"
             rel_lock = self.rel_path(lock_path)
 
@@ -219,10 +232,27 @@ class PythonUpdater(BaseUpdater):
             if not direct_names and not has_lock:
                 continue
 
+            print(f"[python] Upgrading {rel_pyproject}...", file=sys.stderr, flush=True)
             old_lock_versions = _parse_uv_lock_versions(lock_path)
-            ok, new_lock_versions, err_msg = self._run_uv_upgrade(project_dir, has_lock)
+            ok, new_lock_versions, upgrade_proc, upgrade_cmd = self._run_uv_upgrade(project_dir, has_lock)
             if not ok:
-                result.errors.append(f"{rel_pyproject}: `uv lock --upgrade` failed: {err_msg}")
+                combined = combine_command_output(upgrade_proc.stdout, upgrade_proc.stderr)
+                summary = extract_failure_summary(combined) or f"exit code {upgrade_proc.returncode}"
+                result.errors.append(f"{rel_pyproject}: `uv lock --upgrade` failed: {summary}")
+                result.failures.append(
+                    VerificationFailure(
+                        ecosystem=self.ecosystem,
+                        stage="uv lock --upgrade",
+                        command=list(upgrade_cmd),
+                        exit_code=upgrade_proc.returncode,
+                        packages=[],
+                        summary=summary,
+                        stdout=upgrade_proc.stdout,
+                        stderr=upgrade_proc.stderr,
+                        scope="isolated",
+                    )
+                )
+                print(f"[python] uv lock --upgrade failed for {rel_pyproject}: {summary}", file=sys.stderr, flush=True)
                 continue
 
             newline = detect_newline_style(pyproject_path)
@@ -240,13 +270,39 @@ class PythonUpdater(BaseUpdater):
                     result.modified_files.append(rel_pyproject)
                 if not self.dry_run:
                     write_text_preserving_newlines(pyproject_path, updated_pyproject_text, newline)
-                    relock = self.run_command(["uv", "lock", "--project", str(project_dir)])
+                    relock_cmd = ["uv", "lock", "--project", str(project_dir)]
+                    relock = self.run_command(relock_cmd)
                     if relock.returncode != 0:
+                        combined = combine_command_output(relock.stdout, relock.stderr)
+                        summary = extract_failure_summary(combined) or f"exit code {relock.returncode}"
+                        spec_packages = [
+                            {
+                                "name": pkg_name,
+                                "from": old_spec_ver,
+                                "to": new_spec_ver,
+                                "source_file": rel_pyproject,
+                            }
+                            for pkg_name, old_spec_ver, new_spec_ver in spec_changes
+                        ]
                         result.errors.append(
-                            f"{rel_pyproject}: `uv lock` after pyproject update failed: "
-                            f"{relock.stderr.strip() or relock.stdout.strip()}"
+                            f"{rel_pyproject}: `uv lock` after pyproject update failed: {summary}"
                         )
+                        result.failures.append(
+                            VerificationFailure(
+                                ecosystem=self.ecosystem,
+                                stage="uv lock",
+                                command=relock_cmd,
+                                exit_code=relock.returncode,
+                                packages=spec_packages,
+                                summary=summary,
+                                stdout=relock.stdout,
+                                stderr=relock.stderr,
+                                scope="isolated",
+                            )
+                        )
+                        print(f"[python] uv lock failed for {rel_pyproject}: {summary}", file=sys.stderr, flush=True)
 
+            updates_start = len(result.updates)
             updated_direct_names = {normalize_pep503_name(name) for name, _, _ in spec_changes}
             for pkg_name, old_spec_ver, new_spec_ver in spec_changes:
                 old_locked = old_lock_versions.get(normalize_pep503_name(pkg_name), old_spec_ver)
@@ -285,16 +341,40 @@ class PythonUpdater(BaseUpdater):
                     )
 
             if self.verify and not self.dry_run and (pyproject_changed or lock_changed):
-                sync_proc = self.run_command(
-                    ["uv", "sync", "--locked", "--all-extras", "--dev", "--project", str(project_dir)]
-                )
+                print(f"[python] Verifying {rel_project_dir} via uv sync --locked...", file=sys.stderr, flush=True)
+                sync_cmd = ["uv", "sync", "--locked", "--all-extras", "--dev", "--project", str(project_dir)]
+                sync_proc = self.run_command(sync_cmd)
                 if sync_proc.returncode == 0:
-                    result.verification.append(f"`uv sync --locked --project {self.rel_path(project_dir)}`: PASS")
+                    result.verification.append(f"`uv sync --locked --project {rel_project_dir}`: PASS")
                 else:
-                    msg = sync_proc.stderr.strip() or sync_proc.stdout.strip()
+                    combined = combine_command_output(sync_proc.stdout, sync_proc.stderr)
+                    summary = extract_failure_summary(combined) or f"exit code {sync_proc.returncode}"
+                    project_packages = [
+                        {
+                            "name": u.name,
+                            "from": u.old_version,
+                            "to": u.new_version,
+                            "source_file": u.source_file,
+                        }
+                        for u in result.updates[updates_start:]
+                    ]
                     result.verification.append(
-                        f"`uv sync --locked --project {self.rel_path(project_dir)}`: FAIL ({msg})"
+                        f"`uv sync --locked --project {rel_project_dir}`: FAIL ({summary})"
                     )
-                    result.errors.append(f"{rel_pyproject}: `uv sync --locked` failed: {msg}")
+                    result.errors.append(f"{rel_pyproject}: `uv sync --locked` failed: {summary}")
+                    result.failures.append(
+                        VerificationFailure(
+                            ecosystem=self.ecosystem,
+                            stage="uv sync --locked",
+                            command=sync_cmd,
+                            exit_code=sync_proc.returncode,
+                            packages=project_packages,
+                            summary=summary,
+                            stdout=sync_proc.stdout,
+                            stderr=sync_proc.stderr,
+                            scope="isolated",
+                        )
+                    )
+                    print(f"[python] uv sync --locked failed for {rel_project_dir}: {summary}", file=sys.stderr, flush=True)
 
         return result

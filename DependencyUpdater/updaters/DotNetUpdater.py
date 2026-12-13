@@ -27,6 +27,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
+import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 
@@ -35,7 +36,11 @@ from updaters.BaseUpdater import (
     DependencyUpdate,
     EcosystemResult,
     SkippedUpdate,
+    VerificationFailure,
+    _read_newline_style,
+    combine_command_output,
     detect_newline_style,
+    extract_failure_summary,
     write_text_preserving_newlines,
 )
 
@@ -228,6 +233,50 @@ def _parse_min_dependency_version(version_range: str | None) -> NuGetVersion | N
     return parse_nuget_version(match.group("ver"))
 
 
+@dataclass
+class _VerificationRun:
+    """
+    Captures the outcome, stage messages, and failing stage diagnostics for one `.NET` verification pass.
+    """
+
+    passed: bool
+    messages: list[str]
+    failed_stage: str | None = None
+    command: list[str] | None = None
+    exit_code: int = 0
+    stdout: str = ""
+    stderr: str = ""
+    summary: str = ""
+
+
+def _package_family_key(package_id: str) -> str:
+    """
+    Compute a coupled package family key for grouping version-locked MSBuild packages during bisection.
+
+    Groups tightly coupled families such as `Microsoft.EntityFrameworkCore.*`,
+    `Microsoft.IdentityModel.*`, `Microsoft.ClearScript.V8*`,
+    `Microsoft.AspNetCore.DataProtection*`, and `Microsoft.Extensions.Logging*` while keeping
+    independent `Microsoft.*` and `Microsoft.Extensions.*` packages separate.
+
+    Args:
+        package_id (str): NuGet package identifier.
+
+    Returns:
+        str: Normalized family key used as part of the bisection grouping key.
+    """
+    lowered = package_id.strip().lower()
+    parts = lowered.split(".")
+    if len(parts) >= 2 and parts[0] == "microsoft" and parts[1] in {"entityframeworkcore", "identitymodel"}:
+        return f"microsoft.{parts[1]}"
+    if (
+        len(parts) >= 3
+        and parts[0] == "microsoft"
+        and parts[1] in {"extensions", "aspnetcore", "codeanalysis", "clearscript"}
+    ):
+        return ".".join(parts[:3])
+    return lowered
+
+
 class DotNetUpdater(BaseUpdater):
     """
     Discovers .NET Central Package Management manifests, project files, and local tool manifests,
@@ -243,6 +292,7 @@ class DotNetUpdater(BaseUpdater):
         verify: bool = False,
         github_token: str | None = None,
         timeout: int = 30,
+        test_filter: str | None = None,
     ) -> None:
         """
         Initialize the .NET updater and an in-memory NuGet registration cache.
@@ -253,8 +303,10 @@ class DotNetUpdater(BaseUpdater):
             verify (bool): Run `dotnet restore`, `dotnet build`, and `dotnet test` after updating.
             github_token (str | None): Optional GitHub token.
             timeout (int): HTTP request timeout in seconds.
+            test_filter (str | None): Optional `dotnet test --filter` expression for verification runs.
         """
         super().__init__(repo_root, dry_run=dry_run, verify=verify, github_token=github_token, timeout=timeout)
+        self.test_filter = test_filter.strip() if test_filter and test_filter.strip() else None
         self._catalog_cache: dict[str, list[dict]] = {}
 
     def _fetch_catalog_entries(self, package_id: str) -> list[dict]:
@@ -496,7 +548,7 @@ class DotNetUpdater(BaseUpdater):
         runtime_tfm: tuple[int, int] | None,
         result: EcosystemResult,
         snapshots: dict[Path, str],
-    ) -> None:
+    ) -> list[tuple[Path, str, str, str]]:
         """
         Update `.NET` local tool versions in a discovered `dotnet-tools.json` manifest.
 
@@ -505,6 +557,9 @@ class DotNetUpdater(BaseUpdater):
             runtime_tfm (tuple[int, int] | None): Active `.NET` target framework version.
             result (EcosystemResult): Result object to populate.
             snapshots (dict[Path, str]): Original file content map for rollback.
+
+        Returns:
+            list[tuple[Path, str, str, str]]: Applied tool updates `(path, tool_id, old_ver, new_ver)`.
         """
         rel = self.rel_path(tools_path)
         newline = detect_newline_style(tools_path)
@@ -513,6 +568,7 @@ class DotNetUpdater(BaseUpdater):
 
         data = json.loads(original_text)
         tools = data.get("tools", {})
+        applied: list[tuple[Path, str, str, str]] = []
         changed = False
         for tool_id, tool_meta in tools.items():
             current_ver = tool_meta.get("version")
@@ -530,6 +586,7 @@ class DotNetUpdater(BaseUpdater):
             if new_ver is not None:
                 tool_meta["version"] = new_ver
                 changed = True
+                applied.append((tools_path, tool_id, current_ver, new_ver))
                 result.updates.append(
                     DependencyUpdate(
                         ecosystem=self.ecosystem,
@@ -549,6 +606,7 @@ class DotNetUpdater(BaseUpdater):
             if not self.dry_run:
                 formatted = json.dumps(data, indent=2) + "\n"
                 write_text_preserving_newlines(tools_path, formatted, newline)
+        return applied
 
     def _sync_dependabot_ceiling(
         self,
@@ -592,126 +650,221 @@ class DotNetUpdater(BaseUpdater):
         solutions = self.discover_files("*.sln", "*.slnx")
         return solutions[0] if solutions else None
 
-    def _run_dotnet_verification(self, has_tools_manifest: bool) -> tuple[bool, list[str]]:
+    def _run_dotnet_verification(self, has_tools_manifest: bool) -> _VerificationRun:
         """
-        Execute `dotnet restore`, `dotnet build`, `dotnet test`, and optional `dotnet tool restore`.
+        Execute `dotnet tool restore`, `dotnet restore`, `dotnet build`, and `dotnet test`.
+
+        Captures combined stdout and stderr for failing stages and emits concise progress to stderr.
 
         Args:
             has_tools_manifest (bool): Whether a `dotnet-tools.json` file exists in the repository.
 
         Returns:
-            tuple[bool, list[str]]: `(all_passed, verification_messages)`.
+            _VerificationRun: Structured outcome of the verification stages.
         """
         messages: list[str] = []
         target = self._find_solution_or_project_target()
         target_args = [str(target)] if target else []
 
+        stages: list[tuple[str, list[str]]] = []
         if has_tools_manifest:
-            tool_proc = self.run_command(["dotnet", "tool", "restore"])
-            if tool_proc.returncode != 0:
-                messages.append(f"`dotnet tool restore`: FAIL ({tool_proc.stderr.strip() or tool_proc.stdout.strip()})")
-                return False, messages
-            messages.append("`dotnet tool restore`: PASS")
+            stages.append(("dotnet tool restore", ["dotnet", "tool", "restore"]))
+        stages.append(("dotnet restore", ["dotnet", "restore", *target_args, "-v", "q", "-nologo"]))
+        stages.append(("dotnet build", ["dotnet", "build", *target_args, "--no-restore", "-v", "q", "-nologo"]))
+        test_cmd = ["dotnet", "test", *target_args, "--no-build", "-v", "m", "-nologo"]
+        if self.test_filter:
+            test_cmd.extend(["--filter", self.test_filter])
+        stages.append(("dotnet test", test_cmd))
 
-        restore_proc = self.run_command(["dotnet", "restore", *target_args, "-v", "q", "-nologo"])
-        if restore_proc.returncode != 0:
-            messages.append(f"`dotnet restore`: FAIL ({restore_proc.stderr.strip() or restore_proc.stdout.strip()})")
-            return False, messages
-        messages.append("`dotnet restore`: PASS")
+        for stage, cmd in stages:
+            print(f"[dotnet] Running {stage}...", file=sys.stderr, flush=True)
+            proc = self.run_command(cmd)
+            if proc.returncode != 0:
+                combined = combine_command_output(proc.stdout, proc.stderr)
+                summary = extract_failure_summary(combined) or f"exit code {proc.returncode}"
+                messages.append(f"`{stage}`: FAIL ({summary})")
+                print(f"[dotnet] {stage} FAILED (exit {proc.returncode}): {summary}", file=sys.stderr, flush=True)
+                return _VerificationRun(
+                    passed=False,
+                    messages=messages,
+                    failed_stage=stage,
+                    command=cmd,
+                    exit_code=proc.returncode,
+                    stdout=proc.stdout,
+                    stderr=proc.stderr,
+                    summary=summary,
+                )
+            messages.append(f"`{stage}`: PASS")
+            print(f"[dotnet] {stage} PASS", file=sys.stderr, flush=True)
 
-        build_proc = self.run_command(["dotnet", "build", *target_args, "--no-restore", "-v", "q", "-nologo"])
-        if build_proc.returncode != 0:
-            messages.append(f"`dotnet build`: FAIL ({build_proc.stderr.strip() or build_proc.stdout.strip()})")
-            return False, messages
-        messages.append("`dotnet build`: PASS")
+        return _VerificationRun(passed=True, messages=messages)
 
-        test_proc = self.run_command(["dotnet", "test", *target_args, "--no-build", "-v", "q", "-nologo"])
-        if test_proc.returncode != 0:
-            messages.append(f"`dotnet test`: FAIL ({test_proc.stderr.strip() or test_proc.stdout.strip()})")
-            return False, messages
-        messages.append("`dotnet test`: PASS")
-        return True, messages
-
-    def _revert_single_package(
-        self,
-        file_path: Path,
-        pkg_id: str,
-        old_ver: str,
-        tag_regex: re.Pattern[str],
-    ) -> None:
+    @staticmethod
+    def _group_msbuild_updates(
+        applied_msbuild: list[tuple[Path, str, str, str]],
+    ) -> list[list[tuple[Path, str, str, str]]]:
         """
-        Revert a single package's `Version` attribute back to `old_ver` inside an MSBuild XML file.
+        Group coupled MSBuild updates by `(file_path, family_key, old_ver, new_ver)`.
 
         Args:
-            file_path (Path): Target XML file path.
-            pkg_id (str): Package ID to revert.
-            old_ver (str): Original version string to restore.
-            tag_regex (re.Pattern[str]): Compiled regex matching the XML element.
+            applied_msbuild (list[tuple[Path, str, str, str]]): Applied MSBuild updates.
+
+        Returns:
+            list[list[tuple[Path, str, str, str]]]: Ordered list of atomic update units.
         """
-        newline = detect_newline_style(file_path)
-        with open(file_path, "r", encoding="utf-8", newline="") as handle:
-            content = handle.read()
+        grouped: dict[tuple[Path, str, str, str], list[tuple[Path, str, str, str]]] = {}
+        for item in applied_msbuild:
+            file_path, pkg_id, old_ver, new_ver = item
+            key = (file_path, _package_family_key(pkg_id), old_ver, new_ver)
+            grouped.setdefault(key, []).append(item)
+        return list(grouped.values())
 
-        def revert_tag(match: re.Match[str]) -> str:
-            """
-            Restore `old_ver` on the matching package element.
+    def _updates_to_failure_packages(
+        self,
+        updates: list[tuple[Path, str, str, str]],
+    ) -> list[dict[str, str]]:
+        """
+        Convert internal update tuples into the `VerificationFailure.packages` dictionary schema.
 
-            Args:
-                match (re.Match[str]): Regex match for the XML element.
+        Args:
+            updates (list[tuple[Path, str, str, str]]): Package updates `(file_path, pkg_id, old_ver, new_ver)`.
 
-            Returns:
-                str: Restored or unchanged XML element string.
-            """
-            tag_text = match.group(0)
-            inc_match = _ATTR_INCLUDE_RE.search(tag_text)
-            if inc_match and inc_match.group("val").strip().lower() == pkg_id.lower():
+        Returns:
+            list[dict[str, str]]: Serialized package entries with `name`, `from`, `to`, and `source_file`.
+        """
+        return [
+            {
+                "name": pkg_id,
+                "from": old_ver,
+                "to": new_ver,
+                "source_file": self.rel_path(file_path),
+            }
+            for file_path, pkg_id, old_ver, new_ver in updates
+        ]
+
+    @staticmethod
+    def _build_failure_record(
+        ecosystem: str,
+        run: _VerificationRun,
+        packages: list[dict[str, str]],
+        scope: str,
+    ) -> VerificationFailure:
+        """
+        Construct a `VerificationFailure` instance from a failed `_VerificationRun`.
+
+        Args:
+            ecosystem (str): Ecosystem identifier.
+            run (_VerificationRun): Failed verification run details.
+            packages (list[dict[str, str]]): Affected package entries.
+            scope (str): Failure scope (`"batch"`, `"isolated"`, or `"baseline"`).
+
+        Returns:
+            VerificationFailure: Structured failure diagnostic record.
+        """
+        return VerificationFailure(
+            ecosystem=ecosystem,
+            stage=run.failed_stage or "dotnet verify",
+            command=list(run.command or []),
+            exit_code=run.exit_code,
+            packages=packages,
+            summary=run.summary,
+            stdout=run.stdout,
+            stderr=run.stderr,
+            scope=scope,
+        )
+
+    @staticmethod
+    def _apply_state_from_snapshots(
+        snapshots: dict[Path, str],
+        msbuild_updates: list[tuple[Path, str, str, str]],
+        tool_updates: list[tuple[Path, str, str, str]],
+    ) -> None:
+        """
+        Restore every modified file to its clean `snapshots` content plus only the specified updates.
+
+        Args:
+            snapshots (dict[Path, str]): Original file contents keyed by absolute path.
+            msbuild_updates (list[tuple[Path, str, str, str]]): MSBuild updates to apply on top of `snapshots`.
+            tool_updates (list[tuple[Path, str, str, str]]): Local tool updates to apply on top of `snapshots`.
+        """
+        msbuild_by_file: dict[Path, dict[str, str]] = {}
+        for file_path, pkg_id, _old_ver, new_ver in msbuild_updates:
+            msbuild_by_file.setdefault(file_path, {})[pkg_id.lower()] = new_ver
+
+        tools_by_file: dict[Path, dict[str, str]] = {}
+        for file_path, tool_id, _old_ver, new_ver in tool_updates:
+            tools_by_file.setdefault(file_path, {})[tool_id] = new_ver
+
+        for file_path, original_text in snapshots.items():
+            newline = _read_newline_style(original_text)
+            if file_path.name == "dotnet-tools.json":
+                wanted_tools = tools_by_file.get(file_path)
+                if not wanted_tools:
+                    write_text_preserving_newlines(file_path, original_text, newline)
+                    continue
+                data = json.loads(original_text)
+                tools = data.get("tools", {})
+                for tool_id, new_ver in wanted_tools.items():
+                    if tool_id in tools:
+                        tools[tool_id]["version"] = new_ver
+                write_text_preserving_newlines(file_path, json.dumps(data, indent=2) + "\n", newline)
+                continue
+
+            wanted_pkgs = msbuild_by_file.get(file_path)
+            if not wanted_pkgs:
+                write_text_preserving_newlines(file_path, original_text, newline)
+                continue
+
+            tag_regex = _PACKAGE_VERSION_TAG_RE if file_path.name == "Directory.Packages.props" else _PACKAGE_REF_TAG_RE
+
+            def apply_tag(match: re.Match[str], wanted: dict[str, str] = wanted_pkgs) -> str:
+                """
+                Apply a target version update when the matched MSBuild tag is in `wanted`.
+
+                Args:
+                    match (re.Match[str]): Regex match for the MSBuild element.
+                    wanted (dict[str, str]): Lowercase package ID to target version mapping.
+
+                Returns:
+                    str: Updated or unchanged MSBuild element text.
+                """
+                tag_text = match.group(0)
+                inc_match = _ATTR_INCLUDE_RE.search(tag_text)
+                if not inc_match:
+                    return tag_text
+                pkg_lower = inc_match.group("val").strip().lower()
+                target_ver = wanted.get(pkg_lower)
+                if target_ver is None:
+                    return tag_text
                 return _ATTR_VERSION_RE.sub(
-                    lambda m: f"{m.group(1)}{m.group('q')}{old_ver}{m.group('q')}",
+                    lambda m: f"{m.group(1)}{m.group('q')}{target_ver}{m.group('q')}",
                     tag_text,
                     count=1,
                 )
-            return tag_text
 
-        reverted = tag_regex.sub(revert_tag, content)
-        write_text_preserving_newlines(file_path, reverted, newline)
+            updated_text = tag_regex.sub(apply_tag, original_text)
+            write_text_preserving_newlines(file_path, updated_text, newline)
 
-    def _verify_with_rollback(
+    def _record_rolled_back_unit(
         self,
-        applied: list[tuple[Path, str, str, str]],
-        snapshots: dict[Path, str],
-        has_tools_manifest: bool,
+        unit: list[tuple[Path, str, str, str]],
+        run: _VerificationRun,
+        rolled_back: set[tuple[str, str]],
         result: EcosystemResult,
+        scope: str = "isolated",
     ) -> None:
         """
-        Run `.NET` build and test verification; if the combined batch fails, isolate and roll back
-        the offending package update(s) while keeping all valid updates.
+        Record `SkippedUpdate` entries and an isolated `VerificationFailure` for a failing update unit.
 
         Args:
-            applied (list[tuple[Path, str, str, str]]): Applied MSBuild package updates.
-            snapshots (dict[Path, str]): Original file texts prior to updates.
-            has_tools_manifest (bool): Whether `dotnet-tools.json` exists.
-            result (EcosystemResult): Result object to update on rollback.
+            unit (list[tuple[Path, str, str, str]]): Failing update tuples `(file_path, pkg_id, old_ver, new_ver)`.
+            run (_VerificationRun): Failed verification run details.
+            rolled_back (set[tuple[str, str]]): Mutable set tracking `(rel_path, pkg_id_lower)` rolled-back items.
+            result (EcosystemResult): Result object to populate.
+            scope (str): Failure scope (defaults to `"isolated"`).
         """
-        passed, messages = self._run_dotnet_verification(has_tools_manifest)
-        if passed:
-            result.verification.extend(messages)
-            return
-
-        if not applied:
-            result.verification.extend(messages)
-            result.errors.append(".NET verification failed; reverting updates.")
-            for path, original in snapshots.items():
-                newline = detect_newline_style(path)
-                write_text_preserving_newlines(path, original, newline)
-            result.updates.clear()
-            result.modified_files.clear()
-            return
-
-        # Roll back individual updates one by one until the build/tests pass, or revert all if none work.
-        rolled_back: set[tuple[str, str]] = set()
-        for file_path, pkg_id, old_ver, new_ver in reversed(applied):
-            tag_regex = _PACKAGE_VERSION_TAG_RE if file_path.name == "Directory.Packages.props" else _PACKAGE_REF_TAG_RE
-            self._revert_single_package(file_path, pkg_id, old_ver, tag_regex)
+        reason = f"Rolled back after `{run.failed_stage}` failed: {run.summary}"
+        for file_path, pkg_id, old_ver, new_ver in unit:
             rel = self.rel_path(file_path)
             rolled_back.add((rel, pkg_id.lower()))
             result.skipped.append(
@@ -721,44 +874,197 @@ class DotNetUpdater(BaseUpdater):
                     current_version=old_ver,
                     candidate_version=new_ver,
                     source_file=rel,
-                    reason="Rolled back after failing dotnet restore/build/test verification",
+                    reason=reason,
                 )
             )
-            passed, messages = self._run_dotnet_verification(has_tools_manifest)
-            if passed:
-                break
+        result.failures.append(
+            self._build_failure_record(
+                self.ecosystem,
+                run,
+                self._updates_to_failure_packages(unit),
+                scope=scope,
+            )
+        )
+
+    def _verify_with_rollback(
+        self,
+        applied_msbuild: list[tuple[Path, str, str, str]],
+        applied_tools: list[tuple[Path, str, str, str]],
+        snapshots: dict[Path, str],
+        has_tools_manifest: bool,
+        result: EcosystemResult,
+    ) -> None:
+        """
+        Run `.NET` build and test verification; if the combined batch fails, isolate and roll back
+        failing tool or coupled MSBuild package groups via divide-and-conquer bisection.
+
+        Args:
+            applied_msbuild (list[tuple[Path, str, str, str]]): Applied MSBuild package updates.
+            applied_tools (list[tuple[Path, str, str, str]]): Applied `dotnet-tools.json` updates.
+            snapshots (dict[Path, str]): Original file texts prior to updates.
+            has_tools_manifest (bool): Whether `dotnet-tools.json` exists.
+            result (EcosystemResult): Result object to update on verification or rollback.
+        """
+        initial_run = self._run_dotnet_verification(has_tools_manifest)
+        if initial_run.passed:
+            result.verification.extend(initial_run.messages)
+            return
+
+        result.failures.append(
+            self._build_failure_record(
+                self.ecosystem,
+                initial_run,
+                self._updates_to_failure_packages(applied_msbuild + applied_tools),
+                scope="batch",
+            )
+        )
+
+        rolled_back: set[tuple[str, str]] = set()
+        active_tools = list(applied_tools)
+        accepted_updates: list[tuple[Path, str, str, str]] = []
+        any_verification_passed = False
+        last_passing_messages: list[str] = []
+        top_run = initial_run
+
+        if initial_run.failed_stage == "dotnet tool restore" and applied_tools:
+            print("[dotnet] Reverting dotnet-tools.json after `dotnet tool restore` failure...", file=sys.stderr, flush=True)
+            self._record_rolled_back_unit(applied_tools, initial_run, rolled_back, result)
+            active_tools = []
+            self._apply_state_from_snapshots(snapshots, applied_msbuild, active_tools)
+            if applied_msbuild:
+                top_run = self._run_dotnet_verification(has_tools_manifest)
+                if top_run.passed:
+                    accepted_updates.extend(applied_msbuild)
+                    any_verification_passed = True
+                    last_passing_messages = top_run.messages
+                else:
+                    result.failures.append(
+                        self._build_failure_record(
+                            self.ecosystem,
+                            top_run,
+                            self._updates_to_failure_packages(applied_msbuild),
+                            scope="batch",
+                        )
+                    )
+
+        if not any_verification_passed and applied_msbuild:
+            units = self._group_msbuild_updates(applied_msbuild)
+            print(f"[dotnet] Bisecting {len(units)} MSBuild package group(s)...", file=sys.stderr, flush=True)
+
+            def bisect(
+                candidates: list[list[tuple[Path, str, str, str]]],
+                known_failure: _VerificationRun | None = None,
+            ) -> None:
+                """
+                Recursively bisect `candidates` on top of `snapshots + accepted_updates + active_tools`.
+
+                Args:
+                    candidates (list[list[tuple[Path, str, str, str]]]): Remaining MSBuild update groups.
+                    known_failure (_VerificationRun | None): Prior failing run when the current combined
+                        state matches an already-verified failure, avoiding redundant re-verification.
+                """
+                nonlocal any_verification_passed, last_passing_messages
+                if not candidates:
+                    return
+
+                if len(candidates) == 1:
+                    unit = candidates[0]
+                    if known_failure is not None:
+                        run = known_failure
+                    else:
+                        self._apply_state_from_snapshots(snapshots, accepted_updates + unit, active_tools)
+                        run = self._run_dotnet_verification(has_tools_manifest)
+                    if run.passed:
+                        accepted_updates.extend(unit)
+                        any_verification_passed = True
+                        last_passing_messages = run.messages
+                    else:
+                        self._record_rolled_back_unit(unit, run, rolled_back, result)
+                    return
+
+                if known_failure is None:
+                    flattened = [item for grp in candidates for item in grp]
+                    self._apply_state_from_snapshots(snapshots, accepted_updates + flattened, active_tools)
+                    run = self._run_dotnet_verification(has_tools_manifest)
+                    if run.passed:
+                        accepted_updates.extend(flattened)
+                        any_verification_passed = True
+                        last_passing_messages = run.messages
+                        return
+                    known_failure = run
+
+                mid = len(candidates) // 2
+                left = candidates[:mid]
+                right = candidates[mid:]
+                accepted_before_left = len(accepted_updates)
+                left_count = sum(len(grp) for grp in left)
+                bisect(left, known_failure=None)
+                all_left_accepted = (len(accepted_updates) - accepted_before_left) == left_count
+                bisect(right, known_failure=known_failure if all_left_accepted else None)
+
+            bisect(units, known_failure=top_run)
+
+        if not any_verification_passed and active_tools:
+            self._apply_state_from_snapshots(snapshots, [], active_tools)
+            tools_only_run = self._run_dotnet_verification(has_tools_manifest)
+            if tools_only_run.passed:
+                any_verification_passed = True
+                last_passing_messages = tools_only_run.messages
+            else:
+                self._record_rolled_back_unit(active_tools, tools_only_run, rolled_back, result)
+                active_tools = []
+
+        if not any_verification_passed:
+            self._apply_state_from_snapshots(snapshots, [], [])
+            print("[dotnet] Verifying unmodified baseline repository...", file=sys.stderr, flush=True)
+            baseline_run = self._run_dotnet_verification(has_tools_manifest)
+            if baseline_run.passed:
+                result.verification.append("Baseline (unmodified repository): PASS")
+                result.verification.extend(baseline_run.messages)
+            else:
+                result.failures.append(
+                    self._build_failure_record(
+                        self.ecosystem,
+                        baseline_run,
+                        packages=[],
+                        scope="baseline",
+                    )
+                )
+                result.verification.extend(baseline_run.messages)
+                result.errors.append(".NET verification failed on the unmodified baseline repository.")
+        else:
+            self._apply_state_from_snapshots(snapshots, accepted_updates, active_tools)
+            result.verification.extend(last_passing_messages)
 
         result.updates = [
             upd
             for upd in result.updates
             if (upd.source_file, upd.name.lower()) not in rolled_back
         ]
-        result.modified_files = [
-            rel
-            for rel in result.modified_files
-            if self.repo_root.joinpath(rel) not in snapshots
-            or self.repo_root.joinpath(rel).read_text(encoding="utf-8") != snapshots[self.repo_root.joinpath(rel)]
-        ]
-        if not passed:
-            for path, original in snapshots.items():
-                newline = detect_newline_style(path)
-                write_text_preserving_newlines(path, original, newline)
-            result.updates.clear()
-            result.modified_files.clear()
-            result.errors.append(".NET verification failed even after rolling back package updates.")
-        result.verification.extend(messages)
+
+        filtered_modified: list[str] = []
+        for rel in result.modified_files:
+            disk_path = self.repo_root.joinpath(rel)
+            if disk_path not in snapshots:
+                filtered_modified.append(rel)
+                continue
+            with open(disk_path, "r", encoding="utf-8", newline="") as handle:
+                if handle.read() != snapshots[disk_path]:
+                    filtered_modified.append(rel)
+        result.modified_files = filtered_modified
 
     def update(self) -> EcosystemResult:
         """
         Discover all `.NET` package manifests, resolve compatible updates, apply edits, and verify.
 
         Returns:
-            EcosystemResult: Structured summary of `.NET` updates, skipped packages, and verification.
+            EcosystemResult: Structured summary of `.NET` updates, skipped packages, failures, and verification.
         """
         result = EcosystemResult(ecosystem=self.ecosystem)
         runtime_tfm = self.discover_dotnet_runtime()
         snapshots: dict[Path, str] = {}
         applied_msbuild: list[tuple[Path, str, str, str]] = []
+        applied_tools: list[tuple[Path, str, str, str]] = []
 
         for props_file in self.discover_files("Directory.Packages.props"):
             applied_msbuild.extend(
@@ -772,12 +1078,12 @@ class DotNetUpdater(BaseUpdater):
 
         tools_manifests = self.discover_files("dotnet-tools.json")
         for tools_file in tools_manifests:
-            self._update_dotnet_tools(tools_file, runtime_tfm, result, snapshots)
+            applied_tools.extend(self._update_dotnet_tools(tools_file, runtime_tfm, result, snapshots))
 
         self._sync_dependabot_ceiling(runtime_tfm, result)
 
         if self.verify and not self.dry_run and result.has_changes:
-            self._verify_with_rollback(applied_msbuild, snapshots, bool(tools_manifests), result)
+            self._verify_with_rollback(applied_msbuild, applied_tools, snapshots, bool(tools_manifests), result)
 
         return result
 

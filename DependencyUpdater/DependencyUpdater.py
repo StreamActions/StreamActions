@@ -33,6 +33,8 @@ from updaters import (
     EcosystemResult,
     GitHubActionsUpdater,
     PythonUpdater,
+    failures_to_dict,
+    format_failures_markdown,
     format_markdown_report,
     results_to_dict,
 )
@@ -83,6 +85,7 @@ def run_updates(
     ecosystems: list[str],
     dry_run: bool = False,
     verify: bool = False,
+    dotnet_test_filter: str | None = None,
 ) -> tuple[list[EcosystemResult], tuple[int, int] | None]:
     """
     Execute the requested per-ecosystem updaters against `repo_root`.
@@ -92,6 +95,7 @@ def run_updates(
         ecosystems (list[str]): Ordered list of ecosystem keys to run.
         dry_run (bool): When True, compute updates without modifying files.
         verify (bool): When True, run ecosystem verification commands after updates.
+        dotnet_test_filter (str | None): Optional `dotnet test --filter` expression for .NET verification.
 
     Returns:
         tuple[list[EcosystemResult], tuple[int, int] | None]:
@@ -102,7 +106,15 @@ def run_updates(
 
     for key in ecosystems:
         updater_cls = UPDATER_CLASSES[key]
-        updater = updater_cls(repo_root=repo_root, dry_run=dry_run, verify=verify)
+        if updater_cls is DotNetUpdater:
+            updater = DotNetUpdater(
+                repo_root=repo_root,
+                dry_run=dry_run,
+                verify=verify,
+                test_filter=dotnet_test_filter,
+            )
+        else:
+            updater = updater_cls(repo_root=repo_root, dry_run=dry_run, verify=verify)
         if runtime_tfm is None:
             runtime_tfm = updater.discover_dotnet_runtime()
         results.append(updater.update())
@@ -124,6 +136,24 @@ def _write_optional_output(path_str: str | None, content: str) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as handle:
         handle.write(content)
+
+
+def _write_or_remove_failure_output(path_str: str | None, content: str | None) -> None:
+    """
+    Write failure diagnostics to `path_str` when `content` is provided, or remove a stale file if not.
+
+    Args:
+        path_str (str | None): Destination path, or `None` to skip.
+        content (str | None): Failure payload text when failures exist, or `None` when clean.
+    """
+    if not path_str:
+        return
+    if content is None:
+        out_path = Path(path_str)
+        if out_path.is_file():
+            out_path.unlink()
+        return
+    _write_optional_output(path_str, content)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,6 +200,26 @@ def main(argv: list[str] | None = None) -> int:
         help="Write formatted Markdown PR summary to this file path.",
     )
     parser.add_argument(
+        "--out-failures-json",
+        default=None,
+        help="Write structured JSON verification failure diagnostics to this path when failures or errors occur.",
+    )
+    parser.add_argument(
+        "--out-failures-markdown",
+        default=None,
+        help="Write formatted Markdown verification failure diagnostics to this path when failures or errors occur.",
+    )
+    parser.add_argument(
+        "--dotnet-test-filter",
+        default=None,
+        help="Optional `dotnet test --filter` expression passed to .NET verification.",
+    )
+    parser.add_argument(
+        "--workflow-run-url",
+        default=None,
+        help="Optional GitHub Actions workflow run URL embedded in Markdown failure callouts.",
+    )
+    parser.add_argument(
         "--fail-on-error",
         action="store_true",
         help="Exit with status 1 if any ecosystem updater reports errors.",
@@ -187,13 +237,32 @@ def main(argv: list[str] | None = None) -> int:
         ecosystems=ecosystems,
         dry_run=args.dry_run,
         verify=args.verify,
+        dotnet_test_filter=args.dotnet_test_filter,
     )
 
     json_payload = results_to_dict(results, runtime_tfm=runtime_tfm)
-    markdown_report = format_markdown_report(results, runtime_tfm=runtime_tfm)
+    markdown_report = format_markdown_report(
+        results,
+        runtime_tfm=runtime_tfm,
+        workflow_run_url=args.workflow_run_url,
+    )
 
     _write_optional_output(args.out_json, json.dumps(json_payload, indent=2) + "\n")
     _write_optional_output(args.out_markdown, markdown_report)
+
+    has_failures = any(r.failures or r.errors for r in results)
+    if has_failures:
+        failures_payload = failures_to_dict(results, runtime_tfm=runtime_tfm)
+        failures_markdown = format_failures_markdown(
+            results,
+            runtime_tfm=runtime_tfm,
+            workflow_run_url=args.workflow_run_url,
+        )
+        _write_or_remove_failure_output(args.out_failures_json, json.dumps(failures_payload, indent=2) + "\n")
+        _write_or_remove_failure_output(args.out_failures_markdown, failures_markdown)
+    else:
+        _write_or_remove_failure_output(args.out_failures_json, None)
+        _write_or_remove_failure_output(args.out_failures_markdown, None)
 
     if not args.out_markdown and not args.out_json:
         print(markdown_report)

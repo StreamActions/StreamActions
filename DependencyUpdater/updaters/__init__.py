@@ -27,6 +27,11 @@ from updaters.BaseUpdater import (
     DependencyUpdate,
     EcosystemResult,
     SkippedUpdate,
+    VerificationFailure,
+    combine_command_output,
+    extract_failure_summary,
+    failures_to_dict,
+    format_failures_markdown,
     format_markdown_report,
     results_to_dict,
 )
@@ -45,6 +50,11 @@ __all__ = [
     "GitHubActionsUpdater",
     "PythonUpdater",
     "SkippedUpdate",
+    "VerificationFailure",
+    "combine_command_output",
+    "extract_failure_summary",
+    "failures_to_dict",
+    "format_failures_markdown",
     "format_markdown_report",
     "results_to_dict",
 ]

@@ -39,6 +39,7 @@ jobs:
     name: Update and Verify Dependencies
     if: ${{ github.repository == 'StreamActions/StreamActions' && github.ref_name == 'main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Check GitHub App Configuration
         id: check_app
@@ -166,6 +167,13 @@ jobs:
             const reportDir = path.join(process.env.RUNNER_TEMP || '/tmp', 'dependency-updates');
             fs.mkdirSync(reportDir, { recursive: true });
 
+            const failuresDir = path.join(process.env.RUNNER_TEMP || '/tmp', 'dependency-update-failures');
+            fs.rmSync(failuresDir, { recursive: true, force: true });
+            fs.mkdirSync(failuresDir, { recursive: true });
+
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const escapeMdCell = (v) => String(v || '').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+
             const appSlug = process.env.APP_SLUG || '';
             let gitUserName = 'github-actions[bot]';
             let gitUserEmail = '41898282+github-actions[bot]@users.noreply.github.com';
@@ -178,6 +186,7 @@ jobs:
 
             await exec.exec('git', ['config', 'user.name', gitUserName]);
             await exec.exec('git', ['config', 'user.email', gitUserEmail]);
+            await exec.exec('git', ['config', 'advice.detachedHead', 'false']);
 
             const baseShaOut = await exec.getExecOutput('git', ['rev-parse', 'HEAD']);
             const baseSha = baseShaOut.stdout.trim();
@@ -188,6 +197,7 @@ jobs:
 
             const summaryParts = [];
             const fatalErrors = [];
+            const failureSummaryRows = [];
 
             for (const group of groups) {
               core.startGroup(`Ecosystem: ${group.label}`);
@@ -196,6 +206,8 @@ jobs:
 
               const jsonPath = path.join(reportDir, `${group.label}.json`);
               const mdPath = path.join(reportDir, `${group.label}.md`);
+              const failuresJsonPath = path.join(failuresDir, `${group.label}-failures.json`);
+              const failuresMdPath = path.join(failuresDir, `${group.label}-failures.md`);
 
               const runRes = await exec.getExecOutput(
                 'uv',
@@ -205,8 +217,12 @@ jobs:
                   './DependencyUpdater/DependencyUpdater.py',
                   '--ecosystems', group.ecosystemsArg,
                   '--verify',
+                  '--dotnet-test-filter', 'Category!=E2E',
+                  '--workflow-run-url', runUrl,
                   '--out-json', jsonPath,
-                  '--out-markdown', mdPath
+                  '--out-markdown', mdPath,
+                  '--out-failures-json', failuresJsonPath,
+                  '--out-failures-markdown', failuresMdPath
                 ],
                 { env: updaterEnv, ignoreReturnCode: true }
               );
@@ -219,13 +235,66 @@ jobs:
               const statusOut = await exec.getExecOutput('git', ['status', '--porcelain']);
               const hasChanges = statusOut.stdout.trim().length > 0;
 
+              let groupHadRollbacks = false;
+              let groupRecordedErrorRow = false;
               if (fs.existsSync(jsonPath)) {
                 const payload = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
                 for (const eco of payload.ecosystems || []) {
                   for (const err of eco.errors || []) {
                     fatalErrors.push(`${group.label} (${eco.ecosystem}): ${err}`);
+                    failureSummaryRows.push({
+                      group: group.label,
+                      ecosystem: eco.ecosystem || group.label,
+                      scope: 'error',
+                      packages: '(ecosystem error)',
+                      stage: 'error',
+                      summary: err
+                    });
+                    groupRecordedErrorRow = true;
+                  }
+
+                  const ecoFailures = eco.failures || [];
+                  if (ecoFailures.length > 0) {
+                    groupHadRollbacks = true;
+                    const isolated = ecoFailures.filter(f => f.scope === 'isolated');
+                    const relevantFailures = isolated.length > 0 ? isolated : ecoFailures;
+                    const pkgLabels = [];
+                    for (const failure of relevantFailures) {
+                      const pkgs = (failure.packages || []).map(p =>
+                        p.from && p.to ? `${p.name} (${p.from} -> ${p.to})` : (p.name || '(unknown)')
+                      );
+                      for (const lbl of pkgs) {
+                        if (!pkgLabels.includes(lbl)) {
+                          pkgLabels.push(lbl);
+                        }
+                      }
+                      failureSummaryRows.push({
+                        group: group.label,
+                        ecosystem: failure.ecosystem || eco.ecosystem || group.label,
+                        scope: failure.scope || 'unknown',
+                        packages: pkgs.length > 0 ? pkgs.join(', ') : '(all / baseline)',
+                        stage: failure.stage || 'verify',
+                        summary: failure.summary || `Command exited with ${failure.exit_code}`
+                      });
+                    }
+                    const pkgText = pkgLabels.length > 0 ? pkgLabels.join(', ') : 'candidate update(s)';
+                    core.warning(
+                      `${group.label} (${eco.ecosystem}): verification failed and rolled back ${pkgText}. ` +
+                      `See the 'dependency-update-failures' artifact in workflow run ${runUrl} for diagnostics.`
+                    );
                   }
                 }
+              }
+
+              if (runRes.exitCode !== 0 && !groupRecordedErrorRow) {
+                failureSummaryRows.push({
+                  group: group.label,
+                  ecosystem: group.ecosystemsArg,
+                  scope: 'error',
+                  packages: '(process error)',
+                  stage: 'run',
+                  summary: `DependencyUpdater exited with ${runRes.exitCode}`
+                });
               }
 
               summaryParts.push(`# ${group.title}\n\n${body}`);
@@ -316,11 +385,14 @@ jobs:
                     state: 'open'
                   });
                   for (const pr of stalePrs) {
+                    const closeComment = groupHadRollbacks
+                      ? `Remaining candidate dependency updates for \`${group.label}\` failed verification and were rolled back. Closing this PR. See [workflow run ${context.runId}](${runUrl}) and the \`dependency-update-failures\` artifact for failure diagnostics.`
+                      : 'All dependencies in this PR are now up to date on `main`. Closing.';
                     await github.rest.issues.createComment({
                       owner: context.repo.owner,
                       repo: context.repo.repo,
                       issue_number: pr.number,
-                      body: 'All dependencies in this PR are now up to date on `main`. Closing.'
+                      body: closeComment
                     });
                     await github.rest.pulls.update({
                       owner: context.repo.owner,
@@ -356,6 +428,23 @@ jobs:
             await exec.exec('git', ['checkout', '-f', baseSha]);
             await exec.exec('git', ['clean', '-fd']);
 
+            if (failureSummaryRows.length > 0) {
+              const tableLines = [
+                '## Failed / Rolled-Back Dependency Updates (Follow-Up Needed)',
+                '',
+                `Some dependency updates failed verification or encountered errors and were rolled back. Download the \`dependency-update-failures\` artifact from [workflow run ${context.runId}](${runUrl}) for full failure logs and diagnostics.`,
+                '',
+                '| Group | Ecosystem | Scope | Package(s) | Stage | Summary |',
+                '| :-- | :-- | :-- | :-- | :-- | :-- |',
+                ...failureSummaryRows.map(row =>
+                  `| ${escapeMdCell(row.group)} | ${escapeMdCell(row.ecosystem)} | ${escapeMdCell(row.scope)} | ${escapeMdCell(row.packages)} | ${escapeMdCell(row.stage)} | ${escapeMdCell(row.summary)} |`
+                )
+              ];
+              const failuresSection = tableLines.join('\n');
+              fs.writeFileSync(path.join(failuresDir, 'failed-updates-summary.md'), `${failuresSection}\n`, 'utf8');
+              summaryParts.unshift(failuresSection);
+            }
+
             const summaryFile = process.env.GITHUB_STEP_SUMMARY;
             if (summaryFile) {
               fs.appendFileSync(summaryFile, summaryParts.join('\n\n'), 'utf8');
@@ -371,4 +460,14 @@ jobs:
         with:
           name: dependency-update-reports
           path: ${{ runner.temp }}/dependency-updates
+          retention-days: 30
+
+      - name: Upload Failed Dependency Update Diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-update-failures
+          path: ${{ runner.temp }}/dependency-update-failures
+          if-no-files-found: ignore
+          retention-days: 30
 

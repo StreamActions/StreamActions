@@ -105,9 +105,26 @@ class SkippedUpdate:
 
 
 @dataclass
+class VerificationFailure:
+    """
+    Captures structured diagnostics for a failed verification or lock/build command.
+    """
+
+    ecosystem: str
+    stage: str
+    command: list[str]
+    exit_code: int
+    packages: list[dict[str, str]] = field(default_factory=list)
+    summary: str = ""
+    stdout: str = ""
+    stderr: str = ""
+    scope: str = "isolated"
+
+
+@dataclass
 class EcosystemResult:
     """
-    Aggregates all changes, skipped candidates, verification steps, and errors for one ecosystem.
+    Aggregates all changes, skipped candidates, verification steps, failures, and errors for one ecosystem.
     """
 
     ecosystem: str
@@ -116,6 +133,7 @@ class EcosystemResult:
     errors: list[str] = field(default_factory=list)
     modified_files: list[str] = field(default_factory=list)
     verification: list[str] = field(default_factory=list)
+    failures: list[VerificationFailure] = field(default_factory=list)
 
     @property
     def has_changes(self) -> bool:
@@ -372,6 +390,118 @@ def detect_newline_style(path: Path) -> str:
         return _read_newline_style(handle.read())
 
 
+_ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+)
+"""
+Matches ANSI/VT escape sequences (CSI, OSC, and two-byte control sequences).
+"""
+
+_HIGH_SIGNAL_FAILURE_RE = re.compile(
+    r"(?:"
+    r":\s*(?:fatal\s+)?error\b"
+    r"|^\s*error(?:\s+[A-Z]+\d+)?\s*:"
+    r"|^\s*failed(?:\s|!|$)"
+    r"|^\s*x\s+|^\s*×\s+"
+    r"|^\s*unhandled exception"
+    r"|^\s*assert\."
+    r"|^\s*(?:unable to|no solution found|could not|fatal:)"
+    r")",
+    re.IGNORECASE,
+)
+"""
+Matches high-signal diagnostic lines in compiler, test-runner, and package-manager output.
+"""
+
+_LOW_SIGNAL_SUMMARY_RE = re.compile(
+    r"^(?:build failed\.|\d+\s+warning\(s\)|\d+\s+error\(s\)|time elapsed\s+.*)$",
+    re.IGNORECASE,
+)
+"""
+Matches trailing summary boilerplate lines that carry less context than specific error lines.
+"""
+
+
+def strip_ansi(text: str) -> str:
+    """
+    Remove ANSI escape sequences from command output text.
+
+    Args:
+        text (str): Raw text potentially containing terminal escape sequences.
+
+    Returns:
+        str: Plain text with ANSI escape sequences removed.
+    """
+    return _ANSI_ESCAPE_RE.sub("", text)
+
+
+def combine_command_output(stdout: str | None, stderr: str | None) -> str:
+    """
+    Combine command stdout and stderr into a single diagnostic string without dropping either stream.
+
+    Args:
+        stdout (str | None): Captured standard output text.
+        stderr (str | None): Captured standard error text.
+
+    Returns:
+        str: Combined trimmed output with non-empty streams joined by a newline.
+    """
+    parts = [part for part in ((stdout or "").strip(), (stderr or "").strip()) if part]
+    return "\n".join(parts)
+
+
+def extract_failure_summary(output: str, max_lines: int = 3, max_chars: int = 400) -> str:
+    """
+    Extract a concise single-line failure summary from combined command output.
+
+    Prioritizes explicit error, failure, or exception lines while skipping generic trailing
+    summary boilerplate when specific diagnostics are available.
+
+    Args:
+        output (str): Combined stdout/stderr text from a failed command.
+        max_lines (int): Maximum number of diagnostic lines to join.
+        max_chars (int): Maximum character length of the returned summary.
+
+    Returns:
+        str: Single-line failure summary truncated to `max_chars`.
+    """
+    cleaned = strip_ansi(output or "").replace("\r\n", "\n").replace("\r", "\n")
+    non_empty = [re.sub(r"\s+", " ", line).strip() for line in cleaned.splitlines() if line.strip()]
+    if not non_empty:
+        return ""
+
+    prioritized: list[str] = []
+    seen: set[str] = set()
+    for line in non_empty:
+        if _LOW_SIGNAL_SUMMARY_RE.match(line):
+            continue
+        if _HIGH_SIGNAL_FAILURE_RE.search(line) and line not in seen:
+            seen.add(line)
+            prioritized.append(line)
+
+    selected = prioritized[:max_lines] if prioritized else non_empty[-max_lines:]
+    summary = "; ".join(selected)
+    if len(summary) > max_chars:
+        if max_chars <= 3:
+            return summary[:max_chars]
+        return summary[: max_chars - 3].rstrip() + "..."
+    return summary
+
+
+def _format_single_line_bullet(text: str) -> str:
+    """
+    Normalize text into a clean single-line string suitable for a Markdown list bullet.
+
+    Args:
+        text (str): Raw bullet text that may contain ANSI sequences or embedded newlines.
+
+    Returns:
+        str: Single-line whitespace-collapsed text.
+    """
+    cleaned = strip_ansi(text or "")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def results_to_dict(results: list[EcosystemResult], runtime_tfm: tuple[int, int] | None = None) -> dict:
     """
     Convert a list of `EcosystemResult` instances into a JSON-serializable dictionary.
@@ -388,6 +518,47 @@ def results_to_dict(results: list[EcosystemResult], runtime_tfm: tuple[int, int]
         "has_changes": any(r.has_changes for r in results),
         "ecosystems": [asdict(r) for r in results],
     }
+
+
+def failures_to_dict(results: list[EcosystemResult], runtime_tfm: tuple[int, int] | None = None) -> dict:
+    """
+    Convert failure and error diagnostics across ecosystems into a JSON-serializable dictionary.
+
+    Args:
+        results (list[EcosystemResult]): Updater results across ecosystems.
+        runtime_tfm (tuple[int, int] | None): Discovered .NET target framework version, if any.
+
+    Returns:
+        dict: Structured failure payload containing failing ecosystems, failures, errors, and skipped updates.
+    """
+    return {
+        "dotnet_runtime": f"net{runtime_tfm[0]}.{runtime_tfm[1]}" if runtime_tfm else None,
+        "has_failures": any(r.failures or r.errors for r in results),
+        "ecosystems": [
+            {
+                "ecosystem": r.ecosystem,
+                "failures": [asdict(f) for f in r.failures],
+                "errors": list(r.errors),
+                "skipped": [asdict(s) for s in r.skipped],
+            }
+            for r in results
+            if r.failures or r.errors
+        ],
+    }
+
+
+def _markdown_fence(text: str) -> str:
+    """
+    Compute a Markdown code-fence string longer than any backtick run present in `text`.
+
+    Args:
+        text (str): Log or code body that will be enclosed by the fence.
+
+    Returns:
+        str: Fence string consisting of at least three backticks.
+    """
+    max_run = max((len(match.group(0)) for match in re.finditer(r"`+", text)), default=0)
+    return "`" * max(3, max_run + 1)
 
 
 def _escape_md_cell(value: str) -> str:
@@ -450,6 +621,7 @@ def _sanitize_md_url(url: str | None) -> str | None:
 def format_markdown_report(
     results: list[EcosystemResult],
     runtime_tfm: tuple[int, int] | None = None,
+    workflow_run_url: str | None = None,
 ) -> str:
     """
     Format one or more ecosystem update results into a Pull Request Markdown body.
@@ -457,6 +629,7 @@ def format_markdown_report(
     Args:
         results (list[EcosystemResult]): Results to include in the Markdown body.
         runtime_tfm (tuple[int, int] | None): Discovered .NET runtime TFM, if applicable.
+        workflow_run_url (str | None): Optional workflow run URL linked when failures or errors exist.
 
     Returns:
         str: Formatted Markdown report suitable for a GitHub Pull Request description.
@@ -464,6 +637,13 @@ def format_markdown_report(
     lines: list[str] = ["## Dependency Updates", ""]
     if runtime_tfm is not None:
         lines.append(f"- **Active .NET Runtime Target:** `net{runtime_tfm[0]}.{runtime_tfm[1]}` (runtime-aligned packages capped at major `{runtime_tfm[0]}`)")
+        lines.append("")
+
+    has_failures = any(r.failures or r.errors for r in results)
+    safe_run_url = _sanitize_md_url(workflow_run_url) if has_failures else None
+    if safe_run_url:
+        lines.append("> [!WARNING]")
+        lines.append(f"> Verification or update failures were recorded. Inspect the [workflow run logs]({safe_run_url}) for full diagnostics.")
         lines.append("")
 
     ecosystem_titles = {
@@ -475,7 +655,7 @@ def format_markdown_report(
 
     any_content = False
     for result in results:
-        if not (result.updates or result.skipped or result.errors or result.verification):
+        if not (result.updates or result.skipped or result.errors or result.verification or result.failures):
             continue
         any_content = True
         title = ecosystem_titles.get(result.ecosystem, result.ecosystem)
@@ -514,13 +694,13 @@ def format_markdown_report(
         if result.verification:
             lines.append("**Verification:**")
             for check in result.verification:
-                lines.append(f"- {check}")
+                lines.append(f"- {_format_single_line_bullet(check)}")
             lines.append("")
 
         if result.errors:
             lines.append("**Errors:**")
             for err in result.errors:
-                lines.append(f"- {err}")
+                lines.append(f"- {_format_single_line_bullet(err)}")
             lines.append("")
 
     if not any_content:
@@ -529,5 +709,105 @@ def format_markdown_report(
 
     lines.append("---")
     lines.append("_Automated by `DependencyUpdater` via GitHub Actions. Security advisories continue to be handled by Dependabot._")
+    return "\n".join(lines) + "\n"
+
+
+def format_failures_markdown(
+    results: list[EcosystemResult],
+    runtime_tfm: tuple[int, int] | None = None,
+    workflow_run_url: str | None = None,
+) -> str:
+    """
+    Format structured verification failures and errors across ecosystems into Markdown diagnostics.
+
+    Uses dynamic code-fence lengths so triple or longer backtick sequences inside captured tool logs
+    cannot break the enclosing Markdown block.
+
+    Args:
+        results (list[EcosystemResult]): Results to inspect for failures and errors.
+        runtime_tfm (tuple[int, int] | None): Discovered .NET runtime TFM, if applicable.
+        workflow_run_url (str | None): Optional workflow run URL linked when failures or errors exist.
+
+    Returns:
+        str: Formatted Markdown failure report.
+    """
+    lines: list[str] = ["## Dependency Update Verification Failures", ""]
+    if runtime_tfm is not None:
+        lines.append(f"- **Active .NET Runtime Target:** `net{runtime_tfm[0]}.{runtime_tfm[1]}`")
+        lines.append("")
+
+    has_failures = any(r.failures or r.errors for r in results)
+    safe_run_url = _sanitize_md_url(workflow_run_url) if has_failures else None
+    if safe_run_url:
+        lines.append("> [!WARNING]")
+        lines.append(f"> Inspect the full logs in the [workflow run]({safe_run_url}).")
+        lines.append("")
+
+    ecosystem_titles = {
+        "dotnet": ".NET / NuGet",
+        "python": "Python / uv",
+        "docker": "Docker",
+        "actions": "GitHub Actions",
+    }
+
+    any_content = False
+    for result in results:
+        if not (result.failures or result.errors):
+            continue
+        any_content = True
+        title = ecosystem_titles.get(result.ecosystem, result.ecosystem)
+        lines.append(f"### {title}")
+        lines.append("")
+
+        if result.errors:
+            lines.append("**Errors:**")
+            for err in result.errors:
+                lines.append(f"- {_format_single_line_bullet(err)}")
+            lines.append("")
+
+        for idx, failure in enumerate(result.failures, start=1):
+            lines.append(f"#### Failure {idx}: `{_format_single_line_bullet(failure.stage)}` ({failure.scope}, exit code {failure.exit_code})")
+            lines.append("")
+            if failure.command:
+                cmd_text = _format_single_line_bullet(" ".join(failure.command))
+                cmd_fence = _markdown_fence(cmd_text)
+                lines.append(f"- **Command:** {cmd_fence}{cmd_text}{cmd_fence}")
+            if failure.summary:
+                lines.append(f"- **Summary:** {_format_single_line_bullet(failure.summary)}")
+            if failure.packages:
+                lines.append("")
+                lines.append("| Package | From | To | File |")
+                lines.append("| :--- | :--- | :--- | :--- |")
+                for pkg in failure.packages:
+                    lines.append(
+                        f"| `{_escape_md_cell(pkg.get('name', ''))}` | `{_escape_md_cell(pkg.get('from', ''))}` | `{_escape_md_cell(pkg.get('to', ''))}` | `{_escape_md_cell(pkg.get('source_file', ''))}` |"
+                    )
+
+            clean_stdout = strip_ansi(failure.stdout or "").strip()
+            clean_stderr = strip_ansi(failure.stderr or "").strip()
+            if clean_stdout or clean_stderr:
+                log_sections: list[str] = []
+                if clean_stdout and clean_stderr:
+                    log_sections.append(f"[stdout]\n{clean_stdout}\n\n[stderr]\n{clean_stderr}")
+                elif clean_stdout:
+                    log_sections.append(clean_stdout)
+                else:
+                    log_sections.append(clean_stderr)
+                log_body = "\n".join(log_sections)
+                fence = _markdown_fence(log_body)
+                lines.append("")
+                lines.append("<details>")
+                lines.append("<summary>Captured command output</summary>")
+                lines.append("")
+                lines.append(f"{fence}text")
+                lines.append(log_body)
+                lines.append(fence)
+                lines.append("</details>")
+            lines.append("")
+
+    if not any_content:
+        lines.append("_No verification failures or errors recorded._")
+        lines.append("")
+
     return "\n".join(lines) + "\n"
 
