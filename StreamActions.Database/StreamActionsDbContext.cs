@@ -301,6 +301,11 @@ public class StreamActionsDbContext : DbContext
     public DbSet<InstanceSettings> InstanceSettings => this.Set<InstanceSettings>();
 
     /// <summary>
+    /// Gets the external HTTP private-endpoint allowlist entries table.
+    /// </summary>
+    public DbSet<ExternalHttpAllowlistEntry> ExternalHttpAllowlistEntries => this.Set<ExternalHttpAllowlistEntry>();
+
+    /// <summary>
     /// Gets the Action Block tasks table.
     /// </summary>
     public DbSet<WorkspaceActionBlockTask> WorkspaceActionBlockTasks => this.Set<WorkspaceActionBlockTask>();

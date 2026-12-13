@@ -50,6 +50,19 @@ public sealed class ResponsiveViewportAndOverflowTests
     ];
 
     /// <summary>
+    /// Instance settings, workspace configuration, localization, datastore, audit log, and backup routes audited across responsive viewports.
+    /// </summary>
+    private static readonly (string Path, string ReadySelector)[] _settingsAndOperationsRoutes =
+    [
+        ("/admin/settings", "[data-admin-allowlist-section='true']"),
+        ("/workspace/settings", "[data-ws-secrets-section='true']"),
+        ("/localization", "[data-i18n-toolbar='true']"),
+        ("/datastore", "[data-ds-files-section='true']"),
+        ("/audit-log", "[data-audit-timeline-section='true']"),
+        ("/workspace/backup", "[data-backup-export-section='true']"),
+    ];
+
+    /// <summary>
     /// Anonymous Public Viewer Portal routes audited across responsive viewports.
     /// </summary>
     private static readonly (string Suffix, string ReadySelector)[] _publicPortalAnonymousRoutes =
@@ -186,6 +199,52 @@ public sealed class ResponsiveViewportAndOverflowTests
         await using (context.ConfigureAwait(false))
         {
             foreach ((string path, string readySelector) in _managementAutomationRoutes)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(path),
+                        readySelector);
+
+                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that all instance/workspace settings, localization, datastore, audit log, and backup routes render with zero horizontal overflow across representative responsive viewports.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch">Whether touch emulation is enabled for the viewport.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "SettingsAndOperationsRoutes")]
+    [InlineData(360, 800, true)]
+    [InlineData(390, 844, true)]
+    [InlineData(768, 1024, true)]
+    [InlineData(1440, 900, false)]
+    public async Task SettingsAndOperationsPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(
+        int width,
+        int height,
+        bool hasTouch)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            foreach ((string path, string readySelector) in _settingsAndOperationsRoutes)
             {
                 IPage page = await context.NewPageAsync();
                 try
@@ -402,6 +461,11 @@ public sealed class ResponsiveViewportAndOverflowTests
             ("/quotes", "[data-quotes-random='true']", null),
             ("/timers", "[data-create-timer='true']", null),
             ("/moderation", "[data-moderation-workspace]", null),
+            ("/admin/settings", "[data-admin-allowlist-section='true']", null),
+            ("/workspace/settings", "[data-ws-secrets-section='true']", null),
+            ("/localization", "[data-i18n-toolbar='true']", null),
+            ("/datastore", "[data-ds-files-section='true']", "[data-ds-tab='explorer']"),
+            ("/audit-log", "[data-audit-timeline-section='true']", null),
         ];
 
         IBrowserContext context = await this._fixture.CreateContextAsync(
@@ -539,6 +603,115 @@ public sealed class ResponsiveViewportAndOverflowTests
 
             await page.Locator("[data-script-modal-close='true']").ClickAsync();
             await modal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached });
+        }
+    }
+
+    /// <summary>
+    /// Verifies that the context-sensitive <c>HelpDrawer</c> opens from the top-bar help button as a <c>100vw x 100dvh</c> sheet on <c>390x844</c>
+    /// and a slide-over drawer on <c>1440x900</c> with zero horizontal overflow, and dismisses cleanly on <c>Escape</c>.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch">Whether touch emulation is enabled.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "HelpDrawer")]
+    [InlineData(390, 844, true)]
+    [InlineData(1440, 900, false)]
+    public async Task HelpDrawerOpensResponsiveSheetOrSlideOverWithZeroOverflowAndDismissesOnEscape(
+        int width,
+        int height,
+        bool hasTouch)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/workspace/settings"),
+                "[data-ws-secrets-section='true']");
+
+            ILocator helpButton = page.Locator("[data-help-toggle='true']");
+            await helpButton.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            await helpButton.ClickAsync();
+
+            ILocator drawer = page.Locator("#sa-help-drawer[data-help-drawer='true']");
+            await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+            LocatorBoundingBoxResult? drawerBox = await drawer.BoundingBoxAsync();
+            _ = drawerBox.Should().NotBeNull();
+            _ = drawerBox.Height.Should().BeApproximately(height, 2.0f);
+
+            if (width <= 767)
+            {
+                _ = drawerBox.Width.Should().BeApproximately(width, 2.0f);
+                _ = drawerBox.X.Should().BeApproximately(0.0f, 2.0f);
+            }
+            else
+            {
+                _ = drawerBox.Width.Should().BeInRange(320.0f, 600.0f);
+                _ = (drawerBox.X + drawerBox.Width).Should().BeApproximately(width, 2.0f);
+            }
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+            await page.Keyboard.PressAsync("Escape");
+            await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached });
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>/workspace/settings</c> renders write-only secrets as masked bullets (<c>••••••••</c>)
+    /// and never leaks the seeded plaintext secret anywhere in <c>document.documentElement.innerHTML</c>,
+    /// and verifies <c>/audit-log</c> expands the Before/After JSON diff panel without horizontal overflow.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Fact]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "WorkspaceSettings")]
+    public async Task WorkspaceSettingsMasksSecretsWithoutPlaintextLeakAndAuditLogRendersDiffPanel()
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            1440,
+            900,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/workspace/settings"),
+                $"[data-secret-masked-value='{PlaywrightWebAppFixture.SeededSecretName}']");
+
+            ILocator maskedCell = page.Locator($"[data-secret-masked-value='{PlaywrightWebAppFixture.SeededSecretName}']");
+            string maskedText = await maskedCell.InnerTextAsync();
+            _ = maskedText.Trim().Should().Be("••••••••");
+
+            string html = await page.EvaluateAsync<string>("() => document.documentElement.innerHTML");
+            _ = html.Should().NotContain(
+                PlaywrightWebAppFixture.SeededSecretPlaintext,
+                "write-only secrets must never leak plaintext values into DOM or Blazor circuit HTML");
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/audit-log"),
+                "[data-audit-toggle-diff]");
+
+            await page.Locator("[data-audit-toggle-diff]").First.ClickAsync();
+            ILocator diffPanel = page.Locator("[data-audit-diff-panel]");
+            await diffPanel.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            _ = (await page.Locator("[data-audit-diff-before='true']").IsVisibleAsync()).Should().BeTrue();
+            _ = (await page.Locator("[data-audit-diff-after='true']").IsVisibleAsync()).Should().BeTrue();
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 

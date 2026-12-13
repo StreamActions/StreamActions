@@ -28,6 +28,8 @@ using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Abstractions.Actions;
 using StreamActions.Abstractions.Messaging;
 using StreamActions.Abstractions.Permissions;
+using StreamActions.Abstractions.Security;
+using StreamActions.Abstractions.Storage;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Commands;
@@ -36,6 +38,7 @@ using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Http;
 using StreamActions.Core.Loyalty;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Permissions;
@@ -50,6 +53,7 @@ using StreamActions.Web.Portal;
 using StreamActions.Web.Security;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
+using System.Text.Json;
 using DaemonProgram = StreamActions.Daemon.Program;
 
 namespace StreamActions.Web.E2E.Tests.Infrastructure;
@@ -112,6 +116,16 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     /// Seeded canonical viewer display name.
     /// </summary>
     private const string _seededViewerDisplayName = "E2E Viewer";
+
+    /// <summary>
+    /// Seeded write-only workspace secret name.
+    /// </summary>
+    public const string SeededSecretName = "e2e_api_key";
+
+    /// <summary>
+    /// Seeded write-only workspace secret plaintext value that must never appear in rendered DOM HTML.
+    /// </summary>
+    public const string SeededSecretPlaintext = "e2e-never-expose-plaintext-secret-9f4c";
 
     /// <summary>
     /// Isolated temporary directory hierarchy for test configuration, SQLite database, logs, plugins, and backups.
@@ -760,6 +774,56 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
             Position = 2,
             Status = SongQueueItemStatus.Queued,
             RequestedAtUtc = now.AddMinutes(-1),
+        }).ConfigureAwait(false);
+
+        IExternalHttpAllowlistService allowlistService = this.Services.GetRequiredService<IExternalHttpAllowlistService>();
+        _ = await allowlistService.UpsertAsync(new ExternalHttpAllowlistEntry
+        {
+            Id = Guid.CreateVersion7(),
+            Label = "E2E Local Webhook Relay",
+            Scheme = Uri.UriSchemeHttp,
+            Authority = "127.0.0.1:8080",
+            AbsolutePath = "/hooks/e2e",
+            AuthorizedWorkspaceIdsJson = JsonSerializer.Serialize(new[] { workspaceId }),
+            AllowSecrets = false,
+            IsEnabled = true,
+        }).ConfigureAwait(false);
+
+        ISecretVault secretVault = this.Services.GetRequiredService<ISecretVault>();
+        await secretVault.SetSecretAsync(
+            workspaceId,
+            SeededSecretName,
+            SeededSecretPlaintext,
+            ["api.example.com"],
+            expiresAtUtc: now.AddDays(30)).ConfigureAwait(false);
+
+        IWorkspaceKeyValueStore keyValueStore = this.Services.GetRequiredService<IWorkspaceKeyValueStore>();
+        await keyValueStore.SetAsync(
+            workspaceId,
+            "files",
+            "default",
+            "e2e_notes.txt",
+            "First E2E line\nSecond E2E line").ConfigureAwait(false);
+        await keyValueStore.SetAsync(
+            workspaceId,
+            "e2e_kv",
+            "default",
+            "sample_key",
+            "sample_value").ConfigureAwait(false);
+
+        IAuditLogService auditLogService = this.Services.GetRequiredService<IAuditLogService>();
+        await auditLogService.RecordAsync(new WorkspaceAuditLog
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            ActorUserId = this.RootUser.Id,
+            ActorDisplayName = this.RootUser.DisplayName,
+            Source = AuditSource.WebUI,
+            ActionType = "command.edited",
+            EntityId = "hello",
+            BeforeJsonRedacted = "{\"trigger\":\"hello\",\"cooldownSeconds\":5}",
+            AfterJsonRedacted = "{\"trigger\":\"hello\",\"cooldownSeconds\":10}",
+            TimestampUtc = now,
         }).ConfigureAwait(false);
     }
 

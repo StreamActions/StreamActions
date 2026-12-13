@@ -15,6 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
+using System.IO.Compression;
+using System.Text.Json;
+
 namespace StreamActions.Core.Workspaces;
 
 /// <summary>
@@ -22,6 +25,14 @@ namespace StreamActions.Core.Workspaces;
 /// </summary>
 public interface IWorkspacePortableArchiveService
 {
+    /// <summary>
+    /// Default compact JSON serializer options for GZip archive helpers.
+    /// </summary>
+    private static readonly JsonSerializerOptions _defaultGzipSerializerOptions = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = false,
+    };
+
     /// <summary>
     /// Exports a workspace's configuration and non-secret state into a <see cref="WorkspacePortableArchive"/>.
     /// </summary>
@@ -38,4 +49,65 @@ public interface IWorkspacePortableArchiveService
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous import operation.</returns>
     ValueTask ImportAsync(Guid workspaceId, WorkspacePortableArchive archive, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Exports a workspace into a GZip-compressed <c>.sabackup</c> JSON stream.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier to export.</param>
+    /// <param name="destination">The writable destination stream.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous export operation.</returns>
+    async ValueTask ExportGzipAsync(
+        Guid workspaceId,
+        Stream destination,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+
+        WorkspacePortableArchive archive = await this.ExportAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        GZipStream gzipStream = new(destination, CompressionLevel.Optimal, leaveOpen: true);
+        await using (gzipStream.ConfigureAwait(false))
+        {
+            await JsonSerializer.SerializeAsync(gzipStream, archive, _defaultGzipSerializerOptions, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Imports a workspace from a GZip-compressed <c>.sabackup</c> JSON stream.
+    /// </summary>
+    /// <param name="workspaceId">The target workspace identifier.</param>
+    /// <param name="source">The readable GZipped archive stream.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous import operation.</returns>
+    async ValueTask ImportGzipAsync(
+        Guid workspaceId,
+        Stream source,
+        CancellationToken cancellationToken = default)
+        => _ = await this.ImportGzipWithSummaryAsync(workspaceId, source, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Imports a workspace from a GZip-compressed <c>.sabackup</c> JSON stream and returns the deserialized
+    /// <see cref="WorkspacePortableArchive"/> summary (including referenced <see cref="WorkspacePortableArchive.SecretMetadata"/> names).
+    /// </summary>
+    /// <param name="workspaceId">The target workspace identifier.</param>
+    /// <param name="source">The readable GZipped archive stream.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The imported <see cref="WorkspacePortableArchive"/> summary.</returns>
+    async ValueTask<WorkspacePortableArchive> ImportGzipWithSummaryAsync(
+        Guid workspaceId,
+        Stream source,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        GZipStream gzipStream = new(source, CompressionMode.Decompress, leaveOpen: true);
+        await using (gzipStream.ConfigureAwait(false))
+        {
+            WorkspacePortableArchive archive = await JsonSerializer.DeserializeAsync<WorkspacePortableArchive>(gzipStream, _defaultGzipSerializerOptions, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidDataException("The .sabackup archive payload could not be deserialized.");
+
+            await this.ImportAsync(workspaceId, archive, cancellationToken).ConfigureAwait(false);
+            return archive;
+        }
+    }
 }

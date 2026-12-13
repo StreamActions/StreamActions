@@ -18,7 +18,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using StreamActions.Core.Security;
+using StreamActions.Core.Entities.Configuration;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Headers;
@@ -61,6 +61,11 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     private static readonly char[] _authorityTerminators = ['/', '?', '#', '\\'];
 
     /// <summary>
+    /// Request option key propagating a matched private-endpoint allowlist entry to <see cref="ConnectSafelyAsync"/>.
+    /// </summary>
+    private static readonly HttpRequestOptionsKey<ExternalHttpAllowlistEntry?> _hopAllowlistEntryOptionKey = new("StreamActions.ExternalHttpAllowlistEntry");
+
+    /// <summary>
     /// Secret redactor used to scrub outbound secrets from responses and exception messages.
     /// </summary>
     private readonly ISecretRedactor _secretRedactor;
@@ -79,6 +84,16 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     /// Optional secret vault used to resolve <c>$secret.NAME</c> tokens.
     /// </summary>
     private readonly ISecretVault? _secretVault;
+
+    /// <summary>
+    /// Optional operator-configured private-endpoint allowlist service.
+    /// </summary>
+    private readonly IExternalHttpAllowlistService? _allowlistService;
+
+    /// <summary>
+    /// Provider reporting local TCP ports bound by the current host process.
+    /// </summary>
+    private readonly IHostBoundPortsProvider _hostBoundPortsProvider;
 
     /// <summary>
     /// Optional test seam overriding DNS host resolution while keeping IP validation active.
@@ -112,13 +127,25 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     /// <param name="timeProvider">The time provider.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="secretVault">The optional workspace secret vault.</param>
+    /// <param name="allowlistService">The optional private-endpoint allowlist service.</param>
+    /// <param name="hostBoundPortsProvider">The optional provider of self-hosted bound TCP ports.</param>
     [ActivatorUtilitiesConstructor]
     public SafeExternalHttpClient(
         ISecretRedactor secretRedactor,
         TimeProvider timeProvider,
         ILogger<SafeExternalHttpClient> logger,
-        ISecretVault? secretVault = null)
-        : this(secretRedactor, timeProvider, logger, secretVault, resolveHostAddressesAsync: null, rewriteTestEndPoint: null)
+        ISecretVault? secretVault = null,
+        IExternalHttpAllowlistService? allowlistService = null,
+        IHostBoundPortsProvider? hostBoundPortsProvider = null)
+        : this(
+            secretRedactor,
+            timeProvider,
+            logger,
+            secretVault,
+            resolveHostAddressesAsync: null,
+            rewriteTestEndPoint: null,
+            allowlistService: allowlistService,
+            hostBoundPortsProvider: hostBoundPortsProvider)
     {
     }
 
@@ -131,13 +158,17 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     /// <param name="secretVault">The optional workspace secret vault.</param>
     /// <param name="resolveHostAddressesAsync">Optional DNS resolution delegate used by tests.</param>
     /// <param name="rewriteTestEndPoint">Optional endpoint rewrite delegate applied only after IP validation passes.</param>
+    /// <param name="allowlistService">The optional private-endpoint allowlist service.</param>
+    /// <param name="hostBoundPortsProvider">The optional provider of self-hosted bound TCP ports.</param>
     internal SafeExternalHttpClient(
         ISecretRedactor secretRedactor,
         TimeProvider timeProvider,
         ILogger<SafeExternalHttpClient> logger,
         ISecretVault? secretVault,
         Func<string, CancellationToken, ValueTask<IPAddress[]>>? resolveHostAddressesAsync,
-        Func<IPEndPoint, IPEndPoint>? rewriteTestEndPoint)
+        Func<IPEndPoint, IPEndPoint>? rewriteTestEndPoint,
+        IExternalHttpAllowlistService? allowlistService = null,
+        IHostBoundPortsProvider? hostBoundPortsProvider = null)
     {
         ArgumentNullException.ThrowIfNull(secretRedactor);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -149,6 +180,8 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
         this._secretVault = secretVault;
         this._resolveHostAddressesAsync = resolveHostAddressesAsync;
         this._rewriteTestEndPoint = rewriteTestEndPoint;
+        this._allowlistService = allowlistService;
+        this._hostBoundPortsProvider = hostBoundPortsProvider ?? EmptyHostBoundPortsProvider.Instance;
 
         this._handler = new SocketsHttpHandler
         {
@@ -175,16 +208,22 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
 
         TimeSpan effectiveTimeout = ResolveEffectiveTimeout(request.Timeout);
         Uri initialUri = ParseAndValidateInitialUri(request.Url);
-        ValidateDirectTargetHost(initialUri);
 
         using CancellationTokenSource timeoutCts = new(effectiveTimeout, this._timeProvider);
         using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
         try
         {
+            ExternalHttpAllowlistEntry? currentAllowlistEntry = await this.ValidateTargetHostAndAllowlistAsync(
+                request.WorkspaceId,
+                initialUri,
+                request.Url,
+                linkedCts.Token).ConfigureAwait(false);
+
             Dictionary<string, ResolvedSecret> resolvedSecrets = await this.ResolveReferencedSecretsAsync(
                 request,
                 initialUri,
+                currentAllowlistEntry,
                 linkedCts.Token).ConfigureAwait(false);
 
             Uri currentUri = SubstituteSecretsInUri(initialUri, resolvedSecrets);
@@ -202,6 +241,7 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
                     activeHeaders,
                     currentBody,
                     currentContentType,
+                    currentAllowlistEntry,
                     linkedCts.Token).ConfigureAwait(false);
 
                 if (IsRedirectStatusCode(response.StatusCode) && (response.Headers.Location is not null))
@@ -214,13 +254,29 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
                             $"External HTTP request exceeded the maximum limit of {MaxRedirects} redirects.");
                     }
 
-                    Uri nextUri = ResolveAndValidateRedirectTarget(currentUri, response.Headers.Location);
+                    (Uri nextUri, string rawNextUri) = ResolveRedirectTarget(currentUri, response.Headers.Location);
+                    ExternalHttpAllowlistEntry? nextAllowlistEntry = await this.ValidateTargetHostAndAllowlistAsync(
+                        request.WorkspaceId,
+                        nextUri,
+                        rawNextUri,
+                        linkedCts.Token).ConfigureAwait(false);
+
                     ValidateSecretHostAllowlistsForRedirect(resolvedSecrets.Values, nextUri);
 
                     if (!IsSameOrigin(currentUri, nextUri))
                     {
                         activeHeaders = StripSensitiveHeaders(activeHeaders, resolvedSecrets.Values);
                         nextUri = StripSensitiveQueryParameters(nextUri, resolvedSecrets.Values);
+                    }
+                    else if ((nextAllowlistEntry is not null)
+                        && !nextAllowlistEntry.AllowSecrets
+                        && (resolvedSecrets.Count > 0)
+                        && HopCarriesResolvedSecrets(nextUri, activeHeaders, resolvedSecrets.Values))
+                    {
+                        throw new SafeExternalHttpException(
+                            SafeExternalHttpFailureReason.SecretHostNotAllowed,
+                            $"Redirect target allowlist entry '{nextAllowlistEntry.Label}' forbids injecting $secret.* tokens.",
+                            secretResolutionStatus: SecretResolutionStatus.HostNotAllowed);
                     }
 
                     (currentMethod, currentBody, currentContentType) = ApplyRedirectMethodRules(
@@ -230,6 +286,7 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
                         currentContentType);
 
                     currentUri = nextUri;
+                    currentAllowlistEntry = nextAllowlistEntry;
                     continue;
                 }
 
@@ -413,6 +470,48 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
                 SafeExternalHttpFailureReason.DisallowedScheme,
                 $"URI scheme '{uri.Scheme}' is not allowed. Only http and https are permitted.");
         }
+    }
+
+    /// <summary>
+    /// Validates direct IP literals and <c>localhost</c> hostnames immediately before DNS or secret resolution,
+    /// checking the optional private-endpoint allowlist and enforcing the unconditional self-loopback guard.
+    /// </summary>
+    /// <param name="workspaceId">The optional requesting workspace identifier.</param>
+    /// <param name="targetUri">The target URI.</param>
+    /// <param name="rawTargetUri">The unnormalized raw target URI string.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The matching <see cref="ExternalHttpAllowlistEntry"/> if authorized; otherwise, <see langword="null"/>.</returns>
+    private async ValueTask<ExternalHttpAllowlistEntry?> ValidateTargetHostAndAllowlistAsync(
+        Guid? workspaceId,
+        Uri targetUri,
+        string rawTargetUri,
+        CancellationToken cancellationToken)
+    {
+        ExternalHttpAllowlistEntry? matchedEntry = null;
+        if ((this._allowlistService is not null) && workspaceId.HasValue && (workspaceId.Value != Guid.Empty))
+        {
+            matchedEntry = await this._allowlistService
+                .FindMatchingEntryAsync(workspaceId.Value, targetUri, rawTargetUri, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        string host = targetUri.DnsSafeHost;
+        if (IPAddress.TryParse(host, out IPAddress? literalIp)
+            && IsLoopbackAddress(literalIp)
+            && this.IsHostBoundPort(targetUri.Port))
+        {
+            LogBlockedHost(this._logger, host);
+            throw new SafeExternalHttpException(
+                SafeExternalHttpFailureReason.BlockedIpAddress,
+                $"Target endpoint '{host}:{targetUri.Port}' targets a self-hosted bound port and is blocked by SSRF policy.");
+        }
+
+        if (matchedEntry is null)
+        {
+            ValidateDirectTargetHost(targetUri);
+        }
+
+        return matchedEntry;
     }
 
     /// <summary>
@@ -607,6 +706,7 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     /// <param name="headers">The active headers for this hop.</param>
     /// <param name="body">The optional body text.</param>
     /// <param name="contentType">The optional body media type.</param>
+    /// <param name="allowlistEntry">The matched private-endpoint allowlist entry for this hop, if any.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>The raw <see cref="HttpResponseMessage"/>.</returns>
     private async ValueTask<HttpResponseMessage> SendHopAsync(
@@ -615,9 +715,16 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
         IReadOnlyList<ActiveHeader> headers,
         string? body,
         string? contentType,
+        ExternalHttpAllowlistEntry? allowlistEntry,
         CancellationToken cancellationToken)
     {
         using HttpRequestMessage message = new(method, uri);
+        message.Options.Set(_hopAllowlistEntryOptionKey, allowlistEntry);
+        if (allowlistEntry is not null)
+        {
+            message.Headers.ConnectionClose = true;
+        }
+
         string? headerContentType = null;
 
         foreach (ActiveHeader header in headers)
@@ -661,19 +768,21 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
             or HttpStatusCode.PermanentRedirect;
 
     /// <summary>
-    /// Resolves and validates a redirect <c>Location</c> target URI against scheme, authority-secret, and direct SSRF guards.
+    /// Resolves a redirect <c>Location</c> target URI and validates its scheme and authority secret rules.
     /// </summary>
     /// <param name="currentUri">The URI of the hop that returned the redirect.</param>
     /// <param name="location">The redirect <c>Location</c> URI.</param>
-    /// <returns>The validated absolute target URI for the next hop.</returns>
-    private static Uri ResolveAndValidateRedirectTarget(Uri currentUri, Uri location)
+    /// <returns>The resolved absolute target URI and raw URI string for allowlist and traversal checks.</returns>
+    private static (Uri ResolvedUri, string RawUri) ResolveRedirectTarget(Uri currentUri, Uri location)
     {
         Uri resolved;
+        string rawUri;
         if (location.IsAbsoluteUri)
         {
             ValidateAllowedScheme(location);
             CheckParsedAuthorityForSecretReference(location);
             resolved = location;
+            rawUri = location.OriginalString;
         }
         else
         {
@@ -687,10 +796,40 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
             ValidateAllowedScheme(combined);
             CheckParsedAuthorityForSecretReference(combined);
             resolved = combined;
+            rawUri = ExternalHttpAllowlistValidator.HasUnsafePathTraversal(location.OriginalString)
+                ? location.OriginalString
+                : combined.OriginalString;
         }
 
-        ValidateDirectTargetHost(resolved);
-        return resolved;
+        return (resolved, rawUri);
+    }
+
+    /// <summary>
+    /// Checks whether any active request header or URI component still carries a resolved secret value.
+    /// </summary>
+    /// <param name="targetUri">The target URI.</param>
+    /// <param name="activeHeaders">The active request headers.</param>
+    /// <param name="resolvedSecrets">The resolved secrets.</param>
+    /// <returns><see langword="true"/> if a secret value is carried by the hop; otherwise, <see langword="false"/>.</returns>
+    private static bool HopCarriesResolvedSecrets(
+        Uri targetUri,
+        IReadOnlyList<ActiveHeader> activeHeaders,
+        IReadOnlyCollection<ResolvedSecret> resolvedSecrets)
+    {
+        if (ContainsAnySecretValue(targetUri.PathAndQuery, resolvedSecrets))
+        {
+            return true;
+        }
+
+        foreach (ActiveHeader header in activeHeaders)
+        {
+            if (header.HadSecretToken || ContainsAnySecretValue(header.ResolvedValue, resolvedSecrets))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -891,11 +1030,13 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     /// </summary>
     /// <param name="request">The outbound HTTP request.</param>
     /// <param name="initialUri">The parsed initial URI.</param>
+    /// <param name="allowlistEntry">The matched private-endpoint allowlist entry, if any.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A dictionary of resolved secrets keyed by normalized secret name.</returns>
     private async ValueTask<Dictionary<string, ResolvedSecret>> ResolveReferencedSecretsAsync(
         SafeExternalHttpRequest request,
         Uri initialUri,
+        ExternalHttpAllowlistEntry? allowlistEntry,
         CancellationToken cancellationToken)
     {
         HashSet<string> secretNames = ExtractReferencedSecretNames(initialUri, request.Headers);
@@ -904,6 +1045,14 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
         if (secretNames.Count == 0)
         {
             return resolved;
+        }
+
+        if ((allowlistEntry is not null) && !allowlistEntry.AllowSecrets)
+        {
+            throw new SafeExternalHttpException(
+                SafeExternalHttpFailureReason.SecretHostNotAllowed,
+                $"Allowlist entry '{allowlistEntry.Label}' does not permit $secret.* injection.",
+                secretResolutionStatus: SecretResolutionStatus.HostNotAllowed);
         }
 
         if (!request.WorkspaceId.HasValue || (request.WorkspaceId.Value == Guid.Empty) || (this._secretVault is null))
@@ -1048,8 +1197,10 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     {
         string host = context.DnsEndPoint.Host;
         int port = context.DnsEndPoint.Port;
+        ExternalHttpAllowlistEntry? allowlistEntry = null;
+        _ = context.InitialRequestMessage?.Options.TryGetValue(_hopAllowlistEntryOptionKey, out allowlistEntry);
 
-        if (SafeExternalIpAddressValidator.IsLocalhostHostName(host))
+        if ((allowlistEntry is null) && SafeExternalIpAddressValidator.IsLocalhostHostName(host))
         {
             LogBlockedHost(this._logger, host);
             throw new SafeExternalHttpException(
@@ -1060,14 +1211,7 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
         IPAddress[] candidateAddresses;
         if (IPAddress.TryParse(host, out IPAddress? literalAddress))
         {
-            if (!SafeExternalIpAddressValidator.IsAllowed(literalAddress))
-            {
-                LogBlockedHost(this._logger, host);
-                throw new SafeExternalHttpException(
-                    SafeExternalHttpFailureReason.BlockedIpAddress,
-                    $"Target IP address '{host}' is blocked by SSRF policy.");
-            }
-
+            this.ValidateResolvedAddress(host, port, literalAddress, allowlistEntry);
             candidateAddresses = [literalAddress];
         }
         else
@@ -1095,13 +1239,7 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
 
             foreach (IPAddress address in candidateAddresses)
             {
-                if (!SafeExternalIpAddressValidator.IsAllowed(address))
-                {
-                    LogBlockedHost(this._logger, host);
-                    throw new SafeExternalHttpException(
-                        SafeExternalHttpFailureReason.BlockedIpAddress,
-                        $"Resolved IP address for host '{host}' is blocked by SSRF policy.");
-                }
+                this.ValidateResolvedAddress(host, port, address, allowlistEntry);
             }
         }
 
@@ -1138,6 +1276,87 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
         throw new HttpRequestException(
             $"Failed to connect to host '{host}'.",
             lastSocketException);
+    }
+
+    /// <summary>
+    /// Validates a resolved IP address and port against the unconditional self-loopback guard and standard SSRF IP blocklist.
+    /// </summary>
+    /// <param name="host">The target host name or IP string.</param>
+    /// <param name="port">The target TCP port.</param>
+    /// <param name="address">The resolved destination IP address.</param>
+    /// <param name="allowlistEntry">The matched private-endpoint allowlist entry for this hop, if any.</param>
+    private void ValidateResolvedAddress(
+        string host,
+        int port,
+        IPAddress address,
+        ExternalHttpAllowlistEntry? allowlistEntry)
+    {
+        if (IsLoopbackAddress(address) && this.IsHostBoundPort(port))
+        {
+            LogBlockedHost(this._logger, host);
+            throw new SafeExternalHttpException(
+                SafeExternalHttpFailureReason.BlockedIpAddress,
+                $"Target endpoint '{host}:{port}' targets a self-hosted bound port and is blocked by SSRF policy.");
+        }
+
+        if ((allowlistEntry is null) && !SafeExternalIpAddressValidator.IsAllowed(address))
+        {
+            LogBlockedHost(this._logger, host);
+            throw new SafeExternalHttpException(
+                SafeExternalHttpFailureReason.BlockedIpAddress,
+                $"Resolved IP address for host '{host}' is blocked by SSRF policy.");
+        }
+    }
+
+    /// <summary>
+    /// Determines whether the specified <see cref="IPAddress"/> is a loopback address, including IPv4-mapped IPv6 loopback addresses.
+    /// </summary>
+    /// <param name="address">The IP address to inspect.</param>
+    /// <returns><see langword="true"/> if the address represents loopback; otherwise, <see langword="false"/>.</returns>
+    private static bool IsLoopbackAddress(IPAddress address)
+    {
+        if (IPAddress.IsLoopback(address))
+        {
+            return true;
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            return IPAddress.IsLoopback(address.MapToIPv4());
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            Span<byte> bytes = stackalloc byte[16];
+            if (address.TryWriteBytes(bytes, out int written)
+                && (written == 16)
+                && !bytes[..12].ContainsAnyExcept((byte)0)
+                && (bytes[12] == 127))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="port"/> is actively bound by the current host process.
+    /// </summary>
+    /// <param name="port">The target TCP port number.</param>
+    /// <returns><see langword="true"/> if the host binds <paramref name="port"/>; otherwise, <see langword="false"/>.</returns>
+    private bool IsHostBoundPort(int port)
+    {
+        IReadOnlyCollection<int> boundPorts = this._hostBoundPortsProvider.GetBoundPorts();
+        foreach (int boundPort in boundPorts)
+        {
+            if (boundPort == port)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

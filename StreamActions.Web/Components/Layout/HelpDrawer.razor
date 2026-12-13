@@ -1,0 +1,507 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Workspaces
+
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+@if (IsOpen)
+{
+    <div class="sa-drawer-backdrop" data-help-backdrop="true" @onclick="CloseAsync">
+        <aside id="sa-help-drawer"
+               class="sa-drawer sa-help-drawer"
+               role="dialog"
+               aria-modal="true"
+               aria-labelledby="sa-help-drawer-title"
+               tabindex="-1"
+               data-help-drawer="true"
+               @onkeydown="HandleKeyDownAsync"
+               @onclick:stopPropagation="true">
+            <header class="sa-drawer-header">
+                <div>
+                    <h2 id="sa-help-drawer-title" data-help-topic-title="true">@_topicTitle</h2>
+                    <p class="sa-policy-notice">@_drawerTitle</p>
+                </div>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        data-help-drawer-close="true"
+                        aria-label="@_closeLabel"
+                        @onclick="CloseAsync">
+                    ✕
+                </button>
+            </header>
+
+            <div class="sa-drawer-body"
+                 tabindex="0"
+                 role="region"
+                 aria-labelledby="sa-help-drawer-title"
+                 data-help-topic-route="@_activeTopic.RouteKey">
+                <p class="sa-policy-notice">
+                    <strong>@_routePrefixLabel</strong>
+                    <code class="sa-code-wrap">@_currentPath</code>
+                </p>
+
+                <section class="sa-help-section" aria-labelledby="sa-help-overview-heading">
+                    <h3 id="sa-help-overview-heading">Overview</h3>
+                    <p data-help-topic-summary="true">@_topicSummary</p>
+                </section>
+
+                <section class="sa-help-section" aria-labelledby="sa-help-guidance-heading">
+                    <h3 id="sa-help-guidance-heading">Quick Guidance</h3>
+                    <ul class="sa-help-list">
+                        @foreach (string tip in _activeTopic.GuidanceItems)
+                        {
+                            <li data-help-guidance-item="true">@tip</li>
+                        }
+                    </ul>
+                </section>
+            </div>
+
+            <footer class="sa-drawer-footer">
+                <span class="sa-badge sa-badge-neutral" data-help-offline-badge="true">@_offlineNotice</span>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-help-drawer-done="true"
+                        @onclick="CloseAsync">
+                    @_closeLabel
+                </button>
+            </footer>
+        </aside>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Describes an offline help topic mapped to a route prefix.
+    /// </summary>
+    /// <param name="RouteKey">Canonical route key (or <c>general</c> for fallback).</param>
+    /// <param name="TitleKey">Localization key for the topic title.</param>
+    /// <param name="FallbackTitle">Fallback English topic title.</param>
+    /// <param name="SummaryKey">Localization key for the topic summary.</param>
+    /// <param name="FallbackSummary">Fallback English topic summary.</param>
+    /// <param name="GuidanceItems">Bullet guidance points for the route.</param>
+    private sealed record HelpTopic(
+        string RouteKey,
+        string TitleKey,
+        string FallbackTitle,
+        string SummaryKey,
+        string FallbackSummary,
+        IReadOnlyList<string> GuidanceItems);
+
+    /// <summary>
+    /// Built-in offline route help catalog.
+    /// </summary>
+    private static readonly IReadOnlyList<HelpTopic> _routeTopics =
+    [
+        new(
+            "/commands",
+            "ui.help.topics.commandsTitle",
+            "Commands & Tag Syntax Help",
+            "ui.help.topics.commandsSummary",
+            "Configure built-in and custom chat commands with template tags, cooldowns, costs, and permission gates.",
+            [
+                "Use {sender}, {target}, {1}, {2}, or {args} inside response templates to reference chat callers and arguments.",
+                "Permission checks follow Explicit Deny > Allow > Inherit across Tier 1 Global Groups and Tier 2 Workspace Groups.",
+                "Combine cooldowns, loyalty costs, and Action Block or ClearScript routines on custom commands.",
+            ]),
+        new(
+            "/action-blocks",
+            "ui.help.topics.actionBlocksTitle",
+            "Action Blocks Help",
+            "ui.help.topics.actionBlocksSummary",
+            "Build automated event and command workflows using triggers, conditions, and chained Action Block tasks within workspace quotas.",
+            [
+                "Chain tasks sequentially with conditional branches using $variable interpolation from trigger payloads.",
+                "Execution is bounded by Tier 1 Workspace Resource Quotas (Max Action Blocks per Flow and Max Flow Runtime Seconds).",
+                "Off-stream Timer/Cron profiles require the offline schedule global feature permission.",
+            ]),
+        new(
+            "/scripts",
+            "ui.help.topics.scriptsTitle",
+            "ClearScript V8 Scripts Help",
+            "ui.help.topics.scriptsSummary",
+            "Author sandboxed JavaScript modules using the $ runtime API, virtual files, and $secret.NAME outbound HTTP substitution.",
+            [
+                "Scripts run in isolated V8 engines bounded by per-invocation CPU timeouts and Tier 1 workspace RAM quotas.",
+                "Use $.http.send(...) with $secret.NAME tokens in headers, paths, or query parameters; secrets are never allowed in URI authorities.",
+                "Private-network HTTP targets require an explicit exact-match allowlist rule configured by a root administrator.",
+            ]),
+        new(
+            "/permissions",
+            "ui.help.topics.permissionsTitle",
+            "Permissions Hierarchy Help",
+            "ui.help.topics.permissionsSummary",
+            "Understand Tier 1 Global Groups and Tier 2 Workspace Groups: Explicit Deny always overrides Allow, and Inherit defaults to Deny.",
+            [
+                "Tier 1 Global Groups gate [Globally Gated] features and resource quotas before Tier 2 Workspace Groups are evaluated.",
+                "Use Audit View to inspect per-group contributions and confirm why a user or permission is allowed or denied.",
+                "Stage multiple changes in Edit Mode and commit atomically with the sticky Save Changes bar.",
+            ]),
+        new(
+            "/admin/settings",
+            "ui.help.topics.adminSettingsTitle",
+            "Instance Settings & Allowlist Help",
+            "ui.help.topics.adminSettingsSummary",
+            "Manage instance-wide default theme/culture, live broadcast banners, ClearScript V8 memory caps, and exact private-network HTTP allowlist rules.",
+            [
+                "Publishing or clearing a system-wide broadcast updates active panel circuits in real time.",
+                "Leave Global ClearScript RAM Cap blank to derive the limit from the host memory percentage cap.",
+                "Private-endpoint HTTP allowlist rules strictly enforce exact scheme, host:port authority, and canonical path without wildcards.",
+            ]),
+        new(
+            "/workspace/settings",
+            "ui.help.topics.workspaceSettingsTitle",
+            "Workspace Settings & Secrets Help",
+            "ui.help.topics.workspaceSettingsSummary",
+            "Update workspace name, bot language, timezone, public portal access toggles, and write-only $secret.NAME vault credentials.",
+            [
+                "Bot Language controls localized command triggers and chat responses independently from your personal UI language.",
+                "Workspace secrets ($secret.NAME) are write-only and encrypted at rest; stored values are never displayed in the panel.",
+                "Expanding Allowed Host Patterns without rotating the secret value requires explicit broadcaster confirmation.",
+            ]),
+        new(
+            "/localization",
+            "ui.help.topics.localizationTitle",
+            "Localization Overrides Help",
+            "ui.help.topics.localizationSummary",
+            "Inspect and override localized strings and custom command triggers across the 4-layer fallback chain.",
+            [
+                "Resolution checks Workspace Overrides -> Exact Culture -> Parent Neutral Culture -> Default en-US.",
+                "Use custom command triggers to localize built-in or custom !commands for your community.",
+                "Export and import workspace localization override archives for backup or sharing.",
+            ]),
+        new(
+            "/datastore",
+            "ui.help.topics.datastoreTitle",
+            "DataStore & Virtual Files Help",
+            "ui.help.topics.datastoreSummary",
+            "Inspect and manage workspace key-value entries and virtual script files stored for ClearScript and Action Blocks.",
+            [
+                "Key-value entries persist JSON or scalar state shared across commands, Action Blocks, and scripts.",
+                "Virtual files live inside the workspace VFS and are isolated from the host filesystem.",
+                "Deleting or editing keys takes effect immediately across active runtime scripts.",
+            ]),
+        new(
+            "/audit-log",
+            "ui.help.topics.auditLogTitle",
+            "Audit Log & Rollback Help",
+            "ui.help.topics.auditLogSummary",
+            "Review configuration changes by actor and source, inspect before/after diffs, and restore eligible previous snapshots.",
+            [
+                "Filter audit entries by actor, entity type, or action source (Web Panel, Chat Command, Script, or Rollback).",
+                "Compare before and after JSON snapshots side by side before triggering a rollback.",
+                "Sensitive secret payloads are redacted from audit snapshots and never exposed in diffs.",
+            ]),
+        new(
+            "/workspace/backup",
+            "ui.help.topics.backupTitle",
+            "Workspace Backup & Export Help",
+            "ui.help.topics.backupSummary",
+            "Export portable .sabackup archives with secrets excluded and import backups cleanly with conflict handling.",
+            [
+                "Portable workspace archives intentionally exclude OAuth tokens, passwords, and $secret.NAME values.",
+                "Review conflict resolution options before importing commands, timers, quotes, or overrides.",
+                "Keep regular exports alongside instance database backups for disaster recovery.",
+            ]),
+    ];
+
+    /// <summary>
+    /// General fallback help topic when no route-specific topic matches.
+    /// </summary>
+    private static readonly HelpTopic _fallbackTopic = new(
+        "general",
+        "ui.help.topics.generalTitle",
+        "StreamActions Panel Guide",
+        "ui.help.topics.generalSummary",
+        "Use the navigation sidebar or Ctrl+K quick search to jump between workspace tools, moderation shields, and administration settings.",
+        [
+            "Press Ctrl+K (or use Quick Search in the top bar) to jump directly to pages, commands, settings, or datastore keys.",
+            "Use Panic Controls in the top bar to pause alerts, mute TTS, or open the Live Announcement Queue drawer.",
+            "Sensitive security changes are protected by Step-Up MFA (Sudo Mode) verification.",
+        ]);
+
+    /// <summary>
+    /// Currently matched offline help topic.
+    /// </summary>
+    private HelpTopic _activeTopic = _fallbackTopic;
+
+    /// <summary>
+    /// Normalized current route path displayed in the drawer.
+    /// </summary>
+    private string _currentPath = "/";
+
+    /// <summary>
+    /// Localized drawer subtitle.
+    /// </summary>
+    private string _drawerTitle = "Context Help";
+
+    /// <summary>
+    /// Localized offline documentation badge text.
+    /// </summary>
+    private string _offlineNotice = "Offline built-in documentation";
+
+    /// <summary>
+    /// Localized close button label.
+    /// </summary>
+    private string _closeLabel = "Close";
+
+    /// <summary>
+    /// Localized active route prefix label.
+    /// </summary>
+    private string _routePrefixLabel = "Active route:";
+
+    /// <summary>
+    /// Localized active topic title.
+    /// </summary>
+    private string _topicTitle = _fallbackTopic.FallbackTitle;
+
+    /// <summary>
+    /// Localized active topic summary.
+    /// </summary>
+    private string _topicSummary = _fallbackTopic.FallbackSummary;
+
+    /// <summary>
+    /// Active JS interop focus-trap handle identifier.
+    /// </summary>
+    private string? _focusTrapId;
+
+    /// <summary>
+    /// DotNet object reference used for JS interop Escape dismissal callbacks.
+    /// </summary>
+    private DotNetObjectReference<HelpDrawer>? _dotNetRef;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the Help drawer is open.
+    /// </summary>
+    [Parameter]
+    public bool IsOpen { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the Help drawer is dismissed.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        await RefreshTopicAsync();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsOpen)
+        {
+            await RefreshTopicAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsOpen && _focusTrapId is null)
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                _focusTrapId = await jsRuntime.InvokeAsync<string?>(
+                    "streamActionsShell.activateFocusTrap",
+                    "#sa-help-drawer",
+                    _dotNetRef,
+                    nameof(CloseFromEscapeAsync));
+            }
+            else if (!IsOpen && _focusTrapId is not null)
+            {
+                string trapId = _focusTrapId;
+                _focusTrapId = null;
+                await jsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", trapId);
+            }
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Closes the drawer when the user presses Escape in the active focus trap.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous close callback.</returns>
+    [JSInvokable]
+    public Task CloseFromEscapeAsync() => CloseAsync();
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+
+        if (_focusTrapId is not null)
+        {
+            IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+            if (jsRuntime is not null)
+            {
+                try
+                {
+                    await jsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", _focusTrapId);
+                }
+                catch (JSException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                catch (JSDisconnectedException)
+                {
+                }
+            }
+
+            _focusTrapId = null;
+        }
+
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
+
+    /// <summary>
+    /// Handles Escape key presses directly on the drawer element.
+    /// </summary>
+    /// <param name="args">The keyboard event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous handler.</returns>
+    private async Task HandleKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (string.Equals(args.Key, "Escape", StringComparison.OrdinalIgnoreCase))
+        {
+            await CloseAsync();
+        }
+    }
+
+    /// <summary>
+    /// Invokes <see cref="OnClose"/> to dismiss the Help drawer.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous close callback.</returns>
+    private async Task CloseAsync()
+    {
+        if (OnClose.HasDelegate)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Updates the displayed help topic whenever browser navigation occurs.
+    /// </summary>
+    /// <param name="sender">The navigation manager.</param>
+    /// <param name="args">The location changed arguments.</param>
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshTopicAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Matches the active route to an offline help topic and resolves localized text.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task RefreshTopicAsync()
+    {
+        string relative = Navigation.ToBaseRelativePath(Navigation.Uri);
+        int queryOrHash = relative.IndexOfAny(['?', '#']);
+        if (queryOrHash >= 0)
+        {
+            relative = relative[..queryOrHash];
+        }
+
+        string trimmed = relative.Trim('/');
+        string normalizedPath = string.IsNullOrEmpty(trimmed) ? "/" : "/" + trimmed.ToLowerInvariant();
+
+        HelpTopic matched = _fallbackTopic;
+        foreach (HelpTopic candidate in _routeTopics)
+        {
+            if (string.Equals(normalizedPath, candidate.RouteKey, StringComparison.OrdinalIgnoreCase)
+                || normalizedPath.StartsWith(candidate.RouteKey + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                matched = candidate;
+                break;
+            }
+        }
+
+        IWorkspaceSessionContext? workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        Guid? workspaceId = workspaceSession?.ActiveWorkspaceId;
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        string drawerTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.drawerTitle", "Context Help");
+        string offlineNotice = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.offlineNotice", "Offline built-in documentation");
+        string closeLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.close", "Close");
+        string routePrefix = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.routePrefix", "Active route:");
+        string topicTitle = await ResolveUiStringAsync(localizer, workspaceId, matched.TitleKey, matched.FallbackTitle);
+        string topicSummary = await ResolveUiStringAsync(localizer, workspaceId, matched.SummaryKey, matched.FallbackSummary);
+
+        _currentPath = normalizedPath;
+        _activeTopic = matched;
+        _drawerTitle = drawerTitle;
+        _offlineNotice = offlineNotice;
+        _closeLabel = closeLabel;
+        _routePrefixLabel = routePrefix;
+        _topicTitle = topicTitle;
+        _topicSummary = topicSummary;
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Active workspace identifier.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

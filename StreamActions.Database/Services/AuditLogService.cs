@@ -129,4 +129,19 @@ public sealed class AuditLogService : IAuditLogService
             ];
         }
     }
+
+    /// <inheritdoc/>
+    public async ValueTask<WorkspaceAuditLog?> GetByIdAsync(
+        Guid workspaceId,
+        Guid auditLogId,
+        CancellationToken cancellationToken = default)
+    {
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            return await db.WorkspaceAuditLogs
+                .FirstOrDefaultAsync(x => (x.WorkspaceId == workspaceId) && (x.Id == auditLogId), cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
 }

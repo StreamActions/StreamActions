@@ -49,6 +49,19 @@ public sealed class AccessibilityAxeCoreTests
     ];
 
     /// <summary>
+    /// Instance settings, workspace configuration, localization, datastore, audit log, and backup routes audited across Light and Dark themes.
+    /// </summary>
+    private static readonly (string Path, string ReadySelector)[] _settingsAndOperationsRoutes =
+    [
+        ("/admin/settings", "[data-admin-allowlist-section='true']"),
+        ("/workspace/settings", "[data-ws-secrets-section='true']"),
+        ("/localization", "[data-i18n-toolbar='true']"),
+        ("/datastore", "[data-ds-files-section='true']"),
+        ("/audit-log", "[data-audit-timeline-section='true']"),
+        ("/workspace/backup", "[data-backup-export-section='true']"),
+    ];
+
+    /// <summary>
     /// Anonymous Public Viewer Portal routes audited across Light and Dark themes on mobile and desktop viewports.
     /// </summary>
     private static readonly (string Suffix, string ReadySelector)[] _publicPortalAnonymousRoutes =
@@ -214,6 +227,64 @@ public sealed class AccessibilityAxeCoreTests
                     _ = appliedTheme.Should().Be(theme);
 
                     await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Audits all instance/workspace settings, localization, datastore, audit log, backup routes, and the open <c>HelpDrawer</c>
+    /// with Deque AxeCore against WCAG 2.2 Level AA rules in both Light and Dark themes on phone and desktop viewports.
+    /// </summary>
+    /// <param name="theme">The UI theme cookie value (<c>"light"</c> or <c>"dark"</c>).</param>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous accessibility sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "SettingsAndOperationsRoutes")]
+    [InlineData("light", 390, 844)]
+    [InlineData("light", 1440, 900)]
+    [InlineData("dark", 390, 844)]
+    [InlineData("dark", 1440, 900)]
+    public async Task SettingsAndOperationsPagesInLightAndDarkThemesPassWcag22AaAxeCoreAudit(
+        string theme,
+        int width,
+        int height)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            theme: theme,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            foreach ((string path, string readySelector) in _settingsAndOperationsRoutes)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(path),
+                        readySelector);
+
+                    string? appliedTheme = await page.Locator("html").GetAttributeAsync("data-theme");
+                    _ = appliedTheme.Should().Be(theme);
+
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+
+                    if (string.Equals(path, "/workspace/settings", StringComparison.Ordinal))
+                    {
+                        await page.Locator("[data-help-toggle='true']").ClickAsync();
+                        await page.Locator("#sa-help-drawer[data-help-drawer='true']")
+                            .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                        await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+                    }
                 }
                 finally
                 {

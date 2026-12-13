@@ -31,6 +31,7 @@ using Microsoft.Extensions.Options;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Http;
 using StreamActions.Core.Workspaces;
 using StreamActions.Web.Components;
 using StreamActions.Web.Endpoints;
@@ -64,6 +65,7 @@ public static class WebServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         _ = services.AddSingleton(new WebAssemblyRegistry(pluginAssemblies ?? []));
+        _ = services.Replace(ServiceDescriptor.Singleton<IHostBoundPortsProvider, KestrelBoundPortsProvider>());
         _ = services.AddHttpClient();
         services.TryAddSingleton<IExternalOidcClient>(
             static sp => new ExternalOidcClient(sp.GetRequiredService<IHttpClientFactory>()));
@@ -244,6 +246,7 @@ public static class WebServiceCollectionExtensions
         _ = app.MapViewerPortalAuthEndpoints();
         _ = app.MapMfaEndpoints();
         _ = app.MapUiPreferenceEndpoints();
+        _ = app.MapWorkspaceExportEndpoints();
         _ = app.MapHub<BotStatusHub>("/hubs/bot-status");
         _ = app.MapHub<ModerationHub>("/hubs/moderation");
         _ = app.MapHub<CommandHub>("/hubs/commands");

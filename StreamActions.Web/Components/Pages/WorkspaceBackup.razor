@@ -1,0 +1,645 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/workspace/backup"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Workspaces
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Workspace Backup & Export", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="backup-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="backup-page-heading">Workspace Backup &amp; Export (<code>.sabackup</code>)</h1>
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-backup-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-backup-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading workspace backup tools…</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-backup-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canBackup)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-backup-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to export or restore workspace backups (<code>@BuiltInPermissionKeys.UiWorkspaceBackup</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-labelledby="backup-export-heading" data-backup-export-section="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="backup-export-heading">Export Portable Backup (<code>.sabackup</code>)</h2>
+                @if (_activeWorkspace is not null)
+                {
+                    <p class="sa-form-help">
+                        Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong>
+                        (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)
+                    </p>
+                }
+            </div>
+            <a class="sa-btn sa-btn-primary sa-touch-target"
+               href="/workspace/backup/export"
+               download
+               data-backup-export-link="true">
+                Download .sabackup Archive
+            </a>
+        </div>
+
+        <div class="sa-banner sa-banner-warning" role="note" data-backup-secret-notice="true">
+            <div class="sa-banner-content">
+                <span>
+                    <strong>Secret Hygiene:</strong> Plaintext <code>$secret.NAME</code> values and OAuth tokens are stripped during export.
+                    Only secret names, allowed host patterns, and expiration timestamps are recorded so you can re-enter secrets after restore.
+                </span>
+            </div>
+        </div>
+
+        <div class="sa-subcard">
+            <h3>Included Workspace Data</h3>
+            <ul class="sa-compact-list">
+                <li>Custom commands, aliases, cooldowns, and action routines</li>
+                <li>Scheduled timers and intervals</li>
+                <li>Workspace permission groups and tri-state permission grants</li>
+                <li>Counters, viewer loyalty profiles, and linked platform identities</li>
+                <li>Key-value datastore tables, localization overrides, and virtual text files</li>
+                <li>Write-only <code>$secret.NAME</code> metadata (names and host allowlists only; zero secret values)</li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="backup-import-heading" data-backup-import-section="true">
+        <h2 id="backup-import-heading">Restore / Import <code>.sabackup</code> Archive</h2>
+        <p class="sa-form-help">
+            Upload a GZip-compressed <code>.sabackup</code> archive (maximum 16 MB). Imported items merge into the active workspace.
+        </p>
+
+        <div class="sa-form-field">
+            <label for="backup-import-file">Select .sabackup Archive File (max 16 MB)</label>
+            <InputFile id="backup-import-file"
+                       class="sa-input"
+                       data-backup-import-input="true"
+                       accept=".sabackup,.gz"
+                       OnChange="HandleImportBackupAsync" />
+        </div>
+
+        @if (_isImporting)
+        {
+            <p class="sa-policy-notice">Importing portable workspace archive…</p>
+        }
+
+        @if (_importedArchive is not null)
+        {
+            <div class="sa-subcard" data-backup-import-summary="true">
+                <h3>Import Summary</h3>
+                <p class="sa-form-help">
+                    Source workspace: <strong>@(_importedArchive.WorkspaceName.Length > 0 ? _importedArchive.WorkspaceName : _importedArchive.SourceWorkspaceId.ToString("D"))</strong>
+                    (Exported @_importedArchive.ExportedAtUtc.ToString("g", CultureInfo.CurrentCulture) UTC)
+                </p>
+                <div class="sa-metric-grid">
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Commands</span>
+                        <strong data-backup-count-commands="true">@_importedArchive.Commands.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Timers</span>
+                        <strong data-backup-count-timers="true">@_importedArchive.Timers.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Permission Groups / Grants</span>
+                        <strong data-backup-count-permissions="true">@_importedArchive.PermissionGroups.Count / @_importedArchive.PermissionGrants.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Counters</span>
+                        <strong data-backup-count-counters="true">@_importedArchive.Counters.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Viewer Profiles / Identities</span>
+                        <strong data-backup-count-viewers="true">@_importedArchive.ViewerProfiles.Count / @_importedArchive.ViewerIdentities.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Key-Value Entries</span>
+                        <strong data-backup-count-kv="true">@_importedArchive.KeyValueEntries.Count</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sa-subcard" data-backup-secrets-reentry="true">
+                <h3>Write-Only <code>$secret.NAME</code> Re-Entry</h3>
+                @if (_secretEntries.Count == 0)
+                {
+                    <p class="sa-form-help">This archive did not reference any workspace custom secrets.</p>
+                }
+                else if (!_hasSecretVault)
+                {
+                    <p class="sa-policy-notice">Secrets vault service is unavailable in this host.</p>
+                }
+                else
+                {
+                    <p class="sa-form-help">
+                        Enter plaintext values below for each referenced secret. Values are encrypted immediately via <code>ISecretVault</code> and never stored in browser or circuit state.
+                    </p>
+                    <ul class="sa-credential-list">
+                        @foreach (SecretReentryState item in _secretEntries)
+                        {
+                            string inputId = $"backup-secret-input-{item.Index}";
+                            <li @key="item.SecretName" class="sa-session-card" data-backup-secret-card="@item.SecretName">
+                                <div class="sa-mobile-card-header">
+                                    <div>
+                                        <code class="sa-code-wrap">$secret.@item.SecretName</code>
+                                        @if (item.ExpiresAtUtc.HasValue)
+                                        {
+                                            <span class="sa-form-help"> (Expires @item.ExpiresAtUtc.Value.UtcDateTime.ToString("g", CultureInfo.InvariantCulture) UTC)</span>
+                                        }
+                                    </div>
+                                    @if (item.IsSaved)
+                                    {
+                                        <span class="sa-badge sa-badge-success" data-backup-secret-saved="@item.SecretName">Configured</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sa-badge sa-badge-warning">Needs Value</span>
+                                    }
+                                </div>
+
+                                @if (item.AllowedHostPatterns.Count > 0)
+                                {
+                                    <div class="sa-chip-list">
+                                        @foreach (string hostPattern in item.AllowedHostPatterns)
+                                        {
+                                            <span class="sa-badge sa-badge-neutral">@hostPattern</span>
+                                        }
+                                    </div>
+                                }
+
+                                <div class="sa-form-row">
+                                    <div class="sa-form-field">
+                                        <label for="@inputId">Write-only value for <code>$secret.@item.SecretName</code></label>
+                                        <input id="@inputId"
+                                               class="sa-input"
+                                               type="password"
+                                               autocomplete="off"
+                                               data-backup-secret-input="@item.SecretName"
+                                               @bind="item.DraftPlaintext" />
+                                    </div>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-primary sa-touch-target"
+                                            data-backup-save-secret="@item.SecretName"
+                                            disabled="@_isSavingSecret"
+                                            @onclick="() => SaveReenteredSecretAsync(item)">
+                                        Save Secret
+                                    </button>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Maximum allowed size for uploaded <c>.sabackup</c> archives (16 MiB).
+    /// </summary>
+    private const long _maxBackupUploadBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Instance display name shown in the page title.
+    /// </summary>
+    private string? _instanceName;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether a backup archive import is currently executing.
+    /// </summary>
+    private bool _isImporting;
+
+    /// <summary>
+    /// Indicates whether a re-entered secret is currently being encrypted and saved.
+    /// </summary>
+    private bool _isSavingSecret;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Whether the current user holds <c>ui.workspace.backup</c>.
+    /// </summary>
+    private bool _canBackup;
+
+    /// <summary>
+    /// Whether <see cref="ISecretVault"/> is registered in DI.
+    /// </summary>
+    private bool _hasSecretVault;
+
+    /// <summary>
+    /// Summary of the most recently imported <see cref="WorkspacePortableArchive"/>.
+    /// </summary>
+    private WorkspacePortableArchive? _importedArchive;
+
+    /// <summary>
+    /// Guided write-only secret re-entry models built from <see cref="_importedArchive"/>.
+    /// </summary>
+    private List<SecretReentryState> _secretEntries = [];
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadWorkspaceDataAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose() =>
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+    /// <summary>
+    /// Reloads active workspace metadata and backup permissions.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadWorkspaceDataAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        if (accessible is null)
+        {
+            _workspaceId = null;
+            _activeWorkspace = null;
+            _canBackup = false;
+            _importedArchive = null;
+            _secretEntries = [];
+            _loaded = true;
+            return;
+        }
+
+        Guid workspaceId = accessible.Workspace.Id;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool canBackup = accessible.IsOwner;
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                principal,
+                accessible,
+                panelUserStore);
+
+            if (permissionService is not null)
+            {
+                canBackup = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiWorkspaceBackup);
+            }
+            else if (actors.Any(static a => a.IsRoot || a.IsGlobalAdmin))
+            {
+                canBackup = true;
+            }
+        }
+
+        _workspaceId = workspaceId;
+        _activeWorkspace = accessible;
+        _canBackup = canBackup;
+        _hasSecretVault = ServiceProvider.GetService<ISecretVault>() is not null;
+        _importedArchive = null;
+        _secretEntries = [];
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Handles workspace selection changes from <see cref="IWorkspaceSessionContext"/>.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The event arguments.</param>
+    private async void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        await InvokeAsync(async () =>
+        {
+            await LoadWorkspaceDataAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Imports a GZip-compressed <c>.sabackup</c> archive up to 16 MB via
+    /// <see cref="IWorkspacePortableArchiveService.ImportGzipWithSummaryAsync"/>.
+    /// </summary>
+    /// <param name="args">The file change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous import operation.</returns>
+    private async Task HandleImportBackupAsync(InputFileChangeEventArgs args)
+    {
+        ClearMessages();
+        if (!_canBackup || !_workspaceId.HasValue || args.FileCount == 0)
+        {
+            return;
+        }
+
+        IWorkspacePortableArchiveService? portableArchiveService = ServiceProvider.GetService<IWorkspacePortableArchiveService>();
+        if (portableArchiveService is null)
+        {
+            _errorMessage = "Portable backup archive service is unavailable.";
+            return;
+        }
+
+        IBrowserFile file = args.File;
+        if (file.Size <= 0)
+        {
+            _errorMessage = "Selected backup file is empty.";
+            return;
+        }
+
+        if (file.Size > _maxBackupUploadBytes)
+        {
+            _errorMessage = $"Backup upload exceeds the {_maxBackupUploadBytes / (1024 * 1024)} MB limit.";
+            return;
+        }
+
+        _isImporting = true;
+        try
+        {
+            using MemoryStream buffer = await ReadBoundedBrowserFileAsync(file, _maxBackupUploadBytes);
+            WorkspacePortableArchive summary = await portableArchiveService.ImportGzipWithSummaryAsync(_workspaceId.Value, buffer);
+
+            List<SecretReentryState> secrets = new(summary.SecretMetadata.Count);
+            for (int i = 0; i < summary.SecretMetadata.Count; i++)
+            {
+                PortableSecretMetadataDto meta = summary.SecretMetadata[i];
+                if (string.IsNullOrWhiteSpace(meta.SecretName))
+                {
+                    continue;
+                }
+
+                secrets.Add(new SecretReentryState(
+                    i,
+                    meta.SecretName.Trim(),
+                    ParseAllowedHosts(meta.AllowedHostPatternsJson),
+                    meta.ExpiresAtUtc));
+            }
+
+            _importedArchive = summary;
+            _secretEntries = secrets;
+            _hasSecretVault = ServiceProvider.GetService<ISecretVault>() is not null;
+            _statusMessage = $"Imported workspace backup '{file.Name}'.";
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or ArgumentException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isImporting = false;
+        }
+    }
+
+    /// <summary>
+    /// Encrypts and stores a re-entered write-only secret value via <see cref="ISecretVault.SetSecretAsync"/>
+    /// and clears the plaintext input immediately.
+    /// </summary>
+    /// <param name="entry">The guided secret re-entry item.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous secret write operation.</returns>
+    private async Task SaveReenteredSecretAsync(SecretReentryState entry)
+    {
+        ClearMessages();
+        if (!_canBackup || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ISecretVault? secretVault = ServiceProvider.GetService<ISecretVault>();
+        if (secretVault is null)
+        {
+            _errorMessage = "Workspace secrets vault service is unavailable.";
+            return;
+        }
+
+        string plaintext = entry.DraftPlaintext;
+        entry.DraftPlaintext = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(plaintext))
+        {
+            _errorMessage = $"Enter a secret value for $secret.{entry.SecretName}.";
+            return;
+        }
+
+        _isSavingSecret = true;
+        try
+        {
+            await secretVault.SetSecretAsync(
+                _workspaceId.Value,
+                entry.SecretName,
+                plaintext,
+                entry.AllowedHostPatterns,
+                entry.ExpiresAtUtc);
+
+            entry.IsSaved = true;
+            _statusMessage = $"Saved write-only secret $secret.{entry.SecretName}.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isSavingSecret = false;
+        }
+    }
+
+    /// <summary>
+    /// Reads a <see cref="IBrowserFile"/> stream into memory while enforcing a hard byte ceiling.
+    /// </summary>
+    /// <param name="file">The uploaded browser file.</param>
+    /// <param name="maxBytes">The maximum permitted bytes.</param>
+    /// <returns>A positioned <see cref="MemoryStream"/> containing the uploaded bytes.</returns>
+    private static async Task<MemoryStream> ReadBoundedBrowserFileAsync(IBrowserFile file, long maxBytes)
+    {
+        MemoryStream buffer = new();
+        await using Stream source = file.OpenReadStream(maxBytes);
+        byte[] chunk = new byte[16 * 1024];
+        long totalRead = 0;
+
+        while (true)
+        {
+            int bytesRead = await source.ReadAsync(chunk);
+            if (bytesRead == 0)
+            {
+                break;
+            }
+
+            totalRead += bytesRead;
+            if (totalRead > maxBytes)
+            {
+                await buffer.DisposeAsync();
+                throw new InvalidDataException($"Backup archive exceeded the {maxBytes / (1024 * 1024)} MB limit.");
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, bytesRead));
+        }
+
+        buffer.Position = 0;
+        return buffer;
+    }
+
+    /// <summary>
+    /// Parses a JSON array of allowed host patterns from <see cref="PortableSecretMetadataDto.AllowedHostPatternsJson"/>.
+    /// </summary>
+    /// <param name="rawJson">The serialized host pattern JSON.</param>
+    /// <returns>The parsed read-only list of host patterns.</returns>
+    private static IReadOnlyList<string> ParseAllowedHosts(string? rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            List<string>? parsed = JsonSerializer.Deserialize<List<string>>(rawJson);
+            return parsed is null
+                ? []
+                : [.. parsed.Where(static s => !string.IsNullOrWhiteSpace(s)).Select(static s => s.Trim())];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Clears transient status and error banners.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+
+    /// <summary>
+    /// Mutable UI state for a single write-only <c>$secret.NAME</c> re-entry prompt after backup import.
+    /// </summary>
+    /// <param name="index">The zero-based item index for unique label IDs.</param>
+    /// <param name="secretName">The secret name.</param>
+    /// <param name="allowedHostPatterns">The allowed host patterns restored from archive metadata.</param>
+    /// <param name="expiresAtUtc">Optional UTC expiration timestamp.</param>
+    private sealed class SecretReentryState(
+        int index,
+        string secretName,
+        IReadOnlyList<string> allowedHostPatterns,
+        DateTimeOffset? expiresAtUtc)
+    {
+        /// <summary>
+        /// Gets the zero-based item index.
+        /// </summary>
+        public int Index { get; } = index;
+
+        /// <summary>
+        /// Gets the normalized secret name.
+        /// </summary>
+        public string SecretName { get; } = secretName;
+
+        /// <summary>
+        /// Gets the allowed host patterns for outbound secret injection.
+        /// </summary>
+        public IReadOnlyList<string> AllowedHostPatterns { get; } = allowedHostPatterns;
+
+        /// <summary>
+        /// Gets the optional UTC expiration timestamp.
+        /// </summary>
+        public DateTimeOffset? ExpiresAtUtc { get; } = expiresAtUtc;
+
+        /// <summary>
+        /// Gets or sets the transient write-only plaintext secret input, cleared immediately on save.
+        /// </summary>
+        public string DraftPlaintext { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the operator has saved a new value for this secret.
+        /// </summary>
+        public bool IsSaved { get; set; }
+    }
+}

@@ -1,0 +1,967 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/admin/settings"
+@attribute [Authorize(Policy = AuthClaims.RootOrGlobalAdminPolicy)]
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Http
+@using StreamActions.Core.Workspaces
+
+@inject IInstanceSettingsService InstanceSettingsService
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Instance Settings", _pageInstanceName)</PageTitle>
+
+<h1>Instance Settings</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p class="sa-banner sa-banner-info sa-page-section" role="status" data-admin-settings-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-admin-settings-error="true">@_errorMessage</p>
+}
+
+<StepUpMfaGuard OperationDescription="Confirm MFA verification to modify instance appearance defaults, broadcast banners, ClearScript memory limits, or private-endpoint HTTP allowlist rules.">
+    <section class="sa-card sa-page-section" aria-labelledby="appearance-defaults-heading" data-admin-appearance-section="true">
+        <h2 id="appearance-defaults-heading">Appearance &amp; Defaults</h2>
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="admin-default-theme">Default Theme</label>
+                <select id="admin-default-theme"
+                        class="sa-select"
+                        data-admin-default-theme="true"
+                        @bind="_defaultTheme">
+                    <option value="@UiThemeMode.SystemDefault">System Default</option>
+                    <option value="@UiThemeMode.Dark">Dark</option>
+                    <option value="@UiThemeMode.Light">Light</option>
+                </select>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-default-culture">Default UI Culture</label>
+                <select id="admin-default-culture"
+                        class="sa-select"
+                        data-admin-default-culture="true"
+                        @bind="_defaultUiCulture">
+                    @foreach (string cultureCode in _availableCultures)
+                    {
+                        <option value="@cultureCode">@FormatCultureOption(cultureCode)</option>
+                    }
+                </select>
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-admin-save-appearance="true"
+                        @onclick="SaveAppearanceDefaultsAsync">
+                    Save Appearance Defaults
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="broadcast-banner-heading" data-admin-broadcast-section="true">
+        <h2 id="broadcast-banner-heading">System-Wide Broadcast</h2>
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="admin-broadcast-message">Broadcast Message</label>
+                <textarea id="admin-broadcast-message"
+                          class="sa-textarea"
+                          rows="3"
+                          data-admin-broadcast-message="true"
+                          placeholder="Enter an instance-wide operator announcement..."
+                          @bind="_broadcastMessage"></textarea>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-broadcast-severity">Severity</label>
+                <select id="admin-broadcast-severity"
+                        class="sa-select"
+                        data-admin-broadcast-severity="true"
+                        @bind="_broadcastSeverity">
+                    <option value="@InstanceBroadcastSeverity.Info">Info</option>
+                    <option value="@InstanceBroadcastSeverity.Warning">Warning</option>
+                    <option value="@InstanceBroadcastSeverity.Critical">Critical</option>
+                </select>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-broadcast-expiry">Optional Expiry (UTC)</label>
+                <input id="admin-broadcast-expiry"
+                       class="sa-input"
+                       type="datetime-local"
+                       data-admin-broadcast-expiry="true"
+                       value="@_broadcastExpiryInput"
+                       @oninput="OnBroadcastExpiryChanged"
+                       @onchange="OnBroadcastExpiryChanged" />
+                <span class="sa-policy-notice">Leave blank for no automatic expiration.</span>
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-admin-publish-broadcast="true"
+                        @onclick="PublishBroadcastAsync">
+                    Publish Broadcast
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-admin-clear-broadcast="true"
+                        @onclick="ClearBroadcastAsync">
+                    Clear Broadcast
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="clearscript-limits-heading" data-admin-clearscript-section="true">
+        <h2 id="clearscript-limits-heading">Global ClearScript Memory Limits</h2>
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="admin-clearscript-ram-mib">Global ClearScript RAM Cap (MiB, optional / unlimited)</label>
+                <input id="admin-clearscript-ram-mib"
+                       class="sa-input"
+                       type="number"
+                       min="0"
+                       step="1"
+                       data-admin-clearscript-ram-mib="true"
+                       placeholder="Leave blank to derive from % cap"
+                       value="@_clearScriptRamMibInput"
+                       @oninput="OnClearScriptRamMibInput"
+                       @onchange="OnClearScriptRamMibInput" />
+                <span class="sa-policy-notice" data-admin-clearscript-bytes-preview="true">@FormatClearScriptBytesPreview()</span>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-clearscript-ram-percent">Global ClearScript RAM Percent (1–90%)</label>
+                <input id="admin-clearscript-ram-percent"
+                       class="sa-input"
+                       type="number"
+                       min="1"
+                       max="90"
+                       data-admin-clearscript-ram-percent="true"
+                       @bind="_maxGlobalClearScriptRamPercent" />
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-clearscript-pressure-percent">Memory Pressure High Watermark (50–95%)</label>
+                <input id="admin-clearscript-pressure-percent"
+                       class="sa-input"
+                       type="number"
+                       min="50"
+                       max="95"
+                       data-admin-clearscript-pressure-percent="true"
+                       @bind="_clearScriptMemoryPressureHighWatermarkPercent" />
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-admin-save-clearscript="true"
+                        @onclick="SaveClearScriptLimitsAsync">
+                    Save ClearScript Limits
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="http-allowlist-heading" data-admin-allowlist-section="true">
+        <h2 id="http-allowlist-heading">Private-Endpoint HTTP Allowlist</h2>
+        <p class="sa-policy-notice">
+            Allowlist rules permit exact private-network endpoints using strict scheme, <c>host:port</c> authority, and exact canonical path matching without wildcards or traversal.
+        </p>
+
+        @if (!_hasAllowlistService)
+        {
+            <p class="sa-policy-notice">Private-endpoint HTTP allowlist service is not registered in this host.</p>
+        }
+        else
+        {
+            <DataTableGrid TItem="ExternalHttpAllowlistEntry"
+                           GridId="admin-http-allowlist-grid"
+                           Items="@_allowlistEntries"
+                           FilterPredicate="MatchesAllowlistSearch"
+                           SearchPlaceholder="Filter allowlist rules by label, authority, or path...">
+                <EmptyContent>
+                    <p>No private-endpoint HTTP allowlist rules configured.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Label</th>
+                        <th>Exact Endpoint</th>
+                        <th class="sa-col-hide-sm">Authorized Workspaces</th>
+                        <th>Secrets</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="entry">
+                    <tr @key="entry.Id" data-allowlist-row="@entry.Id.ToString("D")">
+                        <td><strong>@entry.Label</strong></td>
+                        <td><code class="sa-code-wrap">@FormatExactEndpoint(entry)</code></td>
+                        <td class="sa-col-hide-sm">@FormatAuthorizedWorkspaces(entry)</td>
+                        <td>
+                            <span class="sa-badge @(entry.AllowSecrets ? "sa-badge-warning" : "sa-badge-neutral")"
+                                  data-allowlist-secrets-badge="@entry.Id.ToString("D")">
+                                @(entry.AllowSecrets ? "Secrets Allowed" : "No Secrets")
+                            </span>
+                        </td>
+                        <td>
+                            <span class="sa-badge @(entry.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")"
+                                  data-allowlist-enabled-badge="@entry.Id.ToString("D")">
+                                @(entry.IsEnabled ? "Enabled" : "Disabled")
+                            </span>
+                        </td>
+                        <td>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-allowlist-edit="@entry.Id.ToString("D")"
+                                        @onclick="() => BeginEditAllowlistEntry(entry)">
+                                    Edit
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-allowlist-delete="@entry.Id.ToString("D")"
+                                        @onclick="() => DeleteAllowlistEntryAsync(entry.Id)">
+                                    Delete
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="entry">
+                    <div data-mobile-allowlist-row="@entry.Id.ToString("D")">
+                        <div class="sa-mobile-card-header">
+                            <strong>@entry.Label</strong>
+                            <span class="sa-badge @(entry.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                @(entry.IsEnabled ? "Enabled" : "Disabled")
+                            </span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <code class="sa-code-wrap">@FormatExactEndpoint(entry)</code>
+                            <span class="sa-badge @(entry.AllowSecrets ? "sa-badge-warning" : "sa-badge-neutral")">
+                                @(entry.AllowSecrets ? "Secrets Allowed" : "No Secrets")
+                            </span>
+                        </div>
+                        <div>Workspaces: @FormatAuthorizedWorkspaces(entry)</div>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-allowlist-edit="@entry.Id.ToString("D")"
+                                    @onclick="() => BeginEditAllowlistEntry(entry)">
+                                Edit
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-mobile-allowlist-delete="@entry.Id.ToString("D")"
+                                    @onclick="() => DeleteAllowlistEntryAsync(entry.Id)">
+                                Delete
+                            </button>
+                        </div>
+                    </div>
+                </MobileCardTemplate>
+            </DataTableGrid>
+
+            <h3>@(_editingAllowlistId is null ? "Add Allowlist Rule" : "Edit Allowlist Rule")</h3>
+
+            @if (!string.IsNullOrWhiteSpace(_allowlistValidationError))
+            {
+                <p class="sa-banner sa-banner-danger" role="alert" data-allowlist-validation-error="true">@_allowlistValidationError</p>
+            }
+
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="allowlist-label">Rule Label</label>
+                    <input id="allowlist-label"
+                           class="sa-input"
+                           type="text"
+                           data-allowlist-label="true"
+                           placeholder="Local Webhook Relay"
+                           @bind="_allowlistLabel" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="allowlist-scheme">Scheme</label>
+                    <select id="allowlist-scheme"
+                            class="sa-select"
+                            data-allowlist-scheme="true"
+                            @bind="_allowlistScheme">
+                        <option value="http">http</option>
+                        <option value="https">https</option>
+                    </select>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="allowlist-authority">Authority (exact host:port, no wildcards)</label>
+                    <input id="allowlist-authority"
+                           class="sa-input"
+                           type="text"
+                           data-allowlist-authority="true"
+                           placeholder="192.168.1.50:8080"
+                           @bind="_allowlistAuthority" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="allowlist-path">Absolute Path (exact path starting with /, no wildcards or traversal)</label>
+                    <input id="allowlist-path"
+                           class="sa-input"
+                           type="text"
+                           data-allowlist-path="true"
+                           placeholder="/hooks/streamactions"
+                           @bind="_allowlistAbsolutePath" />
+                </div>
+
+                <fieldset class="sa-credential-card">
+                    <legend>Authorized Workspaces</legend>
+                    @if (_workspaces.Count == 0)
+                    {
+                        <p class="sa-policy-notice">No workspaces available.</p>
+                    }
+                    else
+                    {
+                        <div class="sa-form-grid">
+                            @foreach (Workspace ws in _workspaces)
+                            {
+                                Guid wsId = ws.Id;
+                                bool isSelected = _allowlistSelectedWorkspaceIds.Contains(wsId);
+                                <label for="allowlist-ws-@wsId.ToString("D")">
+                                    <input id="allowlist-ws-@wsId.ToString("D")"
+                                           type="checkbox"
+                                           data-allowlist-workspace="@wsId.ToString("D")"
+                                           checked="@isSelected"
+                                           @onchange="(ChangeEventArgs args) => ToggleAllowlistWorkspace(wsId, args)" />
+                                    @ws.Name (@ws.PrimaryPlatformId)
+                                </label>
+                            }
+                        </div>
+                    }
+                </fieldset>
+
+                <div>
+                    <label for="allowlist-allow-secrets">
+                        <input id="allowlist-allow-secrets"
+                               type="checkbox"
+                               data-allowlist-allow-secrets="true"
+                               @bind="_allowlistAllowSecrets" />
+                        Allow $secret.* token injection to this endpoint
+                    </label>
+                </div>
+
+                <div>
+                    <label for="allowlist-enabled">
+                        <input id="allowlist-enabled"
+                               type="checkbox"
+                               data-allowlist-enabled="true"
+                               @bind="_allowlistIsEnabled" />
+                        Enabled
+                    </label>
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-allowlist-save="true"
+                            @onclick="SaveAllowlistEntryAsync">
+                        @(_editingAllowlistId is null ? "Add Allowlist Rule" : "Save Allowlist Rule")
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-allowlist-reset="true"
+                            @onclick="ResetAllowlistForm">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        }
+    </section>
+</StepUpMfaGuard>
+
+@code {
+    /// <summary>
+    /// Bytes per mebibyte conversion factor.
+    /// </summary>
+    private const long _bytesPerMib = 1024L * 1024L;
+
+    /// <summary>
+    /// Instance display name rendered in the page title.
+    /// </summary>
+    private string _pageInstanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Selected default UI color theme mode.
+    /// </summary>
+    private UiThemeMode _defaultTheme = UiThemeMode.SystemDefault;
+
+    /// <summary>
+    /// Selected default BCP-47 UI culture code.
+    /// </summary>
+    private string _defaultUiCulture = "en-US";
+
+    /// <summary>
+    /// Available BCP-47 UI culture codes loaded from localization catalogs.
+    /// </summary>
+    private IReadOnlyList<string> _availableCultures = ["en-US"];
+
+    /// <summary>
+    /// Broadcast banner message textarea value.
+    /// </summary>
+    private string _broadcastMessage = string.Empty;
+
+    /// <summary>
+    /// Selected broadcast banner severity.
+    /// </summary>
+    private InstanceBroadcastSeverity _broadcastSeverity = InstanceBroadcastSeverity.Info;
+
+    /// <summary>
+    /// Optional UTC expiration timestamp text formatted for <c>datetime-local</c>.
+    /// </summary>
+    private string _broadcastExpiryInput = string.Empty;
+
+    /// <summary>
+    /// Global ClearScript V8 memory cap input in MiB, or empty when derived/unlimited.
+    /// </summary>
+    private string _clearScriptRamMibInput = string.Empty;
+
+    /// <summary>
+    /// Global ClearScript V8 memory cap percentage (1–90%).
+    /// </summary>
+    private int _maxGlobalClearScriptRamPercent = 25;
+
+    /// <summary>
+    /// Host process memory pressure high watermark percentage (50–95%).
+    /// </summary>
+    private int _clearScriptMemoryPressureHighWatermarkPercent = 85;
+
+    /// <summary>
+    /// Indicates whether <see cref="IExternalHttpAllowlistService"/> is available in DI.
+    /// </summary>
+    private bool _hasAllowlistService;
+
+    /// <summary>
+    /// Configured private-endpoint HTTP allowlist entries.
+    /// </summary>
+    private IReadOnlyList<ExternalHttpAllowlistEntry> _allowlistEntries = [];
+
+    /// <summary>
+    /// Available workspaces for allowlist authorization checkboxes.
+    /// </summary>
+    private IReadOnlyList<Workspace> _workspaces = [];
+
+    /// <summary>
+    /// Identifier of the allowlist rule being edited, or <see langword="null"/> when creating a new rule.
+    /// </summary>
+    private Guid? _editingAllowlistId;
+
+    /// <summary>
+    /// Allowlist rule label input.
+    /// </summary>
+    private string _allowlistLabel = string.Empty;
+
+    /// <summary>
+    /// Allowlist rule scheme input (<c>http</c> or <c>https</c>).
+    /// </summary>
+    private string _allowlistScheme = Uri.UriSchemeHttp;
+
+    /// <summary>
+    /// Allowlist rule exact <c>host:port</c> authority input.
+    /// </summary>
+    private string _allowlistAuthority = string.Empty;
+
+    /// <summary>
+    /// Allowlist rule exact canonical path input starting with <c>/</c>.
+    /// </summary>
+    private string _allowlistAbsolutePath = "/";
+
+    /// <summary>
+    /// Selected authorized workspace identifiers for the allowlist rule editor.
+    /// </summary>
+    private readonly HashSet<Guid> _allowlistSelectedWorkspaceIds = [];
+
+    /// <summary>
+    /// Whether <c>$secret.*</c> token injection is allowed for the rule being edited.
+    /// </summary>
+    private bool _allowlistAllowSecrets;
+
+    /// <summary>
+    /// Whether the allowlist rule being edited is enabled.
+    /// </summary>
+    private bool _allowlistIsEnabled = true;
+
+    /// <summary>
+    /// Inline validation error displayed for the allowlist form.
+    /// </summary>
+    private string? _allowlistValidationError;
+
+    /// <summary>
+    /// Page status message banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Page error message banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        IReadOnlyList<string> cultures = localizer is not null
+            ? await localizer.GetAvailableCulturesAsync()
+            : ["en-US"];
+        if (cultures.Count == 0)
+        {
+            cultures = ["en-US"];
+        }
+
+        string resolvedDefaultCulture = string.IsNullOrWhiteSpace(settings.DefaultUiCulture)
+            ? "en-US"
+            : settings.DefaultUiCulture.Trim();
+        if (!cultures.Contains(resolvedDefaultCulture, StringComparer.OrdinalIgnoreCase))
+        {
+            cultures = [resolvedDefaultCulture, .. cultures];
+        }
+
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        IReadOnlyList<Workspace> workspaces = workspaceStore is not null
+            ? await workspaceStore.GetAllAsync()
+            : [];
+
+        IExternalHttpAllowlistService? allowlistService = ServiceProvider.GetService<IExternalHttpAllowlistService>();
+        IReadOnlyList<ExternalHttpAllowlistEntry> allowlistEntries = allowlistService is not null
+            ? await allowlistService.GetAllAsync()
+            : [];
+
+        _pageInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        _defaultTheme = settings.DefaultTheme;
+        _defaultUiCulture = resolvedDefaultCulture;
+        _availableCultures = cultures;
+        _broadcastMessage = settings.BroadcastMessage ?? string.Empty;
+        _broadcastSeverity = settings.BroadcastSeverity;
+        _broadcastExpiryInput = settings.BroadcastExpiresAtUtc.HasValue
+            ? settings.BroadcastExpiresAtUtc.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)
+            : string.Empty;
+        _clearScriptRamMibInput = settings.MaxGlobalClearScriptRamBytes is > 0
+            ? (settings.MaxGlobalClearScriptRamBytes.Value / (double)_bytesPerMib).ToString("0", CultureInfo.InvariantCulture)
+            : string.Empty;
+        _maxGlobalClearScriptRamPercent = settings.MaxGlobalClearScriptRamPercent;
+        _clearScriptMemoryPressureHighWatermarkPercent = settings.ClearScriptMemoryPressureHighWatermarkPercent;
+        _workspaces = workspaces;
+        _hasAllowlistService = allowlistService is not null;
+        _allowlistEntries = allowlistEntries;
+    }
+
+    /// <summary>
+    /// Persists <see cref="InstanceSettings.DefaultTheme"/> and <see cref="InstanceSettings.DefaultUiCulture"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveAppearanceDefaultsAsync()
+    {
+        ClearMessages();
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.DefaultTheme = _defaultTheme;
+        settings.DefaultUiCulture = string.IsNullOrWhiteSpace(_defaultUiCulture)
+            ? "en-US"
+            : _defaultUiCulture.Trim();
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _statusMessage = "Saved default instance theme and UI culture.";
+    }
+
+    /// <summary>
+    /// Publishes or updates the system-wide broadcast banner via <see cref="IInstanceSettingsService.UpdateAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous publish operation.</returns>
+    private async Task PublishBroadcastAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_broadcastMessage))
+        {
+            _errorMessage = "Broadcast message is required when publishing a system-wide broadcast.";
+            return;
+        }
+
+        DateTimeOffset? parsedExpiry = null;
+        if (!string.IsNullOrWhiteSpace(_broadcastExpiryInput))
+        {
+            if (!DateTimeOffset.TryParse(
+                _broadcastExpiryInput.Trim(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out DateTimeOffset expiry))
+            {
+                _errorMessage = "Broadcast expiry must be a valid UTC date and time.";
+                return;
+            }
+
+            parsedExpiry = expiry;
+        }
+
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.BroadcastMessage = _broadcastMessage.Trim();
+        settings.BroadcastSeverity = _broadcastSeverity;
+        settings.BroadcastExpiresAtUtc = parsedExpiry;
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _broadcastMessage = settings.BroadcastMessage;
+        _statusMessage = "Published system-wide broadcast banner.";
+    }
+
+    /// <summary>
+    /// Clears the active system-wide broadcast banner via <see cref="IInstanceSettingsService.UpdateAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous clear operation.</returns>
+    private async Task ClearBroadcastAsync()
+    {
+        ClearMessages();
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.BroadcastMessage = null;
+        settings.BroadcastSeverity = InstanceBroadcastSeverity.Info;
+        settings.BroadcastExpiresAtUtc = null;
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _broadcastMessage = string.Empty;
+        _broadcastSeverity = InstanceBroadcastSeverity.Info;
+        _broadcastExpiryInput = string.Empty;
+        _statusMessage = "Cleared system-wide broadcast banner.";
+    }
+
+    /// <summary>
+    /// Persists global ClearScript V8 memory caps and pressure watermarks.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveClearScriptLimitsAsync()
+    {
+        ClearMessages();
+
+        long? ramBytes = null;
+        if (!string.IsNullOrWhiteSpace(_clearScriptRamMibInput))
+        {
+            if (!long.TryParse(_clearScriptRamMibInput.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long mib) || mib < 0)
+            {
+                _errorMessage = "Global ClearScript RAM cap in MiB must be a non-negative integer or blank.";
+                return;
+            }
+
+            if (mib > 0)
+            {
+                if (mib > long.MaxValue / _bytesPerMib)
+                {
+                    _errorMessage = "Global ClearScript RAM cap exceeds maximum supported byte size.";
+                    return;
+                }
+
+                ramBytes = mib * _bytesPerMib;
+            }
+        }
+
+        if (_maxGlobalClearScriptRamPercent is < 1 or > 90)
+        {
+            _errorMessage = "Global ClearScript RAM percentage must be between 1 and 90.";
+            return;
+        }
+
+        if (_clearScriptMemoryPressureHighWatermarkPercent is < 50 or > 95)
+        {
+            _errorMessage = "Memory pressure high watermark percentage must be between 50 and 95.";
+            return;
+        }
+
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.MaxGlobalClearScriptRamBytes = ramBytes;
+        settings.MaxGlobalClearScriptRamPercent = _maxGlobalClearScriptRamPercent;
+        settings.ClearScriptMemoryPressureHighWatermarkPercent = _clearScriptMemoryPressureHighWatermarkPercent;
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _statusMessage = "Saved global ClearScript memory limits.";
+    }
+
+    /// <summary>
+    /// Validates and persists a create/update operation for an <see cref="ExternalHttpAllowlistEntry"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveAllowlistEntryAsync()
+    {
+        ClearMessages();
+        _allowlistValidationError = null;
+
+        IExternalHttpAllowlistService? allowlistService = ServiceProvider.GetService<IExternalHttpAllowlistService>();
+        if (allowlistService is null)
+        {
+            _errorMessage = "Private-endpoint HTTP allowlist service is unavailable.";
+            return;
+        }
+
+        ExternalHttpAllowlistEntry candidate = new()
+        {
+            Id = _editingAllowlistId ?? Guid.Empty,
+            Label = _allowlistLabel,
+            Scheme = _allowlistScheme,
+            Authority = _allowlistAuthority,
+            AbsolutePath = _allowlistAbsolutePath,
+            AuthorizedWorkspaceIdsJson = System.Text.Json.JsonSerializer.Serialize(_allowlistSelectedWorkspaceIds.OrderBy(static id => id)),
+            AllowSecrets = _allowlistAllowSecrets,
+            IsEnabled = _allowlistIsEnabled,
+        };
+
+        ExternalHttpAllowlistEntry validated;
+        try
+        {
+            validated = ExternalHttpAllowlistValidator.ValidateAndNormalize(candidate);
+        }
+        catch (ArgumentException ex)
+        {
+            _allowlistValidationError = ex.Message;
+            _errorMessage = ex.Message;
+            return;
+        }
+
+        try
+        {
+            _ = await allowlistService.UpsertAsync(validated);
+        }
+        catch (ArgumentException ex)
+        {
+            _allowlistValidationError = ex.Message;
+            _errorMessage = ex.Message;
+            return;
+        }
+
+        IReadOnlyList<ExternalHttpAllowlistEntry> refreshed = await allowlistService.GetAllAsync();
+        _allowlistEntries = refreshed;
+        ResetAllowlistForm();
+        _statusMessage = $"Saved allowlist rule '{validated.Label}'.";
+    }
+
+    /// <summary>
+    /// Populates the allowlist editor form from an existing entry.
+    /// </summary>
+    /// <param name="entry">The allowlist entry to edit.</param>
+    private void BeginEditAllowlistEntry(ExternalHttpAllowlistEntry entry)
+    {
+        ClearMessages();
+        _allowlistValidationError = null;
+        _editingAllowlistId = entry.Id;
+        _allowlistLabel = entry.Label;
+        _allowlistScheme = entry.Scheme;
+        _allowlistAuthority = entry.Authority;
+        _allowlistAbsolutePath = entry.AbsolutePath;
+        _allowlistAllowSecrets = entry.AllowSecrets;
+        _allowlistIsEnabled = entry.IsEnabled;
+
+        _allowlistSelectedWorkspaceIds.Clear();
+        foreach (Guid wsId in ExternalHttpAllowlistValidator.ParseWorkspaceIds(entry.AuthorizedWorkspaceIdsJson))
+        {
+            _ = _allowlistSelectedWorkspaceIds.Add(wsId);
+        }
+    }
+
+    /// <summary>
+    /// Deletes an existing <see cref="ExternalHttpAllowlistEntry"/> and reloads the rule list.
+    /// </summary>
+    /// <param name="entryId">The entry identifier to delete.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task DeleteAllowlistEntryAsync(Guid entryId)
+    {
+        ClearMessages();
+        _allowlistValidationError = null;
+
+        IExternalHttpAllowlistService? allowlistService = ServiceProvider.GetService<IExternalHttpAllowlistService>();
+        if (allowlistService is null)
+        {
+            return;
+        }
+
+        _ = await allowlistService.DeleteAsync(entryId);
+        if (_editingAllowlistId == entryId)
+        {
+            ResetAllowlistForm();
+        }
+
+        IReadOnlyList<ExternalHttpAllowlistEntry> refreshed = await allowlistService.GetAllAsync();
+        _allowlistEntries = refreshed;
+        _statusMessage = "Deleted allowlist rule.";
+    }
+
+    /// <summary>
+    /// Resets the allowlist editor form back to creation mode.
+    /// </summary>
+    private void ResetAllowlistForm()
+    {
+        _editingAllowlistId = null;
+        _allowlistLabel = string.Empty;
+        _allowlistScheme = Uri.UriSchemeHttp;
+        _allowlistAuthority = string.Empty;
+        _allowlistAbsolutePath = "/";
+        _allowlistSelectedWorkspaceIds.Clear();
+        _allowlistAllowSecrets = false;
+        _allowlistIsEnabled = true;
+        _allowlistValidationError = null;
+    }
+
+    /// <summary>
+    /// Toggles workspace authorization membership for the allowlist editor form.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="args">The checkbox change event arguments.</param>
+    private void ToggleAllowlistWorkspace(Guid workspaceId, ChangeEventArgs args)
+    {
+        bool isChecked = args.Value is bool b ? b : string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        if (isChecked)
+        {
+            _ = _allowlistSelectedWorkspaceIds.Add(workspaceId);
+        }
+        else
+        {
+            _ = _allowlistSelectedWorkspaceIds.Remove(workspaceId);
+        }
+    }
+
+    /// <summary>
+    /// Updates <see cref="_clearScriptRamMibInput"/> on input or change events.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnClearScriptRamMibInput(ChangeEventArgs args) =>
+        _clearScriptRamMibInput = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates <see cref="_broadcastExpiryInput"/> on input or change events.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnBroadcastExpiryChanged(ChangeEventArgs args) =>
+        _broadcastExpiryInput = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Formats a human-readable exact bytes preview for <see cref="_clearScriptRamMibInput"/>.
+    /// </summary>
+    /// <returns>The formatted byte preview string.</returns>
+    private string FormatClearScriptBytesPreview()
+    {
+        if (string.IsNullOrWhiteSpace(_clearScriptRamMibInput))
+        {
+            return "Unlimited / derived from global RAM percentage cap.";
+        }
+
+        if (!long.TryParse(_clearScriptRamMibInput.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long mib) || mib < 0)
+        {
+            return "Invalid MiB value.";
+        }
+
+        if (mib == 0)
+        {
+            return "Unlimited / derived from global RAM percentage cap.";
+        }
+
+        if (mib > long.MaxValue / _bytesPerMib)
+        {
+            return "Exceeds maximum supported byte size.";
+        }
+
+        long bytes = mib * _bytesPerMib;
+        return $"{bytes.ToString("N0", CultureInfo.InvariantCulture)} bytes ({mib.ToString(CultureInfo.InvariantCulture)} MiB)";
+    }
+
+    /// <summary>
+    /// Formats the exact endpoint string for display in the allowlist table.
+    /// </summary>
+    /// <param name="entry">The allowlist entry.</param>
+    /// <returns>The exact endpoint string.</returns>
+    private static string FormatExactEndpoint(ExternalHttpAllowlistEntry entry) =>
+        $"{entry.Scheme}://{entry.Authority}{entry.AbsolutePath}";
+
+    /// <summary>
+    /// Formats authorized workspace names or identifiers for an allowlist entry.
+    /// </summary>
+    /// <param name="entry">The allowlist entry.</param>
+    /// <returns>A comma-separated workspace summary or <c>None</c>.</returns>
+    private string FormatAuthorizedWorkspaces(ExternalHttpAllowlistEntry entry)
+    {
+        IReadOnlySet<Guid> ids = ExternalHttpAllowlistValidator.ParseWorkspaceIds(entry.AuthorizedWorkspaceIdsJson);
+        if (ids.Count == 0)
+        {
+            return "None";
+        }
+
+        List<string> labels = [];
+        foreach (Guid id in ids)
+        {
+            Workspace? match = _workspaces.FirstOrDefault(w => w.Id == id);
+            labels.Add(match is not null ? match.Name : id.ToString("D"));
+        }
+
+        return string.Join(", ", labels);
+    }
+
+    /// <summary>
+    /// Filters allowlist rows by label, authority, or path.
+    /// </summary>
+    /// <param name="entry">The allowlist entry.</param>
+    /// <param name="query">The search query text.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesAllowlistSearch(ExternalHttpAllowlistEntry entry, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string term = query.Trim();
+        return entry.Label.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || entry.Authority.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || entry.AbsolutePath.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || entry.Scheme.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Formats a BCP-47 culture code with its native display name.
+    /// </summary>
+    /// <param name="cultureCode">The BCP-47 culture code.</param>
+    /// <returns>The formatted option label.</returns>
+    private static string FormatCultureOption(string cultureCode)
+    {
+        try
+        {
+            return $"{CultureInfo.GetCultureInfo(cultureCode).NativeName} ({cultureCode})";
+        }
+        catch (CultureNotFoundException)
+        {
+            return cultureCode;
+        }
+    }
+
+    /// <summary>
+    /// Clears status and error banner messages.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+}

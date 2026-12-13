@@ -175,6 +175,16 @@
                             <NavLink class="sa-btn sa-btn-primary sa-btn-sm" href="/login">Sign In</NavLink>
                         </NotAuthorized>
                     </AuthorizeView>
+
+                    <button type="button"
+                            class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                            data-help-toggle="true"
+                            aria-label="@_helpLabel"
+                            aria-expanded="@(_helpDrawerOpen ? "true" : "false")"
+                            aria-controls="@(_helpDrawerOpen ? "sa-help-drawer" : null)"
+                            @onclick="ToggleHelpDrawer">
+                        ?
+                    </button>
                 </div>
             </div>
         </header>
@@ -292,6 +302,7 @@
 </div>
 
 <LiveQueueDrawer IsOpen="_queueDrawerOpen" OnClose="CloseQueueDrawer" />
+<HelpDrawer IsOpen="_helpDrawerOpen" OnClose="CloseHelpDrawer" />
 
 @code {
     /// <summary>
@@ -333,6 +344,11 @@
     /// Tracks whether the Live Announcement Queue drawer is currently open.
     /// </summary>
     private bool _queueDrawerOpen;
+
+    /// <summary>
+    /// Tracks whether the responsive Context Help drawer is currently open.
+    /// </summary>
+    private bool _helpDrawerOpen;
 
     /// <summary>
     /// Current resolved theme attribute (<c>system</c>, <c>dark</c>, or <c>light</c>).
@@ -438,6 +454,11 @@
     /// Localized sign-out button label.
     /// </summary>
     private string _signOutLabel = "Sign Out";
+
+    /// <summary>
+    /// Localized Help toggle button label.
+    /// </summary>
+    private string _helpLabel = "Help";
 
     /// <summary>
     /// Localized dismiss button label.
@@ -620,6 +641,7 @@
         string themeLightLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.theme.light", "Light");
         string languageLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.language.label", "Language");
         string signOutLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.shell.signOut", "Sign Out");
+        string helpLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.topBar.openHelp", "Help");
         string unsignedTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.unsignedPluginsTitle", "Unsigned Plugins Active");
         string unsignedMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.unsignedPluginsMessage", "One or more unsigned external plugins are active on this instance. Review plugin trust settings before proceeding.");
         string unsignedDismiss = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.unsignedPluginsDismiss", "Acknowledge & Dismiss");
@@ -644,6 +666,7 @@
         _themeLightLabel = themeLightLabel;
         _languageLabel = languageLabel;
         _signOutLabel = signOutLabel;
+        _helpLabel = helpLabel;
         _unsignedPluginsTitle = unsignedTitle;
         _unsignedPluginsMessage = unsignedMsg;
         _unsignedPluginsDismissLabel = unsignedDismiss;
@@ -885,6 +908,16 @@
     /// Closes the responsive Live Announcement Queue drawer.
     /// </summary>
     private void CloseQueueDrawer() => _queueDrawerOpen = false;
+
+    /// <summary>
+    /// Toggles the responsive Context Help drawer.
+    /// </summary>
+    private void ToggleHelpDrawer() => _helpDrawerOpen = !_helpDrawerOpen;
+
+    /// <summary>
+    /// Closes the responsive Context Help drawer.
+    /// </summary>
+    private void CloseHelpDrawer() => _helpDrawerOpen = false;
 
     /// <summary>
     /// Returns the CSS severity modifier class for an <see cref="InstanceBroadcastSeverity"/> value.

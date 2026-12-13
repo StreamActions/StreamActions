@@ -1,0 +1,1097 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/workspace/settings"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Http
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Workspaces
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Workspace Settings", _pageInstanceName)</PageTitle>
+
+<h1>Workspace Settings</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p class="sa-banner sa-banner-info sa-page-section" role="status" data-ws-settings-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-ws-settings-error="true">@_errorMessage</p>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading workspace settings...</p>
+}
+else if (_activeWorkspace is null)
+{
+    <p class="sa-banner sa-banner-info sa-page-section" data-ws-settings-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_canManageSettings && !_canViewSecrets)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-ws-settings-unauthorized="true">
+        <div class="sa-banner-content">
+            <strong>Access Denied:</strong> You do not have permission to view or manage workspace settings or secrets.
+        </div>
+    </div>
+}
+else
+{
+    @if (_canManageSettings)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="ws-general-settings-heading" data-ws-general-section="true">
+            <h2 id="ws-general-settings-heading">General &amp; Public Portal Settings</h2>
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="ws-settings-name">Workspace Name</label>
+                    <input id="ws-settings-name"
+                           class="sa-input"
+                           type="text"
+                           data-ws-settings-name="true"
+                           @bind="_workspaceName" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="ws-settings-bot-culture">Bot Language</label>
+                    <select id="ws-settings-bot-culture"
+                            class="sa-select"
+                            data-ws-settings-bot-culture="true"
+                            @bind="_botCulture">
+                        @foreach (string cultureCode in _availableCultures)
+                        {
+                            <option value="@cultureCode">@FormatCultureOption(cultureCode)</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="ws-settings-timezone-search">Filter TimeZones</label>
+                    <input id="ws-settings-timezone-search"
+                           class="sa-input"
+                           type="search"
+                           data-ws-settings-timezone-search="true"
+                           placeholder="Search timezone by ID or region..."
+                           @bind="_timeZoneSearch"
+                           @bind:event="oninput" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="ws-settings-timezone">Workspace TimeZone</label>
+                    <select id="ws-settings-timezone"
+                            class="sa-select"
+                            data-ws-settings-timezone="true"
+                            @bind="_timeZoneId">
+                        @foreach (TimeZoneOption option in FilteredTimeZones)
+                        {
+                            <option value="@option.Id">@option.Label</option>
+                        }
+                    </select>
+                </div>
+
+                <div>
+                    <label for="ws-settings-allow-anon-portal">
+                        <input id="ws-settings-allow-anon-portal"
+                               type="checkbox"
+                               data-ws-settings-allow-anon-portal="true"
+                               @bind="_allowAnonymousPublicPages" />
+                        Allow anonymous visitors to view public portal pages
+                    </label>
+                </div>
+
+                <div>
+                    <label for="ws-settings-allow-viewer-login">
+                        <input id="ws-settings-allow-viewer-login"
+                               type="checkbox"
+                               data-ws-settings-allow-viewer-login="true"
+                               @bind="_allowViewerLogin" />
+                        Allow viewers to sign in to the public portal
+                    </label>
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-ws-settings-save="true"
+                            @onclick="SaveGeneralSettingsAsync">
+                        Save Workspace Settings
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (_canViewSecrets)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="ws-secrets-heading" data-ws-secrets-section="true">
+            <h2 id="ws-secrets-heading">Write-Only Workspace Secrets (<code>$secret.NAME</code>)</h2>
+            <p class="sa-policy-notice">
+                Secret values are write-only and encrypted at rest. Stored values are never decrypted into the web panel or circuit state.
+            </p>
+
+            @if (!_hasSecretVault)
+            {
+                <p class="sa-policy-notice">Workspace secrets vault service is not registered in this host.</p>
+            }
+            else
+            {
+                <DataTableGrid TItem="WorkspaceSecretMetadata"
+                               GridId="workspace-secrets-grid"
+                               Items="@_secrets"
+                               FilterPredicate="MatchesSecretSearch"
+                               SearchPlaceholder="Filter secrets by name or allowed host...">
+                    <EmptyContent>
+                        <p>No workspace secrets configured.</p>
+                    </EmptyContent>
+                    <HeaderContent>
+                        <tr>
+                            <th>Secret Token</th>
+                            <th>Stored Value</th>
+                            <th>Allowed Host Patterns</th>
+                            <th>Expiry &amp; Status</th>
+                            @if (_canManageSecrets)
+                            {
+                                <th>Actions</th>
+                            }
+                        </tr>
+                    </HeaderContent>
+                    <RowTemplate Context="secret">
+                        <tr @key="secret.Id" data-secret-row="@secret.SecretName">
+                            <td><code class="sa-code-wrap">$secret.@secret.SecretName</code></td>
+                            <td data-secret-masked-value="@secret.SecretName">
+                                @(secret.HasSecretConfigured ? "••••••••" : "Not configured")
+                            </td>
+                            <td>
+                                <div class="sa-form-actions">
+                                    @foreach (string pattern in secret.AllowedHostPatterns)
+                                    {
+                                        <span class="sa-badge sa-badge-neutral" data-secret-host-pill="@pattern">@pattern</span>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <div>@FormatSecretExpiry(secret)</div>
+                                @if (secret.IsExpired)
+                                {
+                                    <span class="sa-badge sa-badge-danger" data-secret-expired-badge="@secret.SecretName">Expired</span>
+                                }
+                                else if (secret.Status == CredentialStatus.Revoked)
+                                {
+                                    <span class="sa-badge sa-badge-danger">Revoked</span>
+                                }
+                                else if (secret.Status == CredentialStatus.KeyRingMismatchRequiresReauth)
+                                {
+                                    <span class="sa-badge sa-badge-warning">Key Ring Mismatch</span>
+                                }
+                                else
+                                {
+                                    <span class="sa-badge sa-badge-success">Active</span>
+                                }
+                            </td>
+                            @if (_canManageSecrets)
+                            {
+                                <td>
+                                    <div class="sa-form-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-secret-edit="@secret.SecretName"
+                                                @onclick="() => BeginEditSecretPolicy(secret)">
+                                            Edit Policy / Rotate
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-secret-delete="@secret.SecretName"
+                                                @onclick="() => DeleteSecretAsync(secret.SecretName)">
+                                            Delete
+                                        </button>
+                                    </div>
+                                </td>
+                            }
+                        </tr>
+                    </RowTemplate>
+                    <MobileCardTemplate Context="secret">
+                        <div data-mobile-secret-row="@secret.SecretName">
+                            <div class="sa-mobile-card-header">
+                                <code class="sa-code-wrap">$secret.@secret.SecretName</code>
+                                @if (secret.IsExpired)
+                                {
+                                    <span class="sa-badge sa-badge-danger" data-mobile-secret-expired-badge="@secret.SecretName">Expired</span>
+                                }
+                                else
+                                {
+                                    <span class="sa-badge sa-badge-success">@secret.Status</span>
+                                }
+                            </div>
+                            <div class="sa-mobile-card-meta">
+                                <span>Value: @(secret.HasSecretConfigured ? "••••••••" : "Not configured")</span>
+                                <span>Expiry: @FormatSecretExpiry(secret)</span>
+                            </div>
+                            <div class="sa-form-actions">
+                                @foreach (string pattern in secret.AllowedHostPatterns)
+                                {
+                                    <span class="sa-badge sa-badge-neutral">@pattern</span>
+                                }
+                            </div>
+                            @if (_canManageSecrets)
+                            {
+                                <div class="sa-mobile-card-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-touch-target"
+                                            data-mobile-secret-edit="@secret.SecretName"
+                                            @onclick="() => BeginEditSecretPolicy(secret)">
+                                        Edit Policy / Rotate
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-touch-target"
+                                            data-mobile-secret-delete="@secret.SecretName"
+                                            @onclick="() => DeleteSecretAsync(secret.SecretName)">
+                                        Delete
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    </MobileCardTemplate>
+                </DataTableGrid>
+
+                @if (_canManageSecrets && _editingSecret is not null)
+                {
+                    <section class="sa-card sa-page-section" aria-labelledby="ws-secret-edit-heading" data-secret-edit-panel="true">
+                        <h3 id="ws-secret-edit-heading">Update Policy / Rotate: <code>$secret.@_editingSecret.SecretName</code></h3>
+                        <div class="sa-form-grid">
+                            <div class="sa-form-field">
+                                <label for="secret-edit-hosts">Allowed Host Patterns (comma-separated)</label>
+                                <input id="secret-edit-hosts"
+                                       class="sa-input"
+                                       type="text"
+                                       data-secret-edit-hosts="true"
+                                       placeholder="api.example.com, *.trusted.example"
+                                       @bind="_editSecretHostsInput" />
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="secret-edit-expiry">Optional Expiry (UTC)</label>
+                                <input id="secret-edit-expiry"
+                                       class="sa-input"
+                                       type="datetime-local"
+                                       data-secret-edit-expiry="true"
+                                       value="@_editSecretExpiryInput"
+                                       @oninput="OnEditSecretExpiryChanged"
+                                       @onchange="OnEditSecretExpiryChanged" />
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="secret-edit-value">New Secret Value (write-only; leave blank to keep existing value)</label>
+                                <input id="secret-edit-value"
+                                       class="sa-input"
+                                       type="password"
+                                       autocomplete="new-password"
+                                       data-secret-edit-value="true"
+                                       placeholder="Leave blank to keep existing encrypted value"
+                                       @bind="_editSecretValue" />
+                            </div>
+
+                            <div>
+                                <label for="secret-edit-confirm-expansion">
+                                    <input id="secret-edit-confirm-expansion"
+                                           type="checkbox"
+                                           data-secret-edit-confirm-expansion="true"
+                                           @bind="_editBroadcasterConfirmed" />
+                                    I confirm expanding Allowed Host Patterns without rotating the secret value
+                                </label>
+                            </div>
+
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
+                                        data-secret-edit-submit="true"
+                                        @onclick="SaveSecretPolicyAsync">
+                                    Save Policy / Rotate
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-secret-edit-cancel="true"
+                                        @onclick="CancelEditSecretPolicy">
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+                }
+
+                @if (_canManageSecrets)
+                {
+                    <section class="sa-page-section" aria-labelledby="ws-secret-create-heading" data-secret-create-panel="true">
+                        <h3 id="ws-secret-create-heading">Add Workspace Secret</h3>
+                        <div class="sa-form-grid">
+                            <div class="sa-form-field">
+                                <label for="secret-create-name">Secret Name (lowercase letters, digits, <code>_</code>, <code>.</code>, <code>-</code>)</label>
+                                <input id="secret-create-name"
+                                       class="sa-input"
+                                       type="text"
+                                       data-secret-create-name="true"
+                                       placeholder="webhook_api_key"
+                                       @bind="_createSecretName" />
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="secret-create-value">Secret Value (write-only)</label>
+                                <input id="secret-create-value"
+                                       class="sa-input"
+                                       type="password"
+                                       autocomplete="new-password"
+                                       data-secret-create-value="true"
+                                       @bind="_createSecretValue" />
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="secret-create-hosts">Allowed Host Patterns (comma-separated)</label>
+                                <input id="secret-create-hosts"
+                                       class="sa-input"
+                                       type="text"
+                                       data-secret-create-hosts="true"
+                                       placeholder="api.example.com"
+                                       @bind="_createSecretHostsInput" />
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="secret-create-expiry">Optional Expiry (UTC)</label>
+                                <input id="secret-create-expiry"
+                                       class="sa-input"
+                                       type="datetime-local"
+                                       data-secret-create-expiry="true"
+                                       value="@_createSecretExpiryInput"
+                                       @oninput="OnCreateSecretExpiryChanged"
+                                       @onchange="OnCreateSecretExpiryChanged" />
+                            </div>
+
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
+                                        data-secret-create-submit="true"
+                                        @onclick="CreateSecretAsync">
+                                    Save Secret
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+                }
+            }
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Represents a selectable timezone option for the searchable dropdown.
+    /// </summary>
+    /// <param name="Id">The timezone identifier.</param>
+    /// <param name="Label">The display label.</param>
+    private sealed record TimeZoneOption(string Id, string Label);
+
+    /// <summary>
+    /// Separator characters supported when parsing allowed host pattern lists.
+    /// </summary>
+    private static readonly char[] _hostSeparators = [',', ';', '\r', '\n'];
+
+    /// <summary>
+    /// Instance display name rendered in the page title.
+    /// </summary>
+    private string _pageInstanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Indicates whether initial workspace and permission loading completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Currently active workspace record, or <see langword="null"/> when unavailable.
+    /// </summary>
+    private Workspace? _activeWorkspace;
+
+    /// <summary>
+    /// Indicates whether the current user holds <see cref="BuiltInPermissionKeys.UiSettingsManage"/>.
+    /// </summary>
+    private bool _canManageSettings;
+
+    /// <summary>
+    /// Indicates whether the current user holds <see cref="BuiltInPermissionKeys.UiSecretsView"/> or <see cref="BuiltInPermissionKeys.UiSecretsManage"/>.
+    /// </summary>
+    private bool _canViewSecrets;
+
+    /// <summary>
+    /// Indicates whether the current user holds <see cref="BuiltInPermissionKeys.UiSecretsManage"/>.
+    /// </summary>
+    private bool _canManageSecrets;
+
+    /// <summary>
+    /// Indicates whether <see cref="ISecretVault"/> is registered in DI.
+    /// </summary>
+    private bool _hasSecretVault;
+
+    /// <summary>
+    /// Workspace display name input.
+    /// </summary>
+    private string _workspaceName = string.Empty;
+
+    /// <summary>
+    /// Workspace bot culture selection.
+    /// </summary>
+    private string _botCulture = "en-US";
+
+    /// <summary>
+    /// Available BCP-47 culture codes.
+    /// </summary>
+    private IReadOnlyList<string> _availableCultures = ["en-US"];
+
+    /// <summary>
+    /// Search filter applied to the timezone dropdown.
+    /// </summary>
+    private string _timeZoneSearch = string.Empty;
+
+    /// <summary>
+    /// Selected workspace timezone identifier.
+    /// </summary>
+    private string _timeZoneId = "UTC";
+
+    /// <summary>
+    /// All system timezone options cached for filtering.
+    /// </summary>
+    private IReadOnlyList<TimeZoneOption> _allTimeZones = [new("UTC", "UTC")];
+
+    /// <summary>
+    /// Whether anonymous public portal pages are enabled.
+    /// </summary>
+    private bool _allowAnonymousPublicPages = true;
+
+    /// <summary>
+    /// Whether viewer login is enabled on the public portal.
+    /// </summary>
+    private bool _allowViewerLogin = true;
+
+    /// <summary>
+    /// Non-sensitive secret metadata records for the active workspace.
+    /// </summary>
+    private IReadOnlyList<WorkspaceSecretMetadata> _secrets = [];
+
+    /// <summary>
+    /// New secret name input.
+    /// </summary>
+    private string _createSecretName = string.Empty;
+
+    /// <summary>
+    /// Write-only new secret plaintext input. Cleared immediately after write.
+    /// </summary>
+    private string _createSecretValue = string.Empty;
+
+    /// <summary>
+    /// New secret allowed host patterns input.
+    /// </summary>
+    private string _createSecretHostsInput = string.Empty;
+
+    /// <summary>
+    /// New secret optional UTC expiration input.
+    /// </summary>
+    private string _createSecretExpiryInput = string.Empty;
+
+    /// <summary>
+    /// Secret metadata currently selected for policy update or value rotation.
+    /// </summary>
+    private WorkspaceSecretMetadata? _editingSecret;
+
+    /// <summary>
+    /// Edited secret allowed host patterns input.
+    /// </summary>
+    private string _editSecretHostsInput = string.Empty;
+
+    /// <summary>
+    /// Edited secret optional UTC expiration input.
+    /// </summary>
+    private string _editSecretExpiryInput = string.Empty;
+
+    /// <summary>
+    /// Optional write-only replacement plaintext secret value for rotation.
+    /// </summary>
+    private string _editSecretValue = string.Empty;
+
+    /// <summary>
+    /// Explicit broadcaster confirmation flag when expanding allowed host patterns without rotating the secret.
+    /// </summary>
+    private bool _editBroadcasterConfirmed;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Gets the filtered list of timezones matching <see cref="_timeZoneSearch"/> while retaining <see cref="_timeZoneId"/>.
+    /// </summary>
+    private IReadOnlyList<TimeZoneOption> FilteredTimeZones
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_timeZoneSearch))
+            {
+                return _allTimeZones;
+            }
+
+            string needle = _timeZoneSearch.Trim();
+            List<TimeZoneOption> filtered = [.. _allTimeZones.Where(tz =>
+                tz.Id.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || tz.Label.Contains(needle, StringComparison.OrdinalIgnoreCase))];
+
+            if (!string.IsNullOrWhiteSpace(_timeZoneId)
+                && !filtered.Any(tz => string.Equals(tz.Id, _timeZoneId, StringComparison.Ordinal)))
+            {
+                TimeZoneOption? current = _allTimeZones.FirstOrDefault(tz => string.Equals(tz.Id, _timeZoneId, StringComparison.Ordinal));
+                filtered.Insert(0, current ?? new TimeZoneOption(_timeZoneId, _timeZoneId));
+            }
+
+            return filtered;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+
+        List<TimeZoneOption> zones = [new("UTC", "UTC (Coordinated Universal Time)")];
+        foreach (TimeZoneInfo tz in TimeZoneInfo.GetSystemTimeZones().OrderBy(static z => z.BaseUtcOffset).ThenBy(static z => z.Id, StringComparer.Ordinal))
+        {
+            if (!string.Equals(tz.Id, "UTC", StringComparison.OrdinalIgnoreCase))
+            {
+                zones.Add(new(tz.Id, $"{tz.Id} ({tz.DisplayName})"));
+            }
+        }
+
+        _allTimeZones = zones;
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _pageInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadWorkspaceDataAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose() =>
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+    /// <summary>
+    /// Reloads active workspace metadata, permissions, and secret metadata.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadWorkspaceDataAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        if (accessible is null)
+        {
+            _activeWorkspace = null;
+            _canManageSettings = false;
+            _canViewSecrets = false;
+            _canManageSecrets = false;
+            _secrets = [];
+            _loaded = true;
+            return;
+        }
+
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        Workspace workspace = workspaceStore is not null
+            ? (await workspaceStore.GetByIdAsync(accessible.Workspace.Id)) ?? accessible.Workspace
+            : accessible.Workspace;
+
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool canManageSettings = accessible.IsOwner;
+        bool canViewSecrets = accessible.IsOwner;
+        bool canManageSecrets = accessible.IsOwner;
+
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                principal,
+                accessible,
+                panelUserStore);
+
+            if (permissionService is not null)
+            {
+                canManageSettings = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspace.Id,
+                    actors,
+                    BuiltInPermissionKeys.UiSettingsManage);
+                canManageSecrets = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspace.Id,
+                    actors,
+                    BuiltInPermissionKeys.UiSecretsManage);
+                canViewSecrets = canManageSecrets || await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspace.Id,
+                    actors,
+                    BuiltInPermissionKeys.UiSecretsView);
+            }
+            else if (actors.Any(static a => a.IsRoot || a.IsGlobalAdmin))
+            {
+                canManageSettings = true;
+                canViewSecrets = true;
+                canManageSecrets = true;
+            }
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        IReadOnlyList<string> cultures = localizer is not null
+            ? await localizer.GetAvailableCulturesAsync()
+            : ["en-US"];
+        if (cultures.Count == 0)
+        {
+            cultures = ["en-US"];
+        }
+
+        string botCulture = string.IsNullOrWhiteSpace(workspace.BotCulture) ? "en-US" : workspace.BotCulture.Trim();
+        if (!cultures.Contains(botCulture, StringComparer.OrdinalIgnoreCase))
+        {
+            cultures = [botCulture, .. cultures];
+        }
+
+        string timeZoneId = string.IsNullOrWhiteSpace(workspace.TimeZoneId) ? "UTC" : workspace.TimeZoneId.Trim();
+        if (!_allTimeZones.Any(tz => string.Equals(tz.Id, timeZoneId, StringComparison.Ordinal)))
+        {
+            _allTimeZones = [new(timeZoneId, timeZoneId), .. _allTimeZones];
+        }
+
+        ISecretVault? secretVault = ServiceProvider.GetService<ISecretVault>();
+        IReadOnlyList<WorkspaceSecretMetadata> secrets = (secretVault is not null && canViewSecrets)
+            ? await secretVault.GetSecretsMetadataAsync(workspace.Id)
+            : [];
+
+        _activeWorkspace = workspace;
+        _canManageSettings = canManageSettings;
+        _canViewSecrets = canViewSecrets;
+        _canManageSecrets = canManageSecrets;
+        _hasSecretVault = secretVault is not null;
+        _workspaceName = workspace.Name;
+        _botCulture = botCulture;
+        _availableCultures = cultures;
+        _timeZoneId = timeZoneId;
+        _allowAnonymousPublicPages = workspace.AllowAnonymousPublicPages;
+        _allowViewerLogin = workspace.AllowViewerLogin;
+        _secrets = secrets;
+        _editingSecret = null;
+        _editSecretValue = string.Empty;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Persists updated general and public portal settings for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveGeneralSettingsAsync()
+    {
+        ClearMessages();
+        if (!_canManageSettings || _activeWorkspace is null)
+        {
+            return;
+        }
+
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        if (workspaceStore is null)
+        {
+            _errorMessage = "Workspace store service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_workspaceName))
+        {
+            _errorMessage = "Workspace name is required.";
+            return;
+        }
+
+        Workspace updated = new()
+        {
+            Id = _activeWorkspace.Id,
+            OwnerUserId = _activeWorkspace.OwnerUserId,
+            Name = _workspaceName.Trim(),
+            Slug = _activeWorkspace.Slug,
+            PrimaryPlatformId = _activeWorkspace.PrimaryPlatformId,
+            RequireExternalOidcLogin = _activeWorkspace.RequireExternalOidcLogin,
+            AllowCustomBotAccountOverride = _activeWorkspace.AllowCustomBotAccountOverride,
+            AllowAnonymousPublicPages = _allowAnonymousPublicPages,
+            AllowViewerLogin = _allowViewerLogin,
+            MfaPasskeyAvailability = _activeWorkspace.MfaPasskeyAvailability,
+            MfaTotpAvailability = _activeWorkspace.MfaTotpAvailability,
+            LoginMfaRequirement = _activeWorkspace.LoginMfaRequirement,
+            StepUpSudoPolicy = _activeWorkspace.StepUpSudoPolicy,
+            BotCulture = string.IsNullOrWhiteSpace(_botCulture) ? "en-US" : _botCulture.Trim(),
+            TimeZoneId = string.IsNullOrWhiteSpace(_timeZoneId) ? "UTC" : _timeZoneId.Trim(),
+            CreatedAtUtc = _activeWorkspace.CreatedAtUtc,
+        };
+
+        Workspace persisted = await workspaceStore.UpdateWorkspaceAsync(updated);
+        _activeWorkspace = persisted;
+        _workspaceName = persisted.Name;
+        _botCulture = persisted.BotCulture;
+        _timeZoneId = persisted.TimeZoneId;
+        _allowAnonymousPublicPages = persisted.AllowAnonymousPublicPages;
+        _allowViewerLogin = persisted.AllowViewerLogin;
+        _statusMessage = "Saved workspace settings.";
+    }
+
+    /// <summary>
+    /// Creates or replaces a write-only workspace secret via <see cref="ISecretVault.SetSecretAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous write operation.</returns>
+    private async Task CreateSecretAsync()
+    {
+        ClearMessages();
+        if (!_canManageSecrets || _activeWorkspace is null)
+        {
+            return;
+        }
+
+        ISecretVault? secretVault = ServiceProvider.GetService<ISecretVault>();
+        if (secretVault is null)
+        {
+            _errorMessage = "Workspace secrets vault service is unavailable.";
+            return;
+        }
+
+        string plaintext = _createSecretValue;
+        _createSecretValue = string.Empty;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_createSecretName))
+            {
+                _errorMessage = "Secret name is required.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(plaintext))
+            {
+                _errorMessage = "Secret value is required.";
+                return;
+            }
+
+            IReadOnlyList<string> patterns = ParseHostPatterns(_createSecretHostsInput);
+            if (!TryParseOptionalUtcDate(_createSecretExpiryInput, out DateTimeOffset? expiresAtUtc))
+            {
+                _errorMessage = "Secret expiry must be a valid UTC date and time.";
+                return;
+            }
+
+            await secretVault.SetSecretAsync(
+                _activeWorkspace.Id,
+                _createSecretName.Trim(),
+                plaintext,
+                patterns,
+                expiresAtUtc);
+
+            IReadOnlyList<WorkspaceSecretMetadata> refreshed = await secretVault.GetSecretsMetadataAsync(_activeWorkspace.Id);
+            _secrets = refreshed;
+            _createSecretName = string.Empty;
+            _createSecretHostsInput = string.Empty;
+            _createSecretExpiryInput = string.Empty;
+            _statusMessage = "Saved encrypted workspace secret.";
+        }
+        catch (ArgumentException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Opens the policy update and rotation panel for a secret without ever decrypting or populating its value.
+    /// </summary>
+    /// <param name="secret">The secret metadata record.</param>
+    private void BeginEditSecretPolicy(WorkspaceSecretMetadata secret)
+    {
+        ClearMessages();
+        _editingSecret = secret;
+        _editSecretHostsInput = string.Join(", ", secret.AllowedHostPatterns);
+        _editSecretExpiryInput = secret.ExpiresAtUtc.HasValue
+            ? secret.ExpiresAtUtc.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)
+            : string.Empty;
+        _editSecretValue = string.Empty;
+        _editBroadcasterConfirmed = false;
+    }
+
+    /// <summary>
+    /// Cancels editing a secret's policy and clears any staged write-only rotation value.
+    /// </summary>
+    private void CancelEditSecretPolicy()
+    {
+        _editingSecret = null;
+        _editSecretHostsInput = string.Empty;
+        _editSecretExpiryInput = string.Empty;
+        _editSecretValue = string.Empty;
+        _editBroadcasterConfirmed = false;
+    }
+
+    /// <summary>
+    /// Saves updated host patterns, expiration, and optional replacement plaintext value for the selected secret.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update operation.</returns>
+    private async Task SaveSecretPolicyAsync()
+    {
+        ClearMessages();
+        if (!_canManageSecrets || _activeWorkspace is null || _editingSecret is null)
+        {
+            return;
+        }
+
+        ISecretVault? secretVault = ServiceProvider.GetService<ISecretVault>();
+        if (secretVault is null)
+        {
+            _errorMessage = "Workspace secrets vault service is unavailable.";
+            return;
+        }
+
+        string? replacementPlaintext = string.IsNullOrWhiteSpace(_editSecretValue) ? null : _editSecretValue;
+        _editSecretValue = string.Empty;
+
+        try
+        {
+            IReadOnlyList<string> patterns = ParseHostPatterns(_editSecretHostsInput);
+            if (!TryParseOptionalUtcDate(_editSecretExpiryInput, out DateTimeOffset? expiresAtUtc))
+            {
+                _errorMessage = "Secret expiry must be a valid UTC date and time.";
+                return;
+            }
+
+            string targetName = _editingSecret.SecretName;
+            await secretVault.UpdateSecretPolicyAsync(
+                _activeWorkspace.Id,
+                targetName,
+                patterns,
+                expiresAtUtc,
+                replacementPlaintext,
+                _editBroadcasterConfirmed);
+
+            IReadOnlyList<WorkspaceSecretMetadata> refreshed = await secretVault.GetSecretsMetadataAsync(_activeWorkspace.Id);
+            _secrets = refreshed;
+            CancelEditSecretPolicy();
+            _statusMessage = $"Updated policy for secret '$secret.{targetName}'.";
+        }
+        catch (ArgumentException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        catch (KeyNotFoundException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Deletes a workspace secret by name and refreshes the metadata table.
+    /// </summary>
+    /// <param name="secretName">The secret name.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task DeleteSecretAsync(string secretName)
+    {
+        ClearMessages();
+        if (!_canManageSecrets || _activeWorkspace is null)
+        {
+            return;
+        }
+
+        ISecretVault? secretVault = ServiceProvider.GetService<ISecretVault>();
+        if (secretVault is null)
+        {
+            return;
+        }
+
+        _ = await secretVault.DeleteSecretAsync(_activeWorkspace.Id, secretName);
+        if (string.Equals(_editingSecret?.SecretName, secretName, StringComparison.OrdinalIgnoreCase))
+        {
+            CancelEditSecretPolicy();
+        }
+
+        IReadOnlyList<WorkspaceSecretMetadata> refreshed = await secretVault.GetSecretsMetadataAsync(_activeWorkspace.Id);
+        _secrets = refreshed;
+        _statusMessage = $"Deleted secret '$secret.{secretName}'.";
+    }
+
+    /// <summary>
+    /// Reloads workspace settings when the active workspace selection changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadWorkspaceDataAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Parses and validates comma- or newline-delimited allowed host patterns.
+    /// </summary>
+    /// <param name="rawInput">The raw host pattern string.</param>
+    /// <returns>The list of normalized host patterns.</returns>
+    private static IReadOnlyList<string> ParseHostPatterns(string rawInput)
+    {
+        string[] parts = rawInput.Split(_hostSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+        {
+            throw new ArgumentException("At least one allowed host pattern is required.", nameof(rawInput));
+        }
+
+        List<string> normalized = new(parts.Length);
+        foreach (string part in parts)
+        {
+            normalized.Add(HostPatternMatcher.NormalizeAndValidatePattern(part));
+        }
+
+        return normalized;
+    }
+
+    /// <summary>
+    /// Parses an optional UTC date/time input string.
+    /// </summary>
+    /// <param name="raw">The raw date/time string.</param>
+    /// <param name="parsedUtc">The parsed UTC timestamp or <see langword="null"/> when blank.</param>
+    /// <returns><see langword="true"/> if blank or valid; otherwise, <see langword="false"/>.</returns>
+    private static bool TryParseOptionalUtcDate(string raw, out DateTimeOffset? parsedUtc)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            parsedUtc = null;
+            return true;
+        }
+
+        if (DateTimeOffset.TryParse(
+            raw.Trim(),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out DateTimeOffset value))
+        {
+            parsedUtc = value;
+            return true;
+        }
+
+        parsedUtc = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Filters secret metadata rows by secret name or allowed host patterns.
+    /// </summary>
+    /// <param name="secret">The secret metadata record.</param>
+    /// <param name="query">The search query text.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesSecretSearch(WorkspaceSecretMetadata secret, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string term = query.Trim();
+        return secret.SecretName.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || secret.AllowedHostPatterns.Any(p => p.Contains(term, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Formats a secret's expiration timestamp for display.
+    /// </summary>
+    /// <param name="secret">The secret metadata record.</param>
+    /// <returns>The formatted UTC timestamp or <c>No expiry</c>.</returns>
+    private static string FormatSecretExpiry(WorkspaceSecretMetadata secret) =>
+        secret.ExpiresAtUtc.HasValue
+            ? secret.ExpiresAtUtc.Value.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)
+            : "No expiry";
+
+    /// <summary>
+    /// Formats a BCP-47 culture code with its native display name.
+    /// </summary>
+    /// <param name="cultureCode">The BCP-47 culture code.</param>
+    /// <returns>The formatted option label.</returns>
+    private static string FormatCultureOption(string cultureCode)
+    {
+        try
+        {
+            return $"{CultureInfo.GetCultureInfo(cultureCode).NativeName} ({cultureCode})";
+        }
+        catch (CultureNotFoundException)
+        {
+            return cultureCode;
+        }
+    }
+
+    /// <summary>
+    /// Updates <see cref="_createSecretExpiryInput"/> on input or change events.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnCreateSecretExpiryChanged(ChangeEventArgs args) =>
+        _createSecretExpiryInput = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates <see cref="_editSecretExpiryInput"/> on input or change events.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnEditSecretExpiryChanged(ChangeEventArgs args) =>
+        _editSecretExpiryInput = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Clears status and error banner messages.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+}

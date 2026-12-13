@@ -110,7 +110,11 @@ public static class ServiceCollectionExtensions
             sp.GetService<IOptions<BootstrapOptions>>(),
             sp.GetService<IPluginManager>));
         services.TryAddSingleton<IStringLocalizer>(static sp => sp.GetRequiredService<IStreamActionsLocalizer>());
+        services.TryAddSingleton<ILocalizationCatalogExplorer>(static sp => (ILocalizationCatalogExplorer)sp.GetRequiredService<IStreamActionsLocalizer>());
+        services.TryAddSingleton<IWorkspaceLocalizationArchiveService, WorkspaceLocalizationArchiveService>();
+        services.TryAddSingleton<IHostBoundPortsProvider>(EmptyHostBoundPortsProvider.Instance);
         services.TryAddSingleton<ISafeExternalHttpClient, SafeExternalHttpClient>();
+        services.TryAddSingleton<IAuditLogRollbackService, AuditLogRollbackService>();
         services.TryAddSingleton<DefaultStreamStatusProvider>();
         services.TryAddSingleton<StreamSessionTracker>();
         services.TryAddSingleton<IStreamSessionTracker>(static sp => sp.GetRequiredService<StreamSessionTracker>());

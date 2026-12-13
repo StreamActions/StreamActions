@@ -18,15 +18,18 @@
 
 using Microsoft.EntityFrameworkCore;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace StreamActions.Database.Services;
 
 /// <summary>
-/// Entity Framework Core implementation of <see cref="IWorkspaceKeyValueStore"/> with invariant-culture parsing and atomic increments.
+/// Entity Framework Core implementation of <see cref="IWorkspaceKeyValueStore"/> and <see cref="IWorkspaceKeyValueExplorer"/>
+/// with invariant-culture parsing and atomic increments.
 /// </summary>
-public sealed class WorkspaceKeyValueStore : IWorkspaceKeyValueStore
+public sealed class WorkspaceKeyValueStore : IWorkspaceKeyValueStore, IWorkspaceKeyValueExplorer
 {
     /// <summary>
     /// The database context factory.
@@ -315,6 +318,38 @@ public sealed class WorkspaceKeyValueStore : IWorkspaceKeyValueStore
                 .ConfigureAwait(false);
 
             return keys;
+        }
+    }
+
+    /// <inheritdoc/>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes datastore table names to lowercase invariant.")]
+    public async ValueTask<IReadOnlyList<WorkspaceKeyValueItem>> ListEntriesAsync(
+        Guid workspaceId,
+        string? tableName = null,
+        CancellationToken cancellationToken = default)
+    {
+        string? normalizedTable = string.IsNullOrWhiteSpace(tableName)
+            ? null
+            : tableName.Trim().ToLowerInvariant();
+
+        StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            IQueryable<WorkspaceKeyValueEntry> query = dbContext.WorkspaceKeyValueEntries
+                .Where(x => x.WorkspaceId == workspaceId);
+
+            if (normalizedTable is not null)
+            {
+                query = query.Where(x => x.TableName == normalizedTable);
+            }
+
+            return await query
+                .OrderBy(static x => x.TableName)
+                .ThenBy(static x => x.Section)
+                .ThenBy(static x => x.Variable)
+                .Select(static x => new WorkspaceKeyValueItem(x.TableName, x.Section, x.Variable, x.Value))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

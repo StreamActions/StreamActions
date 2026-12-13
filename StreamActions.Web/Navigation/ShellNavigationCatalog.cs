@@ -83,6 +83,11 @@ internal static class ShellNavigationCatalog
             [
                 new UiNavItem("Platforms", "/workspace/platforms", Icon: "plug", RequiredPermission: BuiltInPermissionKeys.UiPanelAccess, SortOrder: 10, TitleKey: "ui.nav.platforms"),
                 new UiNavItem("Permissions", "/permissions", Icon: "lock", RequiredPermission: BuiltInPermissionKeys.UiPermissionsManage, SortOrder: 20, TitleKey: "ui.nav.permissions"),
+                new UiNavItem("Workspace Settings", "/workspace/settings", Icon: "sliders", RequiredPermission: BuiltInPermissionKeys.UiSettingsManage, SortOrder: 30, TitleKey: "ui.nav.workspaceSettings"),
+                new UiNavItem("Localization", "/localization", Icon: "globe", RequiredPermission: BuiltInPermissionKeys.UiLocalizationView, SortOrder: 40, TitleKey: "ui.nav.localization"),
+                new UiNavItem("DataStore & Files", "/datastore", Icon: "database", RequiredPermission: BuiltInPermissionKeys.UiDatastoreView, SortOrder: 50, TitleKey: "ui.nav.datastore"),
+                new UiNavItem("Audit Log", "/audit-log", Icon: "file-text", RequiredPermission: BuiltInPermissionKeys.UiAuditLogView, SortOrder: 60, TitleKey: "ui.nav.auditLog"),
+                new UiNavItem("Backup & Export", "/workspace/backup", Icon: "archive", RequiredPermission: BuiltInPermissionKeys.UiWorkspaceBackup, SortOrder: 70, TitleKey: "ui.nav.workspaceBackup"),
             ],
             DefaultExpanded: true,
             CategoryNameKey: "ui.nav.workspace"),
@@ -109,8 +114,9 @@ internal static class ShellNavigationCatalog
         SortOrder: 900,
         Items:
         [
-            new UiNavItem("Global Permissions", "/admin/global-permissions", Icon: "shield-check", SortOrder: 10, TitleKey: "ui.nav.permissions"),
-            new UiNavItem("Auth Settings", "/admin/auth", Icon: "key", SortOrder: 20, TitleKey: "ui.nav.instanceSettings"),
+            new UiNavItem("Global Permissions", "/admin/global-permissions", Icon: "shield-check", SortOrder: 10, TitleKey: "ui.nav.globalPermissions"),
+            new UiNavItem("Auth Settings", "/admin/auth", Icon: "key", SortOrder: 20, TitleKey: "ui.nav.authSettings"),
+            new UiNavItem("Instance Settings", "/admin/settings", Icon: "sliders", SortOrder: 30, TitleKey: "ui.nav.instanceSettings"),
         ],
         DefaultExpanded: false,
         CategoryNameKey: "ui.nav.instanceAdmin");

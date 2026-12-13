@@ -1,0 +1,855 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/audit-log"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Actions
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Workspaces
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Audit Log", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="audit-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="audit-page-heading">Workspace Audit Log</h1>
+        @if (_loaded && _workspaceId.HasValue && _canView)
+        {
+            <button type="button"
+                    class="sa-btn sa-btn-secondary sa-touch-target"
+                    data-audit-refresh="true"
+                    disabled="@_isRollingBack"
+                    @onclick="RefreshTimelineAsync">
+                Refresh Timeline
+            </button>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-audit-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-audit-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading audit log entries…</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-audit-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-audit-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view the workspace audit log (<code>@BuiltInPermissionKeys.UiAuditLogView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-labelledby="audit-filters-heading" data-audit-filters="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="audit-filters-heading">Audit Timeline Filters</h2>
+                @if (_activeWorkspace is not null)
+                {
+                    <p class="sa-form-help">
+                        Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong>
+                        (Timezone: <code>@_workspaceTimeZone.Id</code>)
+                    </p>
+                }
+            </div>
+        </div>
+
+        <div class="sa-form-row">
+            <div class="sa-form-field">
+                <label for="audit-source-filter">Source</label>
+                <select id="audit-source-filter"
+                        class="sa-select"
+                        data-audit-source-filter="true"
+                        @bind="_selectedSource">
+                    <option value="@_filterAll">All Sources</option>
+                    @foreach (AuditSource src in Enum.GetValues<AuditSource>())
+                    {
+                        <option value="@src.ToString()">@src</option>
+                    }
+                </select>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="audit-action-filter">Action Type</label>
+                <select id="audit-action-filter"
+                        class="sa-select"
+                        data-audit-action-filter="true"
+                        @bind="_selectedActionType">
+                    <option value="@_filterAll">All Action Types (@_distinctActionTypes.Count)</option>
+                    @foreach (string actionType in _distinctActionTypes)
+                    {
+                        <option value="@actionType">@actionType</option>
+                    }
+                </select>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="audit-search-input">Search Audit Trail</label>
+                <input id="audit-search-input"
+                       class="sa-input"
+                       type="search"
+                       data-audit-search="true"
+                       placeholder="Search actor, entity, action, or diff JSON…"
+                       @bind="_searchQuery"
+                       @bind:event="oninput" />
+            </div>
+        </div>
+    </section>
+
+    @if (_pendingRollbackEntry is not null)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="confirm-rollback-heading"
+             data-confirm-rollback-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="confirm-rollback-heading">Confirm Rollback</h2>
+                    <p>
+                        Restore the pre-change state from <code class="sa-code-wrap">@_pendingRollbackEntry.ActionType</code>
+                        (Entity: <code class="sa-code-wrap">@(_pendingRollbackEntry.EntityId ?? _pendingRollbackEntry.Id.ToString("D"))</code>)?
+                        This action records a new <code>AuditLogRollback</code> entry.
+                    </p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-confirm-rollback="true"
+                        disabled="@_isRollingBack"
+                        @onclick="ConfirmRollbackAsync">
+                    Confirm Rollback
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-cancel-rollback="true"
+                        @onclick="CancelRollback">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (_expandedEntry is not null)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="audit-diff-heading" data-audit-diff-panel="@_expandedEntry.Id">
+            <div class="sa-mobile-card-header">
+                <div>
+                    <h2 id="audit-diff-heading">
+                        Change Diff: <code class="sa-code-wrap">@_expandedEntry.ActionType</code>
+                    </h2>
+                    <p class="sa-form-help">
+                        Actor: <strong>@_expandedEntry.ActorDisplayName</strong> |
+                        Time: @FormatWorkspaceTimestamp(_expandedEntry.TimestampUtc) |
+                        Entity: <code class="sa-code-wrap">@(_expandedEntry.EntityId ?? "-")</code>
+                    </p>
+                </div>
+                <div class="sa-form-actions">
+                    <div class="sa-form-actions" role="group" aria-label="Diff Pane View">
+                        <button type="button"
+                                class="sa-btn sa-btn-sm sa-touch-target @(_diffPaneMode == DiffPaneMode.Both ? "sa-btn-primary" : "sa-btn-secondary")"
+                                data-audit-diff-view="both"
+                                @onclick="() => _diffPaneMode = DiffPaneMode.Both">
+                            Split / Stacked
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-sm sa-touch-target @(_diffPaneMode == DiffPaneMode.Before ? "sa-btn-primary" : "sa-btn-secondary")"
+                                data-audit-diff-view="before"
+                                @onclick="() => _diffPaneMode = DiffPaneMode.Before">
+                            Before
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-sm sa-touch-target @(_diffPaneMode == DiffPaneMode.After ? "sa-btn-primary" : "sa-btn-secondary")"
+                                data-audit-diff-view="after"
+                                @onclick="() => _diffPaneMode = DiffPaneMode.After">
+                            After
+                        </button>
+                    </div>
+                    <button type="button"
+                            class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                            data-audit-close-diff="true"
+                            @onclick="CloseDiffPanel">
+                        Close Diff
+                    </button>
+                </div>
+            </div>
+
+            <div class="sa-diff-split" data-audit-diff-split="true">
+                @if (_diffPaneMode is DiffPaneMode.Both or DiffPaneMode.Before)
+                {
+                    <div class="sa-diff-pane" data-audit-diff-before="true">
+                        <h3>Before (Redacted)</h3>
+                        <pre class="sa-code-wrap">@FormatScrubbedJson(_expandedEntry.BeforeJsonRedacted)</pre>
+                    </div>
+                }
+                @if (_diffPaneMode is DiffPaneMode.Both or DiffPaneMode.After)
+                {
+                    <div class="sa-diff-pane" data-audit-diff-after="true">
+                        <h3>After (Redacted)</h3>
+                        <pre class="sa-code-wrap">@FormatScrubbedJson(_expandedEntry.AfterJsonRedacted)</pre>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    <section class="sa-page-section" aria-label="Audit Timeline Table" data-audit-timeline-section="true">
+        <DataTableGrid TItem="WorkspaceAuditLog"
+                       GridId="workspace-audit-log-grid"
+                       Items="@FilteredEntries"
+                       TotalUnfilteredCount="@_entries.Count"
+                       ShowSearchInput="false">
+            <EmptyContent>
+                <p>No audit log entries matched the current filters.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Timestamp (@_workspaceTimeZone.Id)</th>
+                    <th>Actor</th>
+                    <th>Source</th>
+                    <th>Action</th>
+                    <th class="sa-col-hide-md">Entity ID</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="entry">
+                <tr @key="entry.Id" data-audit-row="@entry.Id">
+                    <td data-audit-timestamp="@entry.Id">@FormatWorkspaceTimestamp(entry.TimestampUtc)</td>
+                    <td><span class="sa-badge sa-badge-neutral" data-audit-actor="@entry.Id">@entry.ActorDisplayName</span></td>
+                    <td><span class="sa-badge @GetSourceBadgeClass(entry.Source)" data-audit-source="@entry.Id">@entry.Source</span></td>
+                    <td><code class="sa-code-wrap">@entry.ActionType</code></td>
+                    <td class="sa-col-hide-md"><code class="sa-code-wrap">@(entry.EntityId ?? "-")</code></td>
+                    <td>
+                        <div class="sa-form-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    aria-expanded="@(IsDiffExpanded(entry) ? "true" : "false")"
+                                    data-audit-toggle-diff="@entry.Id"
+                                    @onclick="() => ToggleDiffPanel(entry)">
+                                @(IsDiffExpanded(entry) ? "Hide Diff" : "Inspect Diff")
+                            </button>
+                            @if (CanRollbackEntry(entry))
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                        data-audit-rollback="@entry.Id"
+                                        disabled="@_isRollingBack"
+                                        @onclick="() => RequestRollback(entry)">
+                                    Rollback
+                                </button>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="entry">
+                <div data-audit-mobile-row="@entry.Id">
+                    <div class="sa-mobile-card-header">
+                        <code class="sa-code-wrap">@entry.ActionType</code>
+                        <span class="sa-badge @GetSourceBadgeClass(entry.Source)">@entry.Source</span>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span class="sa-badge sa-badge-neutral">@entry.ActorDisplayName</span>
+                        <span>@FormatWorkspaceTimestamp(entry.TimestampUtc)</span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(entry.EntityId))
+                    {
+                        <p class="sa-form-help">Entity: <code class="sa-code-wrap">@entry.EntityId</code></p>
+                    }
+                    <div class="sa-mobile-card-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                aria-expanded="@(IsDiffExpanded(entry) ? "true" : "false")"
+                                @onclick="() => ToggleDiffPanel(entry)">
+                            @(IsDiffExpanded(entry) ? "Hide Diff" : "Inspect Diff")
+                        </button>
+                        @if (CanRollbackEntry(entry))
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                    disabled="@_isRollingBack"
+                                    @onclick="() => RequestRollback(entry)">
+                                Rollback
+                            </button>
+                        }
+                    </div>
+                </div>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Sentinel value representing all sources or action types.
+    /// </summary>
+    private const string _filterAll = "__all__";
+
+    /// <summary>
+    /// Pretty-printing JSON serializer options for scrubbed audit diff display.
+    /// </summary>
+    private static readonly JsonSerializerOptions _prettyJsonOptions = new()
+    {
+        WriteIndented = true,
+    };
+
+    /// <summary>
+    /// Gets or sets the optional <c>?q=</c> search query parameter passed from other pages such as <see cref="Commands"/>.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? QuerySearch { get; set; }
+
+    /// <summary>
+    /// Instance display name shown in the page title.
+    /// </summary>
+    private string? _instanceName;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether a rollback operation is currently executing.
+    /// </summary>
+    private bool _isRollingBack;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Effective workspace timezone used to localize displayed timestamps.
+    /// </summary>
+    private TimeZoneInfo _workspaceTimeZone = TimeZoneInfo.Utc;
+
+    /// <summary>
+    /// Resolved actor user identifier for rollback audit records.
+    /// </summary>
+    private Guid? _actorUserId;
+
+    /// <summary>
+    /// Resolved actor display name for rollback audit records.
+    /// </summary>
+    private string _actorDisplayName = "Panel User";
+
+    /// <summary>
+    /// Whether the current user has <c>ui.audit_log.view</c>.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Whether the current user has <c>ui.audit_log.rollback</c>.
+    /// </summary>
+    private bool _canRollback;
+
+    /// <summary>
+    /// Last applied <see cref="QuerySearch"/> query string value.
+    /// </summary>
+    private string? _lastAppliedQuerySearch;
+
+    /// <summary>
+    /// Active search query filter text.
+    /// </summary>
+    private string _searchQuery = string.Empty;
+
+    /// <summary>
+    /// Selected <see cref="AuditSource"/> filter value.
+    /// </summary>
+    private string _selectedSource = _filterAll;
+
+    /// <summary>
+    /// Selected <see cref="WorkspaceAuditLog.ActionType"/> filter value.
+    /// </summary>
+    private string _selectedActionType = _filterAll;
+
+    /// <summary>
+    /// Loaded workspace audit log entries.
+    /// </summary>
+    private List<WorkspaceAuditLog> _entries = [];
+
+    /// <summary>
+    /// Distinct action types extracted from <see cref="_entries"/>.
+    /// </summary>
+    private List<string> _distinctActionTypes = [];
+
+    /// <summary>
+    /// Currently expanded audit entry displayed in the diff inspector.
+    /// </summary>
+    private WorkspaceAuditLog? _expandedEntry;
+
+    /// <summary>
+    /// Active diff pane visibility mode (<see cref="DiffPaneMode.Both"/>, <see cref="DiffPaneMode.Before"/>, or <see cref="DiffPaneMode.After"/>).
+    /// </summary>
+    private DiffPaneMode _diffPaneMode = DiffPaneMode.Both;
+
+    /// <summary>
+    /// Audit log entry awaiting rollback confirmation.
+    /// </summary>
+    private WorkspaceAuditLog? _pendingRollbackEntry;
+
+    /// <summary>
+    /// Optional secret redactor used to scrub Before/After JSON snapshots prior to rendering.
+    /// </summary>
+    private ISecretRedactor? _secretRedactor;
+
+    /// <summary>
+    /// Optional rollback service used to check eligibility and execute rollbacks.
+    /// </summary>
+    private IAuditLogRollbackService? _rollbackService;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Gets the filtered audit log entries matching source, action type, and search query filters.
+    /// </summary>
+    private IReadOnlyList<WorkspaceAuditLog> FilteredEntries =>
+        [.. _entries.Where(MatchesFilters)];
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        _secretRedactor = ServiceProvider.GetService<ISecretRedactor>();
+        _rollbackService = ServiceProvider.GetService<IAuditLogRollbackService>();
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadWorkspaceDataAsync();
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(_lastAppliedQuerySearch, QuerySearch, StringComparison.Ordinal))
+        {
+            _lastAppliedQuerySearch = QuerySearch;
+            _searchQuery = QuerySearch ?? string.Empty;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() =>
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+    /// <summary>
+    /// Reloads permissions, workspace timezone, and audit log entries for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadWorkspaceDataAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        if (accessible is null)
+        {
+            _workspaceId = null;
+            _activeWorkspace = null;
+            _workspaceTimeZone = TimeZoneInfo.Utc;
+            _canView = false;
+            _canRollback = false;
+            _entries = [];
+            _distinctActionTypes = [];
+            _expandedEntry = null;
+            _pendingRollbackEntry = null;
+            _loaded = true;
+            return;
+        }
+
+        Guid workspaceId = accessible.Workspace.Id;
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        Workspace resolvedWorkspace = workspaceStore is not null
+            ? (await workspaceStore.GetByIdAsync(workspaceId)) ?? accessible.Workspace
+            : accessible.Workspace;
+
+        _workspaceTimeZone = ScheduleTimeZoneHelper.ResolveEffectiveTimeZone(null, resolvedWorkspace.TimeZoneId);
+
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool canView = accessible.IsOwner;
+        bool canRollback = accessible.IsOwner;
+        Guid? actorUserId = null;
+        string actorDisplayName = "Panel User";
+
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            actorUserId = AuthClaims.GetPanelUserId(principal);
+            actorDisplayName = string.IsNullOrWhiteSpace(principal.Identity?.Name)
+                ? "Panel User"
+                : principal.Identity.Name.Trim();
+
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                principal,
+                accessible,
+                panelUserStore);
+
+            if (permissionService is not null)
+            {
+                canView = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiAuditLogView);
+                canRollback = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiAuditLogRollback);
+            }
+            else if (actors.Any(static a => a.IsRoot || a.IsGlobalAdmin))
+            {
+                canView = true;
+                canRollback = true;
+            }
+        }
+
+        _workspaceId = workspaceId;
+        _activeWorkspace = accessible;
+        _actorUserId = actorUserId;
+        _actorDisplayName = actorDisplayName;
+        _canView = canView;
+        _canRollback = canRollback;
+        _expandedEntry = null;
+        _pendingRollbackEntry = null;
+
+        if (canView)
+        {
+            await LoadAuditEntriesAsync(workspaceId);
+        }
+        else
+        {
+            _entries = [];
+            _distinctActionTypes = [];
+        }
+
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Reloads audit timeline entries from <see cref="IAuditLogService"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshTimelineAsync()
+    {
+        ClearMessages();
+        if (_workspaceId.HasValue && _canView)
+        {
+            await LoadAuditEntriesAsync(_workspaceId.Value);
+        }
+    }
+
+    /// <summary>
+    /// Fetches recent audit entries for <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="workspaceId">The active workspace identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous read operation.</returns>
+    private async Task LoadAuditEntriesAsync(Guid workspaceId)
+    {
+        IAuditLogService? auditService = ServiceProvider.GetService<IAuditLogService>();
+        if (auditService is null)
+        {
+            _entries = [];
+            _distinctActionTypes = [];
+            return;
+        }
+
+        IReadOnlyList<WorkspaceAuditLog> loaded = await auditService.GetRecentAsync(workspaceId, 200);
+        _entries = [.. loaded.OrderByDescending(static e => e.TimestampUtc)];
+        _distinctActionTypes =
+        [
+            .. _entries
+                .Select(static e => e.ActionType)
+                .Where(static a => !string.IsNullOrWhiteSpace(a))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(static a => a, StringComparer.OrdinalIgnoreCase)
+        ];
+
+        if (!string.Equals(_selectedActionType, _filterAll, StringComparison.Ordinal)
+            && !_distinctActionTypes.Contains(_selectedActionType, StringComparer.OrdinalIgnoreCase))
+        {
+            _selectedActionType = _filterAll;
+        }
+    }
+
+    /// <summary>
+    /// Handles workspace selection changes from <see cref="IWorkspaceSessionContext"/>.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The event arguments.</param>
+    private async void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        await InvokeAsync(async () =>
+        {
+            await LoadWorkspaceDataAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Toggles the scrubbed Before/After JSON diff inspector for <paramref name="entry"/>.
+    /// </summary>
+    /// <param name="entry">The audit log entry.</param>
+    private void ToggleDiffPanel(WorkspaceAuditLog entry)
+    {
+        _expandedEntry = IsDiffExpanded(entry) ? null : entry;
+        _diffPaneMode = DiffPaneMode.Both;
+    }
+
+    /// <summary>
+    /// Closes the expanded diff inspector.
+    /// </summary>
+    private void CloseDiffPanel() => _expandedEntry = null;
+
+    /// <summary>
+    /// Checks whether <paramref name="entry"/> is currently expanded in the diff inspector.
+    /// </summary>
+    /// <param name="entry">The audit log entry.</param>
+    /// <returns><see langword="true"/> if expanded; otherwise, <see langword="false"/>.</returns>
+    private bool IsDiffExpanded(WorkspaceAuditLog entry) =>
+        _expandedEntry is not null && _expandedEntry.Id == entry.Id;
+
+    /// <summary>
+    /// Determines whether the current user can roll back <paramref name="entry"/>.
+    /// </summary>
+    /// <param name="entry">The audit log entry.</param>
+    /// <returns><see langword="true"/> if rollback is permitted and supported; otherwise, <see langword="false"/>.</returns>
+    private bool CanRollbackEntry(WorkspaceAuditLog entry) =>
+        _canRollback && (_rollbackService?.CanRollback(entry) ?? false);
+
+    /// <summary>
+    /// Opens the rollback confirmation banner for <paramref name="entry"/>.
+    /// </summary>
+    /// <param name="entry">The entry targeted for rollback.</param>
+    private void RequestRollback(WorkspaceAuditLog entry)
+    {
+        ClearMessages();
+        if (CanRollbackEntry(entry))
+        {
+            _pendingRollbackEntry = entry;
+        }
+    }
+
+    /// <summary>
+    /// Cancels a pending rollback confirmation.
+    /// </summary>
+    private void CancelRollback() => _pendingRollbackEntry = null;
+
+    /// <summary>
+    /// Executes the confirmed rollback via <see cref="IAuditLogRollbackService.RollbackAsync"/>
+    /// and reloads the timeline.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rollback operation.</returns>
+    private async Task ConfirmRollbackAsync()
+    {
+        ClearMessages();
+        if (!_canRollback || !_workspaceId.HasValue || _pendingRollbackEntry is null || _rollbackService is null)
+        {
+            return;
+        }
+
+        WorkspaceAuditLog target = _pendingRollbackEntry;
+        _pendingRollbackEntry = null;
+        _isRollingBack = true;
+        try
+        {
+            AuditLogRollbackResult result = await _rollbackService.RollbackAsync(
+                _workspaceId.Value,
+                target.Id,
+                _actorUserId,
+                _actorDisplayName);
+
+            if (result.Succeeded)
+            {
+                _statusMessage = result.Message;
+                _expandedEntry = null;
+                await LoadAuditEntriesAsync(_workspaceId.Value);
+            }
+            else
+            {
+                _errorMessage = result.Message;
+            }
+        }
+        finally
+        {
+            _isRollingBack = false;
+        }
+    }
+
+    /// <summary>
+    /// Evaluates whether an audit log entry matches active source, action type, and search filters.
+    /// </summary>
+    /// <param name="entry">The audit log entry.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private bool MatchesFilters(WorkspaceAuditLog entry)
+    {
+        if (!string.Equals(_selectedSource, _filterAll, StringComparison.Ordinal)
+            && !string.Equals(entry.Source.ToString(), _selectedSource, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.Equals(_selectedActionType, _filterAll, StringComparison.Ordinal)
+            && !string.Equals(entry.ActionType, _selectedActionType, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            return true;
+        }
+
+        string needle = _searchQuery.Trim();
+        return entry.ActionType.Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || entry.ActorDisplayName.Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || (entry.EntityId?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false)
+            || entry.Source.ToString().Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || (entry.BeforeJsonRedacted?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (entry.AfterJsonRedacted?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    /// <summary>
+    /// Scrubs sensitive patterns via <see cref="ISecretRedactor"/> and pretty-prints JSON snapshots.
+    /// </summary>
+    /// <param name="rawJson">The raw JSON snapshot string.</param>
+    /// <returns>The scrubbed and formatted text.</returns>
+    private string FormatScrubbedJson(string? rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return "(none)";
+        }
+
+        string scrubbed = _secretRedactor?.Redact(rawJson) ?? rawJson;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(scrubbed);
+            return JsonSerializer.Serialize(doc.RootElement, _prettyJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return scrubbed;
+        }
+    }
+
+    /// <summary>
+    /// Formats a UTC audit timestamp in the workspace's configured <see cref="TimeZoneInfo"/>.
+    /// </summary>
+    /// <param name="utcTimestamp">The UTC timestamp.</param>
+    /// <returns>The localized formatted timestamp string.</returns>
+    private string FormatWorkspaceTimestamp(DateTimeOffset utcTimestamp) =>
+        TimeZoneInfo.ConvertTime(utcTimestamp, _workspaceTimeZone).ToString("g", CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// Resolves the badge CSS class for an <see cref="AuditSource"/>.
+    /// </summary>
+    /// <param name="source">The audit source.</param>
+    /// <returns>The CSS badge modifier class.</returns>
+    private static string GetSourceBadgeClass(AuditSource source) => source switch
+    {
+        AuditSource.WebUI => "sa-badge-info",
+        AuditSource.ChatCommand => "sa-badge-success",
+        AuditSource.System => "sa-badge-neutral",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Clears transient status and error banners.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+
+    /// <summary>
+    /// Diff inspector pane display modes.
+    /// </summary>
+    private enum DiffPaneMode
+    {
+        /// <summary>
+        /// Displays both Before and After panes in <c>.sa-diff-split</c>.
+        /// </summary>
+        Both = 0,
+
+        /// <summary>
+        /// Displays only the Before pane.
+        /// </summary>
+        Before = 1,
+
+        /// <summary>
+        /// Displays only the After pane.
+        /// </summary>
+        After = 2,
+    }
+}

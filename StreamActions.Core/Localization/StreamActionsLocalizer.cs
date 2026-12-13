@@ -32,7 +32,7 @@ namespace StreamActions.Core.Localization;
 /// <summary>
 /// Structured JSON localization engine backed by disk catalogs, workspace database overrides, and <see cref="HybridCache"/>.
 /// </summary>
-public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
+public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, ILocalizationCatalogExplorer
 {
     /// <summary>
     /// The logical table name used in <see cref="IWorkspaceKeyValueStore"/> for localization overrides.
@@ -477,6 +477,92 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
             long nextVersion = Interlocked.Increment(ref this._catalogVersion);
             this._snapshot = this.LoadCatalogSnapshot(nextVersion, includePluginManager: true);
         }
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<string> GetCatalogModules(string culture)
+    {
+        this.ValidateOptionalCulture(culture, nameof(culture));
+        string effectiveCulture = string.IsNullOrWhiteSpace(culture) ? this._defaultCulture : culture.Trim();
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
+        List<string> cultureChain = this.BuildCultureChain(effectiveCulture, includeCanonicalFallback: true);
+
+        HashSet<string> modules = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string cultureName in cultureChain)
+        {
+            if (snapshot.Cultures.TryGetValue(cultureName, out CultureCatalog? cultureCatalog))
+            {
+                foreach (string moduleName in cultureCatalog.OrderedModuleNames)
+                {
+                    _ = modules.Add(moduleName);
+                }
+            }
+        }
+
+        List<string> ordered = [.. modules.OrderBy(static m => m, StringComparer.OrdinalIgnoreCase)];
+        int coreIndex = ordered.FindIndex(static m => string.Equals(m, "core", StringComparison.OrdinalIgnoreCase));
+        if (coreIndex > 0)
+        {
+            string coreName = ordered[coreIndex];
+            ordered.RemoveAt(coreIndex);
+            ordered.Insert(0, coreName);
+        }
+
+        return ordered;
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<LocalizationCatalogStringEntry> GetCatalogStrings(string culture)
+    {
+        this.ValidateOptionalCulture(culture, nameof(culture));
+        string effectiveCulture = string.IsNullOrWhiteSpace(culture) ? this._defaultCulture : culture.Trim();
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
+        List<string> cultureChain = this.BuildCultureChain(effectiveCulture, includeCanonicalFallback: true);
+        IReadOnlyList<string> modules = this.GetCatalogModules(effectiveCulture);
+
+        List<LocalizationCatalogStringEntry> entries = [];
+        foreach (string module in modules)
+        {
+            SortedSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
+            foreach (string cultureName in cultureChain)
+            {
+                if (snapshot.Cultures.TryGetValue(cultureName, out CultureCatalog? cultureCatalog)
+                    && cultureCatalog.Modules.TryGetValue(module, out ModuleCatalog? moduleCatalog))
+                {
+                    foreach (string key in moduleCatalog.Strings.Keys)
+                    {
+                        _ = keys.Add(key);
+                    }
+                }
+            }
+
+            foreach (string key in keys)
+            {
+                string referenceEnUs = (snapshot.Cultures.TryGetValue(_canonicalFallbackCulture, out CultureCatalog? enUsCatalog)
+                    && enUsCatalog.Modules.TryGetValue(module, out ModuleCatalog? enUsModule)
+                    && enUsModule.Strings.TryGetValue(key, out string? enUsValue))
+                    ? enUsValue
+                    : string.Empty;
+
+                string effectiveValue = this.ResolveCatalogString(snapshot, module, key, effectiveCulture)
+                    ?? (string.IsNullOrEmpty(referenceEnUs) ? string.Empty : referenceEnUs);
+
+                entries.Add(new LocalizationCatalogStringEntry(module, key, referenceEnUs, effectiveValue));
+            }
+        }
+
+        return entries;
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<LocalizedCommandDefinition> GetCatalogCommands(string culture)
+    {
+        this.ValidateOptionalCulture(culture, nameof(culture));
+        string effectiveCulture = string.IsNullOrWhiteSpace(culture) ? this._defaultCulture : culture.Trim();
+        CatalogSnapshot snapshot = this.GetCurrentSnapshot();
+        List<string> cultureChain = this.BuildCultureChain(effectiveCulture, includeCanonicalFallback: true);
+
+        return BuildCatalogCommandDefinitions(snapshot, cultureChain, workspaceOverrides: null).Definitions;
     }
 
     /// <summary>
@@ -1277,11 +1363,28 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
     {
         List<string> cultureChain = this.BuildCultureChain(effectiveCulture, includeCanonicalFallback: true);
         Dictionary<string, IReadOnlyList<string>> workspaceOverrides = await this.LoadWorkspaceCommandOverridesAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        return BuildCatalogCommandDefinitions(snapshot, cultureChain, workspaceOverrides);
+    }
 
+    /// <summary>
+    /// Merges localized command definitions and trigger priority tables from optional workspace overrides and a culture chain.
+    /// </summary>
+    /// <param name="snapshot">The active catalog snapshot.</param>
+    /// <param name="cultureChain">The ordered culture fallback chain.</param>
+    /// <param name="workspaceOverrides">Optional workspace-scoped command trigger overrides.</param>
+    /// <returns>The merged <see cref="CachedCommandCatalog"/>.</returns>
+    private static CachedCommandCatalog BuildCatalogCommandDefinitions(
+        CatalogSnapshot snapshot,
+        List<string> cultureChain,
+        Dictionary<string, IReadOnlyList<string>>? workspaceOverrides)
+    {
         HashSet<string> commandIds = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string commandId in workspaceOverrides.Keys)
+        if (workspaceOverrides is not null)
         {
-            _ = commandIds.Add(commandId);
+            foreach (string commandId in workspaceOverrides.Keys)
+            {
+                _ = commandIds.Add(commandId);
+            }
         }
 
         foreach (string cultureName in cultureChain)
@@ -1317,17 +1420,20 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer
         List<CommandTriggerEntry> triggerEntries = [];
         HashSet<string> seenGlobalTriggers = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string commandId in orderedCommandIds)
+        if (workspaceOverrides is not null)
         {
-            if (workspaceOverrides.TryGetValue(commandId, out IReadOnlyList<string>? overrideTriggers))
+            foreach (string commandId in orderedCommandIds)
             {
-                AppendTriggers(
-                    commandId,
-                    overrideTriggers,
-                    perCommandTriggers[commandId],
-                    perCommandSeen[commandId],
-                    triggerEntries,
-                    seenGlobalTriggers);
+                if (workspaceOverrides.TryGetValue(commandId, out IReadOnlyList<string>? overrideTriggers))
+                {
+                    AppendTriggers(
+                        commandId,
+                        overrideTriggers,
+                        perCommandTriggers[commandId],
+                        perCommandSeen[commandId],
+                        triggerEntries,
+                        seenGlobalTriggers);
+                }
             }
         }
 

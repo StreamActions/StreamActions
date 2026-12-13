@@ -1,0 +1,2049 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/datastore"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using System.Text
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.JSInterop
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Workspaces
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("DataStore & Files", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="ds-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="ds-page-heading">DataStore &amp; Virtual Text Files</h1>
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-ds-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-ds-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading datastore entries…</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-ds-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-ds-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view the workspace datastore (<code>@BuiltInPermissionKeys.UiDatastoreView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="sa-tabs sa-page-section" role="tablist" aria-label="DataStore Views">
+        <button type="button"
+                role="tab"
+                class="sa-tab sa-touch-target @(_activeTab == DataStoreTab.VirtualFiles ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == DataStoreTab.VirtualFiles ? "true" : "false")"
+                data-ds-tab="files"
+                @onclick="() => SwitchTab(DataStoreTab.VirtualFiles)">
+            Virtual Text Files &amp; Lists (@_virtualFiles.Count)
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab sa-touch-target @(_activeTab == DataStoreTab.KeyValueExplorer ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == DataStoreTab.KeyValueExplorer ? "true" : "false")"
+                data-ds-tab="explorer"
+                @onclick="() => SwitchTab(DataStoreTab.KeyValueExplorer)">
+            Key-Value Table Explorer (@_allEntries.Count)
+        </button>
+    </div>
+
+    @if (_activeTab == DataStoreTab.VirtualFiles)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="ds-files-heading" data-ds-files-section="true">
+            <div class="sa-mobile-card-header">
+                <div>
+                    <h2 id="ds-files-heading">Virtual Text Files (<code>files / default</code>)</h2>
+                    @if (_activeWorkspace is not null)
+                    {
+                        <p class="sa-form-help">
+                            Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong>
+                            (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)
+                        </p>
+                    }
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_selectedFileName))
+                {
+                    <div class="sa-form-actions">
+                        <a class="sa-btn sa-btn-secondary sa-touch-target"
+                           href="@BuildFileDownloadHref(_selectedFileName)"
+                           download
+                           data-ds-download-file="true">
+                            Download .txt
+                        </a>
+                        @if (_canDelete)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-ds-request-delete-file="true"
+                                    disabled="@_isSaving"
+                                    @onclick="RequestDeleteSelectedFile">
+                                Delete File
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_pendingDeleteFileName))
+            {
+                <div class="sa-banner sa-banner-warning"
+                     role="alertdialog"
+                     aria-labelledby="confirm-delete-file-heading"
+                     data-confirm-delete-file-dialog="true">
+                    <div class="sa-banner-content">
+                        <div>
+                            <h3 id="confirm-delete-file-heading">Confirm Virtual File Deletion</h3>
+                            <p>Delete virtual file <code class="sa-code-wrap">@_pendingDeleteFileName</code>? Any templates referencing it will return empty.</p>
+                        </div>
+                    </div>
+                    <div class="sa-banner-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-danger sa-touch-target"
+                                data-confirm-delete-file="true"
+                                disabled="@_isSaving"
+                                @onclick="ConfirmDeleteSelectedFileAsync">
+                            Confirm Delete
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-cancel-delete-file="true"
+                                @onclick="CancelDeleteSelectedFile">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <div class="sa-form-row">
+                <div class="sa-form-field">
+                    <label for="ds-file-picker">Select Virtual File</label>
+                    <select id="ds-file-picker"
+                            class="sa-select"
+                            data-ds-file-picker="true"
+                            value="@_selectedFileName"
+                            @onchange="OnSelectedFileChanged">
+                        @if (_virtualFiles.Count == 0)
+                        {
+                            <option value="">No virtual .txt files yet</option>
+                        }
+                        else
+                        {
+                            @foreach (WorkspaceKeyValueItem file in _virtualFiles)
+                            {
+                                <option value="@file.Variable">@file.Variable</option>
+                            }
+                        }
+                    </select>
+                </div>
+
+                @if (_canEdit)
+                {
+                    <div class="sa-form-field">
+                        <label for="ds-new-file-name">New .txt File Name</label>
+                        <input id="ds-new-file-name"
+                               class="sa-input"
+                               type="text"
+                               data-ds-new-file-name="true"
+                               placeholder="quotes.txt"
+                               @bind="_newFileName" />
+                    </div>
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-ds-create-file="true"
+                            disabled="@_isSaving"
+                            @onclick="CreateVirtualFileAsync">
+                        Create .txt File
+                    </button>
+
+                    <div class="sa-form-field">
+                        <label for="ds-upload-txt-file">Upload .txt File (max 512 KB)</label>
+                        <InputFile id="ds-upload-txt-file"
+                                   class="sa-input"
+                                   data-ds-upload-file="true"
+                                   accept=".txt,text/plain"
+                                   OnChange="HandleTextFileUploadAsync" />
+                    </div>
+                }
+            </div>
+
+            <div class="sa-pill-bar" role="group" aria-label="Template Tag Copy Pills" data-ds-tag-pills="true">
+                <span class="sa-form-help">Copy Tag:</span>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                        data-ds-copy-kv-rand="true"
+                        @onclick="CopyKvRandTagAsync">
+                    Copy <code>@BuildKvRandTag()</code>
+                </button>
+                @if (!string.IsNullOrWhiteSpace(_selectedFileName))
+                {
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                            data-ds-copy-kv-get="true"
+                            @onclick="CopyKvGetFileTagAsync">
+                        Copy <code>@BuildKvGetFileTag(_selectedFileName)</code>
+                    </button>
+                }
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_selectedFileName))
+            {
+                <div class="sa-form-actions" role="group" aria-label="File Editor Mode">
+                    <button type="button"
+                            class="sa-btn sa-touch-target @(_fileEditorMode == FileEditorMode.MultiLine ? "sa-btn-primary" : "sa-btn-secondary")"
+                            data-ds-mode-multiline="true"
+                            @onclick="() => SwitchFileEditorMode(FileEditorMode.MultiLine)">
+                        Multi-Line Text Editor
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-touch-target @(_fileEditorMode == FileEditorMode.LineByLine ? "sa-btn-primary" : "sa-btn-secondary")"
+                            data-ds-mode-lines="true"
+                            @onclick="() => SwitchFileEditorMode(FileEditorMode.LineByLine)">
+                        Line-by-Line Table View (@_fileLines.Count)
+                    </button>
+                </div>
+
+                @if (_fileEditorMode == FileEditorMode.MultiLine)
+                {
+                    <div class="sa-form-grid" data-ds-multiline-editor="true">
+                        <div class="sa-form-field">
+                            <label for="ds-file-content-textarea">Contents of <code class="sa-code-wrap">@_selectedFileName</code> (one item per line)</label>
+                            <textarea id="ds-file-content-textarea"
+                                      class="sa-code-textarea"
+                                      rows="10"
+                                      data-ds-file-textarea="true"
+                                      disabled="@(!_canEdit)"
+                                      @bind="_draftFileContent"></textarea>
+                        </div>
+
+                        @if (_canEdit)
+                        {
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
+                                        data-ds-save-file-text="true"
+                                        disabled="@_isSaving"
+                                        @onclick="SaveMultiLineFileAsync">
+                                    Save File Changes
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="sa-form-grid" data-ds-line-table-editor="true">
+                        @if (_canEdit)
+                        {
+                            <div class="sa-form-row">
+                                <div class="sa-form-field">
+                                    <label for="ds-add-line-input">Add Line to <code class="sa-code-wrap">@_selectedFileName</code></label>
+                                    <input id="ds-add-line-input"
+                                           class="sa-input"
+                                           type="text"
+                                           data-ds-add-line-input="true"
+                                           placeholder="Enter new line…"
+                                           @bind="_newLineText" />
+                                </div>
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
+                                        data-ds-add-line-btn="true"
+                                        disabled="@_isSaving"
+                                        @onclick="AddLineAsync">
+                                    Add Line
+                                </button>
+                            </div>
+                        }
+
+                        <DataTableGrid TItem="VirtualFileLineRow"
+                                       GridId="datastore-file-lines-grid"
+                                       Items="@_fileLines"
+                                       FilterPredicate="MatchesLineSearch"
+                                       SearchPlaceholder="Search lines in file…">
+                            <EmptyContent>
+                                <p>This virtual file has no lines yet.</p>
+                            </EmptyContent>
+                            <HeaderContent>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Line Text</th>
+                                    @if (_canEdit)
+                                    {
+                                        <th>Actions</th>
+                                    }
+                                </tr>
+                            </HeaderContent>
+                            <RowTemplate Context="line">
+                                <tr @key="line.Index" data-ds-line-row="@line.Index">
+                                    <td>@(line.Index + 1)</td>
+                                    <td>
+                                        @if (_canEdit)
+                                        {
+                                            <input class="sa-input"
+                                                   type="text"
+                                                   aria-label="@($"Edit line {line.Index + 1}")"
+                                                   data-ds-line-input="@line.Index"
+                                                   value="@line.Text"
+                                                   @onchange="e => UpdateLineAsync(line.Index, e.Value?.ToString())" />
+                                        }
+                                        else
+                                        {
+                                            <span class="sa-code-wrap">@line.Text</span>
+                                        }
+                                    </td>
+                                    @if (_canEdit)
+                                    {
+                                        <td>
+                                            <div class="sa-form-actions">
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                        aria-label="@($"Move line {line.Index + 1} up")"
+                                                        data-ds-line-up="@line.Index"
+                                                        disabled="@(_isSaving || line.Index == 0)"
+                                                        @onclick="() => MoveLineAsync(line.Index, -1)">
+                                                    Up
+                                                </button>
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                        aria-label="@($"Move line {line.Index + 1} down")"
+                                                        data-ds-line-down="@line.Index"
+                                                        disabled="@(_isSaving || line.Index >= _fileLines.Count - 1)"
+                                                        @onclick="() => MoveLineAsync(line.Index, 1)">
+                                                    Down
+                                                </button>
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                        aria-label="@($"Delete line {line.Index + 1}")"
+                                                        data-ds-line-delete="@line.Index"
+                                                        disabled="@_isSaving"
+                                                        @onclick="() => DeleteLineAsync(line.Index)">
+                                                    Delete
+                                                </button>
+                                            </div>
+                                        </td>
+                                    }
+                                </tr>
+                            </RowTemplate>
+                            <MobileCardTemplate Context="line">
+                                <div data-ds-mobile-line-row="@line.Index">
+                                    <div class="sa-mobile-card-header">
+                                        <strong>Line @(line.Index + 1)</strong>
+                                    </div>
+                                    @if (_canEdit)
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="@($"ds-mobile-line-input-{line.Index}")">Line @(line.Index + 1) Text</label>
+                                            <input id="@($"ds-mobile-line-input-{line.Index}")"
+                                                   class="sa-input"
+                                                   type="text"
+                                                   value="@line.Text"
+                                                   @onchange="e => UpdateLineAsync(line.Index, e.Value?.ToString())" />
+                                        </div>
+                                        <div class="sa-mobile-card-actions">
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                    disabled="@(_isSaving || line.Index == 0)"
+                                                    @onclick="() => MoveLineAsync(line.Index, -1)">
+                                                Up
+                                            </button>
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                    disabled="@(_isSaving || line.Index >= _fileLines.Count - 1)"
+                                                    @onclick="() => MoveLineAsync(line.Index, 1)">
+                                                Down
+                                            </button>
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                    disabled="@_isSaving"
+                                                    @onclick="() => DeleteLineAsync(line.Index)">
+                                                Delete
+                                            </button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <p class="sa-code-wrap">@line.Text</p>
+                                    }
+                                </div>
+                            </MobileCardTemplate>
+                        </DataTableGrid>
+                    </div>
+                }
+            }
+        </section>
+    }
+    else
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="ds-kv-explorer-heading" data-ds-explorer-section="true">
+            <div class="sa-mobile-card-header">
+                <h2 id="ds-kv-explorer-heading">Key-Value Table Explorer</h2>
+                <div class="sa-form-field">
+                    <label for="ds-kv-table-filter">Filter by Table</label>
+                    <select id="ds-kv-table-filter"
+                            class="sa-select"
+                            data-ds-kv-table-filter="true"
+                            @bind="_selectedTableFilter">
+                        <option value="@_allTablesFilter">All Tables (@_distinctTables.Count)</option>
+                        @foreach (string table in _distinctTables)
+                        {
+                            <option value="@table">@table</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            @if (_canEdit)
+            {
+                <fieldset class="sa-fieldset" data-ds-kv-editor-form="true">
+                    <legend>@(_isEditingExistingKv ? "Edit Key-Value Entry" : "Add / Update Key-Value Entry")</legend>
+                    <div class="sa-form-row">
+                        <div class="sa-form-field">
+                            <label for="ds-kv-table">Table</label>
+                            <input id="ds-kv-table"
+                                   class="sa-input"
+                                   type="text"
+                                   data-ds-kv-table="true"
+                                   placeholder="default"
+                                   @bind="_draftKvTable" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="ds-kv-section">Section</label>
+                            <input id="ds-kv-section"
+                                   class="sa-input"
+                                   type="text"
+                                   data-ds-kv-section="true"
+                                   placeholder="default"
+                                   @bind="_draftKvSection" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="ds-kv-variable">Variable</label>
+                            <input id="ds-kv-variable"
+                                   class="sa-input"
+                                   type="text"
+                                   data-ds-kv-variable="true"
+                                   placeholder="counter_limit"
+                                   @bind="_draftKvVariable" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="ds-kv-type">Value Type</label>
+                            <select id="ds-kv-type"
+                                    class="sa-select"
+                                    data-ds-kv-type="true"
+                                    @bind="_draftKvType">
+                                @foreach (KvValueType kvType in Enum.GetValues<KvValueType>())
+                                {
+                                    <option value="@kvType">@kvType</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="ds-kv-value">Value</label>
+                        <input id="ds-kv-value"
+                               class="sa-input"
+                               type="text"
+                               data-ds-kv-value="true"
+                               placeholder="Enter typed value…"
+                               @bind="_draftKvValue" />
+                    </div>
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-ds-kv-save="true"
+                                disabled="@_isSaving"
+                                @onclick="SaveKvEntryAsync">
+                            Save Entry
+                        </button>
+                        @if (_isEditingExistingKv)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-ds-kv-cancel-edit="true"
+                                    @onclick="ResetKvEditor">
+                                Clear Form
+                            </button>
+                        }
+                    </div>
+                </fieldset>
+            }
+
+            @if (_pendingDeleteKv is not null)
+            {
+                <div class="sa-banner sa-banner-warning"
+                     role="alertdialog"
+                     aria-labelledby="confirm-delete-kv-heading"
+                     data-confirm-delete-kv-dialog="true">
+                    <div class="sa-banner-content">
+                        <div>
+                            <h3 id="confirm-delete-kv-heading">Confirm Key-Value Deletion</h3>
+                            <p>Delete <code class="sa-code-wrap">@($"{_pendingDeleteKv.TableName}:{_pendingDeleteKv.Section}:{_pendingDeleteKv.Variable}")</code>?</p>
+                        </div>
+                    </div>
+                    <div class="sa-banner-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-danger sa-touch-target"
+                                data-confirm-delete-kv="true"
+                                disabled="@_isSaving"
+                                @onclick="ConfirmDeleteKvAsync">
+                            Confirm Delete
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-cancel-delete-kv="true"
+                                @onclick="CancelDeleteKv">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <DataTableGrid TItem="WorkspaceKeyValueItem"
+                           GridId="datastore-kv-explorer-grid"
+                           Items="@FilteredKvEntries"
+                           TotalUnfilteredCount="@_allEntries.Count"
+                           FilterPredicate="MatchesKvSearch"
+                           SearchPlaceholder="Filter by table, section, variable, or value…">
+                <EmptyContent>
+                    <p>No datastore entries found.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Table</th>
+                        <th>Section</th>
+                        <th>Variable</th>
+                        <th>Value</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="entry">
+                    <tr @key="BuildEntryKey(entry)" data-ds-kv-row="@BuildEntryKey(entry)">
+                        <td><span class="sa-badge sa-badge-neutral">@entry.TableName</span></td>
+                        <td><code class="sa-code-wrap">@entry.Section</code></td>
+                        <td><code class="sa-code-wrap">@entry.Variable</code></td>
+                        <td><span class="sa-code-wrap" data-ds-kv-row-value="@BuildEntryKey(entry)">@entry.Value</span></td>
+                        <td>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-ds-kv-copy="@BuildEntryKey(entry)"
+                                        @onclick="() => CopyKvGetEntryTagAsync(entry)">
+                                    Copy {kv_get}
+                                </button>
+                                @if (_canEdit)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-ds-kv-edit="@BuildEntryKey(entry)"
+                                            @onclick="() => BeginEditKvEntry(entry)">
+                                        Edit
+                                    </button>
+                                }
+                                @if (_canDelete)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-ds-kv-delete="@BuildEntryKey(entry)"
+                                            disabled="@_isSaving"
+                                            @onclick="() => RequestDeleteKvEntry(entry)">
+                                        Delete
+                                    </button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="entry">
+                    <div data-ds-mobile-kv-row="@BuildEntryKey(entry)">
+                        <div class="sa-mobile-card-header">
+                            <code class="sa-code-wrap">@BuildEntryKey(entry)</code>
+                            <span class="sa-badge sa-badge-neutral">@entry.TableName</span>
+                        </div>
+                        <p class="sa-code-wrap">@entry.Value</p>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    @onclick="() => CopyKvGetEntryTagAsync(entry)">
+                                Copy {kv_get}
+                            </button>
+                            @if (_canEdit)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        @onclick="() => BeginEditKvEntry(entry)">
+                                    Edit
+                                </button>
+                            }
+                            @if (_canDelete)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        disabled="@_isSaving"
+                                        @onclick="() => RequestDeleteKvEntry(entry)">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Logical table name storing virtual text files.
+    /// </summary>
+    private const string _virtualFilesTable = "files";
+
+    /// <summary>
+    /// Default section name storing virtual text files.
+    /// </summary>
+    private const string _virtualFilesSection = "default";
+
+    /// <summary>
+    /// Sentinel filter value representing all tables in the Key-Value Explorer.
+    /// </summary>
+    private const string _allTablesFilter = "__all__";
+
+    /// <summary>
+    /// Maximum permitted size for uploaded virtual <c>.txt</c> files (512 KiB).
+    /// </summary>
+    private const long _maxTxtUploadBytes = 512 * 1024;
+
+    /// <summary>
+    /// Audit action type recorded for datastore and virtual-file edits, compatible with <see cref="AuditLogRollbackService"/>.
+    /// </summary>
+    private const string _auditActionEdited = "datastore.edited";
+
+    /// <summary>
+    /// Audit action type recorded for datastore and virtual-file deletions, compatible with <see cref="AuditLogRollbackService"/>.
+    /// </summary>
+    private const string _auditActionDeleted = "datastore.deleted";
+
+    /// <summary>
+    /// Web-compatible JSON serializer options matching <see cref="AuditLogRollbackService"/>.
+    /// </summary>
+    private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Instance display name shown in the page title.
+    /// </summary>
+    private string? _instanceName;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether a mutation is currently executing.
+    /// </summary>
+    private bool _isSaving;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Resolved actor user identifier for audit records.
+    /// </summary>
+    private Guid? _actorUserId;
+
+    /// <summary>
+    /// Resolved actor display name for audit records.
+    /// </summary>
+    private string _actorDisplayName = "Panel User";
+
+    /// <summary>
+    /// Whether the user has <c>ui.datastore.view</c> or <c>ui.datastore.edit</c>.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Whether the user has <c>ui.datastore.edit</c>.
+    /// </summary>
+    private bool _canEdit;
+
+    /// <summary>
+    /// Whether the user has <c>ui.datastore.delete</c>.
+    /// </summary>
+    private bool _canDelete;
+
+    /// <summary>
+    /// Currently active page tab.
+    /// </summary>
+    private DataStoreTab _activeTab = DataStoreTab.VirtualFiles;
+
+    /// <summary>
+    /// Active virtual file editor mode.
+    /// </summary>
+    private FileEditorMode _fileEditorMode = FileEditorMode.MultiLine;
+
+    /// <summary>
+    /// All datastore entries loaded for the active workspace.
+    /// </summary>
+    private List<WorkspaceKeyValueItem> _allEntries = [];
+
+    /// <summary>
+    /// Distinct table names in <see cref="_allEntries"/>.
+    /// </summary>
+    private List<string> _distinctTables = [];
+
+    /// <summary>
+    /// Virtual text files under <c>files/default</c>.
+    /// </summary>
+    private List<WorkspaceKeyValueItem> _virtualFiles = [];
+
+    /// <summary>
+    /// Currently selected virtual file name.
+    /// </summary>
+    private string _selectedFileName = string.Empty;
+
+    /// <summary>
+    /// Draft multi-line content for the selected virtual file.
+    /// </summary>
+    private string _draftFileContent = string.Empty;
+
+    /// <summary>
+    /// Parsed line rows for the selected virtual file.
+    /// </summary>
+    private List<VirtualFileLineRow> _fileLines = [];
+
+    /// <summary>
+    /// Input field for creating a new <c>.txt</c> file.
+    /// </summary>
+    private string _newFileName = string.Empty;
+
+    /// <summary>
+    /// Input field for appending a new line in Line-by-Line view.
+    /// </summary>
+    private string _newLineText = string.Empty;
+
+    /// <summary>
+    /// Virtual file name awaiting delete confirmation.
+    /// </summary>
+    private string? _pendingDeleteFileName;
+
+    /// <summary>
+    /// Active table filter in the Key-Value Explorer tab.
+    /// </summary>
+    private string _selectedTableFilter = _allTablesFilter;
+
+    /// <summary>
+    /// Indicates whether the KV editor form is editing an existing row.
+    /// </summary>
+    private bool _isEditingExistingKv;
+
+    /// <summary>
+    /// Draft table name in the KV editor form.
+    /// </summary>
+    private string _draftKvTable = "default";
+
+    /// <summary>
+    /// Draft section name in the KV editor form.
+    /// </summary>
+    private string _draftKvSection = "default";
+
+    /// <summary>
+    /// Draft variable name in the KV editor form.
+    /// </summary>
+    private string _draftKvVariable = string.Empty;
+
+    /// <summary>
+    /// Draft typed value mode in the KV editor form.
+    /// </summary>
+    private KvValueType _draftKvType = KvValueType.String;
+
+    /// <summary>
+    /// Draft value string in the KV editor form.
+    /// </summary>
+    private string _draftKvValue = string.Empty;
+
+    /// <summary>
+    /// Key-value item awaiting delete confirmation.
+    /// </summary>
+    private WorkspaceKeyValueItem? _pendingDeleteKv;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Gets the Key-Value Explorer rows matching <see cref="_selectedTableFilter"/>.
+    /// </summary>
+    private IReadOnlyList<WorkspaceKeyValueItem> FilteredKvEntries =>
+        string.Equals(_selectedTableFilter, _allTablesFilter, StringComparison.Ordinal)
+            ? _allEntries
+            : [.. _allEntries.Where(e => string.Equals(e.TableName, _selectedTableFilter, StringComparison.OrdinalIgnoreCase))];
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadWorkspaceDataAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose() =>
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+    /// <summary>
+    /// Reloads permissions, virtual files, and datastore entries for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadWorkspaceDataAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        if (accessible is null)
+        {
+            _workspaceId = null;
+            _activeWorkspace = null;
+            _canView = false;
+            _canEdit = false;
+            _canDelete = false;
+            _allEntries = [];
+            _distinctTables = [];
+            _virtualFiles = [];
+            _selectedFileName = string.Empty;
+            _draftFileContent = string.Empty;
+            _fileLines = [];
+            _loaded = true;
+            return;
+        }
+
+        Guid workspaceId = accessible.Workspace.Id;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool canEdit = accessible.IsOwner;
+        bool canView = accessible.IsOwner;
+        bool canDelete = accessible.IsOwner;
+        Guid? actorUserId = null;
+        string actorDisplayName = "Panel User";
+
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            actorUserId = AuthClaims.GetPanelUserId(principal);
+            actorDisplayName = string.IsNullOrWhiteSpace(principal.Identity?.Name)
+                ? "Panel User"
+                : principal.Identity.Name.Trim();
+
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                principal,
+                accessible,
+                panelUserStore);
+
+            if (permissionService is not null)
+            {
+                canEdit = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiDatastoreEdit);
+                canView = canEdit || await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiDatastoreView);
+                canDelete = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiDatastoreDelete);
+            }
+            else if (actors.Any(static a => a.IsRoot || a.IsGlobalAdmin))
+            {
+                canEdit = true;
+                canView = true;
+                canDelete = true;
+            }
+        }
+
+        _workspaceId = workspaceId;
+        _activeWorkspace = accessible;
+        _actorUserId = actorUserId;
+        _actorDisplayName = actorDisplayName;
+        _canView = canView;
+        _canEdit = canEdit;
+        _canDelete = canDelete;
+        _pendingDeleteFileName = null;
+        _pendingDeleteKv = null;
+
+        if (canView)
+        {
+            await RefreshEntriesAsync(workspaceId);
+        }
+        else
+        {
+            _allEntries = [];
+            _distinctTables = [];
+            _virtualFiles = [];
+            _selectedFileName = string.Empty;
+            _draftFileContent = string.Empty;
+            _fileLines = [];
+        }
+
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Refreshes all datastore entries and virtual text files from <see cref="IWorkspaceKeyValueExplorer"/>
+    /// or <see cref="IWorkspaceKeyValueStore"/>.
+    /// </summary>
+    /// <param name="workspaceId">The active workspace identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task RefreshEntriesAsync(Guid workspaceId)
+    {
+        IWorkspaceKeyValueExplorer? explorer = ServiceProvider.GetService<IWorkspaceKeyValueExplorer>();
+        IWorkspaceKeyValueStore? kvStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+
+        List<WorkspaceKeyValueItem> loadedEntries = [];
+        if (explorer is not null)
+        {
+            IReadOnlyList<WorkspaceKeyValueItem> all = await explorer.ListEntriesAsync(workspaceId);
+            loadedEntries = [.. all];
+        }
+        else if (kvStore is not null)
+        {
+            IReadOnlyList<string> fileKeys = await kvStore.GetKeysAsync(workspaceId, _virtualFilesTable, _virtualFilesSection);
+            foreach (string key in fileKeys)
+            {
+                string val = await kvStore.GetStringAsync(workspaceId, _virtualFilesTable, _virtualFilesSection, key, string.Empty) ?? string.Empty;
+                loadedEntries.Add(new WorkspaceKeyValueItem(_virtualFilesTable, _virtualFilesSection, key, val));
+            }
+        }
+
+        List<WorkspaceKeyValueItem> files =
+        [
+            .. loadedEntries
+                .Where(static e => string.Equals(e.TableName, _virtualFilesTable, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(e.Section, _virtualFilesSection, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(static e => e.Variable, StringComparer.OrdinalIgnoreCase)
+        ];
+
+        List<string> tables =
+        [
+            .. loadedEntries
+                .Select(static e => e.TableName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(static t => t, StringComparer.OrdinalIgnoreCase)
+        ];
+
+        _allEntries = loadedEntries;
+        _distinctTables = tables;
+        _virtualFiles = files;
+
+        if (!string.Equals(_selectedTableFilter, _allTablesFilter, StringComparison.Ordinal)
+            && !tables.Contains(_selectedTableFilter, StringComparer.OrdinalIgnoreCase))
+        {
+            _selectedTableFilter = _allTablesFilter;
+        }
+
+        if (files.Count == 0)
+        {
+            _selectedFileName = string.Empty;
+            _draftFileContent = string.Empty;
+            _fileLines = [];
+        }
+        else
+        {
+            WorkspaceKeyValueItem selected = files.FirstOrDefault(f =>
+                string.Equals(f.Variable, _selectedFileName, StringComparison.OrdinalIgnoreCase))
+                ?? files[0];
+            ApplySelectedFile(selected);
+        }
+    }
+
+    /// <summary>
+    /// Applies the selected virtual file content to the multi-line and line-by-line editors.
+    /// </summary>
+    /// <param name="fileItem">The selected file entry.</param>
+    private void ApplySelectedFile(WorkspaceKeyValueItem fileItem)
+    {
+        _selectedFileName = fileItem.Variable;
+        _draftFileContent = fileItem.Value ?? string.Empty;
+        _fileLines = SplitLines(_draftFileContent);
+    }
+
+    /// <summary>
+    /// Handles workspace selection changes from <see cref="IWorkspaceSessionContext"/>.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The event arguments.</param>
+    private async void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        await InvokeAsync(async () =>
+        {
+            await LoadWorkspaceDataAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Switches between Virtual Text Files and Key-Value Table Explorer tabs.
+    /// </summary>
+    /// <param name="tab">The target tab.</param>
+    private void SwitchTab(DataStoreTab tab) => _activeTab = tab;
+
+    /// <summary>
+    /// Switches between Multi-Line and Line-by-Line virtual file editor modes.
+    /// </summary>
+    /// <param name="mode">The target editor mode.</param>
+    private void SwitchFileEditorMode(FileEditorMode mode)
+    {
+        if (mode == FileEditorMode.LineByLine)
+        {
+            _fileLines = SplitLines(_draftFileContent);
+        }
+        else
+        {
+            _draftFileContent = JoinLines(_fileLines);
+        }
+
+        _fileEditorMode = mode;
+    }
+
+    /// <summary>
+    /// Handles virtual file selection dropdown changes.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnSelectedFileChanged(ChangeEventArgs args)
+    {
+        ClearMessages();
+        _pendingDeleteFileName = null;
+        string targetName = args.Value?.ToString() ?? string.Empty;
+        WorkspaceKeyValueItem? match = _virtualFiles.FirstOrDefault(f =>
+            string.Equals(f.Variable, targetName, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
+        {
+            ApplySelectedFile(match);
+        }
+    }
+
+    /// <summary>
+    /// Creates a new virtual <c>.txt</c> file in <c>files / default</c>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous create operation.</returns>
+    private async Task CreateVirtualFileAsync()
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        if (!TryNormalizeVirtualFileName(_newFileName, out string normalizedFileName, out string? validationError))
+        {
+            _errorMessage = validationError;
+            return;
+        }
+
+        if (_virtualFiles.Any(f => string.Equals(f.Variable, normalizedFileName, StringComparison.OrdinalIgnoreCase)))
+        {
+            _errorMessage = $"Virtual file '{normalizedFileName}' already exists.";
+            return;
+        }
+
+        IWorkspaceKeyValueStore? kvStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+        if (kvStore is null)
+        {
+            _errorMessage = "Workspace key-value store service is unavailable.";
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            await kvStore.SetAsync(_workspaceId.Value, _virtualFilesTable, _virtualFilesSection, normalizedFileName, string.Empty);
+            await RecordDataStoreAuditAsync(
+                _auditActionEdited,
+                _virtualFilesTable,
+                _virtualFilesSection,
+                normalizedFileName,
+                beforeValue: null,
+                afterValue: string.Empty);
+
+            _selectedFileName = normalizedFileName;
+            _newFileName = string.Empty;
+            await RefreshEntriesAsync(_workspaceId.Value);
+            _statusMessage = $"Created virtual file '{normalizedFileName}'.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Saves the multi-line textarea content for the currently selected virtual file.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveMultiLineFileAsync()
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue || string.IsNullOrWhiteSpace(_selectedFileName))
+        {
+            return;
+        }
+
+        string normalizedContent = NormalizeNewlines(_draftFileContent);
+        await PersistVirtualFileContentAsync(_selectedFileName, normalizedContent, $"Saved '{_selectedFileName}'.");
+    }
+
+    /// <summary>
+    /// Appends a new line to the active virtual file and persists it.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task AddLineAsync()
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue || string.IsNullOrWhiteSpace(_selectedFileName))
+        {
+            return;
+        }
+
+        string trimmed = _newLineText.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            _errorMessage = "Enter text for the new line.";
+            return;
+        }
+
+        List<VirtualFileLineRow> updated = [.. _fileLines, new VirtualFileLineRow(_fileLines.Count, trimmed)];
+        _newLineText = string.Empty;
+        await PersistVirtualFileContentAsync(_selectedFileName, JoinLines(updated), $"Added line to '{_selectedFileName}'.");
+    }
+
+    /// <summary>
+    /// Updates an individual line in the active virtual file and persists it.
+    /// </summary>
+    /// <param name="index">The zero-based line index.</param>
+    /// <param name="newValue">The updated line text.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task UpdateLineAsync(int index, string? newValue)
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue || string.IsNullOrWhiteSpace(_selectedFileName))
+        {
+            return;
+        }
+
+        if (index < 0 || index >= _fileLines.Count)
+        {
+            return;
+        }
+
+        List<VirtualFileLineRow> updated = [.. _fileLines];
+        updated[index] = new VirtualFileLineRow(index, newValue ?? string.Empty);
+        await PersistVirtualFileContentAsync(_selectedFileName, JoinLines(updated), $"Updated line {index + 1} in '{_selectedFileName}'.");
+    }
+
+    /// <summary>
+    /// Moves a line up or down by one position in the active virtual file and persists it.
+    /// </summary>
+    /// <param name="index">The zero-based source line index.</param>
+    /// <param name="delta"><c>-1</c> to move up or <c>+1</c> to move down.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task MoveLineAsync(int index, int delta)
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue || string.IsNullOrWhiteSpace(_selectedFileName))
+        {
+            return;
+        }
+
+        int targetIndex = index + delta;
+        if (index < 0 || index >= _fileLines.Count || targetIndex < 0 || targetIndex >= _fileLines.Count)
+        {
+            return;
+        }
+
+        List<VirtualFileLineRow> updated = [.. _fileLines];
+        (updated[index], updated[targetIndex]) = (updated[targetIndex], updated[index]);
+        await PersistVirtualFileContentAsync(_selectedFileName, JoinLines(updated), $"Reordered lines in '{_selectedFileName}'.");
+    }
+
+    /// <summary>
+    /// Deletes a line from the active virtual file and persists it.
+    /// </summary>
+    /// <param name="index">The zero-based line index to remove.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task DeleteLineAsync(int index)
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue || string.IsNullOrWhiteSpace(_selectedFileName))
+        {
+            return;
+        }
+
+        if (index < 0 || index >= _fileLines.Count)
+        {
+            return;
+        }
+
+        List<VirtualFileLineRow> updated = [.. _fileLines];
+        updated.RemoveAt(index);
+        await PersistVirtualFileContentAsync(_selectedFileName, JoinLines(updated), $"Removed line {index + 1} from '{_selectedFileName}'.");
+    }
+
+    /// <summary>
+    /// Uploads a <c>.txt</c> file up to 512 KB into <c>files / default</c>.
+    /// </summary>
+    /// <param name="args">The file change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous upload operation.</returns>
+    private async Task HandleTextFileUploadAsync(InputFileChangeEventArgs args)
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue || args.FileCount == 0)
+        {
+            return;
+        }
+
+        IBrowserFile file = args.File;
+        if (file.Size > _maxTxtUploadBytes)
+        {
+            _errorMessage = $"Virtual text file upload exceeds the {_maxTxtUploadBytes / 1024} KB limit.";
+            return;
+        }
+
+        if (!TryNormalizeVirtualFileName(file.Name, out string safeFileName, out string? validationError))
+        {
+            _errorMessage = validationError;
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            using MemoryStream buffer = new();
+            await using Stream source = file.OpenReadStream(_maxTxtUploadBytes);
+            byte[] chunk = new byte[16 * 1024];
+            long totalRead = 0;
+
+            while (true)
+            {
+                int bytesRead = await source.ReadAsync(chunk);
+                if (bytesRead == 0)
+                {
+                    break;
+                }
+
+                totalRead += bytesRead;
+                if (totalRead > _maxTxtUploadBytes)
+                {
+                    _errorMessage = $"Virtual text file upload exceeds the {_maxTxtUploadBytes / 1024} KB limit.";
+                    return;
+                }
+
+                await buffer.WriteAsync(chunk.AsMemory(0, bytesRead));
+            }
+
+            string text = NormalizeNewlines(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+            _selectedFileName = safeFileName;
+            await PersistVirtualFileContentAsync(safeFileName, text, $"Uploaded '{safeFileName}'.");
+        }
+        catch (IOException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Requests delete confirmation for the selected virtual file.
+    /// </summary>
+    private void RequestDeleteSelectedFile()
+    {
+        ClearMessages();
+        if (_canDelete && !string.IsNullOrWhiteSpace(_selectedFileName))
+        {
+            _pendingDeleteFileName = _selectedFileName;
+        }
+    }
+
+    /// <summary>
+    /// Cancels pending virtual file deletion.
+    /// </summary>
+    private void CancelDeleteSelectedFile() => _pendingDeleteFileName = null;
+
+    /// <summary>
+    /// Deletes the confirmed virtual file from <c>files / default</c> and records an audit entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task ConfirmDeleteSelectedFileAsync()
+    {
+        ClearMessages();
+        if (!_canDelete || !_workspaceId.HasValue || string.IsNullOrWhiteSpace(_pendingDeleteFileName))
+        {
+            return;
+        }
+
+        IWorkspaceKeyValueStore? kvStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+        if (kvStore is null)
+        {
+            _errorMessage = "Workspace key-value store service is unavailable.";
+            return;
+        }
+
+        string fileName = _pendingDeleteFileName;
+        _pendingDeleteFileName = null;
+        _isSaving = true;
+        try
+        {
+            string? beforeValue = await kvStore.GetStringAsync(_workspaceId.Value, _virtualFilesTable, _virtualFilesSection, fileName, null);
+            bool deleted = await kvStore.DeleteAsync(_workspaceId.Value, _virtualFilesTable, _virtualFilesSection, fileName);
+            if (deleted)
+            {
+                await RecordDataStoreAuditAsync(
+                    _auditActionDeleted,
+                    _virtualFilesTable,
+                    _virtualFilesSection,
+                    fileName,
+                    beforeValue,
+                    afterValue: null);
+                _statusMessage = $"Deleted virtual file '{fileName}'.";
+            }
+
+            await RefreshEntriesAsync(_workspaceId.Value);
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Persists virtual file content and records an audit entry compatible with <see cref="AuditLogRollbackService"/>.
+    /// </summary>
+    /// <param name="fileName">The virtual file name.</param>
+    /// <param name="newContent">The new UTF-8 text content.</param>
+    /// <param name="successMessage">The status message to show on success.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous write operation.</returns>
+    private async Task PersistVirtualFileContentAsync(string fileName, string newContent, string successMessage)
+    {
+        if (!_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IWorkspaceKeyValueStore? kvStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+        if (kvStore is null)
+        {
+            _errorMessage = "Workspace key-value store service is unavailable.";
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            string? beforeValue = await kvStore.GetStringAsync(_workspaceId.Value, _virtualFilesTable, _virtualFilesSection, fileName, null);
+            await kvStore.SetAsync(_workspaceId.Value, _virtualFilesTable, _virtualFilesSection, fileName, newContent);
+            await RecordDataStoreAuditAsync(
+                _auditActionEdited,
+                _virtualFilesTable,
+                _virtualFilesSection,
+                fileName,
+                beforeValue,
+                newContent);
+
+            await RefreshEntriesAsync(_workspaceId.Value);
+            _statusMessage = successMessage;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Populates the Key-Value editor form for an existing entry.
+    /// </summary>
+    /// <param name="entry">The entry to edit.</param>
+    private void BeginEditKvEntry(WorkspaceKeyValueItem entry)
+    {
+        ClearMessages();
+        _isEditingExistingKv = true;
+        _draftKvTable = entry.TableName;
+        _draftKvSection = entry.Section;
+        _draftKvVariable = entry.Variable;
+        _draftKvValue = entry.Value;
+        _draftKvType = KvValueType.String;
+    }
+
+    /// <summary>
+    /// Resets the Key-Value editor form to defaults.
+    /// </summary>
+    private void ResetKvEditor()
+    {
+        _isEditingExistingKv = false;
+        _draftKvTable = "default";
+        _draftKvSection = "default";
+        _draftKvVariable = string.Empty;
+        _draftKvType = KvValueType.String;
+        _draftKvValue = string.Empty;
+    }
+
+    /// <summary>
+    /// Validates the typed Key-Value entry, persists it, and records an audit trail entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous write operation.</returns>
+    private async Task SaveKvEntryAsync()
+    {
+        ClearMessages();
+        if (!_canEdit || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_draftKvTable)
+            || string.IsNullOrWhiteSpace(_draftKvSection)
+            || string.IsNullOrWhiteSpace(_draftKvVariable))
+        {
+            _errorMessage = "Table, Section, and Variable are all required.";
+            return;
+        }
+
+        IWorkspaceKeyValueStore? kvStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+        if (kvStore is null)
+        {
+            _errorMessage = "Workspace key-value store service is unavailable.";
+            return;
+        }
+
+        string table = _draftKvTable.Trim();
+        string section = _draftKvSection.Trim();
+        string variable = _draftKvVariable.Trim();
+        string rawValue = _draftKvValue ?? string.Empty;
+
+        if (!TryValidateTypedValue(rawValue, _draftKvType, out string? validationError))
+        {
+            _errorMessage = validationError;
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            string? beforeValue = await kvStore.GetStringAsync(_workspaceId.Value, table, section, variable, null);
+            string normalizedStoredValue;
+
+            switch (_draftKvType)
+            {
+                case KvValueType.Bool:
+                    bool boolVal = ParseBool(rawValue);
+                    await kvStore.SetAsync(_workspaceId.Value, table, section, variable, boolVal);
+                    normalizedStoredValue = boolVal.ToString();
+                    break;
+                case KvValueType.Int:
+                    int intVal = int.Parse(rawValue.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture);
+                    await kvStore.SetAsync(_workspaceId.Value, table, section, variable, intVal);
+                    normalizedStoredValue = intVal.ToString(CultureInfo.InvariantCulture);
+                    break;
+                case KvValueType.Long:
+                    long longVal = long.Parse(rawValue.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture);
+                    await kvStore.SetAsync(_workspaceId.Value, table, section, variable, longVal);
+                    normalizedStoredValue = longVal.ToString(CultureInfo.InvariantCulture);
+                    break;
+                case KvValueType.Float:
+                    float floatVal = float.Parse(rawValue.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
+                    await kvStore.SetAsync(_workspaceId.Value, table, section, variable, floatVal);
+                    normalizedStoredValue = floatVal.ToString(CultureInfo.InvariantCulture);
+                    break;
+                case KvValueType.Double:
+                    double doubleVal = double.Parse(rawValue.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
+                    await kvStore.SetAsync(_workspaceId.Value, table, section, variable, doubleVal);
+                    normalizedStoredValue = doubleVal.ToString(CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    await kvStore.SetAsync(_workspaceId.Value, table, section, variable, rawValue);
+                    normalizedStoredValue = rawValue;
+                    break;
+            }
+
+            await RecordDataStoreAuditAsync(
+                _auditActionEdited,
+                table,
+                section,
+                variable,
+                beforeValue,
+                normalizedStoredValue);
+
+            await RefreshEntriesAsync(_workspaceId.Value);
+            ResetKvEditor();
+            _statusMessage = $"Saved datastore entry {table}:{section}:{variable}.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Prompts delete confirmation for a datastore entry.
+    /// </summary>
+    /// <param name="entry">The entry selected for deletion.</param>
+    private void RequestDeleteKvEntry(WorkspaceKeyValueItem entry)
+    {
+        ClearMessages();
+        if (_canDelete)
+        {
+            _pendingDeleteKv = entry;
+        }
+    }
+
+    /// <summary>
+    /// Cancels pending datastore entry deletion.
+    /// </summary>
+    private void CancelDeleteKv() => _pendingDeleteKv = null;
+
+    /// <summary>
+    /// Deletes the confirmed datastore entry and records an audit trail entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task ConfirmDeleteKvAsync()
+    {
+        ClearMessages();
+        if (!_canDelete || !_workspaceId.HasValue || _pendingDeleteKv is null)
+        {
+            return;
+        }
+
+        IWorkspaceKeyValueStore? kvStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+        if (kvStore is null)
+        {
+            _errorMessage = "Workspace key-value store service is unavailable.";
+            return;
+        }
+
+        WorkspaceKeyValueItem target = _pendingDeleteKv;
+        _pendingDeleteKv = null;
+        _isSaving = true;
+        try
+        {
+            string? beforeValue = await kvStore.GetStringAsync(_workspaceId.Value, target.TableName, target.Section, target.Variable, null);
+            bool deleted = await kvStore.DeleteAsync(_workspaceId.Value, target.TableName, target.Section, target.Variable);
+            if (deleted)
+            {
+                await RecordDataStoreAuditAsync(
+                    _auditActionDeleted,
+                    target.TableName,
+                    target.Section,
+                    target.Variable,
+                    beforeValue ?? target.Value,
+                    afterValue: null);
+                _statusMessage = $"Deleted datastore entry {target.TableName}:{target.Section}:{target.Variable}.";
+            }
+
+            await RefreshEntriesAsync(_workspaceId.Value);
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Copies the <c>{kv_rand}</c> tag for virtual files to the clipboard.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous clipboard copy.</returns>
+    private Task CopyKvRandTagAsync() => CopyTagToClipboardAsync(BuildKvRandTag());
+
+    /// <summary>
+    /// Copies the <c>{kv_get}</c> tag for the selected virtual file to the clipboard.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous clipboard copy.</returns>
+    private Task CopyKvGetFileTagAsync() =>
+        string.IsNullOrWhiteSpace(_selectedFileName)
+            ? Task.CompletedTask
+            : CopyTagToClipboardAsync(BuildKvGetFileTag(_selectedFileName));
+
+    /// <summary>
+    /// Copies the <c>{kv_get}</c> tag for a datastore entry to the clipboard.
+    /// </summary>
+    /// <param name="entry">The datastore entry.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous clipboard copy.</returns>
+    private Task CopyKvGetEntryTagAsync(WorkspaceKeyValueItem entry) =>
+        CopyTagToClipboardAsync($"{{kv_get \"{entry.TableName}\" \"{entry.Section}\" \"{entry.Variable}\"}}");
+
+    /// <summary>
+    /// Writes <paramref name="tagText"/> to the browser clipboard when available and displays a status notice.
+    /// </summary>
+    /// <param name="tagText">The template tag text to copy.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task CopyTagToClipboardAsync(string tagText)
+    {
+        ClearMessages();
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is not null)
+        {
+            try
+            {
+                await jsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", tagText);
+            }
+            catch (JSException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        _statusMessage = $"Copied {tagText} to clipboard.";
+    }
+
+    /// <summary>
+    /// Records an audit log entry via optional <see cref="IAuditLogService"/> with snapshots compatible
+    /// with <see cref="AuditLogRollbackService"/>.
+    /// </summary>
+    /// <param name="actionType">The canonical datastore audit action type.</param>
+    /// <param name="table">The datastore table name.</param>
+    /// <param name="section">The datastore section name.</param>
+    /// <param name="variable">The datastore variable key name.</param>
+    /// <param name="beforeValue">The prior value, or <see langword="null"/> if newly created.</param>
+    /// <param name="afterValue">The new value, or <see langword="null"/> if deleted.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous write operation.</returns>
+    private async ValueTask RecordDataStoreAuditAsync(
+        string actionType,
+        string table,
+        string section,
+        string variable,
+        string? beforeValue,
+        string? afterValue)
+    {
+        IAuditLogService? auditService = ServiceProvider.GetService<IAuditLogService>();
+        if (auditService is null || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ISecretRedactor? redactor = ServiceProvider.GetService<ISecretRedactor>();
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+
+        string? beforeJson = beforeValue is null
+            ? null
+            : JsonSerializer.Serialize(new WorkspaceKeyValueItem(table, section, variable, beforeValue), _jsonOptions);
+        string? afterJson = afterValue is null
+            ? null
+            : JsonSerializer.Serialize(new WorkspaceKeyValueItem(table, section, variable, afterValue), _jsonOptions);
+
+        if (redactor is not null)
+        {
+            beforeJson = beforeJson is null ? null : redactor.Redact(beforeJson);
+            afterJson = afterJson is null ? null : redactor.Redact(afterJson);
+        }
+
+        await auditService.RecordAsync(new WorkspaceAuditLog
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            ActorUserId = _actorUserId,
+            ActorDisplayName = _actorDisplayName,
+            Source = AuditSource.WebUI,
+            ActionType = actionType,
+            EntityId = $"{table}:{section}:{variable}",
+            BeforeJsonRedacted = beforeJson,
+            AfterJsonRedacted = afterJson,
+            TimestampUtc = timeProvider.GetUtcNow(),
+        });
+    }
+
+    /// <summary>
+    /// Filters virtual file lines in <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    /// <param name="line">The line row.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesLineSearch(VirtualFileLineRow line, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || line.Text.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Filters datastore entries in <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    /// <param name="entry">The datastore item.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesKvSearch(WorkspaceKeyValueItem entry, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string needle = query.Trim();
+        return entry.TableName.Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || entry.Section.Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || entry.Variable.Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || entry.Value.Contains(needle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Validates and normalizes a virtual <c>.txt</c> file name without allowing path traversal.
+    /// </summary>
+    /// <param name="rawName">The raw user-supplied file name.</param>
+    /// <param name="normalizedName">Receives the normalized safe <c>.txt</c> filename.</param>
+    /// <param name="error">Receives a validation error message when invalid.</param>
+    /// <returns><see langword="true"/> if valid; otherwise, <see langword="false"/>.</returns>
+    private static bool TryNormalizeVirtualFileName(string? rawName, out string normalizedName, out string? error)
+    {
+        normalizedName = string.Empty;
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            error = "File name is required.";
+            return false;
+        }
+
+        string trimmed = rawName.Trim();
+        if (trimmed is "." or ".."
+            || trimmed.Contains('/', StringComparison.Ordinal)
+            || trimmed.Contains('\\', StringComparison.Ordinal)
+            || trimmed.Contains("..", StringComparison.Ordinal)
+            || trimmed.Contains(':', StringComparison.Ordinal)
+            || trimmed.Contains('\0', StringComparison.Ordinal)
+            || Path.IsPathRooted(trimmed)
+            || trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            error = "File name contains invalid or path-traversal characters.";
+            return false;
+        }
+
+        if (!trimmed.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+        {
+            string ext = Path.GetExtension(trimmed);
+            if (!string.IsNullOrEmpty(ext))
+            {
+                error = "Only .txt virtual text files are supported.";
+                return false;
+            }
+
+            trimmed = $"{trimmed}.txt";
+        }
+
+        normalizedName = trimmed;
+        return true;
+    }
+
+    /// <summary>
+    /// Validates a datastore value string against the selected <see cref="KvValueType"/> using invariant culture.
+    /// </summary>
+    /// <param name="rawValue">The raw value string.</param>
+    /// <param name="valueType">The target value type.</param>
+    /// <param name="error">Receives a validation message if invalid.</param>
+    /// <returns><see langword="true"/> if valid; otherwise, <see langword="false"/>.</returns>
+    private static bool TryValidateTypedValue(string rawValue, KvValueType valueType, out string? error)
+    {
+        error = null;
+        string trimmed = rawValue.Trim();
+
+        switch (valueType)
+        {
+            case KvValueType.String:
+                return true;
+
+            case KvValueType.Bool:
+                if (string.Equals(trimmed, "1", StringComparison.Ordinal)
+                    || string.Equals(trimmed, "0", StringComparison.Ordinal)
+                    || bool.TryParse(trimmed, out _))
+                {
+                    return true;
+                }
+
+                error = "Value must be a valid boolean (true, false, 1, or 0).";
+                return false;
+
+            case KvValueType.Int:
+                if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                {
+                    return true;
+                }
+
+                error = "Value must be a valid 32-bit integer.";
+                return false;
+
+            case KvValueType.Long:
+                if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                {
+                    return true;
+                }
+
+                error = "Value must be a valid 64-bit integer.";
+                return false;
+
+            case KvValueType.Float:
+                if (float.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out float parsedFloat)
+                    && float.IsFinite(parsedFloat))
+                {
+                    return true;
+                }
+
+                error = "Value must be a valid finite floating-point number.";
+                return false;
+
+            case KvValueType.Double:
+                if (double.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double parsedDouble)
+                    && double.IsFinite(parsedDouble))
+                {
+                    return true;
+                }
+
+                error = "Value must be a valid finite double-precision number.";
+                return false;
+
+            default:
+                error = "Unsupported value type.";
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Parses a validated boolean string (<c>true</c>/<c>false</c>/<c>1</c>/<c>0</c>).
+    /// </summary>
+    /// <param name="rawValue">The raw boolean string.</param>
+    /// <returns>The parsed boolean value.</returns>
+    private static bool ParseBool(string rawValue)
+    {
+        string trimmed = rawValue.Trim();
+        return string.Equals(trimmed, "1", StringComparison.Ordinal)
+            || (!string.Equals(trimmed, "0", StringComparison.Ordinal) && bool.Parse(trimmed));
+    }
+
+    /// <summary>
+    /// Builds the virtual file download endpoint URL.
+    /// </summary>
+    /// <param name="fileName">The virtual file name.</param>
+    /// <returns>The download endpoint URL.</returns>
+    private static string BuildFileDownloadHref(string fileName) =>
+        $"/workspace/datastore/files/{Uri.EscapeDataString(fileName)}/download";
+
+    /// <summary>
+    /// Builds the <c>{kv_rand}</c> template tag snippet for virtual text files.
+    /// </summary>
+    /// <returns>The <c>{kv_rand}</c> tag string.</returns>
+    private static string BuildKvRandTag() =>
+        $"{{kv_rand \"{_virtualFilesTable}\" \"{_virtualFilesSection}\"}}";
+
+    /// <summary>
+    /// Builds the <c>{kv_get}</c> template tag snippet for a virtual text file.
+    /// </summary>
+    /// <param name="fileName">The virtual file name.</param>
+    /// <returns>The <c>{kv_get}</c> tag string.</returns>
+    private static string BuildKvGetFileTag(string fileName) =>
+        $"{{kv_get \"{_virtualFilesTable}\" \"{_virtualFilesSection}\" \"{fileName}\"}}";
+
+    /// <summary>
+    /// Builds a composite key string for a <see cref="WorkspaceKeyValueItem"/>.
+    /// </summary>
+    /// <param name="entry">The datastore entry.</param>
+    /// <returns>The composite key string.</returns>
+    private static string BuildEntryKey(WorkspaceKeyValueItem entry) =>
+        $"{entry.TableName}:{entry.Section}:{entry.Variable}";
+
+    /// <summary>
+    /// Normalizes line endings to <c>\n</c>.
+    /// </summary>
+    /// <param name="text">The raw text.</param>
+    /// <returns>Text with normalized <c>\n</c> line endings.</returns>
+    private static string NormalizeNewlines(string? text) =>
+        string.IsNullOrEmpty(text)
+            ? string.Empty
+            : text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
+    /// <summary>
+    /// Splits multi-line text into indexed line rows.
+    /// </summary>
+    /// <param name="text">The multi-line file content.</param>
+    /// <returns>A list of indexed <see cref="VirtualFileLineRow"/> items.</returns>
+    private static List<VirtualFileLineRow> SplitLines(string? text)
+    {
+        string normalized = NormalizeNewlines(text);
+        if (normalized.Length == 0)
+        {
+            return [];
+        }
+
+        string[] parts = normalized.Split('\n');
+        List<VirtualFileLineRow> rows = new(parts.Length);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            rows.Add(new VirtualFileLineRow(i, parts[i]));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Joins indexed line rows into newline-delimited file content.
+    /// </summary>
+    /// <param name="rows">The ordered line rows.</param>
+    /// <returns>The joined text.</returns>
+    private static string JoinLines(IReadOnlyList<VirtualFileLineRow> rows) =>
+        rows.Count == 0
+            ? string.Empty
+            : string.Join('\n', rows.Select(static r => r.Text));
+
+    /// <summary>
+    /// Clears transient status and error banners.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+
+    /// <summary>
+    /// Active tabs on <see cref="DataStoreEditor"/>.
+    /// </summary>
+    private enum DataStoreTab
+    {
+        /// <summary>
+        /// Virtual text files and line lists tab.
+        /// </summary>
+        VirtualFiles = 0,
+
+        /// <summary>
+        /// Raw workspace key-value table explorer tab.
+        /// </summary>
+        KeyValueExplorer = 1,
+    }
+
+    /// <summary>
+    /// Virtual file editor presentation modes.
+    /// </summary>
+    private enum FileEditorMode
+    {
+        /// <summary>
+        /// Multi-line plain text editor.
+        /// </summary>
+        MultiLine = 0,
+
+        /// <summary>
+        /// Line-by-line table editor with reordering.
+        /// </summary>
+        LineByLine = 1,
+    }
+
+    /// <summary>
+    /// Supported typed validation modes for datastore values.
+    /// </summary>
+    private enum KvValueType
+    {
+        /// <summary>
+        /// Arbitrary string value.
+        /// </summary>
+        String = 0,
+
+        /// <summary>
+        /// Boolean value (<c>true</c>/<c>false</c>/<c>1</c>/<c>0</c>).
+        /// </summary>
+        Bool = 1,
+
+        /// <summary>
+        /// 32-bit signed integer.
+        /// </summary>
+        Int = 2,
+
+        /// <summary>
+        /// 64-bit signed integer.
+        /// </summary>
+        Long = 3,
+
+        /// <summary>
+        /// Single-precision floating-point number.
+        /// </summary>
+        Float = 4,
+
+        /// <summary>
+        /// Double-precision floating-point number.
+        /// </summary>
+        Double = 5,
+    }
+
+    /// <summary>
+    /// Represents a single indexed line inside a virtual text file.
+    /// </summary>
+    /// <param name="Index">The zero-based line index.</param>
+    /// <param name="Text">The line text.</param>
+    private sealed record VirtualFileLineRow(int Index, string Text);
+}

@@ -1782,3 +1782,62 @@
     }
 }
 
+/* Diff Split View & Help Drawer */
+.sa-diff-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sa-space-3);
+    width: 100%;
+    min-width: 0;
+}
+
+.sa-diff-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    padding: var(--sa-space-3);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface-muted);
+    min-width: 0;
+    overflow-x: auto;
+}
+
+@media (max-width: 1023px) {
+    .sa-diff-split {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.sa-help-drawer {
+    width: min(34rem, 100vw);
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+}
+
+.sa-help-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+}
+
+.sa-help-list {
+    margin: 0;
+    padding-inline-start: var(--sa-space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+}
+
+@media (max-width: 767px) {
+    .sa-help-drawer {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-inline-start: none;
+    }
+}
+
+

@@ -48,15 +48,19 @@
       "overlayQueue": "Live Queue",
       "platforms": "Platforms",
       "workspace": "Workspace",
+      "workspaceSettings": "Workspace Settings",
       "permissions": "Permissions",
       "secrets": "Secrets",
       "localization": "Localization",
-      "datastore": "Datastore",
+      "datastore": "DataStore & Files",
       "auditLog": "Audit Log",
       "backups": "Backups",
+      "workspaceBackup": "Backup & Export",
       "taskManager": "Task Manager",
       "instanceAdmin": "Instance Admin",
       "instanceSettings": "Instance Settings",
+      "globalPermissions": "Global Permissions",
+      "authSettings": "Auth Settings",
       "users": "Users",
       "plugins": "Plugins"
     },
@@ -66,6 +70,7 @@
       "streamOffline": "Offline",
       "openQueueDrawer": "Open Live Queue",
       "openSearch": "Search (Ctrl+K)",
+      "openHelp": "Help",
       "notifications": "Notifications"
     },
     "search": {
@@ -148,6 +153,36 @@
       "message": "This administration view works best on a wider screen. Some dense editors or tables may require horizontal scrolling.",
       "continueAnyway": "Continue Anyway",
       "minWidthHint": "Recommended minimum width: {0}px"
+    },
+    "help": {
+      "drawerTitle": "Context Help",
+      "offlineNotice": "Offline built-in documentation",
+      "close": "Close",
+      "routePrefix": "Active route:",
+      "topics": {
+        "generalTitle": "StreamActions Panel Guide",
+        "generalSummary": "Use the navigation sidebar or Ctrl+K quick search to jump between workspace tools, moderation shields, and administration settings.",
+        "commandsTitle": "Commands & Tag Syntax Help",
+        "commandsSummary": "Configure built-in and custom chat commands with template tags, cooldowns, costs, and permission gates.",
+        "actionBlocksTitle": "Action Blocks Help",
+        "actionBlocksSummary": "Build automated event and command workflows using triggers, conditions, and chained Action Block tasks within workspace quotas.",
+        "scriptsTitle": "ClearScript V8 Scripts Help",
+        "scriptsSummary": "Author sandboxed JavaScript modules using the $ runtime API, virtual files, and $secret.NAME outbound HTTP substitution.",
+        "permissionsTitle": "Permissions Hierarchy Help",
+        "permissionsSummary": "Understand Tier 1 Global Groups and Tier 2 Workspace Groups: Explicit Deny always overrides Allow, and Inherit defaults to Deny.",
+        "adminSettingsTitle": "Instance Settings & Allowlist Help",
+        "adminSettingsSummary": "Manage instance-wide default theme/culture, live broadcast banners, ClearScript V8 memory caps, and exact private-network HTTP allowlist rules.",
+        "workspaceSettingsTitle": "Workspace Settings & Secrets Help",
+        "workspaceSettingsSummary": "Update workspace name, bot language, timezone, public portal access toggles, and write-only $secret.NAME vault credentials.",
+        "localizationTitle": "Localization Overrides Help",
+        "localizationSummary": "Inspect and override localized strings and custom command triggers across the 4-layer fallback chain.",
+        "datastoreTitle": "DataStore & Virtual Files Help",
+        "datastoreSummary": "Inspect and manage workspace key-value entries and virtual script files stored for ClearScript and Action Blocks.",
+        "auditLogTitle": "Audit Log & Rollback Help",
+        "auditLogSummary": "Review configuration changes by actor and source, inspect before/after diffs, and restore eligible previous snapshots.",
+        "backupTitle": "Workspace Backup & Export Help",
+        "backupSummary": "Export portable .sabackup archives with secrets excluded and import backups cleanly with conflict handling."
+      }
     }
   },
   "responses": {

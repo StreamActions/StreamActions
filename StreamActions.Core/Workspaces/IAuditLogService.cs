@@ -41,4 +41,28 @@ public interface IAuditLogService
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A read-only list of recent <see cref="WorkspaceAuditLog"/> entries.</returns>
     ValueTask<IReadOnlyList<WorkspaceAuditLog>> GetRecentAsync(Guid workspaceId, int count = 50, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves a single audit log entry by identifier within a workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="auditLogId">The audit log entry identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The matching <see cref="WorkspaceAuditLog"/>, or <see langword="null"/> if not found.</returns>
+    async ValueTask<WorkspaceAuditLog?> GetByIdAsync(
+        Guid workspaceId,
+        Guid auditLogId,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<WorkspaceAuditLog> recent = await this.GetRecentAsync(workspaceId, int.MaxValue, cancellationToken).ConfigureAwait(false);
+        for (int i = 0; i < recent.Count; i++)
+        {
+            if (recent[i].Id == auditLogId)
+            {
+                return recent[i];
+            }
+        }
+
+        return null;
+    }
 }

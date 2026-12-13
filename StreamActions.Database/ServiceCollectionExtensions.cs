@@ -28,6 +28,7 @@ using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Engagement;
 using StreamActions.Core.Events;
+using StreamActions.Core.Http;
 using StreamActions.Core.Loyalty;
 using StreamActions.Core.Minigames;
 using StreamActions.Core.Moderation;
@@ -128,7 +129,10 @@ public static class ServiceCollectionExtensions
 
         _ = services.AddHybridCache();
         services.TryAddSingleton<SecretProtectionService>();
-        services.TryAddSingleton<IWorkspaceKeyValueStore, WorkspaceKeyValueStore>();
+        services.TryAddSingleton<WorkspaceKeyValueStore>();
+        services.TryAddSingleton<IWorkspaceKeyValueStore>(static sp => sp.GetRequiredService<WorkspaceKeyValueStore>());
+        services.TryAddSingleton<IWorkspaceKeyValueExplorer>(static sp => sp.GetRequiredService<WorkspaceKeyValueStore>());
+        services.TryAddSingleton<IExternalHttpAllowlistService, ExternalHttpAllowlistService>();
         services.TryAddSingleton<IPermissionStore, PermissionStore>();
         services.TryAddSingleton<IPanelUserStore, PanelUserStore>();
         services.TryAddSingleton<IPanelSessionService, PanelSessionService>();

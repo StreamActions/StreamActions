@@ -445,13 +445,7 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
         }
     }
 
-    /// <summary>
-    /// Exports a workspace into a GZip-compressed <c>.sabackup</c> JSON stream.
-    /// </summary>
-    /// <param name="workspaceId">The workspace identifier to export.</param>
-    /// <param name="destination">The writable destination stream.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>A <see cref="ValueTask"/> representing the asynchronous export operation.</returns>
+    /// <inheritdoc/>
     public async ValueTask ExportGzipAsync(
         Guid workspaceId,
         Stream destination,
@@ -467,14 +461,15 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
         }
     }
 
-    /// <summary>
-    /// Imports a workspace from a GZip-compressed <c>.sabackup</c> JSON stream.
-    /// </summary>
-    /// <param name="workspaceId">The target workspace identifier.</param>
-    /// <param name="source">The readable GZipped archive stream.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>A <see cref="ValueTask"/> representing the asynchronous import operation.</returns>
+    /// <inheritdoc/>
     public async ValueTask ImportGzipAsync(
+        Guid workspaceId,
+        Stream source,
+        CancellationToken cancellationToken = default)
+        => _ = await this.ImportGzipWithSummaryAsync(workspaceId, source, cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc/>
+    public async ValueTask<WorkspacePortableArchive> ImportGzipWithSummaryAsync(
         Guid workspaceId,
         Stream source,
         CancellationToken cancellationToken = default)
@@ -488,6 +483,7 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                 ?? throw new InvalidDataException("The .sabackup archive payload could not be deserialized.");
 
             await this.ImportAsync(workspaceId, archive, cancellationToken).ConfigureAwait(false);
+            return archive;
         }
     }
 

@@ -21,6 +21,7 @@
 @rendermode InteractiveServer
 @implements IDisposable
 
+@using System.Globalization
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
 @using StreamActions.Core.Entities.Permissions
@@ -537,6 +538,28 @@ else if (_currentMode == PermissionsPageMode.View)
                 </MobileCardTemplate>
             </DataTableGrid>
 
+            <section class="sa-card sa-page-section" aria-labelledby="tier1-quotas-view-heading" data-tier1-quotas-card="true">
+                <h3 id="tier1-quotas-view-heading">Tier-1 Resource Quotas</h3>
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <strong>Base ClearScript RAM:</strong>
+                        <span data-quota-view-base-ram="true">@FormatQuotaRamDisplay(_selectedGroup.MaxClearScriptTotalRamBytes, WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes)</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Burst ClearScript RAM:</strong>
+                        <span data-quota-view-burst-ram="true">@FormatQuotaRamDisplay(_selectedGroup.MaxClearScriptBurstRamBytes, WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes)</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Action Blocks per Flow:</strong>
+                        <span data-quota-view-max-blocks="true">@FormatQuotaIntDisplay(_selectedGroup.MaxActionBlocksPerFlow, WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow, "blocks")</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Flow Runtime Seconds:</strong>
+                        <span data-quota-view-max-runtime="true">@FormatQuotaIntDisplay(_selectedGroup.MaxActionBlockFlowRuntimeSeconds, WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds, "s")</span>
+                    </div>
+                </div>
+            </section>
+
             <section class="sa-card sa-page-section" aria-labelledby="group-workspaces-heading">
                 <h3 id="group-workspaces-heading">Assigned Workspaces for @_selectedGroup.Name</h3>
                 <div class="sa-form-grid">
@@ -635,6 +658,65 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
                 </button>
             </div>
         </div>
+
+        <section class="sa-card sa-page-section" aria-labelledby="tier1-quotas-edit-heading" data-tier1-quotas-card="true">
+            <h3 id="tier1-quotas-edit-heading">Tier-1 Resource Quotas</h3>
+            <p class="sa-policy-notice">Leave any field blank to inherit the Default Baseline quota.</p>
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="quota-base-ram-mib">Base ClearScript RAM (MiB)</label>
+                    <input id="quota-base-ram-mib"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-base-ram-mib="true"
+                           placeholder="Default Baseline (16 MiB)"
+                           value="@_pendingQuotaBaseRamMib"
+                           @oninput="OnQuotaBaseRamChanged"
+                           @onchange="OnQuotaBaseRamChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-burst-ram-mib">Burst ClearScript RAM (MiB)</label>
+                    <input id="quota-burst-ram-mib"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-burst-ram-mib="true"
+                           placeholder="Default Baseline (8 MiB)"
+                           value="@_pendingQuotaBurstRamMib"
+                           @oninput="OnQuotaBurstRamChanged"
+                           @onchange="OnQuotaBurstRamChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-blocks">Max Action Blocks per Flow</label>
+                    <input id="quota-max-blocks"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-blocks="true"
+                           placeholder="Default Baseline (25)"
+                           value="@_pendingQuotaMaxBlocks"
+                           @oninput="OnQuotaMaxBlocksChanged"
+                           @onchange="OnQuotaMaxBlocksChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-runtime-sec">Max Flow Runtime Seconds</label>
+                    <input id="quota-max-runtime-sec"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-runtime-sec="true"
+                           placeholder="Default Baseline (15 s)"
+                           value="@_pendingQuotaMaxRuntimeSec"
+                           @oninput="OnQuotaMaxRuntimeSecChanged"
+                           @onchange="OnQuotaMaxRuntimeSecChanged" />
+                </div>
+            </div>
+        </section>
 
         <div class="sa-bulk-page-toolbar" data-bulk-page-toolbar="true">
             <strong>Set All Permissions for @_selectedGroup.Name to:</strong>
@@ -956,12 +1038,57 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     private IDisposable? _eventSubscription;
 
     /// <summary>
+    /// Bytes per mebibyte conversion factor.
+    /// </summary>
+    private const long _bytesPerMib = 1024L * 1024L;
+
+    /// <summary>
     /// Operator-configured instance display name.
     /// </summary>
     private string _instanceName = AuthPolicyParser.DefaultInstanceName;
 
     /// <summary>
-    /// Gets the number of staged permission changes that differ from <see cref="_savedGrantStates"/>.
+    /// Saved base ClearScript RAM quota buffer (MiB text) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaBaseRamMib = string.Empty;
+
+    /// <summary>
+    /// Pending base ClearScript RAM quota buffer (MiB text).
+    /// </summary>
+    private string _pendingQuotaBaseRamMib = string.Empty;
+
+    /// <summary>
+    /// Saved burst ClearScript RAM quota buffer (MiB text) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaBurstRamMib = string.Empty;
+
+    /// <summary>
+    /// Pending burst ClearScript RAM quota buffer (MiB text).
+    /// </summary>
+    private string _pendingQuotaBurstRamMib = string.Empty;
+
+    /// <summary>
+    /// Saved maximum Action Blocks per flow buffer when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxBlocks = string.Empty;
+
+    /// <summary>
+    /// Pending maximum Action Blocks per flow buffer.
+    /// </summary>
+    private string _pendingQuotaMaxBlocks = string.Empty;
+
+    /// <summary>
+    /// Saved maximum Action Block flow runtime seconds buffer when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxRuntimeSec = string.Empty;
+
+    /// <summary>
+    /// Pending maximum Action Block flow runtime seconds buffer.
+    /// </summary>
+    private string _pendingQuotaMaxRuntimeSec = string.Empty;
+
+    /// <summary>
+    /// Gets the number of staged permission and quota changes that differ from saved state.
     /// </summary>
     private int UnsavedChangesCount
     {
@@ -982,6 +1109,26 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
                 {
                     count++;
                 }
+            }
+
+            if (!string.Equals(_pendingQuotaBaseRamMib.Trim(), _savedQuotaBaseRamMib, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaBurstRamMib.Trim(), _savedQuotaBurstRamMib, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxBlocks.Trim(), _savedQuotaMaxBlocks, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxRuntimeSec.Trim(), _savedQuotaMaxRuntimeSec, StringComparison.Ordinal))
+            {
+                count++;
             }
 
             return count;
@@ -1197,7 +1344,7 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     }
 
     /// <summary>
-    /// Copies persisted grant states for <paramref name="groupId"/> into <see cref="_savedGrantStates"/> and <see cref="_pendingGrantStates"/>.
+    /// Copies persisted grant states and resource quotas for <paramref name="groupId"/> into edit buffers.
     /// </summary>
     /// <param name="groupId">The global group identifier.</param>
     private void InitializeEditBuffer(Guid groupId)
@@ -1211,6 +1358,19 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
             _savedGrantStates[descriptor.Key] = saved;
             _pendingGrantStates[descriptor.Key] = saved;
         }
+
+        PermissionGroup? group = _selectedGroup?.Id == groupId
+            ? _selectedGroup
+            : _globalGroups.FirstOrDefault(g => g.Id == groupId);
+
+        _savedQuotaBaseRamMib = FormatBytesToMibInput(group?.MaxClearScriptTotalRamBytes);
+        _pendingQuotaBaseRamMib = _savedQuotaBaseRamMib;
+        _savedQuotaBurstRamMib = FormatBytesToMibInput(group?.MaxClearScriptBurstRamBytes);
+        _pendingQuotaBurstRamMib = _savedQuotaBurstRamMib;
+        _savedQuotaMaxBlocks = FormatPositiveIntInput(group?.MaxActionBlocksPerFlow);
+        _pendingQuotaMaxBlocks = _savedQuotaMaxBlocks;
+        _savedQuotaMaxRuntimeSec = FormatPositiveIntInput(group?.MaxActionBlockFlowRuntimeSeconds);
+        _pendingQuotaMaxRuntimeSec = _savedQuotaMaxRuntimeSec;
     }
 
     /// <summary>
@@ -1377,7 +1537,7 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     }
 
     /// <summary>
-    /// Persists all modified grants for the active global group in a single atomic batch call and invalidates the global permission cache once.
+    /// Persists all modified grants and resource quotas for the active global group and invalidates the global permission cache once.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
     private async Task SavePendingChangesAsync()
@@ -1399,32 +1559,223 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
             }
         }
 
-        if (changedGrants.Count == 0)
+        bool quotasChanged = !string.Equals(_pendingQuotaBaseRamMib.Trim(), _savedQuotaBaseRamMib, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaBurstRamMib.Trim(), _savedQuotaBurstRamMib, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxBlocks.Trim(), _savedQuotaMaxBlocks, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxRuntimeSec.Trim(), _savedQuotaMaxRuntimeSec, StringComparison.Ordinal);
+
+        if (changedGrants.Count == 0 && !quotasChanged)
         {
             return;
+        }
+
+        long? parsedBaseRamBytes = null;
+        long? parsedBurstRamBytes = null;
+        int? parsedMaxBlocks = null;
+        int? parsedMaxRuntimeSec = null;
+
+        if (quotasChanged)
+        {
+            if (!TryParseOptionalMibToBytes(_pendingQuotaBaseRamMib, out parsedBaseRamBytes)
+                || !TryParseOptionalMibToBytes(_pendingQuotaBurstRamMib, out parsedBurstRamBytes)
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxBlocks, out parsedMaxBlocks)
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxRuntimeSec, out parsedMaxRuntimeSec))
+            {
+                _statusMessage = "Tier-1 Resource Quotas must be positive whole numbers or blank for Default Baseline.";
+                return;
+            }
         }
 
         Guid groupId = _selectedGroup.Id;
         string groupName = _selectedGroup.Name;
 
-        await PermissionStore.SetGrantsBatchAsync(groupId, changedGrants);
-        foreach (KeyValuePair<string, PermissionState> kvp in changedGrants)
+        if (changedGrants.Count > 0)
         {
-            if (kvp.Value == PermissionState.Inherit)
+            await PermissionStore.SetGrantsBatchAsync(groupId, changedGrants);
+            foreach (KeyValuePair<string, PermissionState> kvp in changedGrants)
             {
-                _ = _grantStates.Remove((groupId, kvp.Key));
-            }
-            else
-            {
-                _grantStates[(groupId, kvp.Key)] = kvp.Value;
-            }
+                if (kvp.Value == PermissionState.Inherit)
+                {
+                    _ = _grantStates.Remove((groupId, kvp.Key));
+                }
+                else
+                {
+                    _grantStates[(groupId, kvp.Key)] = kvp.Value;
+                }
 
-            _savedGrantStates[kvp.Key] = kvp.Value;
+                _savedGrantStates[kvp.Key] = kvp.Value;
+            }
+        }
+
+        if (quotasChanged)
+        {
+            PermissionGroup updatedGroup = new()
+            {
+                Id = _selectedGroup.Id,
+                WorkspaceId = _selectedGroup.WorkspaceId,
+                Name = _selectedGroup.Name,
+                MappedPlatformDesignation = _selectedGroup.MappedPlatformDesignation,
+                MappedOidcGroupClaim = _selectedGroup.MappedOidcGroupClaim,
+                MaxClearScriptTotalRamBytes = parsedBaseRamBytes,
+                MaxClearScriptBurstRamBytes = parsedBurstRamBytes,
+                MaxActionBlocksPerFlow = parsedMaxBlocks,
+                MaxActionBlockFlowRuntimeSeconds = parsedMaxRuntimeSec,
+            };
+
+            PermissionGroup persistedGroup = await PermissionStore.UpsertGroupAsync(updatedGroup);
+            _selectedGroup = persistedGroup;
+            _savedQuotaBaseRamMib = FormatBytesToMibInput(persistedGroup.MaxClearScriptTotalRamBytes);
+            _pendingQuotaBaseRamMib = _savedQuotaBaseRamMib;
+            _savedQuotaBurstRamMib = FormatBytesToMibInput(persistedGroup.MaxClearScriptBurstRamBytes);
+            _pendingQuotaBurstRamMib = _savedQuotaBurstRamMib;
+            _savedQuotaMaxBlocks = FormatPositiveIntInput(persistedGroup.MaxActionBlocksPerFlow);
+            _pendingQuotaMaxBlocks = _savedQuotaMaxBlocks;
+            _savedQuotaMaxRuntimeSec = FormatPositiveIntInput(persistedGroup.MaxActionBlockFlowRuntimeSeconds);
+            _pendingQuotaMaxRuntimeSec = _savedQuotaMaxRuntimeSec;
         }
 
         _showUnsavedNavigationPrompt = false;
         await PermissionService.InvalidateGlobalAsync();
-        _statusMessage = $"Saved {changedGrants.Count} global permission change(s) for '{groupName}'.";
+        await LoadGlobalDataAsync();
+
+        _statusMessage = quotasChanged && changedGrants.Count > 0
+            ? $"Saved {changedGrants.Count} global permission change(s) and resource quotas for '{groupName}'."
+            : quotasChanged
+                ? $"Saved Tier-1 resource quotas for '{groupName}'."
+                : $"Saved {changedGrants.Count} global permission change(s) for '{groupName}'.";
+    }
+
+    /// <summary>
+    /// Updates the pending base ClearScript RAM quota buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaBaseRamChanged(ChangeEventArgs args) =>
+        _pendingQuotaBaseRamMib = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending burst ClearScript RAM quota buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaBurstRamChanged(ChangeEventArgs args) =>
+        _pendingQuotaBurstRamMib = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum Action Blocks per flow buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxBlocksChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxBlocks = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum flow runtime seconds buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxRuntimeSecChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxRuntimeSec = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Formats a byte quota for View mode display, falling back to a Default Baseline label.
+    /// </summary>
+    /// <param name="configuredBytes">The configured quota in bytes, or <see langword="null"/> when inheriting baseline.</param>
+    /// <param name="baselineBytes">The Default Baseline quota in bytes.</param>
+    /// <returns>The formatted display string.</returns>
+    private static string FormatQuotaRamDisplay(long? configuredBytes, long baselineBytes)
+    {
+        if (configuredBytes is > 0)
+        {
+            double mib = configuredBytes.Value / (double)_bytesPerMib;
+            return $"{mib.ToString("0.##", CultureInfo.InvariantCulture)} MiB ({configuredBytes.Value.ToString("N0", CultureInfo.InvariantCulture)} bytes)";
+        }
+
+        double baselineMib = baselineBytes / (double)_bytesPerMib;
+        return $"Default Baseline ({baselineMib.ToString("0.##", CultureInfo.InvariantCulture)} MiB)";
+    }
+
+    /// <summary>
+    /// Formats an integer quota for View mode display, falling back to a Default Baseline label.
+    /// </summary>
+    /// <param name="configuredValue">The configured quota value, or <see langword="null"/> when inheriting baseline.</param>
+    /// <param name="baselineValue">The Default Baseline value.</param>
+    /// <param name="unit">The display unit suffix.</param>
+    /// <returns>The formatted display string.</returns>
+    private static string FormatQuotaIntDisplay(int? configuredValue, int baselineValue, string unit) =>
+        configuredValue is > 0
+            ? $"{configuredValue.Value.ToString(CultureInfo.InvariantCulture)} {unit}"
+            : $"Default Baseline ({baselineValue.ToString(CultureInfo.InvariantCulture)} {unit})";
+
+    /// <summary>
+    /// Formats a byte quota into an input string in MiB, or empty when unset.
+    /// </summary>
+    /// <param name="bytes">The configured byte value.</param>
+    /// <returns>The MiB string or <see cref="string.Empty"/>.</returns>
+    private static string FormatBytesToMibInput(long? bytes) =>
+        bytes is > 0
+            ? (bytes.Value / (double)_bytesPerMib).ToString("0.##", CultureInfo.InvariantCulture)
+            : string.Empty;
+
+    /// <summary>
+    /// Formats a positive integer quota into an input string, or empty when unset.
+    /// </summary>
+    /// <param name="value">The configured integer value.</param>
+    /// <returns>The formatted integer string or <see cref="string.Empty"/>.</returns>
+    private static string FormatPositiveIntInput(int? value) =>
+        value is > 0
+            ? value.Value.ToString(CultureInfo.InvariantCulture)
+            : string.Empty;
+
+    /// <summary>
+    /// Parses an optional positive MiB input string into bytes.
+    /// </summary>
+    /// <param name="raw">The raw input text.</param>
+    /// <param name="bytes">The parsed byte count, or <see langword="null"/> when blank.</param>
+    /// <returns><see langword="true"/> if valid (blank or positive); otherwise, <see langword="false"/>.</returns>
+    private static bool TryParseOptionalMibToBytes(string raw, out long? bytes)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            bytes = null;
+            return true;
+        }
+
+        if (!double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double mib) || mib <= 0)
+        {
+            bytes = null;
+            return false;
+        }
+
+        double rawBytes = Math.Round(mib * _bytesPerMib);
+        if (rawBytes <= 0 || rawBytes > long.MaxValue)
+        {
+            bytes = null;
+            return false;
+        }
+
+        bytes = (long)rawBytes;
+        return true;
+    }
+
+    /// <summary>
+    /// Parses an optional positive integer input string.
+    /// </summary>
+    /// <param name="raw">The raw input text.</param>
+    /// <param name="value">The parsed integer, or <see langword="null"/> when blank.</param>
+    /// <returns><see langword="true"/> if valid (blank or positive); otherwise, <see langword="false"/>.</returns>
+    private static bool TryParseOptionalPositiveInt(string raw, out int? value)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            value = null;
+            return true;
+        }
+
+        if (!int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) || parsed <= 0)
+        {
+            value = null;
+            return false;
+        }
+
+        value = parsed;
+        return true;
     }
 
     /// <summary>
