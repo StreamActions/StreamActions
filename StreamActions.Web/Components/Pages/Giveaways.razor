@@ -30,6 +30,7 @@
 @using StreamActions.Core.Entities.Auth
 @using StreamActions.Core.Entities.Configuration
 @using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Raffles
 @using StreamActions.Core.Workspaces
 
@@ -45,41 +46,51 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-raffles-status="true">@_statusMessage</p>
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-raffles-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-raffles-error="true">@_errorMessage</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-raffles-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
 }
 
 @if (!_loaded)
 {
-    <p>Loading giveaways…</p>
+    <p class="sa-policy-notice">Loading giveaways…</p>
 }
 else if (_workspaceId is null)
 {
-    <p data-raffles-no-workspace="true">No accessible workspace is currently selected.</p>
+    <div class="sa-banner sa-banner-info sa-page-section" data-raffles-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
 }
 else if (!_hasViewPermission && !_hasManagePermission)
 {
-    <div role="alert" data-raffles-unauthorized="true">
-        <h2>Unauthorized</h2>
-        <p>You do not have permission to view giveaways for this workspace (<code>@RafflesPlugin.UiRafflesViewPermissionKey</code> or <code>@RafflesPlugin.UiRafflesManagePermissionKey</code> is required).</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-raffles-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view giveaways for this workspace (<code class="sa-code-wrap">@RafflesPlugin.UiRafflesViewPermissionKey</code> or <code class="sa-code-wrap">@RafflesPlugin.UiRafflesManagePermissionKey</code> is required).</p>
+            </div>
+        </div>
     </div>
 }
 else
 {
-    <div class="sa-raffles-workspace-summary" data-raffles-workspace="@_workspaceId">
+    <div class="sa-card sa-page-section sa-raffles-workspace-summary" data-raffles-workspace="@_workspaceId">
         @if (_activeWorkspace is not null)
         {
-            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code class="sa-code-wrap">@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
         }
     </div>
 
     @if (_hasManagePermission)
     {
-        <section aria-labelledby="raffle-draft-heading" data-raffle-draft-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <section class="sa-card sa-page-section" aria-labelledby="raffle-draft-heading" data-raffle-draft-section="true">
             <h2 id="raffle-draft-heading">
                 @(_editingRaffleId.HasValue
                     ? "Edit Raffle"
@@ -90,34 +101,39 @@ else
 
             @if (_isUnsavedCloneDraft)
             {
-                <p role="note" data-raffle-unsaved-clone-banner="true">
-                    Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.
-                </p>
+                <div class="sa-banner sa-banner-warning" role="note" data-raffle-unsaved-clone-banner="true">
+                    <div class="sa-banner-content">
+                        <span>Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.</span>
+                    </div>
+                </div>
             }
 
-            <div style="display: grid; gap: 0.75rem; max-width: 64rem;">
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="raffle-title">Title:</label>
                         <input id="raffle-title"
+                               class="sa-input"
                                data-raffle-title="true"
                                type="text"
                                maxlength="200"
                                @bind="_draftTitle"
                                placeholder="Community Gift Card Giveaway" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-slug">Slug (optional):</label>
                         <input id="raffle-slug"
+                               class="sa-input"
                                data-raffle-slug="true"
                                type="text"
                                maxlength="64"
                                @bind="_draftSlug"
                                placeholder="gift-card" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-keyword">Chat Keyword (optional):</label>
                         <input id="raffle-keyword"
+                               class="sa-input"
                                data-raffle-keyword="true"
                                type="text"
                                maxlength="64"
@@ -126,124 +142,139 @@ else
                     </div>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="raffle-entry-cost">Entry Cost (Points):</label>
-                        <input id="raffle-entry-cost" data-raffle-entry-cost="true" type="number" min="0" @bind="_draftEntryCostPoints" />
+                        <input id="raffle-entry-cost" class="sa-input" data-raffle-entry-cost="true" type="number" min="0" @bind="_draftEntryCostPoints" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-max-entries">Max Entries / Viewer:</label>
-                        <input id="raffle-max-entries" data-raffle-max-entries="true" type="number" min="1" @bind="_draftMaxEntriesPerViewer" />
+                        <input id="raffle-max-entries" class="sa-input" data-raffle-max-entries="true" type="number" min="1" @bind="_draftMaxEntriesPerViewer" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-max-tickets">Max Total Tickets / Viewer (optional):</label>
-                        <input id="raffle-max-tickets" data-raffle-max-tickets="true" type="number" min="1" @bind="_draftMaxTotalTicketsPerViewer" />
+                        <input id="raffle-max-tickets" class="sa-input" data-raffle-max-tickets="true" type="number" min="1" @bind="_draftMaxTotalTicketsPerViewer" />
                     </div>
-                    <label for="raffle-refund-cancel">
+                    <label class="sa-toggle-switch" for="raffle-refund-cancel">
                         <input id="raffle-refund-cancel" data-raffle-refund-cancel="true" type="checkbox" @bind="_draftRefundOnCancelBeforeDraw" />
-                        Refund Points on Cancel Before Draw
+                        <span>Refund Points on Cancel Before Draw</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="raffle-weight-mode">Weight Stacking Mode:</label>
-                        <select id="raffle-weight-mode" data-raffle-weight-mode="true" @bind="_draftWeightStackingMode">
+                        <select id="raffle-weight-mode" class="sa-select" data-raffle-weight-mode="true" @bind="_draftWeightStackingMode">
                             <option value="@RaffleWeightStackingMode.HighestMatch">Highest Match</option>
                             <option value="@RaffleWeightStackingMode.Additive">Additive</option>
                         </select>
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-cooldown-hours">Repeat Winner Cooldown (Hours):</label>
-                        <input id="raffle-cooldown-hours" data-raffle-cooldown-hours="true" type="number" min="0" @bind="_draftRepeatWinnerCooldownHours" />
+                        <input id="raffle-cooldown-hours" class="sa-input" data-raffle-cooldown-hours="true" type="number" min="0" @bind="_draftRepeatWinnerCooldownHours" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-cooldown-raffles">Repeat Winner Cooldown (Raffles):</label>
-                        <input id="raffle-cooldown-raffles" data-raffle-cooldown-raffles="true" type="number" min="0" @bind="_draftRepeatWinnerCooldownRaffles" />
+                        <input id="raffle-cooldown-raffles" class="sa-input" data-raffle-cooldown-raffles="true" type="number" min="0" @bind="_draftRepeatWinnerCooldownRaffles" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-claim-timeout">Winner Chat Catch Window (s):</label>
-                        <input id="raffle-claim-timeout" data-raffle-claim-timeout="true" type="number" min="0" @bind="_draftWinnerClaimTimeoutSeconds" />
+                        <input id="raffle-claim-timeout" class="sa-input" data-raffle-claim-timeout="true" type="number" min="0" @bind="_draftWinnerClaimTimeoutSeconds" />
                     </div>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
-                    <label for="raffle-remove-winner">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="raffle-remove-winner">
                         <input id="raffle-remove-winner" data-raffle-remove-winner="true" type="checkbox" @bind="_draftRemoveWinnerOnRedraw" />
-                        Remove Winner on Redraw
+                        <span>Remove Winner on Redraw</span>
                     </label>
-                    <label for="raffle-allow-repeat-override">
+                    <label class="sa-toggle-switch" for="raffle-allow-repeat-override">
                         <input id="raffle-allow-repeat-override" data-raffle-allow-repeat-override="true" type="checkbox" @bind="_draftAllowRepeatWinnersOverride" />
-                        Allow Repeat Winners Override
+                        <span>Allow Repeat Winners Override</span>
                     </label>
                 </div>
 
-                <fieldset style="border: 1px solid #d0d7de; border-radius: 4px; padding: 0.75rem;" data-raffle-weight-rules-editor="true">
+                <fieldset class="sa-fieldset" data-raffle-weight-rules-editor="true">
                     <legend>Ticket Weight Rules</legend>
-                    <div style="display: grid; gap: 0.5rem;">
+                    <div class="sa-form-grid">
                         @for (int index = 0; index < _draftWeightRules.Count; index++)
                         {
                             int capturedIndex = index;
                             WeightRuleDraftRow row = _draftWeightRules[capturedIndex];
-                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;" data-raffle-weight-rule-row="@capturedIndex">
-                                <label for="@($"weight-kind-{capturedIndex}")">Target:</label>
-                                <select id="@($"weight-kind-{capturedIndex}")"
-                                        data-raffle-weight-kind="@capturedIndex"
-                                        @bind="row.Kind">
-                                    <option value="@RaffleWeightRuleKind.Follower">Follower</option>
-                                    <option value="@RaffleWeightRuleKind.Vip">VIP</option>
-                                    <option value="@RaffleWeightRuleKind.Moderator">Moderator</option>
-                                    <option value="@RaffleWeightRuleKind.Broadcaster">Broadcaster</option>
-                                    <option value="@RaffleWeightRuleKind.SubscriptionTier">Subscription Tier</option>
-                                    <option value="@RaffleWeightRuleKind.DiscordRole">Discord Role</option>
-                                    <option value="@RaffleWeightRuleKind.CustomGroup">Custom Group</option>
-                                    <option value="@RaffleWeightRuleKind.Platform">Platform</option>
-                                </select>
-                                <label for="@($"weight-bonus-{capturedIndex}")">Bonus Entries:</label>
-                                <input id="@($"weight-bonus-{capturedIndex}")"
-                                       data-raffle-weight-bonus="@capturedIndex"
-                                       type="number"
-                                       min="0"
-                                       @bind="row.BonusEntries" />
-                                <label for="@($"weight-mult-{capturedIndex}")">Multiplier:</label>
-                                <input id="@($"weight-mult-{capturedIndex}")"
-                                       data-raffle-weight-mult="@capturedIndex"
-                                       type="number"
-                                       min="1"
-                                       step="0.5"
-                                       @bind="row.TicketMultiplier" />
+                            <div class="sa-form-row" data-raffle-weight-rule-row="@capturedIndex">
+                                <div class="sa-form-field">
+                                    <label for="@($"weight-kind-{capturedIndex}")">Target:</label>
+                                    <select id="@($"weight-kind-{capturedIndex}")"
+                                            class="sa-select"
+                                            data-raffle-weight-kind="@capturedIndex"
+                                            @bind="row.Kind">
+                                        <option value="@RaffleWeightRuleKind.Follower">Follower</option>
+                                        <option value="@RaffleWeightRuleKind.Vip">VIP</option>
+                                        <option value="@RaffleWeightRuleKind.Moderator">Moderator</option>
+                                        <option value="@RaffleWeightRuleKind.Broadcaster">Broadcaster</option>
+                                        <option value="@RaffleWeightRuleKind.SubscriptionTier">Subscription Tier</option>
+                                        <option value="@RaffleWeightRuleKind.DiscordRole">Discord Role</option>
+                                        <option value="@RaffleWeightRuleKind.CustomGroup">Custom Group</option>
+                                        <option value="@RaffleWeightRuleKind.Platform">Platform</option>
+                                    </select>
+                                </div>
+                                <div class="sa-form-field">
+                                    <label for="@($"weight-bonus-{capturedIndex}")">Bonus Entries:</label>
+                                    <input id="@($"weight-bonus-{capturedIndex}")"
+                                           class="sa-input"
+                                           data-raffle-weight-bonus="@capturedIndex"
+                                           type="number"
+                                           min="0"
+                                           @bind="row.BonusEntries" />
+                                </div>
+                                <div class="sa-form-field">
+                                    <label for="@($"weight-mult-{capturedIndex}")">Multiplier:</label>
+                                    <input id="@($"weight-mult-{capturedIndex}")"
+                                           class="sa-input"
+                                           data-raffle-weight-mult="@capturedIndex"
+                                           type="number"
+                                           min="1"
+                                           step="0.5"
+                                           @bind="row.TicketMultiplier" />
+                                </div>
                                 @if (row.Kind == RaffleWeightRuleKind.SubscriptionTier)
                                 {
-                                    <label for="@($"weight-tier-{capturedIndex}")">Tier:</label>
-                                    <select id="@($"weight-tier-{capturedIndex}")"
-                                            data-raffle-weight-tier="@capturedIndex"
-                                            @bind="row.MinimumSubscriptionTier">
-                                        <option value="1">Tier 1</option>
-                                        <option value="2">Tier 2</option>
-                                        <option value="3">Tier 3</option>
-                                    </select>
+                                    <div class="sa-form-field">
+                                        <label for="@($"weight-tier-{capturedIndex}")">Tier:</label>
+                                        <select id="@($"weight-tier-{capturedIndex}")"
+                                                class="sa-select"
+                                                data-raffle-weight-tier="@capturedIndex"
+                                                @bind="row.MinimumSubscriptionTier">
+                                            <option value="1">Tier 1</option>
+                                            <option value="2">Tier 2</option>
+                                            <option value="3">Tier 3</option>
+                                        </select>
+                                    </div>
                                 }
                                 else if (row.Kind is RaffleWeightRuleKind.DiscordRole or RaffleWeightRuleKind.CustomGroup or RaffleWeightRuleKind.Platform)
                                 {
-                                    <label for="@($"weight-target-{capturedIndex}")">Target ID:</label>
-                                    <input id="@($"weight-target-{capturedIndex}")"
-                                           data-raffle-weight-target="@capturedIndex"
-                                           type="text"
-                                           @bind="row.TargetIdentifier"
-                                           placeholder="ID / platform" />
+                                    <div class="sa-form-field">
+                                        <label for="@($"weight-target-{capturedIndex}")">Target ID:</label>
+                                        <input id="@($"weight-target-{capturedIndex}")"
+                                               class="sa-input"
+                                               data-raffle-weight-target="@capturedIndex"
+                                               type="text"
+                                               @bind="row.TargetIdentifier"
+                                               placeholder="ID / platform" />
+                                    </div>
                                 }
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-raffle-remove-weight-rule="@capturedIndex"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => RemoveWeightRuleRow(capturedIndex)">
                                     Remove
                                 </button>
                             </div>
                         }
-                        <div>
+                        <div class="sa-form-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
                                     data-raffle-add-weight-rule="true"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="AddWeightRuleRow">
                                 Add Weight Rule
                             </button>
@@ -251,66 +282,104 @@ else
                     </div>
                 </fieldset>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
-                    <label for="raffle-allow-everyone">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="raffle-allow-everyone">
                         <input id="raffle-allow-everyone" data-raffle-allow-everyone="true" type="checkbox" @bind="_draftAllowEveryone" />
-                        Allow Everyone
+                        <span>Allow Everyone</span>
                     </label>
-                    <label for="raffle-require-follower">
+                    <label class="sa-toggle-switch" for="raffle-require-follower">
                         <input id="raffle-require-follower" data-raffle-require-follower="true" type="checkbox" @bind="_draftRequireFollower" />
-                        Require Follower
+                        <span>Require Follower</span>
                     </label>
-                    <label for="raffle-require-vip">
+                    <label class="sa-toggle-switch" for="raffle-require-vip">
                         <input id="raffle-require-vip" data-raffle-require-vip="true" type="checkbox" @bind="_draftRequireVip" />
-                        Require VIP
+                        <span>Require VIP</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="raffle-min-sub-tier">Min Sub Tier:</label>
-                        <select id="raffle-min-sub-tier" data-raffle-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
+                        <select id="raffle-min-sub-tier" class="sa-select" data-raffle-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
                             <option value="">None</option>
                             <option value="1">Tier 1</option>
                             <option value="2">Tier 2</option>
                             <option value="3">Tier 3</option>
                         </select>
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-min-points">Min Points Balance:</label>
-                        <input id="raffle-min-points" data-raffle-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
-                    </div>
-                    <div>
-                        <label for="raffle-allowed-platforms">Allowed Platforms (comma-separated):</label>
-                        <input id="raffle-allowed-platforms" data-raffle-allowed-platforms="true" type="text" @bind="_draftAllowedPlatformsText" placeholder="twitch, youtube, discord" />
+                        <input id="raffle-min-points" class="sa-input" data-raffle-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
                     </div>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <fieldset class="sa-fieldset" data-raffle-platform-access="true">
+                    <legend>Platform &amp; Portal Access</legend>
+                    <label class="sa-toggle-switch" for="raffle-portal-participate">
+                        <input id="raffle-portal-participate"
+                               data-raffle-portal-participate="true"
+                               type="checkbox"
+                               checked="@IsPortalParticipationAllowed"
+                               @onchange="OnPortalParticipationChanged" />
+                        <span>Allow Public Portal Entry</span>
+                    </label>
+                    @{
+                        IReadOnlyList<string> availablePlatforms = GetAvailablePlatformIds();
+                    }
+                    @if (availablePlatforms.Count > 0)
+                    {
+                        <div class="sa-checkbox-grid" data-raffle-platforms-grid="true">
+                            @foreach (string platformId in availablePlatforms)
+                            {
+                                string capturedPlatform = platformId;
+                                <label class="sa-toggle-switch" for="@($"raffle-platform-{capturedPlatform}")">
+                                    <input id="@($"raffle-platform-{capturedPlatform}")"
+                                           data-raffle-platform-checkbox="@capturedPlatform"
+                                           type="checkbox"
+                                           checked="@IsPlatformSelected(capturedPlatform)"
+                                           @onchange="e => OnPlatformCheckboxChanged(capturedPlatform, e)" />
+                                    <span>@capturedPlatform</span>
+                                </label>
+                            }
+                        </div>
+                    }
+                    <div class="sa-form-field">
+                        <label for="raffle-allowed-platforms">Allowed Platforms (comma-separated):</label>
+                        <input id="raffle-allowed-platforms"
+                               class="sa-input"
+                               data-raffle-allowed-platforms="true"
+                               type="text"
+                               value="@_draftAllowedPlatformsText"
+                               @onchange="OnAllowedPlatformsTextChanged"
+                               placeholder="twitch, youtube, discord" />
+                    </div>
+                </fieldset>
+
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="raffle-autoclose-sec">Auto-Close Duration (s):</label>
-                        <input id="raffle-autoclose-sec" data-raffle-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
+                        <input id="raffle-autoclose-sec" class="sa-input" data-raffle-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="raffle-warning-sec">Warning Before Close (s):</label>
-                        <input id="raffle-warning-sec" data-raffle-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
+                        <input id="raffle-warning-sec" class="sa-input" data-raffle-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
                     </div>
-                    <label for="raffle-announce-autoclose">
+                    <label class="sa-toggle-switch" for="raffle-announce-autoclose">
                         <input id="raffle-announce-autoclose" data-raffle-announce-autoclose="true" type="checkbox" @bind="_draftAnnounceOnAutoClose" />
-                        Announce Summary on Auto-Close
+                        <span>Announce Summary on Auto-Close</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-raffle-create-save="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="SaveDraftOrEditAsync">
                         @(_editingRaffleId.HasValue ? "Save Changes" : "Save Draft")
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
                             data-raffle-draft-reset="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="ResetDraftForm">
                         Reset
                     </button>
@@ -319,7 +388,7 @@ else
         </section>
     }
 
-    <section aria-labelledby="raffles-list-heading" data-raffles-list-section="true" style="margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="raffles-list-heading" data-raffles-list-section="true">
         <h2 id="raffles-list-heading">Workspace Raffles &amp; Giveaways</h2>
         <DataTableGrid TItem="WorkspaceRaffle"
                        GridId="workspace-raffles-grid"
@@ -348,16 +417,16 @@ else
                         <strong>@raffle.Title</strong>
                         @if (raffle.IsPrimary)
                         {
-                            <span data-raffle-primary-badge="@raffle.Id"> [Primary]</span>
+                            <span class="sa-badge sa-badge-info" data-raffle-primary-badge="@raffle.Id">Primary</span>
                         }
                         <br />
-                        <code>@raffle.Slug</code>
+                        <code class="sa-code-wrap">@raffle.Slug</code>
                         @if (!string.IsNullOrWhiteSpace(raffle.Keyword))
                         {
-                            <span> | Keyword: <code>@raffle.Keyword</code></span>
+                            <span> | Keyword: <code class="sa-code-wrap">@raffle.Keyword</code></span>
                         }
                     </td>
-                    <td data-raffle-status="@raffle.Id">@raffle.Status</td>
+                    <td><span class="sa-badge sa-badge-neutral" data-raffle-status="@raffle.Id">@raffle.Status</span></td>
                     <td>
                         @(raffle.EntryCostPoints > 0 ? $"{raffle.EntryCostPoints} pts" : "Free")
                         <br />
@@ -377,10 +446,10 @@ else
                         <small>@raffle.Winners.Count winner(s)</small>
                     </td>
                     <td>
-                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                        <div class="sa-form-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-raffle-select="@raffle.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => SelectRaffle(raffle.Id)">
                                 Details
                             </button>
@@ -389,8 +458,8 @@ else
                                 @if (raffle.Status == EngagementInstanceStatus.Draft)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                             data-raffle-open="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => OpenRaffleAsync(raffle.Id)">
                                         Open
                                     </button>
@@ -398,8 +467,8 @@ else
                                 @if (raffle.Status == EngagementInstanceStatus.Open)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-raffle-lock="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => LockRaffleAsync(raffle.Id)">
                                         Lock
                                     </button>
@@ -407,8 +476,8 @@ else
                                 @if (raffle.Status == EngagementInstanceStatus.Locked)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-raffle-unlock="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => UnlockRaffleAsync(raffle.Id)">
                                         Unlock
                                     </button>
@@ -416,16 +485,16 @@ else
                                 @if (raffle.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                             data-raffle-draw="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: false)">
                                         Draw
                                     </button>
                                     @if (raffle.Winners.Count > 0)
                                     {
                                         <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                                 data-raffle-reroll="@raffle.Id"
-                                                style="min-width: 44px; min-height: 44px;"
                                                 @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: true)">
                                             Reroll
                                         </button>
@@ -433,15 +502,15 @@ else
                                     @if (!raffle.IsPrimary)
                                     {
                                         <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                                 data-raffle-set-primary="@raffle.Id"
-                                                style="min-width: 44px; min-height: 44px;"
                                                 @onclick="() => SetPrimaryRaffleAsync(raffle.Id)">
                                             Set Primary
                                         </button>
                                     }
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-raffle-close="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => CloseRaffleAsync(raffle.Id)">
                                         Close
                                     </button>
@@ -449,27 +518,27 @@ else
                                 @if (raffle.Status != EngagementInstanceStatus.Closed)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
                                             data-raffle-cancel-refund="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => CancelAndRefundRaffleAsync(raffle.Id)">
                                         Cancel &amp; Refund
                                     </button>
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-raffle-edit="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => BeginEditRaffle(raffle)">
                                         Edit
                                     </button>
                                 }
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-raffle-clone="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => CloneRaffleToDraftAsync(raffle.Id)">
                                     Clone
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-raffle-delete="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => DeleteRaffleAsync(raffle.Id)">
                                     Delete
                                 </button>
@@ -482,19 +551,27 @@ else
                 @{
                     int mobileTickets = raffle.Entries.Where(static e => !e.IsRemovedFromPool).Sum(static e => e.EffectiveTickets);
                 }
-                <article data-mobile-raffle-card="@raffle.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
-                    <header>
-                        <strong>@raffle.Title</strong>
-                        @if (raffle.IsPrimary)
-                        {
-                            <span> [Primary]</span>
-                        }
-                        <div><code>@raffle.Slug</code> — <span>@raffle.Status</span> (@raffle.Entries.Count entrants, @mobileTickets tickets, @raffle.Winners.Count winners)</div>
+                <article data-mobile-raffle-card="@raffle.Id">
+                    <header class="sa-mobile-card-header">
+                        <div>
+                            <strong>@raffle.Title</strong>
+                            @if (raffle.IsPrimary)
+                            {
+                                <span class="sa-badge sa-badge-info">Primary</span>
+                            }
+                        </div>
+                        <span class="sa-badge sa-badge-neutral">@raffle.Status</span>
                     </header>
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@raffle.Slug</code>
+                        <span>@raffle.Entries.Count entrants</span>
+                        <span>@mobileTickets tickets</span>
+                        <span>@raffle.Winners.Count winners</span>
+                    </div>
+                    <div class="sa-mobile-card-actions">
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                 data-mobile-raffle-select="@raffle.Id"
-                                style="min-width: 44px; min-height: 44px;"
                                 @onclick="() => SelectRaffle(raffle.Id)">
                             Details
                         </button>
@@ -503,8 +580,8 @@ else
                             @if (raffle.Status == EngagementInstanceStatus.Draft)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                         data-mobile-raffle-open="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => OpenRaffleAsync(raffle.Id)">
                                     Open
                                 </button>
@@ -512,8 +589,8 @@ else
                             @if (raffle.Status == EngagementInstanceStatus.Open)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-raffle-lock="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => LockRaffleAsync(raffle.Id)">
                                     Lock
                                 </button>
@@ -521,8 +598,8 @@ else
                             @if (raffle.Status == EngagementInstanceStatus.Locked)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-raffle-unlock="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => UnlockRaffleAsync(raffle.Id)">
                                     Unlock
                                 </button>
@@ -530,23 +607,32 @@ else
                             @if (raffle.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                         data-mobile-raffle-draw="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: false)">
                                     Draw
                                 </button>
                                 @if (raffle.Winners.Count > 0)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-mobile-raffle-reroll="@raffle.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => DrawWinnerAsync(raffle.Id, isReroll: true)">
                                         Reroll
                                     </button>
                                 }
+                                @if (!raffle.IsPrimary)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-mobile-raffle-set-primary="@raffle.Id"
+                                            @onclick="() => SetPrimaryRaffleAsync(raffle.Id)">
+                                        Set Primary
+                                    </button>
+                                }
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-raffle-close="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => CloseRaffleAsync(raffle.Id)">
                                     Close
                                 </button>
@@ -554,21 +640,21 @@ else
                             @if (raffle.Status != EngagementInstanceStatus.Closed)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
                                         data-mobile-raffle-cancel-refund="@raffle.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => CancelAndRefundRaffleAsync(raffle.Id)">
                                     Cancel &amp; Refund
                                 </button>
                             }
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-mobile-raffle-clone="@raffle.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => CloneRaffleToDraftAsync(raffle.Id)">
                                 Clone
                             </button>
                             <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                     data-mobile-raffle-delete="@raffle.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => DeleteRaffleAsync(raffle.Id)">
                                 Delete
                             </button>
@@ -581,8 +667,8 @@ else
 
     @if (SelectedRaffle is WorkspaceRaffle selected)
     {
-        <section aria-labelledby="raffle-details-heading" data-raffle-details-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
-            <h2 id="raffle-details-heading">Entrants: @selected.Title (<code>@selected.Status</code>)</h2>
+        <section class="sa-card sa-page-section" aria-labelledby="raffle-details-heading" data-raffle-details-section="@selected.Id">
+            <h2 id="raffle-details-heading">Entrants: @selected.Title (<code class="sa-code-wrap">@selected.Status</code>)</h2>
 
             <DataTableGrid TItem="WorkspaceRaffleEntry"
                            GridId="raffle-entrants-grid"
@@ -606,47 +692,53 @@ else
                 <RowTemplate Context="entry">
                     <tr @key="entry.Id" data-raffle-entry-row="@entry.Id">
                         <td>@entry.DisplayName</td>
-                        <td><code>@entry.PlatformId</code></td>
+                        <td><code class="sa-code-wrap">@entry.PlatformId</code></td>
                         <td>@entry.PurchasedEntries</td>
                         <td>@entry.BonusEntries</td>
                         <td data-raffle-entry-tickets="@entry.Id"><strong>@entry.EffectiveTickets</strong></td>
                         <td>@entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty)</td>
-                        <td>@(entry.IsRemovedFromPool ? "Removed" : "Active")</td>
+                        <td><span class="sa-badge sa-badge-neutral">@(entry.IsRemovedFromPool ? "Removed" : "Active")</span></td>
                     </tr>
                 </RowTemplate>
                 <MobileCardTemplate Context="entry">
-                    <article data-mobile-raffle-entry-card="@entry.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
-                        <div><strong>@entry.DisplayName</strong> (<code>@entry.PlatformId</code>)</div>
-                        <div>Tickets: <strong>@entry.EffectiveTickets</strong> (@entry.PurchasedEntries purchased + @entry.BonusEntries bonus)</div>
-                        <div>Points: @entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty) — @(entry.IsRemovedFromPool ? "Removed" : "Active")</div>
+                    <article data-mobile-raffle-entry-card="@entry.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@entry.DisplayName</strong>
+                            <span class="sa-badge sa-badge-neutral">@(entry.IsRemovedFromPool ? "Removed" : "Active")</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <code class="sa-code-wrap">@entry.PlatformId</code>
+                            <span>Tickets: <strong>@entry.EffectiveTickets</strong> (@entry.PurchasedEntries purchased + @entry.BonusEntries bonus)</span>
+                            <span>Points: @entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty)</span>
+                        </div>
                     </article>
                 </MobileCardTemplate>
             </DataTableGrid>
         </section>
 
-        <section aria-labelledby="raffle-winner-catch-heading" data-raffle-winners-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+        <section class="sa-card sa-page-section" aria-labelledby="raffle-winner-catch-heading" data-raffle-winners-section="@selected.Id">
             <h2 id="raffle-winner-catch-heading">Live Winner Chat Catch</h2>
 
             @if (selected.Winners.Count == 0)
             {
-                <p data-raffle-no-winners="true">No winners drawn yet for this raffle.</p>
+                <p class="sa-policy-notice" data-raffle-no-winners="true">No winners drawn yet for this raffle.</p>
             }
             else
             {
-                <ul data-raffle-winners-list="true">
+                <ul class="sa-compact-list" data-raffle-winners-list="true">
                     @foreach (WorkspaceRaffleWinner winner in selected.Winners.OrderByDescending(static w => w.DrawSequence))
                     {
                         <li @key="winner.Id" data-raffle-winner-item="@winner.Id">
-                            <strong>#@winner.DrawSequence @winner.DisplayName</strong> (<code>@winner.PlatformId</code>)
+                            <strong>#@winner.DrawSequence @winner.DisplayName</strong> (<code class="sa-code-wrap">@winner.PlatformId</code>)
                             @if (winner.IsReroll)
                             {
-                                <span> [Reroll]</span>
+                                <span class="sa-badge sa-badge-info">Reroll</span>
                             }
                             —
                             @if (winner.ClaimedAtUtc.HasValue)
                             {
                                 <span data-raffle-winner-claim-status="@winner.Id">
-                                    Claimed via <code>@winner.ClaimedPlatformId</code> at @winner.ClaimedAtUtc.Value.ToString("u", CultureInfo.InvariantCulture)
+                                    Claimed via <code class="sa-code-wrap">@winner.ClaimedPlatformId</code> at @winner.ClaimedAtUtc.Value.ToString("u", CultureInfo.InvariantCulture)
                                     @if (!string.IsNullOrWhiteSpace(winner.ClaimedMessage))
                                     {
                                         <span>: "@winner.ClaimedMessage"</span>
@@ -668,7 +760,7 @@ else
                 </ul>
             }
 
-            <div data-raffle-winner-chat-feed="true" style="margin-top: 0.75rem;">
+            <div class="sa-subcard" data-raffle-winner-chat-feed="true">
                 <h3>Winner Chat Messages</h3>
                 @{
                     List<RaffleWinnerChatMessageEvent> selectedMessages = _winnerChatMessages
@@ -677,18 +769,18 @@ else
                 }
                 @if (selectedMessages.Count == 0)
                 {
-                    <p>No post-draw winner chat messages observed yet.</p>
+                    <p class="sa-policy-notice">No post-draw winner chat messages observed yet.</p>
                 }
                 else
                 {
-                    <ul>
+                    <ul class="sa-compact-list">
                         @foreach (RaffleWinnerChatMessageEvent chatMsg in selectedMessages)
                         {
                             <li data-raffle-winner-chat-message="true">
-                                [<code>@chatMsg.PlatformId</code>] <strong>@chatMsg.SenderDisplayName</strong>: @chatMsg.Message
+                                [<code class="sa-code-wrap">@chatMsg.PlatformId</code>] <strong>@chatMsg.SenderDisplayName</strong>: @chatMsg.Message
                                 @if (chatMsg.IsFirstClaimMessage)
                                 {
-                                    <span> <em>(Claimed)</em></span>
+                                    <span class="sa-badge sa-badge-success">Claimed</span>
                                 }
                             </li>
                         }
@@ -755,6 +847,11 @@ else
     /// Loaded workspace raffles.
     /// </summary>
     private IReadOnlyList<WorkspaceRaffle> _raffles = [];
+
+    /// <summary>
+    /// Attached non-portal platform identifiers for the active workspace.
+    /// </summary>
+    private IReadOnlyList<string> _workspacePlatformIds = [];
 
     /// <summary>
     /// Currently selected raffle identifier for entrants and winner chat catch display.
@@ -1077,14 +1174,17 @@ else
             _hasViewPermission = false;
             _hasManagePermission = false;
             _raffles = [];
+            _workspacePlatformIds = [];
             _selectedRaffleId = null;
             _winnerChatMessages.Clear();
             return;
         }
 
+        IReadOnlyList<string> platformIds = await ResolveWorkspacePlatformIdsAsync(workspaceId.Value, activeWorkspace);
         (bool canView, bool canManage) = await CheckRafflePermissionsAsync(workspaceId.Value, activeWorkspace);
         _activeWorkspace = activeWorkspace;
         _workspaceId = workspaceId;
+        _workspacePlatformIds = platformIds;
         _hasViewPermission = canView;
         _hasManagePermission = canManage;
         _winnerChatMessages.Clear();
@@ -1684,6 +1784,165 @@ else
     /// </summary>
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Gets a value indicating whether public viewer portal entry is enabled for the draft raffle.
+    /// </summary>
+    private bool IsPortalParticipationAllowed
+    {
+        get
+        {
+            List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+            return tokens.Count == 0 || tokens.Contains("portal", StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the distinct non-portal platform identifiers attached to the active workspace.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ResolveWorkspacePlatformIdsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        IReadOnlyList<WorkspacePlatform> platforms = activeWorkspace?.Platforms ?? [];
+        if (platforms.Count == 0)
+        {
+            IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+            if (workspaceStore is not null)
+            {
+                platforms = await workspaceStore.GetPlatformsAsync(workspaceId);
+            }
+        }
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [];
+        if (!string.IsNullOrWhiteSpace(activeWorkspace?.Workspace.PrimaryPlatformId))
+        {
+            string primary = activeWorkspace.Workspace.PrimaryPlatformId.Trim();
+            if (!string.Equals(primary, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(primary))
+            {
+                result.Add(primary);
+            }
+        }
+
+        foreach (WorkspacePlatform wp in platforms)
+        {
+            if (string.IsNullOrWhiteSpace(wp.PlatformId))
+            {
+                continue;
+            }
+
+            string id = wp.PlatformId.Trim();
+            if (!string.Equals(id, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns the distinct non-portal platform identifiers displayed as checkboxes in the draft form.
+    /// </summary>
+    private IReadOnlyList<string> GetAvailablePlatformIds()
+    {
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [];
+
+        foreach (string id in _workspacePlatformIds)
+        {
+            if (seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        foreach (string token in ParseAllowedPlatforms(_draftAllowedPlatformsText))
+        {
+            if (!string.Equals(token, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(token))
+            {
+                result.Add(token);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns whether <paramref name="platformId"/> is currently selected in the allowed platforms list.
+    /// </summary>
+    private bool IsPlatformSelected(string platformId) =>
+        ParseAllowedPlatforms(_draftAllowedPlatformsText).Contains(platformId, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Updates <see cref="_draftAllowedPlatformsText"/> when a structured platform checkbox changes.
+    /// </summary>
+    private void OnPlatformCheckboxChanged(string platformId, ChangeEventArgs args)
+    {
+        bool isChecked = args.Value is bool b && b;
+        bool wasPortalAllowed = IsPortalParticipationAllowed;
+        List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+
+        if (isChecked)
+        {
+            if (!tokens.Contains(platformId, StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add(platformId);
+            }
+
+            if (wasPortalAllowed && !tokens.Contains("portal", StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add("portal");
+            }
+        }
+        else
+        {
+            _ = tokens.RemoveAll(t => string.Equals(t, platformId, StringComparison.OrdinalIgnoreCase));
+            if (wasPortalAllowed && tokens.Count == 1 && string.Equals(tokens[0], "portal", StringComparison.OrdinalIgnoreCase))
+            {
+                tokens.Clear();
+            }
+        }
+
+        _draftAllowedPlatformsText = string.Join(", ", tokens);
+    }
+
+    /// <summary>
+    /// Updates <see cref="_draftAllowedPlatformsText"/> when the public portal participation toggle changes.
+    /// </summary>
+    private void OnPortalParticipationChanged(ChangeEventArgs args)
+    {
+        bool allowPortal = args.Value is bool b && b;
+        List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+
+        if (allowPortal)
+        {
+            if (tokens.Count > 0 && !tokens.Contains("portal", StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add("portal");
+            }
+        }
+        else
+        {
+            if (tokens.Count == 0)
+            {
+                tokens.AddRange(_workspacePlatformIds);
+            }
+            else
+            {
+                _ = tokens.RemoveAll(static t => string.Equals(t, "portal", StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        _draftAllowedPlatformsText = string.Join(", ", tokens);
+    }
+
+    /// <summary>
+    /// Synchronizes <see cref="_draftAllowedPlatformsText"/> when edited directly via the text input.
+    /// </summary>
+    private void OnAllowedPlatformsTextChanged(ChangeEventArgs args) =>
+        _draftAllowedPlatformsText = args.Value?.ToString() ?? string.Empty;
 
     /// <summary>
     /// Mutable UI row model for editing <see cref="RaffleWeightRule"/> entries.

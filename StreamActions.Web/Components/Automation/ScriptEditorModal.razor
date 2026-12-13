@@ -1,0 +1,652 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IAsyncDisposable
+
+@using System.Diagnostics.CodeAnalysis
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Scripting
+
+@inject IServiceProvider ServiceProvider
+@inject IJSRuntime JsRuntime
+
+@if (IsOpen)
+{
+    <div class="sa-modal-backdrop"
+         data-script-editor-modal="true"
+         @onkeydown="OnKeyDownAsync">
+        <div class="sa-modal-sheet sa-script-modal-sheet"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="@($"{_modalId}-title")"
+             tabindex="-1">
+            <header class="sa-modal-header">
+                <h2 id="@($"{_modalId}-title")">@(_editingScriptId.HasValue ? "Edit VFS Script" : "Create VFS Script")</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        aria-label="Close script editor"
+                        data-script-modal-close="true"
+                        @onclick="CancelAsync">
+                    Close
+                </button>
+            </header>
+
+            <div class="sa-modal-body">
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                {
+                    <div class="sa-banner sa-banner-danger" role="alert" data-script-modal-error="true">
+                        <div class="sa-banner-content">@_errorMessage</div>
+                    </div>
+                }
+
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label for="@($"{_modalId}-path")">Workspace VFS Path</label>
+                        <input id="@($"{_modalId}-path")"
+                               type="text"
+                               class="sa-input sa-code-wrap"
+                               data-script-path-input="true"
+                               disabled="@(!CanEdit)"
+                               @bind="_path"
+                               placeholder="scripts/commands/heist.js" />
+                        <p class="sa-form-help">Relative workspace path under <code>scripts/</code> (for example, <code>scripts/heist.js</code>).</p>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <label class="sa-toggle-switch" for="@($"{_modalId}-enabled")">
+                            <input id="@($"{_modalId}-enabled")"
+                                   type="checkbox"
+                                   data-script-enabled-toggle="true"
+                                   disabled="@(!CanEdit)"
+                                   @bind="_isEnabled" />
+                            <span>Script Enabled</span>
+                        </label>
+
+                        <label class="sa-toggle-switch" for="@($"{_modalId}-persistent")">
+                            <input id="@($"{_modalId}-persistent")"
+                                   type="checkbox"
+                                   data-script-persistent-toggle="true"
+                                   disabled="@(!CanEdit || !IsPersistentAllowed)"
+                                   @bind="_isPermanentlyLoaded" />
+                            <span>
+                                Permanent Resident Load (24/7)
+                                @if (!IsPersistentAllowed)
+                                {
+                                    <span class="sa-policy-notice" data-script-persistent-blocked="true"> (blocked by root policy)</span>
+                                }
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="sa-code-editor">
+                        <label for="@($"{_modalId}-code")">JavaScript Source (ClearScript V8)</label>
+                        <textarea id="@($"{_modalId}-code")"
+                                  class="sa-code-textarea"
+                                  data-script-code-editor="true"
+                                  data-progressive-monaco="true"
+                                  rows="14"
+                                  disabled="@(!CanEdit)"
+                                  @bind="_code"
+                                  @bind:event="oninput"
+                                  placeholder="$.on('command', (e) => { $.say('Hello ' + e.senderDisplayName); });"></textarea>
+                        <p class="sa-form-help">Universal code editor baseline; fine-pointer desktop viewports (&gt;=1024px) attach progressive enhancement locally without external CDNs.</p>
+                    </div>
+
+                    <section class="sa-page-section" aria-labelledby="@($"{_modalId}-commands-heading")" data-script-command-registrations="true">
+                        <div class="sa-condition-header">
+                            <h3 id="@($"{_modalId}-commands-heading")">Registered Chat Commands</h3>
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-add-script-command="true"
+                                    disabled="@(!CanEdit)"
+                                    @onclick="AddCommandRegistration">
+                                Add Command Registration
+                            </button>
+                        </div>
+                        <p class="sa-form-help">Declare chat command triggers outside JS code so permissions and cooldowns sync cleanly.</p>
+
+                        @if (_commands.Count == 0)
+                        {
+                            <p class="sa-form-help" data-script-commands-empty="true">No chat commands registered for this script.</p>
+                        }
+                        else
+                        {
+                            @for (int i = 0; i < _commands.Count; i++)
+                            {
+                                int cmdIndex = i;
+                                EditableCommandRegistration cmd = _commands[cmdIndex];
+                                string triggerId = $"{_modalId}-cmd-trigger-{cmdIndex}";
+                                string globalCdId = $"{_modalId}-cmd-global-cd-{cmdIndex}";
+                                string userCdId = $"{_modalId}-cmd-user-cd-{cmdIndex}";
+
+                                <div @key="cmdIndex" class="sa-script-command-card" data-script-command-row="@cmdIndex">
+                                    <div class="sa-script-command-row">
+                                        <div class="sa-form-field">
+                                            <label for="@triggerId">Command Trigger</label>
+                                            <input id="@triggerId"
+                                                   type="text"
+                                                   class="sa-input"
+                                                   data-script-command-trigger="@cmdIndex"
+                                                   disabled="@(!CanEdit)"
+                                                   @bind="cmd.Trigger"
+                                                   placeholder="!heist" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="@globalCdId">Global Cooldown (s)</label>
+                                            <input id="@globalCdId"
+                                                   type="number"
+                                                   min="0"
+                                                   class="sa-input"
+                                                   data-script-command-global-cooldown="@cmdIndex"
+                                                   disabled="@(!CanEdit)"
+                                                   @bind="cmd.GlobalCooldownSeconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="@userCdId">User Cooldown (s)</label>
+                                            <input id="@userCdId"
+                                                   type="number"
+                                                   min="0"
+                                                   class="sa-input"
+                                                   data-script-command-user-cooldown="@cmdIndex"
+                                                   disabled="@(!CanEdit)"
+                                                   @bind="cmd.UserCooldownSeconds" />
+                                        </div>
+                                    </div>
+
+                                    <fieldset class="sa-form-field">
+                                        <legend>Default Platform User Designations</legend>
+                                        <div class="sa-checkbox-grid">
+                                            @foreach (PlatformUserDesignations flag in _selectableDesignations)
+                                            {
+                                                string flagId = $"{_modalId}-cmd-{cmdIndex}-{flag}";
+                                                bool isChecked = (cmd.DefaultAllowedDesignations & flag) == flag;
+                                                <label class="sa-toggle-switch" for="@flagId">
+                                                    <input id="@flagId"
+                                                           type="checkbox"
+                                                           data-script-command-designation="@($"{cmdIndex}:{flag}")"
+                                                           disabled="@(!CanEdit)"
+                                                           checked="@isChecked"
+                                                           @onchange="(ChangeEventArgs args) => ToggleDesignation(cmdIndex, flag, args.Value)" />
+                                                    <span>@flag</span>
+                                                </label>
+                                            }
+                                        </div>
+                                    </fieldset>
+
+                                    <div class="sa-form-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-remove-script-command="@cmdIndex"
+                                                disabled="@(!CanEdit)"
+                                                @onclick="() => RemoveCommandRegistration(cmdIndex)">
+                                            Remove Command
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        }
+                    </section>
+                </div>
+            </div>
+
+            <footer class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-script-modal-cancel="true"
+                        @onclick="CancelAsync">
+                    Cancel
+                </button>
+                @if (CanEdit)
+                {
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-script-modal-save="true"
+                            disabled="@_isSaving"
+                            @onclick="SaveAsync">
+                        @(_isSaving ? "Saving..." : "Save Script")
+                    </button>
+                }
+            </footer>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Ordered selectable <see cref="PlatformUserDesignations"/> flags for script command registrations.
+    /// </summary>
+    private static readonly PlatformUserDesignations[] _selectableDesignations =
+    [
+        PlatformUserDesignations.Everyone,
+        PlatformUserDesignations.Follower,
+        PlatformUserDesignations.Regular,
+        PlatformUserDesignations.Subscriber,
+        PlatformUserDesignations.Vip,
+        PlatformUserDesignations.Moderator,
+        PlatformUserDesignations.Broadcaster,
+    ];
+
+    /// <summary>
+    /// Unique identifier prefix for modal accessibility attributes.
+    /// </summary>
+    private readonly string _modalId = $"script-modal-{Guid.NewGuid():N}";
+
+    /// <summary>
+    /// Tracks whether the modal was open on the previous parameter/render pass.
+    /// </summary>
+    private bool _wasOpen;
+
+    /// <summary>
+    /// Tracks the active JS focus-trap token when the modal is open.
+    /// </summary>
+    private string? _focusTrapId;
+
+    /// <summary>
+    /// .NET reference passed to the JS focus trap for Escape dismissal.
+    /// </summary>
+    private DotNetObjectReference<ScriptEditorModal>? _dotNetRef;
+
+    /// <summary>
+    /// Identifier of the script currently being edited, or <see langword="null"/> when creating a new script.
+    /// </summary>
+    private Guid? _editingScriptId;
+
+    /// <summary>
+    /// Snapshot of previous command triggers used to clean up orphaned command permissions on save.
+    /// </summary>
+    private List<string> _previousTriggers = [];
+
+    /// <summary>
+    /// Editable VFS script path.
+    /// </summary>
+    private string _path = "scripts/new-script.js";
+
+    /// <summary>
+    /// Editable JavaScript source code.
+    /// </summary>
+    private string _code = string.Empty;
+
+    /// <summary>
+    /// Editable enabled flag.
+    /// </summary>
+    private bool _isEnabled = true;
+
+    /// <summary>
+    /// Editable permanent resident load flag.
+    /// </summary>
+    private bool _isPermanentlyLoaded;
+
+    /// <summary>
+    /// Editable command registrations declared by this script.
+    /// </summary>
+    private List<EditableCommandRegistration> _commands = [];
+
+    /// <summary>
+    /// Validation or persistence error message displayed inside the modal.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Indicates whether a save operation is currently executing.
+    /// </summary>
+    private bool _isSaving;
+
+    /// <summary>
+    /// Reference key of the last loaded <see cref="Script"/> instance to avoid overwriting unsaved edits on re-render.
+    /// </summary>
+    private WorkspaceScript? _loadedScriptRef;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the modal is visible.
+    /// </summary>
+    [Parameter]
+    public bool IsOpen { get; set; }
+
+    /// <summary>
+    /// Gets or sets the owning workspace identifier.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the existing <see cref="WorkspaceScript"/> to edit, or <see langword="null"/> to create a new script.
+    /// </summary>
+    [Parameter]
+    public WorkspaceScript? Script { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the operator is allowed to edit and save the script.
+    /// </summary>
+    [Parameter]
+    public bool CanEdit { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <c>feature.scripting.clearscript.persistent</c> is allowed for the workspace.
+    /// </summary>
+    [Parameter]
+    public bool IsPersistentAllowed { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the callback invoked after a script is persisted.
+    /// </summary>
+    [Parameter]
+    public EventCallback<WorkspaceScript> OnSaved { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the operator cancels or dismisses the modal.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnCancelled { get; set; }
+
+    /// <inheritdoc/>
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && (!_wasOpen || !ReferenceEquals(_loadedScriptRef, Script)))
+        {
+            LoadDraftFromScript(Script);
+        }
+        else if (!IsOpen)
+        {
+            _loadedScriptRef = null;
+        }
+
+        _wasOpen = IsOpen;
+    }
+
+    /// <inheritdoc/>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Focus trap JS interop is optional progressive enhancement and must not fail minimal bUnit or disconnected circuits.")]
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (IsOpen && string.IsNullOrEmpty(_focusTrapId))
+        {
+            try
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                _focusTrapId = await JsRuntime.InvokeAsync<string?>(
+                    "streamActionsShell.activateFocusTrap",
+                    "[data-script-editor-modal='true']",
+                    _dotNetRef,
+                    nameof(HandleEscapeAsync));
+            }
+            catch (Exception)
+            {
+            }
+        }
+        else if (!IsOpen && !string.IsNullOrEmpty(_focusTrapId))
+        {
+            await ReleaseFocusTrapAsync();
+        }
+    }
+
+    /// <summary>
+    /// Invoked by the shell focus trap when the user presses <c>Escape</c>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous cancel operation.</returns>
+    [JSInvokable]
+    public Task HandleEscapeAsync() => CancelAsync();
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        await ReleaseFocusTrapAsync();
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
+
+    /// <summary>
+    /// Populates draft state from <paramref name="script"/> or initializes a new script template.
+    /// </summary>
+    /// <param name="script">The script to edit, or <see langword="null"/> for a new script.</param>
+    private void LoadDraftFromScript(WorkspaceScript? script)
+    {
+        _loadedScriptRef = script;
+        _errorMessage = null;
+
+        if (script is null)
+        {
+            _editingScriptId = null;
+            _previousTriggers = [];
+            _path = "scripts/new-script.js";
+            _code = string.Empty;
+            _isEnabled = true;
+            _isPermanentlyLoaded = false;
+            _commands = [];
+            return;
+        }
+
+        _editingScriptId = script.Id == Guid.Empty ? null : script.Id;
+        _previousTriggers = [.. script.RegisteredCommands.Select(static c => c.Trigger)];
+        _path = string.IsNullOrWhiteSpace(script.Path) ? "scripts/new-script.js" : script.Path;
+        _code = script.Code ?? string.Empty;
+        _isEnabled = script.IsEnabled;
+        _isPermanentlyLoaded = script.IsPermanentlyLoaded;
+        _commands = [.. script.RegisteredCommands.Select(static c => new EditableCommandRegistration
+        {
+            Trigger = c.Trigger,
+            DefaultAllowedDesignations = c.DefaultAllowedDesignations,
+            GlobalCooldownSeconds = c.GlobalCooldownSeconds,
+            UserCooldownSeconds = c.UserCooldownSeconds,
+        })];
+    }
+
+    /// <summary>
+    /// Adds a blank command registration entry to the modal draft.
+    /// </summary>
+    private void AddCommandRegistration() =>
+        _commands.Add(new EditableCommandRegistration
+        {
+            Trigger = string.Empty,
+            DefaultAllowedDesignations = PlatformUserDesignations.Everyone,
+        });
+
+    /// <summary>
+    /// Removes the command registration entry at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based registration index.</param>
+    private void RemoveCommandRegistration(int index)
+    {
+        if (index >= 0 && index < _commands.Count)
+        {
+            _commands.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Toggles a <see cref="PlatformUserDesignations"/> flag on the command registration at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based registration index.</param>
+    /// <param name="flag">The designation flag to toggle.</param>
+    /// <param name="rawChecked">The checkbox change value.</param>
+    private void ToggleDesignation(int index, PlatformUserDesignations flag, object? rawChecked)
+    {
+        if (index < 0 || index >= _commands.Count)
+        {
+            return;
+        }
+
+        bool isChecked = rawChecked is bool b && b;
+        EditableCommandRegistration item = _commands[index];
+        item.DefaultAllowedDesignations = isChecked
+            ? item.DefaultAllowedDesignations | flag
+            : item.DefaultAllowedDesignations & ~flag;
+    }
+
+    /// <summary>
+    /// Handles <c>Escape</c> key presses directly on the modal backdrop.
+    /// </summary>
+    /// <param name="args">Keyboard event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private Task OnKeyDownAsync(KeyboardEventArgs args) =>
+        string.Equals(args.Key, "Escape", StringComparison.Ordinal)
+            ? CancelAsync()
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Cancels editing and notifies the parent component.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous cancel operation.</returns>
+    private async Task CancelAsync()
+    {
+        await ReleaseFocusTrapAsync();
+        if (OnCancelled.HasDelegate)
+        {
+            await OnCancelled.InvokeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Validates, persists, and syncs command permissions for the edited script.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveAsync()
+    {
+        if (!CanEdit)
+        {
+            return;
+        }
+
+        string normalizedPath = NormalizePath(_path);
+        if (string.IsNullOrWhiteSpace(normalizedPath) || normalizedPath.Contains("..", StringComparison.Ordinal))
+        {
+            _errorMessage = "Please enter a valid Workspace VFS path (for example, scripts/heist.js) without '..' traversal.";
+            return;
+        }
+
+        List<ScriptCommandRegistration> registrations = [];
+        foreach (EditableCommandRegistration cmd in _commands)
+        {
+            if (string.IsNullOrWhiteSpace(cmd.Trigger))
+            {
+                continue;
+            }
+
+            registrations.Add(new ScriptCommandRegistration(
+                cmd.Trigger.Trim(),
+                cmd.DefaultAllowedDesignations,
+                Math.Max(0, cmd.GlobalCooldownSeconds),
+                Math.Max(0, cmd.UserCooldownSeconds)));
+        }
+
+        WorkspaceScript candidate = new()
+        {
+            Id = _editingScriptId ?? Guid.CreateVersion7(),
+            WorkspaceId = WorkspaceId,
+            Path = normalizedPath,
+            Code = _code ?? string.Empty,
+            IsEnabled = _isEnabled,
+            IsPermanentlyLoaded = IsPersistentAllowed && _isPermanentlyLoaded,
+            RegisteredCommands = registrations,
+        };
+
+        _isSaving = true;
+        _errorMessage = null;
+        try
+        {
+            IWorkspaceScriptStore? scriptStore = ServiceProvider.GetService<IWorkspaceScriptStore>();
+            WorkspaceScript persisted = scriptStore is not null
+                ? await scriptStore.UpsertAsync(candidate)
+                : candidate;
+
+            IWorkspaceCommandPermissionTracker? permissionTracker = ServiceProvider.GetService<IWorkspaceCommandPermissionTracker>();
+            if (permissionTracker is not null)
+            {
+                await permissionTracker.SyncScriptCommandPermissionsAsync(
+                    WorkspaceId,
+                    _previousTriggers,
+                    persisted.RegisteredCommands);
+            }
+
+            await ReleaseFocusTrapAsync();
+            if (OnSaved.HasDelegate)
+            {
+                await OnSaved.InvokeAsync(persisted);
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Releases any active JS focus trap for this modal instance.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous release operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Focus trap JS interop is optional progressive enhancement and must not fail minimal bUnit or disconnected circuits.")]
+    private async Task ReleaseFocusTrapAsync()
+    {
+        if (string.IsNullOrEmpty(_focusTrapId))
+        {
+            return;
+        }
+
+        string trapId = _focusTrapId;
+        _focusTrapId = null;
+        try
+        {
+            await JsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", trapId);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Normalizes a VFS script path to forward slashes without leading slashes.
+    /// </summary>
+    /// <param name="rawPath">The raw VFS path input.</param>
+    /// <returns>The normalized VFS path.</returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Workspace VFS paths are normalized to lowercase invariant.")]
+    private static string NormalizePath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            return string.Empty;
+        }
+
+        string normalized = rawPath.Trim().Replace('\\', '/').TrimStart('/');
+        return normalized.ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Mutable draft state for a single <see cref="ScriptCommandRegistration"/>.
+    /// </summary>
+    private sealed class EditableCommandRegistration
+    {
+        /// <summary>Gets or sets the command trigger.</summary>
+        public string Trigger { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets default allowed platform user designations.</summary>
+        public PlatformUserDesignations DefaultAllowedDesignations { get; set; } = PlatformUserDesignations.Everyone;
+
+        /// <summary>Gets or sets the global cooldown in seconds.</summary>
+        public int GlobalCooldownSeconds { get; set; }
+
+        /// <summary>Gets or sets the user cooldown in seconds.</summary>
+        public int UserCooldownSeconds { get; set; }
+    }
+}

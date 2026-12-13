@@ -118,9 +118,17 @@ public sealed class QueuesPageTests
         using TestQueuesHarness harness = new(allowView: true, allowManage: true);
         IRenderedComponent<Queues> component = harness.Context.Render<Queues>();
 
-        // Create Draft via UI form and assert touch-friendly 44x44 minimum size.
+        // Create Draft via UI form and assert touch-friendly CSS class and zero inline styles.
         AngleSharp.Dom.IElement saveButton = component.Find("[data-queue-create-save='true']");
-        _ = saveButton.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = saveButton.ClassList.Should().Contain("sa-touch-target");
+        _ = component.FindAll("[style]").Should().BeEmpty();
+
+        // Structured platform checkbox and public portal toggle stay synced with allowed-platforms text.
+        await component.ChangeElementAsync("[data-queue-platform-checkbox='twitch']", true);
+        _ = component.Find("[data-queue-allowed-platforms='true']").GetAttribute("value").Should().Contain("twitch").And.Contain("portal");
+        await component.ChangeElementAsync("[data-queue-portal-participate='true']", false);
+        _ = component.Find("[data-queue-allowed-platforms='true']").GetAttribute("value").Should().Be("twitch");
+        await component.ChangeElementAsync("[data-queue-allowed-platforms='true']", string.Empty);
 
         await component.ChangeElementAsync("[data-queue-title='true']", "Smash Arena");
         await component.ChangeElementAsync("[data-queue-bound-game='true']", "Super Smash Bros.");

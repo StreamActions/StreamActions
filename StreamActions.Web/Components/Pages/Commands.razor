@@ -1,0 +1,3803 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/commands"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+
+@using System.Diagnostics.CodeAnalysis
+@using System.Globalization
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Actions
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Commands
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Permissions
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Scripting
+@using StreamActions.Core.Templates
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Commands", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="commands-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="commands-page-heading">Commands</h1>
+        @if (_loaded && _workspaceId.HasValue && _canView && _canCreate && _activeTab == CommandsTab.Custom)
+        {
+            <button type="button"
+                    class="sa-btn sa-btn-primary sa-touch-target"
+                    data-create-command="true"
+                    @onclick="BeginCreateCommand">
+                + Create Command
+            </button>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-commands-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-commands-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading commands...</p>
+}
+else if (!_workspaceId.HasValue)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-commands-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-commands-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view commands for this workspace (<code>@BuiltInPermissionKeys.UiCommandsView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="sa-tabs sa-page-section" role="tablist" aria-label="Command Views">
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_activeTab == CommandsTab.Custom ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == CommandsTab.Custom ? "true" : "false")"
+                data-commands-tab="custom"
+                @onclick="() => SwitchTab(CommandsTab.Custom)">
+            Custom Commands (@_commands.Count)
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_activeTab == CommandsTab.BuiltIn ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == CommandsTab.BuiltIn ? "true" : "false")"
+                data-commands-tab="builtin"
+                @onclick="() => SwitchTab(CommandsTab.BuiltIn)">
+            Default / Built-In Commands (@_builtInItems.Count)
+        </button>
+    </div>
+
+    <section class="sa-card sa-page-section" aria-label="Command Filters" data-commands-filter-bar="true">
+        <div class="sa-form-actions">
+            <div class="sa-form-field">
+                <label for="commands-search-input">Search Commands</label>
+                <input id="commands-search-input"
+                       type="search"
+                       class="sa-input"
+                       data-commands-search="true"
+                       value="@_searchQuery"
+                       @oninput="OnSearchInput"
+                       placeholder="Filter by trigger, alias, or response..." />
+            </div>
+
+            @if (_activeTab == CommandsTab.Custom)
+            {
+                <div class="sa-form-field">
+                    <label for="commands-group-filter">Command Group</label>
+                    <select id="commands-group-filter"
+                            class="sa-select"
+                            data-commands-group-filter="true"
+                            @bind="_selectedGroupFilter">
+                        <option value="@_filterAll">All Groups</option>
+                        <option value="@_filterUngrouped">Ungrouped</option>
+                        @foreach (WorkspaceCommandGroup grp in _commandGroups)
+                        {
+                            <option value="@grp.Id.ToString("D")">@grp.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="commands-permission-filter">Permission Level</label>
+                    <select id="commands-permission-filter"
+                            class="sa-select"
+                            data-commands-permission-filter="true"
+                            @bind="_selectedPermissionFilter">
+                        <option value="@_filterAll">All</option>
+                        <option value="Everyone">Everyone</option>
+                        <option value="Follower">Follower</option>
+                        <option value="Regular">Regular</option>
+                        <option value="Subscriber">Subscriber</option>
+                        <option value="VIP">VIP</option>
+                        <option value="Moderator">Moderator</option>
+                        <option value="Broadcaster">Broadcaster</option>
+                        @foreach (PermissionGroup customGroup in GetCustomPermissionGroups())
+                        {
+                            <option value="@GetCustomGroupFilterValue(customGroup.Id)">@customGroup.Name</option>
+                        }
+                    </select>
+                </div>
+            }
+            else
+            {
+                <div class="sa-form-field">
+                    <label for="builtin-category-filter">Category / Plugin</label>
+                    <select id="builtin-category-filter"
+                            class="sa-select"
+                            data-builtin-category-filter="true"
+                            @bind="_selectedBuiltInCategory">
+                        <option value="@_filterAll">All Categories</option>
+                        @foreach (string category in GetBuiltInCategories())
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+    </section>
+
+    @if (_pendingDeleteCommand is not null)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="confirm-delete-command-heading"
+             data-confirm-delete-command-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="confirm-delete-command-heading">Confirm Command Deletion</h2>
+                    <p>Delete custom command <strong>!@NormalizeDisplayTrigger(_pendingDeleteCommand.Trigger)</strong>?</p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-confirm-delete-command="@_pendingDeleteCommand.Id"
+                        @onclick="ConfirmDeleteCommandAsync">
+                    Confirm Delete
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-cancel-delete-command="true"
+                        @onclick="() => _pendingDeleteCommand = null">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (_activeTab == CommandsTab.Custom)
+    {
+        IReadOnlyList<CustomCommand> filteredCommands = GetFilteredCustomCommands();
+        <section class="sa-card sa-page-section" aria-labelledby="custom-commands-heading" data-custom-commands-section="true">
+            <h2 id="custom-commands-heading" class="sa-sr-only">Custom Commands</h2>
+
+            <DataTableGrid TItem="CustomCommand"
+                           GridId="custom-commands-grid"
+                           Items="@filteredCommands"
+                           TotalUnfilteredCount="@_commands.Count"
+                           ShowSearchInput="false">
+                <EmptyContent>
+                    <p>No custom commands match your current filters.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Enabled</th>
+                        <th>Command</th>
+                        <th>Response / Routine</th>
+                        <th class="sa-col-hide-sm">Group &amp; Permission</th>
+                        <th class="sa-col-hide-md">Cooldown</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="cmd">
+                    @{
+                        IReadOnlyList<string> aliases = ParseAliases(cmd.AliasesJson);
+                        string displayTrigger = NormalizeDisplayTrigger(cmd.Trigger);
+                    }
+                    <tr @key="cmd.Id" data-command-row="@cmd.Id" data-command-trigger="@displayTrigger">
+                        <td>
+                            <label class="sa-toggle-switch" for="@($"cmd-toggle-{cmd.Id}")">
+                                <input id="@($"cmd-toggle-{cmd.Id}")"
+                                       type="checkbox"
+                                       data-command-toggle="@cmd.Id"
+                                       checked="@cmd.IsEnabled"
+                                       disabled="@(!_canToggle)"
+                                       @onchange="(ChangeEventArgs args) => ToggleCommandEnabledAsync(cmd, args)" />
+                                <span class="sa-sr-only">Toggle !@displayTrigger</span>
+                            </label>
+                        </td>
+                        <td>
+                            <div class="sa-chip-list">
+                                <strong>!@displayTrigger</strong>
+                                @foreach (string alias in aliases)
+                                {
+                                    <span class="sa-chip" data-command-alias-badge="true">!@alias</span>
+                                }
+                                @if (cmd.StreamStatusRequirement == StreamStatusRequirement.OnlineOnly)
+                                {
+                                    <span class="sa-badge sa-badge-info" data-command-status-gate="online">Online Only</span>
+                                }
+                                else if (cmd.StreamStatusRequirement == StreamStatusRequirement.OfflineOnly)
+                                {
+                                    <span class="sa-badge sa-badge-warning" data-command-status-gate="offline">Offline Only</span>
+                                }
+                                @if (cmd.IsHiddenFromPublicPortal)
+                                {
+                                    <span class="sa-badge sa-badge-neutral" data-command-hidden-badge="true">Hidden</span>
+                                }
+                            </div>
+                        </td>
+                        <td data-command-routine-cell="@cmd.Id">
+                            @if (HasActionBlocksRoutine(cmd))
+                            {
+                                <span class="sa-badge sa-badge-info" data-command-routine-badge="action-blocks">
+                                    Action Blocks: @GetActionBlockCount(cmd) Blocks
+                                </span>
+                            }
+                            else if (TryGetScriptPath(cmd, out string? scriptPath))
+                            {
+                                <span class="sa-badge sa-badge-info" data-command-routine-badge="script">JS Script</span>
+                                <code class="sa-code-wrap">@scriptPath</code>
+                            }
+                            else
+                            {
+                                string textPreview = GetSimpleRoutinePreview(cmd);
+                                @if (!string.IsNullOrWhiteSpace(textPreview))
+                                {
+                                    <span class="sa-code-wrap" data-command-text-preview="true">@textPreview</span>
+                                }
+                                else
+                                {
+                                    <span class="sa-policy-notice">Empty routine</span>
+                                }
+                            }
+                        </td>
+                        <td class="sa-col-hide-sm">
+                            <div class="sa-chip-list">
+                                <span class="sa-badge sa-badge-neutral" data-command-group-badge="true">@GetCommandGroupName(cmd.CommandGroupId)</span>
+                                <span class="sa-badge sa-badge-info" data-command-permission-badge="true">@GetCommandPermissionLabel(cmd)</span>
+                            </div>
+                        </td>
+                        <td class="sa-col-hide-md" data-command-cooldown-cell="@cmd.Id">
+                            @($"{cmd.GlobalCooldownSeconds}s / {cmd.UserCooldownSeconds}s")
+                        </td>
+                        <td>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-edit-command="@cmd.Id"
+                                        @onclick="() => BeginEditCommand(cmd)">
+                                    @(_canEdit ? "Edit" : "View")
+                                </button>
+                                @if (_canCreate)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-duplicate-command="@cmd.Id"
+                                            @onclick="() => DuplicateCommandAsync(cmd)">
+                                        Duplicate
+                                    </button>
+                                }
+                                @if (_canViewAuditLog)
+                                {
+                                    <a class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                       data-history-command="@cmd.Id"
+                                       href="@($"/audit-log?q={Uri.EscapeDataString(displayTrigger)}")">
+                                        History
+                                    </a>
+                                }
+                                @if (_canDelete)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-delete-command="@cmd.Id"
+                                            @onclick="() => _pendingDeleteCommand = cmd">
+                                        Delete
+                                    </button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="cmd">
+                    @{
+                        IReadOnlyList<string> aliases = ParseAliases(cmd.AliasesJson);
+                        string displayTrigger = NormalizeDisplayTrigger(cmd.Trigger);
+                    }
+                    <div class="sa-mobile-card-header">
+                        <div class="sa-chip-list">
+                            <strong>!@displayTrigger</strong>
+                            @foreach (string alias in aliases)
+                            {
+                                <span class="sa-chip">!@alias</span>
+                            }
+                            @if (cmd.StreamStatusRequirement == StreamStatusRequirement.OnlineOnly)
+                            {
+                                <span class="sa-badge sa-badge-info">Online Only</span>
+                            }
+                            else if (cmd.StreamStatusRequirement == StreamStatusRequirement.OfflineOnly)
+                            {
+                                <span class="sa-badge sa-badge-warning">Offline Only</span>
+                            }
+                            @if (cmd.IsHiddenFromPublicPortal)
+                            {
+                                <span class="sa-badge sa-badge-neutral">Hidden</span>
+                            }
+                        </div>
+                        <label class="sa-toggle-switch" for="@($"mobile-cmd-toggle-{cmd.Id}")">
+                            <input id="@($"mobile-cmd-toggle-{cmd.Id}")"
+                                   type="checkbox"
+                                   data-mobile-command-toggle="@cmd.Id"
+                                   checked="@cmd.IsEnabled"
+                                   disabled="@(!_canToggle)"
+                                   @onchange="(ChangeEventArgs args) => ToggleCommandEnabledAsync(cmd, args)" />
+                            <span>@(cmd.IsEnabled ? "Enabled" : "Disabled")</span>
+                        </label>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>Group: @GetCommandGroupName(cmd.CommandGroupId)</span>
+                        <span>Permission: @GetCommandPermissionLabel(cmd)</span>
+                        <span>Cooldown: @($"{cmd.GlobalCooldownSeconds}s / {cmd.UserCooldownSeconds}s")</span>
+                    </div>
+                    <div class="sa-form-help">
+                        @if (HasActionBlocksRoutine(cmd))
+                        {
+                            <span class="sa-badge sa-badge-info">Action Blocks: @GetActionBlockCount(cmd) Blocks</span>
+                        }
+                        else if (TryGetScriptPath(cmd, out string? scriptPath))
+                        {
+                            <span class="sa-badge sa-badge-info">JS Script</span>
+                            <code class="sa-code-wrap">@scriptPath</code>
+                        }
+                        else
+                        {
+                            <span>@GetSimpleRoutinePreview(cmd)</span>
+                        }
+                    </div>
+                    <div class="sa-mobile-card-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-mobile-edit-command="@cmd.Id"
+                                @onclick="() => BeginEditCommand(cmd)">
+                            @(_canEdit ? "Edit" : "View")
+                        </button>
+                        @if (_canCreate)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-duplicate-command="@cmd.Id"
+                                    @onclick="() => DuplicateCommandAsync(cmd)">
+                                Duplicate
+                            </button>
+                        }
+                        @if (_canViewAuditLog)
+                        {
+                            <a class="sa-btn sa-btn-ghost sa-touch-target"
+                               data-mobile-history-command="@cmd.Id"
+                               href="@($"/audit-log?q={Uri.EscapeDataString(displayTrigger)}")">
+                                History
+                            </a>
+                        }
+                        @if (_canDelete)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-mobile-delete-command="@cmd.Id"
+                                    @onclick="() => _pendingDeleteCommand = cmd">
+                                Delete
+                            </button>
+                        }
+                    </div>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+    }
+    else
+    {
+        IReadOnlyList<IGrouping<string, BuiltInCommandItem>> builtInGroups = GetGroupedBuiltInCommands();
+        <section class="sa-page-section" aria-labelledby="builtin-commands-heading" data-builtin-commands-section="true">
+            <h2 id="builtin-commands-heading" class="sa-sr-only">Default / Built-In Commands</h2>
+
+            @if (builtInGroups.Count == 0)
+            {
+                <div class="sa-card">
+                    <p class="sa-policy-notice">No built-in commands match your search or category filter.</p>
+                </div>
+            }
+            else
+            {
+                @foreach (IGrouping<string, BuiltInCommandItem> group in builtInGroups)
+                {
+                    <section class="sa-card sa-page-section"
+                             aria-labelledby="@($"builtin-cat-{SanitizeDomId(group.Key)}")"
+                             data-builtin-category-group="@group.Key">
+                        <h3 id="@($"builtin-cat-{SanitizeDomId(group.Key)}")">@group.Key (@group.Count())</h3>
+
+                        <div class="sa-step-list">
+                            @foreach (BuiltInCommandItem item in group)
+                            {
+                                string cmdId = item.Registration.CommandId;
+                                string domId = SanitizeDomId(cmdId);
+                                IReadOnlyList<string> shortcutTriggers = item.Registration.AllTopLevelCandidateTriggers.Count > 0
+                                    ? item.Registration.AllTopLevelCandidateTriggers
+                                    : item.Registration.OptionalTopLevelTriggers;
+
+                                <article @key="cmdId" class="sa-step-card" data-builtin-card="@cmdId">
+                                    <div class="sa-mobile-card-header">
+                                        <div class="sa-chip-list">
+                                            <strong data-builtin-subcommand="@cmdId">!bot @item.Registration.DefaultSubCommandTrigger</strong>
+                                            @foreach (string shortcut in shortcutTriggers)
+                                            {
+                                                <span class="sa-chip" data-builtin-shortcut-chip="@cmdId">!@shortcut</span>
+                                            }
+                                            <span class="sa-badge sa-badge-neutral">@item.Category</span>
+                                        </div>
+
+                                        <label class="sa-toggle-switch" for="@($"builtin-shortcut-{domId}")">
+                                            <input id="@($"builtin-shortcut-{domId}")"
+                                                   type="checkbox"
+                                                   data-builtin-shortcut-toggle="@cmdId"
+                                                   checked="@item.TopLevelAliasEnabled"
+                                                   disabled="@(!_canEditBuiltIn)"
+                                                   @onchange="(ChangeEventArgs args) => ToggleBuiltInShortcutAsync(item, args)" />
+                                            <span>Top-level !shortcut</span>
+                                        </label>
+                                    </div>
+
+                                    @if (!string.IsNullOrWhiteSpace(item.Description))
+                                    {
+                                        <p class="sa-form-help">@item.Description</p>
+                                    }
+
+                                    <div class="sa-form-actions">
+                                        <div class="sa-form-field">
+                                            <label for="@($"builtin-global-cd-{domId}")">Global Cooldown (s)</label>
+                                            <input id="@($"builtin-global-cd-{domId}")"
+                                                   type="number"
+                                                   min="0"
+                                                   class="sa-input"
+                                                   data-builtin-global-cooldown="@cmdId"
+                                                   disabled="@(!_canEditBuiltIn)"
+                                                   @bind="item.GlobalCooldownSeconds" />
+                                        </div>
+
+                                        <div class="sa-form-field">
+                                            <label for="@($"builtin-user-cd-{domId}")">User Cooldown (s)</label>
+                                            <input id="@($"builtin-user-cd-{domId}")"
+                                                   type="number"
+                                                   min="0"
+                                                   class="sa-input"
+                                                   data-builtin-user-cooldown="@cmdId"
+                                                   disabled="@(!_canEditBuiltIn)"
+                                                   @bind="item.UserCooldownSeconds" />
+                                        </div>
+
+                                        <div class="sa-form-field">
+                                            <label for="@($"builtin-perm-{domId}")">Permission (@(item.Registration.RequiredPermissionKey ?? "action.run_command"))</label>
+                                            <select id="@($"builtin-perm-{domId}")"
+                                                    class="sa-select"
+                                                    data-builtin-permission="@cmdId"
+                                                    disabled="@(!_canEditBuiltIn || string.IsNullOrWhiteSpace(item.Registration.RequiredPermissionKey))"
+                                                    @bind="item.PermissionDesignation">
+                                                <option value="Everyone">Everyone</option>
+                                                <option value="Follower">Follower</option>
+                                                <option value="Regular">Regular</option>
+                                                <option value="Subscriber">Subscriber</option>
+                                                <option value="Vip">VIP</option>
+                                                <option value="Moderator">Moderator</option>
+                                                <option value="Broadcaster">Broadcaster</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div class="sa-form-grid">
+                                        <div class="sa-form-actions">
+                                            <div class="sa-form-field">
+                                                <label for="@($"builtin-resp-key-{domId}")">Response Template Key (@item.Module)</label>
+                                                <select id="@($"builtin-resp-key-{domId}")"
+                                                        class="sa-select"
+                                                        data-builtin-response-key="@cmdId"
+                                                        value="@item.SelectedResponseKey"
+                                                        @onchange="(ChangeEventArgs args) => OnBuiltInResponseKeyChangedAsync(item, args)">
+                                                    @foreach (string key in item.AvailableResponseKeys)
+                                                    {
+                                                        <option value="@key">@key</option>
+                                                    }
+                                                </select>
+                                            </div>
+
+                                            <div class="sa-form-field">
+                                                <label for="@($"builtin-resp-custom-key-{domId}")">Custom Key Override</label>
+                                                <div class="sa-form-actions">
+                                                    <input id="@($"builtin-resp-custom-key-{domId}")"
+                                                           type="text"
+                                                           class="sa-input"
+                                                           data-builtin-custom-key="@cmdId"
+                                                           @bind="item.CustomResponseKeyInput"
+                                                           placeholder="responses.exampleKey" />
+                                                    <button type="button"
+                                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                            data-builtin-load-key="@cmdId"
+                                                            @onclick="() => LoadCustomBuiltInResponseKeyAsync(item)">
+                                                        Load Key
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="sa-form-field">
+                                            <label for="@($"builtin-template-{domId}")">Localized {tag} Response Template</label>
+                                            <textarea id="@($"builtin-template-{domId}")"
+                                                      class="sa-code-textarea"
+                                                      rows="2"
+                                                      data-builtin-template-input="@cmdId"
+                                                      disabled="@(!_canEditBuiltIn)"
+                                                      value="@item.TemplateText"
+                                                      @oninput="(ChangeEventArgs args) => OnBuiltInTemplateInput(item, args)"></textarea>
+                                        </div>
+
+                                        @if (item.Diagnostics.Count > 0)
+                                        {
+                                            <ul class="sa-credential-list" data-builtin-template-diagnostics="@cmdId">
+                                                @foreach (TemplateDiagnostic diag in item.Diagnostics)
+                                                {
+                                                    <li class="sa-banner @(diag.Severity == TemplateDiagnosticSeverity.Error ? "sa-banner-danger" : "sa-banner-warning")">
+                                                        <span><strong>@diag.Code</strong> (pos @diag.Position): @diag.Message</span>
+                                                    </li>
+                                                }
+                                            </ul>
+                                        }
+
+                                        @if (_canEditBuiltIn)
+                                        {
+                                            <div class="sa-form-actions">
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                        data-builtin-save="@cmdId"
+                                                        @onclick="() => SaveBuiltInSettingsAsync(item)">
+                                                    Save Overrides
+                                                </button>
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                        data-builtin-reset-template="@cmdId"
+                                                        @onclick="() => ResetBuiltInTemplateAsync(item)">
+                                                    Reset Template
+                                                </button>
+                                            </div>
+                                        }
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    </section>
+                }
+            }
+        </section>
+    }
+}
+
+@if (_isDrawerOpen && _workspaceId.HasValue)
+{
+    <div class="sa-drawer-backdrop"
+         data-command-editor-backdrop="true"
+         @onkeydown="OnDrawerKeyDownAsync">
+        <div class="sa-slide-drawer"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="command-drawer-title"
+             tabindex="-1"
+             data-command-editor-drawer="true">
+            <header class="sa-slide-drawer-header">
+                <h2 id="command-drawer-title">@(_editingCommandId.HasValue ? $"Edit Command !{NormalizeDisplayTrigger(_draftTrigger)}" : "Create Custom Command")</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        aria-label="Close command editor"
+                        data-cmd-drawer-close="true"
+                        @onclick="CloseDrawerAsync">
+                    Close
+                </button>
+            </header>
+
+            <div class="sa-slide-drawer-body">
+                @if (!string.IsNullOrWhiteSpace(_drawerErrorMessage))
+                {
+                    <div class="sa-banner sa-banner-danger" role="alert" data-cmd-drawer-error="true">
+                        <div class="sa-banner-content">@_drawerErrorMessage</div>
+                    </div>
+                }
+
+                <section class="sa-card sa-form-grid" aria-labelledby="cmd-basic-settings-heading">
+                    <h3 id="cmd-basic-settings-heading">Basic Settings</h3>
+
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="cmd-trigger">Trigger Name</label>
+                            <input id="cmd-trigger"
+                                   type="text"
+                                   class="sa-input"
+                                   data-cmd-trigger="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftTrigger"
+                                   placeholder="hello" />
+                        </div>
+
+                        <label class="sa-toggle-switch" for="cmd-enabled">
+                            <input id="cmd-enabled"
+                                   type="checkbox"
+                                   data-cmd-enabled="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftIsEnabled" />
+                            <span>Command Enabled</span>
+                        </label>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="cmd-alias-input">Shared-State Aliases</label>
+                        <div class="sa-form-actions">
+                            <input id="cmd-alias-input"
+                                   type="text"
+                                   class="sa-input"
+                                   data-cmd-alias-input="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftAliasInput"
+                                   @bind:event="oninput"
+                                   @onkeydown="OnAliasInputKeyDown"
+                                   placeholder="hi, hey" />
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-cmd-alias-add="true"
+                                    disabled="@(!CanSaveEditingCommand)"
+                                    @onclick="AddAlias">
+                                Add Alias
+                            </button>
+                        </div>
+                        @if (_draftAliases.Count > 0)
+                        {
+                            <div class="sa-chip-list" data-cmd-alias-list="true">
+                                @foreach (string alias in _draftAliases)
+                                {
+                                    <span class="sa-chip" data-cmd-alias-chip="@alias">
+                                        <span>!@alias</span>
+                                        @if (CanSaveEditingCommand)
+                                        {
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                    aria-label="@($"Remove alias {alias}")"
+                                                    data-cmd-alias-remove="@alias"
+                                                    @onclick="() => RemoveAlias(alias)">
+                                                &times;
+                                            </button>
+                                        }
+                                    </span>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="cmd-group">Command Group</label>
+                            <select id="cmd-group"
+                                    class="sa-select"
+                                    data-cmd-group="true"
+                                    disabled="@(!CanSaveEditingCommand)"
+                                    @bind="_draftGroupId">
+                                <option value="">Ungrouped</option>
+                                @foreach (WorkspaceCommandGroup grp in _commandGroups)
+                                {
+                                    <option value="@grp.Id.ToString("D")">@grp.Name</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="cmd-permission-simple">Permission Level</label>
+                            <select id="cmd-permission-simple"
+                                    class="sa-select"
+                                    data-cmd-permission-simple="true"
+                                    disabled="@(!CanSaveEditingCommand)"
+                                    value="@_draftSimplePermission"
+                                    @onchange="OnSimplePermissionChanged">
+                                <option value="Inherit">Inherited / Default</option>
+                                <option value="Everyone">Everyone</option>
+                                <option value="Follower">Follower</option>
+                                <option value="Regular">Regular</option>
+                                <option value="Subscriber">Subscriber</option>
+                                <option value="Vip">VIP</option>
+                                <option value="Moderator">Moderator</option>
+                                <option value="Broadcaster">Broadcaster</option>
+                                <option value="Custom">Custom (SMF Overrides)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <details data-cmd-smf-overrides="true">
+                        <summary>Advanced SMF Overrides</summary>
+                        <div class="sa-form-grid">
+                            @if (_permissionGroups.Count == 0)
+                            {
+                                <p class="sa-form-help">No workspace permission groups loaded.</p>
+                            }
+                            else
+                            {
+                                @foreach (PermissionGroup grp in _permissionGroups)
+                                {
+                                    PermissionState currentGrant = GetDraftGroupGrant(grp.Id);
+                                    <div @key="grp.Id" class="sa-form-actions">
+                                        <label for="@($"cmd-smf-group-{grp.Id}")">@grp.Name</label>
+                                        <select id="@($"cmd-smf-group-{grp.Id}")"
+                                                class="sa-select"
+                                                data-cmd-smf-group="@grp.Id"
+                                                disabled="@(!CanSaveEditingCommand)"
+                                                value="@currentGrant.ToString()"
+                                                @onchange="(ChangeEventArgs args) => OnSmfGroupGrantChanged(grp.Id, args)">
+                                            <option value="@nameof(PermissionState.Inherit)">Inherit</option>
+                                            <option value="@nameof(PermissionState.Allow)">Allow</option>
+                                            <option value="@nameof(PermissionState.Deny)">Deny</option>
+                                        </select>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </details>
+
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="cmd-cost-points">Point Cost</label>
+                            <input id="cmd-cost-points"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-cmd-cost-points="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftCostPoints" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="cmd-reward-points">Reward Points</label>
+                            <input id="cmd-reward-points"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-cmd-reward-points="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftRewardPoints" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="cmd-global-cooldown">Global Cooldown (s)</label>
+                            <input id="cmd-global-cooldown"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-cmd-global-cooldown="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftGlobalCooldownSeconds" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="cmd-user-cooldown">User Cooldown (s)</label>
+                            <input id="cmd-user-cooldown"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-cmd-user-cooldown="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftUserCooldownSeconds" />
+                        </div>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="cmd-delivery-mode">Delivery Mode</label>
+                            <select id="cmd-delivery-mode"
+                                    class="sa-select"
+                                    data-cmd-delivery-mode="true"
+                                    disabled="@(!CanSaveEditingCommand)"
+                                    @bind="_draftDeliveryMode">
+                                <option value="@CommandDeliveryMode.Chat">Chat</option>
+                                <option value="@CommandDeliveryMode.ThreadedReply">Threaded Reply</option>
+                                <option value="@CommandDeliveryMode.Whisper">Whisper</option>
+                            </select>
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="cmd-stream-status">Stream Status Requirement</label>
+                            <select id="cmd-stream-status"
+                                    class="sa-select"
+                                    data-cmd-stream-status="true"
+                                    disabled="@(!CanSaveEditingCommand)"
+                                    @bind="_draftStreamStatusRequirement">
+                                <option value="@StreamStatusRequirement.Both">Online and Offline</option>
+                                <option value="@StreamStatusRequirement.OnlineOnly">Online Only</option>
+                                <option value="@StreamStatusRequirement.OfflineOnly">Offline Only</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <label class="sa-toggle-switch" for="cmd-discord-slash">
+                            <input id="cmd-discord-slash"
+                                   type="checkbox"
+                                   data-cmd-discord-slash="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftExposeAsDiscordSlashCommand" />
+                            <span>Expose as Discord Slash Command</span>
+                        </label>
+
+                        <label class="sa-toggle-switch" for="cmd-hidden-public">
+                            <input id="cmd-hidden-public"
+                                   type="checkbox"
+                                   data-cmd-hidden-public="true"
+                                   disabled="@(!CanSaveEditingCommand)"
+                                   @bind="_draftIsHiddenFromPublicPortal" />
+                            <span>Hide from Public Commands Page</span>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="sa-card sa-form-grid" aria-labelledby="cmd-counter-binding-heading">
+                    <h3 id="cmd-counter-binding-heading">Counter Binding</h3>
+
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="cmd-counter-select">Bound Counter</label>
+                            <select id="cmd-counter-select"
+                                    class="sa-select"
+                                    data-cmd-counter-select="true"
+                                    disabled="@(!CanSaveEditingCommand)"
+                                    value="@_draftCounterSelectValue"
+                                    @onchange="OnCounterSelectChanged">
+                                <option value="">None</option>
+                                @foreach (string counterName in GetDistinctCounterNames())
+                                {
+                                    <option value="@counterName">@counterName</option>
+                                }
+                                <option value="@_newCounterSentinel">+ Create New Counter...</option>
+                            </select>
+                        </div>
+
+                        @if (_draftCounterSelectValue == _newCounterSentinel || !string.IsNullOrWhiteSpace(_draftBoundCounterName))
+                        {
+                            <div class="sa-form-field">
+                                <label for="cmd-counter-name">Counter Name</label>
+                                <input id="cmd-counter-name"
+                                       type="text"
+                                       class="sa-input"
+                                       data-cmd-counter-name="true"
+                                       disabled="@(!CanSaveEditingCommand)"
+                                       @bind="_draftBoundCounterName"
+                                       @bind:event="oninput"
+                                       placeholder="deaths" />
+                            </div>
+                        }
+
+                        <div class="sa-form-field">
+                            <label for="cmd-counter-behavior">Counter Usage Behavior</label>
+                            <select id="cmd-counter-behavior"
+                                    class="sa-select"
+                                    data-cmd-counter-behavior="true"
+                                    disabled="@(!CanSaveEditingCommand)"
+                                    @bind="_draftCounterUsageBehavior">
+                                @foreach (CounterUsageBehavior behavior in Enum.GetValues<CounterUsageBehavior>())
+                                {
+                                    <option value="@behavior">@behavior</option>
+                                }
+                            </select>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_draftBoundCounterName))
+                        {
+                            <div class="sa-form-field">
+                                <label for="cmd-counter-scope">Counter Scope Mode</label>
+                                <select id="cmd-counter-scope"
+                                        class="sa-select"
+                                        data-cmd-counter-scope="true"
+                                        disabled="@(!CanSaveEditingCommand)"
+                                        @bind="_draftCounterScopeMode">
+                                    <option value="@CounterScopeMode.Global">Global</option>
+                                    <option value="@CounterScopeMode.PerGame">PerGame</option>
+                                </select>
+                            </div>
+                        }
+                    </div>
+
+                    @if (_draftCounterUsageBehavior == CounterUsageBehavior.Parameterized)
+                    {
+                        <div class="sa-form-actions" data-cmd-counter-mutate-panel="true">
+                            <div class="sa-form-field">
+                                <label for="cmd-counter-mutate-designations">Counter Mutate Permission</label>
+                                <select id="cmd-counter-mutate-designations"
+                                        class="sa-select"
+                                        data-cmd-counter-mutate-designations="true"
+                                        disabled="@(!CanSaveEditingCommand)"
+                                        @bind="_draftCounterMutateDesignations">
+                                    <option value="@PlatformUserDesignations.Broadcaster">Broadcaster</option>
+                                    <option value="@PlatformUserDesignations.Moderator">Moderator</option>
+                                    <option value="@PlatformUserDesignations.Vip">VIP</option>
+                                    <option value="@PlatformUserDesignations.Subscriber">Subscriber</option>
+                                    <option value="@PlatformUserDesignations.Regular">Regular</option>
+                                    <option value="@PlatformUserDesignations.Follower">Follower</option>
+                                    <option value="@PlatformUserDesignations.Everyone">Everyone</option>
+                                </select>
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="cmd-counter-mutate-key">Optional Mutate Permission Key</label>
+                                <input id="cmd-counter-mutate-key"
+                                       type="text"
+                                       class="sa-input"
+                                       data-cmd-counter-mutate-key="true"
+                                       disabled="@(!CanSaveEditingCommand)"
+                                       @bind="_draftCounterMutatePermissionKey"
+                                       placeholder="command.deaths.mutate" />
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <section class="sa-card sa-form-grid" aria-labelledby="cmd-response-editor-heading">
+                    <h3 id="cmd-response-editor-heading">Response Editor</h3>
+
+                    <div class="sa-tabs" role="tablist" aria-label="Command Response Mode">
+                        <button type="button"
+                                role="tab"
+                                class="sa-tab @(_draftResponseMode == CommandResponseMode.Simple ? "sa-tab-active" : null)"
+                                aria-selected="@(_draftResponseMode == CommandResponseMode.Simple ? "true" : "false")"
+                                data-cmd-mode-simple="true"
+                                @onclick="() => SwitchResponseMode(CommandResponseMode.Simple)">
+                            Simple Template
+                        </button>
+                        <button type="button"
+                                role="tab"
+                                class="sa-tab @(_draftResponseMode == CommandResponseMode.ActionBlocks ? "sa-tab-active" : null)"
+                                aria-selected="@(_draftResponseMode == CommandResponseMode.ActionBlocks ? "true" : "false")"
+                                data-cmd-mode-action-blocks="true"
+                                @onclick="() => SwitchResponseMode(CommandResponseMode.ActionBlocks)">
+                            Action Blocks
+                        </button>
+                        <span class="@(!_featureClearScriptAllowed ? "globally-gated-feature" : null)">
+                            <button type="button"
+                                    role="tab"
+                                    class="sa-tab @(_draftResponseMode == CommandResponseMode.ClearScript ? "sa-tab-active" : null)"
+                                    aria-selected="@(_draftResponseMode == CommandResponseMode.ClearScript ? "true" : "false")"
+                                    data-cmd-mode-script="true"
+                                    disabled="@(!_canUseClearScriptMode)"
+                                    @onclick="() => SwitchResponseMode(CommandResponseMode.ClearScript)">
+                                ClearScript JS
+                            </button>
+                            @if (!_featureClearScriptAllowed)
+                            {
+                                <span class="sa-policy-notice" data-cmd-script-blocked="true"> (blocked by root policy)</span>
+                            }
+                            else if (!_canEditScripts)
+                            {
+                                <span class="sa-policy-notice" data-cmd-script-no-perm="true"> (requires @BuiltInPermissionKeys.UiCommandsScriptEdit)</span>
+                            }
+                        </span>
+                    </div>
+
+                    @if (_draftResponseMode == CommandResponseMode.Simple)
+                    {
+                        <div class="sa-form-grid" data-cmd-simple-editor="true">
+                            <div class="sa-pill-bar" role="group" aria-label="Variable Insert Pill Bar" data-cmd-pill-bar="true">
+                                <span class="sa-form-help">Insert:</span>
+                                @foreach (string pill in _variableInsertPills)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm"
+                                            data-insert-pill="@pill"
+                                            disabled="@(!CanSaveEditingCommand)"
+                                            @onclick="() => InsertTemplatePill(pill)">
+                                        @pill
+                                    </button>
+                                }
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="cmd-response-template">Response Template ({tag} AST)</label>
+                                <textarea id="cmd-response-template"
+                                          class="sa-code-textarea"
+                                          rows="4"
+                                          data-cmd-response-template="true"
+                                          disabled="@(!CanSaveEditingCommand)"
+                                          value="@_draftResponseTemplate"
+                                          @oninput="OnTemplateInput"
+                                          placeholder="Hello {sender}!"></textarea>
+                            </div>
+
+                            @if (_draftTemplateDiagnostics.Count > 0)
+                            {
+                                <ul class="sa-credential-list" data-cmd-template-diagnostics="true">
+                                    @foreach (TemplateDiagnostic diag in _draftTemplateDiagnostics)
+                                    {
+                                        <li class="sa-banner @(diag.Severity == TemplateDiagnosticSeverity.Error ? "sa-banner-danger" : "sa-banner-warning")">
+                                            <span><strong>@diag.Code</strong> (pos @diag.Position): @diag.Message</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(_draftResponseTemplate))
+                            {
+                                <p class="sa-form-help" data-cmd-template-valid="true">Template AST valid (0 diagnostics).</p>
+                            }
+
+                            @if (CanSaveEditingCommand)
+                            {
+                                <div class="sa-form-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-touch-target"
+                                            data-cmd-upgrade-action-blocks="true"
+                                            @onclick="UpgradeToActionBlocksAsync">
+                                        Upgrade to Action Blocks
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else if (_draftResponseMode == CommandResponseMode.ActionBlocks)
+                    {
+                        <div class="sa-form-grid" data-cmd-action-blocks-editor="true">
+                            @if (_editingActionBlockTask is null)
+                            {
+                                <p class="sa-form-help">No Action Block task is linked to this command yet.</p>
+                                @if (CanSaveEditingCommand)
+                                {
+                                    <div class="sa-form-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-primary sa-touch-target"
+                                                data-cmd-upgrade-action-blocks="true"
+                                                @onclick="UpgradeToActionBlocksAsync">
+                                            Upgrade to Action Blocks
+                                        </button>
+                                    </div>
+                                }
+                            }
+                            else
+                            {
+                                <p class="sa-form-help">
+                                    Linked Task: <strong>@_editingActionBlockTask.Name</strong> (<code class="sa-code-wrap">@_editingActionBlockTask.Id</code>)
+                                </p>
+                                <ActionBlockRoutineEditor TaskModel="@_editingActionBlockTask"
+                                                          TaskModelChanged="OnLinkedTaskModelChanged"
+                                                          WorkspaceId="@_workspaceId.Value"
+                                                          PlatformId="@_activeWorkspacePlatformId"
+                                                          AvailableTasks="@_actionBlockTasks"
+                                                          AvailableProfiles="@_actionBlockProfiles"
+                                                          AvailableScripts="@_scripts"
+                                                          CanEdit="@CanSaveEditingCommand"
+                                                          CanEditScripts="@_canUseClearScriptMode"
+                                                          IsPersistentScriptsAllowed="@_persistentScriptsAllowed"
+                                                          OnScriptSaved="OnInlineScriptSavedAsync" />
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="sa-form-grid" data-cmd-script-editor="true">
+                            <div class="sa-form-actions">
+                                <div class="sa-form-field">
+                                    <label for="cmd-script-select">Workspace VFS Script</label>
+                                    <select id="cmd-script-select"
+                                            class="sa-select"
+                                            data-cmd-script-select="true"
+                                            disabled="@(!CanSaveEditingCommand)"
+                                            @bind="_draftScriptPath">
+                                        <option value="">Select a workspace script...</option>
+                                        @foreach (WorkspaceScript script in _scripts)
+                                        {
+                                            <option value="@script.Path">@script.Path</option>
+                                        }
+                                    </select>
+                                </div>
+
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-cmd-edit-script="true"
+                                        disabled="@(!_canUseClearScriptMode)"
+                                        @onclick="OpenScriptModalForCommand">
+                                    Edit Script
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </section>
+            </div>
+
+            <footer class="sa-slide-drawer-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-cmd-cancel="true"
+                        @onclick="CloseDrawerAsync">
+                    Cancel
+                </button>
+                @if (CanSaveEditingCommand)
+                {
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-cmd-save="true"
+                            disabled="@_isSaving"
+                            @onclick="SaveCommandAsync">
+                        Save Command
+                    </button>
+                }
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_workspaceId.HasValue)
+{
+    <ScriptEditorModal IsOpen="@_isScriptModalOpen"
+                       WorkspaceId="@_workspaceId.Value"
+                       Script="@_modalScriptTarget"
+                       CanEdit="@_canUseClearScriptMode"
+                       IsPersistentAllowed="@_persistentScriptsAllowed"
+                       OnSaved="OnInlineScriptSavedAsync"
+                       OnCancelled="CloseScriptModal" />
+}
+
+@code {
+    /// <summary>
+    /// Filter sentinel representing all items.
+    /// </summary>
+    private const string _filterAll = "all";
+
+    /// <summary>
+    /// Filter sentinel representing commands without a command group.
+    /// </summary>
+    private const string _filterUngrouped = "ungrouped";
+
+    /// <summary>
+    /// Filter sentinel prefix for custom permission groups.
+    /// </summary>
+    private const string _customPermissionPrefix = "custom:";
+
+    /// <summary>
+    /// Dropdown sentinel indicating the operator wants to create a new counter name.
+    /// </summary>
+    private const string _newCounterSentinel = "__new__";
+
+    /// <summary>
+    /// Extra settings key storing the linked Action Block task identifier.
+    /// </summary>
+    private const string _actionBlockTaskIdSettingKey = "actionBlockTaskId";
+
+    /// <summary>
+    /// Extra settings key storing the linked Workspace VFS script path.
+    /// </summary>
+    private const string _scriptPathSettingKey = "scriptPath";
+
+    /// <summary>
+    /// Extra settings key storing the simple permission designation hint.
+    /// </summary>
+    private const string _minDesignationSettingKey = "minDesignation";
+
+    /// <summary>
+    /// Key-value section storing per-workspace built-in command cooldown overrides.
+    /// </summary>
+    private const string _builtInCooldownsSection = "builtin_cooldowns";
+
+    /// <summary>
+    /// Shared JSON serializer options for aliases and audit snapshots.
+    /// </summary>
+    private static readonly JsonSerializerOptions _jsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
+    /// <summary>
+    /// Clickable Variable Insert Pill Bar items for the Simple Template editor.
+    /// </summary>
+    private static readonly IReadOnlyList<string> _variableInsertPills =
+    [
+        "{sender}",
+        "{1}",
+        "{or {1} {sender}}",
+        "{game {1}}",
+        "{uptime}",
+        "{count}",
+    ];
+
+    /// <summary>
+    /// Ordered built-in designation tier names from lowest to highest privilege.
+    /// </summary>
+    private static readonly string[] _orderedDesignations =
+    [
+        "Everyone",
+        "Follower",
+        "Regular",
+        "Subscriber",
+        "Vip",
+        "Moderator",
+        "Broadcaster",
+    ];
+
+    /// <summary>
+    /// Known localization module and response keys for built-in commands.
+    /// </summary>
+    private static readonly Dictionary<string, (string Category, string Module, IReadOnlyList<string> Keys)> _builtInMetadata = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["bot.command"] = ("Core", "core", ["commandAdded", "commandEdited", "commandDeleted", "commandToggled"]),
+        ["bot.groupcmd"] = ("Core", "core", ["commandSuccess", "invalidArguments"]),
+        ["bot.lurk"] = ("Core", "core", ["lurkStarted", "lurkEnded"]),
+        ["bot.unlurk"] = ("Core", "core", ["lurkEnded", "lurkStarted"]),
+        ["bot.so"] = ("Core", "core", ["shoutoutUsage", "shoutoutUnavailable"]),
+        ["bot.plugin"] = ("Core", "core", ["pluginEnabled", "pluginDisabled"]),
+        ["bot.alert"] = ("Core", "core", ["alertSent"]),
+        ["bot.permit"] = ("Moderation", "moderation", ["permitGranted", "usagePermit"]),
+        ["bot.filter"] = ("Moderation", "moderation", ["filterUpdated", "usageFilter"]),
+        ["bot.forgive"] = ("Moderation", "moderation", ["forgiveSuccess", "usageForgive"]),
+        ["bot.lockdown"] = ("Moderation", "moderation", ["lockdownEnabled", "lockdownDisabled"]),
+        ["bot.quote"] = ("Quotes", "quotes", ["quoteDisplay", "quoteDisplayWithGame", "quoteEmpty"]),
+        ["bot.addquote"] = ("Quotes", "quotes", ["quoteAdded", "quoteAddUsage"]),
+        ["bot.editquote"] = ("Quotes", "quotes", ["quoteEdited", "quoteEditUsage"]),
+        ["bot.delquote"] = ("Quotes", "quotes", ["quoteDeleted", "quoteDelUsage"]),
+        ["bot.poll"] = ("Polls", "polls", ["pollStatus", "pollOpened", "pollClosed", "pollResults"]),
+        ["bot.vote"] = ("Polls", "polls", ["voteRecorded", "voteChanged", "voteUsage"]),
+        ["bot.points"] = ("Loyalty", "loyalty", ["pointsSelfBalance", "pointsUserBalance", "pointsUsage"]),
+        ["bot.redeem"] = ("Loyalty", "loyalty", ["redeemSuccess", "redeemUsage", "redeemEmpty"]),
+        ["bot.user"] = ("Loyalty", "loyalty", ["userMergeSuccess", "userEraseSuccess", "userManageUsage"]),
+        ["bot.sr"] = ("Song Requests", "songs", ["srAdded", "srUsage", "srFailed"]),
+        ["bot.wrongsong"] = ("Song Requests", "songs", ["wrongSongRemoved", "wrongSongNone"]),
+        ["bot.voteskip"] = ("Song Requests", "songs", ["voteSkipRecorded", "voteSkipPassed"]),
+        ["bot.currentsong"] = ("Song Requests", "songs", ["currentSongPlaying", "currentSongNone"]),
+        ["bot.songlist"] = ("Song Requests", "songs", ["songListSummary", "songListEmpty"]),
+        ["bot.bet"] = ("Betting", "betting", ["betPlaced", "betOpened", "betResolved", "betUsage"]),
+        ["bot.queue"] = ("Queues", "queues", ["queueJoined", "queueStatus", "queueUsage"]),
+        ["bot.raffle"] = ("Giveaways", "raffles", ["raffleEntered", "raffleWinnerDrawn", "raffleUsage"]),
+        ["bot.ticket"] = ("Giveaways", "raffles", ["raffleEntered", "ticketUsage"]),
+    };
+
+    /// <summary>
+    /// Active workspace session context, when registered.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Optional event bus subscription for workspace command invalidation events.
+    /// </summary>
+    private IDisposable? _commandInvalidationSubscription;
+
+    /// <summary>
+    /// Indicates whether the initial load has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Instance display name for page title formatting.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Active workspace identifier, or <see langword="null"/> when unavailable.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Primary platform identifier for the active workspace.
+    /// </summary>
+    private string _activeWorkspacePlatformId = "twitch";
+
+    /// <summary>
+    /// Authenticated panel user identifier for audit entries.
+    /// </summary>
+    private Guid? _actorUserId;
+
+    /// <summary>
+    /// Authenticated actor display name for audit entries.
+    /// </summary>
+    private string _actorDisplayName = "Panel User";
+
+    /// <summary>
+    /// Whether the current user can view the Commands page.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Whether the current user can create or duplicate custom commands.
+    /// </summary>
+    private bool _canCreate;
+
+    /// <summary>
+    /// Whether the current user can edit custom commands.
+    /// </summary>
+    private bool _canEdit;
+
+    /// <summary>
+    /// Whether the current user can toggle custom commands enabled/disabled.
+    /// </summary>
+    private bool _canToggle;
+
+    /// <summary>
+    /// Whether the current user can delete custom commands.
+    /// </summary>
+    private bool _canDelete;
+
+    /// <summary>
+    /// Whether the current user can edit built-in commands.
+    /// </summary>
+    private bool _canEditBuiltIn;
+
+    /// <summary>
+    /// Whether the current user has <c>ui.commands.script.edit</c>.
+    /// </summary>
+    private bool _canEditScripts;
+
+    /// <summary>
+    /// Whether the current user has <c>ui.audit_log.view</c>.
+    /// </summary>
+    private bool _canViewAuditLog;
+
+    /// <summary>
+    /// Whether the workspace global policy allows <c>feature.scripting.clearscript</c>.
+    /// </summary>
+    private bool _featureClearScriptAllowed;
+
+    /// <summary>
+    /// Whether the workspace global policy allows <c>feature.scripting.clearscript.persistent</c>.
+    /// </summary>
+    private bool _persistentScriptsAllowed;
+
+    /// <summary>
+    /// Whether ClearScript JS command mode is fully permitted.
+    /// </summary>
+    private bool _canUseClearScriptMode;
+
+    /// <summary>
+    /// Currently active page tab.
+    /// </summary>
+    private CommandsTab _activeTab = CommandsTab.Custom;
+
+    /// <summary>
+    /// Current page-level search query.
+    /// </summary>
+    private string _searchQuery = string.Empty;
+
+    /// <summary>
+    /// Last applied <c>q</c> query parameter value.
+    /// </summary>
+    private string? _lastAppliedQuerySearch;
+
+    /// <summary>
+    /// Last applied <c>tab</c> query parameter value.
+    /// </summary>
+    private string? _lastAppliedQueryTab;
+
+    /// <summary>
+    /// Selected command group filter value.
+    /// </summary>
+    private string _selectedGroupFilter = _filterAll;
+
+    /// <summary>
+    /// Selected permission filter value.
+    /// </summary>
+    private string _selectedPermissionFilter = _filterAll;
+
+    /// <summary>
+    /// Selected built-in command category filter value.
+    /// </summary>
+    private string _selectedBuiltInCategory = _filterAll;
+
+    /// <summary>
+    /// Loaded workspace custom commands.
+    /// </summary>
+    private List<CustomCommand> _commands = [];
+
+    /// <summary>
+    /// Loaded workspace command groups.
+    /// </summary>
+    private List<WorkspaceCommandGroup> _commandGroups = [];
+
+    /// <summary>
+    /// Loaded workspace permission groups.
+    /// </summary>
+    private List<PermissionGroup> _permissionGroups = [];
+
+    /// <summary>
+    /// Loaded permission grants indexed by group identifier and permission key.
+    /// </summary>
+    private Dictionary<Guid, Dictionary<string, PermissionState>> _grantsByGroup = [];
+
+    /// <summary>
+    /// Loaded workspace counters.
+    /// </summary>
+    private List<WorkspaceCounterInfo> _counters = [];
+
+    /// <summary>
+    /// Loaded workspace Action Block tasks.
+    /// </summary>
+    private List<WorkspaceActionBlockTask> _actionBlockTasks = [];
+
+    /// <summary>
+    /// Loaded workspace Action Block profiles.
+    /// </summary>
+    private List<WorkspaceActionBlockProfile> _actionBlockProfiles = [];
+
+    /// <summary>
+    /// Loaded workspace VFS scripts.
+    /// </summary>
+    private List<WorkspaceScript> _scripts = [];
+
+    /// <summary>
+    /// Loaded built-in command items for Tab 2.
+    /// </summary>
+    private List<BuiltInCommandItem> _builtInItems = [];
+
+    /// <summary>
+    /// Command awaiting delete confirmation.
+    /// </summary>
+    private CustomCommand? _pendingDeleteCommand;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Indicates whether the slide-over command editor drawer is open.
+    /// </summary>
+    private bool _isDrawerOpen;
+
+    /// <summary>
+    /// Active JS focus trap token for the slide-over drawer.
+    /// </summary>
+    private string? _drawerFocusTrapId;
+
+    /// <summary>
+    /// .NET object reference passed to JS focus trap for Escape handling.
+    /// </summary>
+    private DotNetObjectReference<Commands>? _drawerDotNetRef;
+
+    /// <summary>
+    /// Error message shown inside the drawer.
+    /// </summary>
+    private string? _drawerErrorMessage;
+
+    /// <summary>
+    /// Indicates whether a save operation is in progress.
+    /// </summary>
+    private bool _isSaving;
+
+    /// <summary>
+    /// Existing command identifier being edited, or <see langword="null"/> when creating.
+    /// </summary>
+    private Guid? _editingCommandId;
+
+    /// <summary>
+    /// Snapshot of the command being edited prior to mutation for audit diffs.
+    /// </summary>
+    private CustomCommand? _editingOriginalCommand;
+
+    /// <summary>
+    /// Draft primary trigger name.
+    /// </summary>
+    private string _draftTrigger = string.Empty;
+
+    /// <summary>
+    /// Draft enabled state.
+    /// </summary>
+    private bool _draftIsEnabled = true;
+
+    /// <summary>
+    /// Draft alias chip input field value.
+    /// </summary>
+    private string _draftAliasInput = string.Empty;
+
+    /// <summary>
+    /// Draft alias list.
+    /// </summary>
+    private List<string> _draftAliases = [];
+
+    /// <summary>
+    /// Draft command group identifier string.
+    /// </summary>
+    private string _draftGroupId = string.Empty;
+
+    /// <summary>
+    /// Draft simple permission designation selection.
+    /// </summary>
+    private string _draftSimplePermission = "Inherit";
+
+    /// <summary>
+    /// Draft SMF per-group overrides for <c>command.&lt;trigger&gt;</c>.
+    /// </summary>
+    private Dictionary<Guid, PermissionState> _draftGroupGrants = [];
+
+    /// <summary>
+    /// Draft loyalty point cost.
+    /// </summary>
+    private long _draftCostPoints;
+
+    /// <summary>
+    /// Draft loyalty point reward.
+    /// </summary>
+    private long _draftRewardPoints;
+
+    /// <summary>
+    /// Draft global cooldown in seconds.
+    /// </summary>
+    private int _draftGlobalCooldownSeconds;
+
+    /// <summary>
+    /// Draft per-user cooldown in seconds.
+    /// </summary>
+    private int _draftUserCooldownSeconds;
+
+    /// <summary>
+    /// Draft delivery mode.
+    /// </summary>
+    private CommandDeliveryMode _draftDeliveryMode = CommandDeliveryMode.Chat;
+
+    /// <summary>
+    /// Draft stream status requirement.
+    /// </summary>
+    private StreamStatusRequirement _draftStreamStatusRequirement = StreamStatusRequirement.Both;
+
+    /// <summary>
+    /// Draft Discord slash command flag.
+    /// </summary>
+    private bool _draftExposeAsDiscordSlashCommand;
+
+    /// <summary>
+    /// Draft hidden from public portal flag.
+    /// </summary>
+    private bool _draftIsHiddenFromPublicPortal;
+
+    /// <summary>
+    /// Draft counter selector dropdown value.
+    /// </summary>
+    private string _draftCounterSelectValue = string.Empty;
+
+    /// <summary>
+    /// Draft bound counter name.
+    /// </summary>
+    private string _draftBoundCounterName = string.Empty;
+
+    /// <summary>
+    /// Draft counter usage behavior.
+    /// </summary>
+    private CounterUsageBehavior _draftCounterUsageBehavior = CounterUsageBehavior.None;
+
+    /// <summary>
+    /// Draft counter scope mode.
+    /// </summary>
+    private CounterScopeMode _draftCounterScopeMode = CounterScopeMode.Global;
+
+    /// <summary>
+    /// Draft designations permitted to mutate a parameterized bound counter.
+    /// </summary>
+    private PlatformUserDesignations _draftCounterMutateDesignations = PlatformUserDesignations.Moderator;
+
+    /// <summary>
+    /// Draft optional permission key required to mutate a parameterized bound counter.
+    /// </summary>
+    private string _draftCounterMutatePermissionKey = string.Empty;
+
+    /// <summary>
+    /// Active response editor tier inside the drawer.
+    /// </summary>
+    private CommandResponseMode _draftResponseMode = CommandResponseMode.Simple;
+
+    /// <summary>
+    /// Draft simple template text.
+    /// </summary>
+    private string _draftResponseTemplate = string.Empty;
+
+    /// <summary>
+    /// Live AST validation diagnostics for <see cref="_draftResponseTemplate"/>.
+    /// </summary>
+    private IReadOnlyList<TemplateDiagnostic> _draftTemplateDiagnostics = [];
+
+    /// <summary>
+    /// Draft linked Action Block task identifier.
+    /// </summary>
+    private Guid? _draftActionBlockTaskId;
+
+    /// <summary>
+    /// Draft linked Action Block task model edited inline.
+    /// </summary>
+    private WorkspaceActionBlockTask? _editingActionBlockTask;
+
+    /// <summary>
+    /// Draft linked ClearScript VFS script path.
+    /// </summary>
+    private string _draftScriptPath = string.Empty;
+
+    /// <summary>
+    /// Draft extra settings dictionary preserved from the edited command.
+    /// </summary>
+    private Dictionary<string, string> _draftExtraSettings = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Indicates whether the inline <see cref="ScriptEditorModal"/> is currently open.
+    /// </summary>
+    private bool _isScriptModalOpen;
+
+    /// <summary>
+    /// Script target passed to <see cref="ScriptEditorModal"/>.
+    /// </summary>
+    private WorkspaceScript? _modalScriptTarget;
+
+    /// <summary>
+    /// Gets or sets the optional initial search query supplied via <c>?q=</c>.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? QuerySearch { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional initial tab supplied via <c>?tab=</c>.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? QueryTab { get; set; }
+
+    /// <summary>
+    /// Gets the optional <see cref="ITagRegistry"/> from DI.
+    /// </summary>
+    private ITagRegistry? TagRegistry => ServiceProvider.GetService<ITagRegistry>();
+
+    /// <summary>
+    /// Gets a value indicating whether the currently open drawer can be saved by the active user.
+    /// </summary>
+    private bool CanSaveEditingCommand => _editingCommandId.HasValue ? _canEdit : _canCreate;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceSession.InitializeAsync();
+        }
+
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _commandInvalidationSubscription = eventBus.Subscribe<CommandsInvalidatedEvent>(OnCommandsInvalidatedAsync);
+        }
+
+        await LoadAsync();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(_lastAppliedQuerySearch, QuerySearch, StringComparison.Ordinal))
+        {
+            _lastAppliedQuerySearch = QuerySearch;
+            if (QuerySearch is not null)
+            {
+                _searchQuery = QuerySearch;
+            }
+        }
+
+        if (!string.Equals(_lastAppliedQueryTab, QueryTab, StringComparison.Ordinal))
+        {
+            _lastAppliedQueryTab = QueryTab;
+            if (string.Equals(QueryTab, "builtin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(QueryTab, "built-in", StringComparison.OrdinalIgnoreCase))
+            {
+                _activeTab = CommandsTab.BuiltIn;
+            }
+            else if (string.Equals(QueryTab, "custom", StringComparison.OrdinalIgnoreCase))
+            {
+                _activeTab = CommandsTab.Custom;
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Focus trap JS interop is optional progressive enhancement and must not fail minimal bUnit or disconnected circuits.")]
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return;
+        }
+
+        if (_isDrawerOpen && string.IsNullOrEmpty(_drawerFocusTrapId))
+        {
+            try
+            {
+                _drawerDotNetRef ??= DotNetObjectReference.Create(this);
+                _drawerFocusTrapId = await jsRuntime.InvokeAsync<string?>(
+                    "streamActionsShell.activateFocusTrap",
+                    "[data-command-editor-drawer='true']",
+                    _drawerDotNetRef,
+                    nameof(HandleDrawerEscapeAsync));
+            }
+            catch (Exception)
+            {
+            }
+        }
+        else if (!_isDrawerOpen && !string.IsNullOrEmpty(_drawerFocusTrapId))
+        {
+            await ReleaseDrawerFocusTrapAsync();
+        }
+    }
+
+    /// <summary>
+    /// Invoked by the shell JS focus trap when the operator presses <c>Escape</c>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous close operation.</returns>
+    [JSInvokable]
+    public Task HandleDrawerEscapeAsync() =>
+        _isScriptModalOpen ? Task.CompletedTask : CloseDrawerAsync();
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+
+        _commandInvalidationSubscription?.Dispose();
+        _commandInvalidationSubscription = null;
+
+        await ReleaseDrawerFocusTrapAsync();
+        _drawerDotNetRef?.Dispose();
+        _drawerDotNetRef = null;
+    }
+
+    /// <summary>
+    /// Reloads commands when the active workspace selection changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            _isDrawerOpen = false;
+            _pendingDeleteCommand = null;
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Reloads workspace command state when <see cref="CommandsInvalidatedEvent"/> is received.
+    /// </summary>
+    private ValueTask OnCommandsInvalidatedAsync(CommandsInvalidatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (_workspaceId.HasValue && (!evt.WorkspaceId.HasValue || evt.WorkspaceId.Value == _workspaceId.Value))
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Loads workspace permissions, custom commands, groups, counters, Action Blocks, scripts, and built-in commands.
+    /// </summary>
+    private async Task LoadAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string instanceName = settingsService is not null
+            ? AuthPolicyParser.ResolveInstanceName(await settingsService.GetAsync())
+            : AuthPolicyParser.DefaultInstanceName;
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId ?? activeWorkspace?.Workspace.Id;
+
+        if (!workspaceId.HasValue || workspaceId.Value == Guid.Empty)
+        {
+            _instanceName = instanceName;
+            _workspaceId = null;
+            _canView = false;
+            _commands = [];
+            _commandGroups = [];
+            _permissionGroups = [];
+            _grantsByGroup = [];
+            _counters = [];
+            _actionBlockTasks = [];
+            _actionBlockProfiles = [];
+            _scripts = [];
+            _builtInItems = [];
+            _loaded = true;
+            return;
+        }
+
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            activeWorkspace,
+            panelUserStore);
+
+        Guid? actorUserId = principal is not null ? AuthClaims.GetPanelUserId(principal) : null;
+        string actorDisplayName = principal?.Identity?.Name ?? "Panel User";
+
+        bool canEdit = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsEdit);
+        bool canView = canEdit || await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsView);
+        bool canCreate = canEdit || await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsCreate);
+        bool canToggle = canEdit || await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsToggle);
+        bool canDelete = canEdit || await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsDelete);
+        bool canEditBuiltIn = canEdit || await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsBuiltinEdit);
+        bool canEditScripts = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsScriptEdit);
+        bool canViewAuditLog = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiAuditLogView);
+
+        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        PlatformUserIdentity workspaceActor = new(platformId, "__workspace__", "workspace", PlatformUserDesignations.Broadcaster);
+
+        bool featureClearScriptAllowed = permissionService is not null
+            ? await permissionService.IsAllowedAsync(workspaceId.Value, workspaceActor, BuiltInPermissionKeys.FeatureScriptingClearScript)
+            : actors.Any(static a => a.IsRoot || a.IsGlobalAdmin);
+        bool persistentScriptsAllowed = permissionService is not null
+            ? await permissionService.IsAllowedAsync(workspaceId.Value, workspaceActor, BuiltInPermissionKeys.FeatureScriptingClearScriptPersistent)
+            : actors.Any(static a => a.IsRoot || a.IsGlobalAdmin);
+
+        List<CustomCommand> loadedCommands = [];
+        List<WorkspaceCommandGroup> loadedCommandGroups = [];
+        List<PermissionGroup> loadedPermGroups = [];
+        Dictionary<Guid, Dictionary<string, PermissionState>> loadedGrants = [];
+        List<WorkspaceCounterInfo> loadedCounters = [];
+        List<WorkspaceActionBlockTask> loadedTasks = [];
+        List<WorkspaceActionBlockProfile> loadedProfiles = [];
+        List<WorkspaceScript> loadedScripts = [];
+        List<BuiltInCommandItem> loadedBuiltIns = [];
+
+        if (canView)
+        {
+            ICommandRepository? commandRepository = ServiceProvider.GetService<ICommandRepository>();
+            if (commandRepository is not null)
+            {
+                loadedCommands = [.. (await commandRepository.GetCommandsAsync(workspaceId.Value))
+                    .OrderBy(static c => NormalizeDisplayTrigger(c.Trigger), StringComparer.OrdinalIgnoreCase)];
+            }
+
+            ICommandGroupRepository? groupRepository = ServiceProvider.GetService<ICommandGroupRepository>();
+            if (groupRepository is not null)
+            {
+                loadedCommandGroups = [.. await groupRepository.GetGroupsAsync(workspaceId.Value)];
+            }
+
+            IPermissionStore? permissionStore = ServiceProvider.GetService<IPermissionStore>();
+            if (permissionStore is not null)
+            {
+                loadedPermGroups = [.. await permissionStore.GetGroupsAsync(workspaceId.Value)];
+                foreach (PermissionGroup grp in loadedPermGroups)
+                {
+                    IReadOnlyList<PermissionGrant> grants = await permissionStore.GetGrantsAsync(grp.Id);
+                    Dictionary<string, PermissionState> map = new(StringComparer.OrdinalIgnoreCase);
+                    foreach (PermissionGrant grant in grants)
+                    {
+                        map[grant.PermissionKey] = grant.State;
+                    }
+
+                    loadedGrants[grp.Id] = map;
+                }
+            }
+
+            ICounterStore? counterStore = ServiceProvider.GetService<ICounterStore>();
+            if (counterStore is not null)
+            {
+                loadedCounters = [.. await counterStore.GetAllAsync(workspaceId.Value)];
+            }
+
+            IActionBlockStore? actionBlockStore = ServiceProvider.GetService<IActionBlockStore>();
+            if (actionBlockStore is not null)
+            {
+                loadedTasks = [.. await actionBlockStore.GetTasksAsync(workspaceId.Value)];
+                loadedProfiles = [.. await actionBlockStore.GetProfilesAsync(workspaceId.Value)];
+            }
+
+            IWorkspaceScriptStore? scriptStore = ServiceProvider.GetService<IWorkspaceScriptStore>();
+            if (scriptStore is not null)
+            {
+                loadedScripts = [.. await scriptStore.GetScriptsAsync(workspaceId.Value)];
+            }
+
+            IBuiltInCommandRegistry? builtInRegistry = ServiceProvider.GetService<IBuiltInCommandRegistry>();
+            IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+            IWorkspaceKeyValueStore? keyValueStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+
+            IReadOnlyList<LocalizedCommandDefinition> localizedDefs = localizer is not null
+                ? await localizer.GetCommandDefinitionsAsync(workspaceId.Value)
+                : [];
+            Dictionary<string, LocalizedCommandDefinition> defByCommandId = localizedDefs
+                .ToDictionary(static d => d.CommandId, StringComparer.OrdinalIgnoreCase);
+
+            if (builtInRegistry is not null)
+            {
+                foreach (BuiltInCommandRegistration reg in builtInRegistry.GetAll()
+                    .OrderBy(static r => r.DefaultSubCommandTrigger, StringComparer.OrdinalIgnoreCase))
+                {
+                    bool aliasEnabled = await builtInRegistry.IsTopLevelAliasEnabledAsync(workspaceId.Value, reg.CommandId);
+                    _ = defByCommandId.TryGetValue(reg.CommandId, out LocalizedCommandDefinition? localizedDef);
+
+                    (string category, string module, IReadOnlyList<string> responseKeys) = ResolveBuiltInMetadata(reg, localizedDef);
+
+                    int globalCooldown = reg.GlobalCooldownSeconds;
+                    int userCooldown = reg.UserCooldownSeconds;
+                    if (keyValueStore is not null)
+                    {
+                        string? rawGlobal = await keyValueStore.GetStringAsync(workspaceId.Value, BuiltInCommandRegistry.KeyValueTable, _builtInCooldownsSection, $"{reg.CommandId}.global");
+                        if (int.TryParse(rawGlobal, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedGlobal) && parsedGlobal >= 0)
+                        {
+                            globalCooldown = parsedGlobal;
+                        }
+
+                        string? rawUser = await keyValueStore.GetStringAsync(workspaceId.Value, BuiltInCommandRegistry.KeyValueTable, _builtInCooldownsSection, $"{reg.CommandId}.user");
+                        if (int.TryParse(rawUser, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedUser) && parsedUser >= 0)
+                        {
+                            userCooldown = parsedUser;
+                        }
+                    }
+
+                    string selectedKey = responseKeys[0];
+                    string templateText = string.Empty;
+                    if (localizer is not null)
+                    {
+                        templateText = await localizer.GetResponseTemplateAsync(workspaceId.Value, module, selectedKey) ?? string.Empty;
+                    }
+
+                    string permDesignation = ResolveMinimumDesignationForKey(
+                        reg.RequiredPermissionKey,
+                        loadedPermGroups,
+                        loadedGrants,
+                        fallback: "Moderator");
+
+                    loadedBuiltIns.Add(new BuiltInCommandItem
+                    {
+                        Registration = reg,
+                        Category = category,
+                        Module = module,
+                        Description = localizedDef?.Description ?? reg.Description,
+                        TopLevelAliasEnabled = aliasEnabled,
+                        GlobalCooldownSeconds = globalCooldown,
+                        UserCooldownSeconds = userCooldown,
+                        PermissionDesignation = permDesignation,
+                        AvailableResponseKeys = [.. responseKeys],
+                        SelectedResponseKey = selectedKey,
+                        TemplateText = templateText,
+                        Diagnostics = ParseTemplateDiagnostics(templateText, TagRegistry, platformId),
+                    });
+                }
+            }
+        }
+
+        _instanceName = instanceName;
+        _workspaceId = workspaceId;
+        _activeWorkspacePlatformId = platformId;
+        _actorUserId = actorUserId;
+        _actorDisplayName = actorDisplayName;
+        _canView = canView;
+        _canCreate = canCreate;
+        _canEdit = canEdit;
+        _canToggle = canToggle;
+        _canDelete = canDelete;
+        _canEditBuiltIn = canEditBuiltIn;
+        _canEditScripts = canEditScripts;
+        _canViewAuditLog = canViewAuditLog;
+        _featureClearScriptAllowed = featureClearScriptAllowed;
+        _persistentScriptsAllowed = persistentScriptsAllowed;
+        _canUseClearScriptMode = featureClearScriptAllowed && canEditScripts;
+        _commands = loadedCommands;
+        _commandGroups = loadedCommandGroups;
+        _permissionGroups = loadedPermGroups;
+        _grantsByGroup = loadedGrants;
+        _counters = loadedCounters;
+        _actionBlockTasks = loadedTasks;
+        _actionBlockProfiles = loadedProfiles;
+        _scripts = loadedScripts;
+        _builtInItems = loadedBuiltIns;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Switches the active commands tab.
+    /// </summary>
+    /// <param name="tab">The target tab.</param>
+    private void SwitchTab(CommandsTab tab)
+    {
+        _activeTab = tab;
+        _pendingDeleteCommand = null;
+    }
+
+    /// <summary>
+    /// Handles live page-level search input changes.
+    /// </summary>
+    /// <param name="args">Change event arguments.</param>
+    private void OnSearchInput(ChangeEventArgs args) =>
+        _searchQuery = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Returns the filtered list of custom commands matching the search, group, and permission filters.
+    /// </summary>
+    /// <returns>Filtered <see cref="CustomCommand"/> items.</returns>
+    private IReadOnlyList<CustomCommand> GetFilteredCustomCommands()
+    {
+        string needle = _searchQuery.Trim();
+        List<CustomCommand> results = [];
+
+        foreach (CustomCommand cmd in _commands)
+        {
+            if (!string.IsNullOrEmpty(needle))
+            {
+                string normalizedTrigger = NormalizeDisplayTrigger(cmd.Trigger);
+                bool triggerMatches = normalizedTrigger.Contains(needle.TrimStart('!'), StringComparison.OrdinalIgnoreCase)
+                    || ($"!{normalizedTrigger}").Contains(needle, StringComparison.OrdinalIgnoreCase);
+                bool aliasMatches = ParseAliases(cmd.AliasesJson).Any(a =>
+                    a.Contains(needle.TrimStart('!'), StringComparison.OrdinalIgnoreCase)
+                    || ($"!{a}").Contains(needle, StringComparison.OrdinalIgnoreCase));
+                bool routineMatches = GetSimpleRoutinePreview(cmd).Contains(needle, StringComparison.OrdinalIgnoreCase);
+                bool counterMatches = !string.IsNullOrWhiteSpace(cmd.BoundCounterName)
+                    && cmd.BoundCounterName.Contains(needle, StringComparison.OrdinalIgnoreCase);
+
+                if (!triggerMatches && !aliasMatches && !routineMatches && !counterMatches)
+                {
+                    continue;
+                }
+            }
+
+            if (string.Equals(_selectedGroupFilter, _filterUngrouped, StringComparison.Ordinal))
+            {
+                if (cmd.CommandGroupId.HasValue && cmd.CommandGroupId.Value != Guid.Empty)
+                {
+                    continue;
+                }
+            }
+            else if (!string.Equals(_selectedGroupFilter, _filterAll, StringComparison.Ordinal)
+                && Guid.TryParse(_selectedGroupFilter, out Guid filterGroupId)
+                && cmd.CommandGroupId != filterGroupId)
+            {
+                continue;
+            }
+
+            if (!string.Equals(_selectedPermissionFilter, _filterAll, StringComparison.Ordinal)
+                && !MatchesPermissionFilter(cmd, _selectedPermissionFilter))
+            {
+                continue;
+            }
+
+            results.Add(cmd);
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Returns built-in command items filtered and grouped by category/plugin.
+    /// </summary>
+    /// <returns>Grouped built-in command entries.</returns>
+    private IReadOnlyList<IGrouping<string, BuiltInCommandItem>> GetGroupedBuiltInCommands()
+    {
+        string needle = _searchQuery.Trim();
+        string normalizedNeedle = BuiltInCommandRegistry.NormalizeTrigger(needle);
+        string strippedSubNeedle = normalizedNeedle.StartsWith("bot ", StringComparison.OrdinalIgnoreCase)
+            ? normalizedNeedle[4..].TrimStart()
+            : normalizedNeedle;
+
+        IEnumerable<BuiltInCommandItem> query = _builtInItems;
+        if (!string.Equals(_selectedBuiltInCategory, _filterAll, StringComparison.Ordinal))
+        {
+            query = query.Where(item => string.Equals(item.Category, _selectedBuiltInCategory, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(needle))
+        {
+            query = query.Where(item =>
+            {
+                BuiltInCommandRegistration reg = item.Registration;
+                return reg.CommandId.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrEmpty(strippedSubNeedle) && reg.DefaultSubCommandTrigger.Contains(strippedSubNeedle, StringComparison.OrdinalIgnoreCase))
+                    || (!string.IsNullOrEmpty(normalizedNeedle) && reg.AllTopLevelCandidateTriggers.Any(t => t.Contains(normalizedNeedle, StringComparison.OrdinalIgnoreCase)))
+                    || (!string.IsNullOrWhiteSpace(item.Description) && item.Description.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                    || item.Category.Contains(needle, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        return [.. query.GroupBy(static i => i.Category, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(static g => g.Key, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// Returns distinct built-in command categories sorted alphabetically.
+    /// </summary>
+    /// <returns>Ordered category names.</returns>
+    private IReadOnlyList<string> GetBuiltInCategories() =>
+        [.. _builtInItems.Select(static i => i.Category).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>
+    /// Toggles a custom command's <see cref="CustomCommand.IsEnabled"/> flag, persists it, audits it, and publishes <see cref="CommandsInvalidatedEvent"/>.
+    /// </summary>
+    /// <param name="command">The target command.</param>
+    /// <param name="args">Checkbox change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ToggleCommandEnabledAsync(CustomCommand command, ChangeEventArgs args)
+    {
+        if (!_canToggle || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ICommandRepository? repository = ServiceProvider.GetService<ICommandRepository>();
+        if (repository is null)
+        {
+            _errorMessage = "Command repository service is unavailable.";
+            return;
+        }
+
+        bool newState = args.Value is bool b && b;
+        CustomCommand beforeSnapshot = CloneCommand(command);
+        command.IsEnabled = newState;
+
+        try
+        {
+            await repository.UpsertAsync(command);
+            await RecordAuditAsync(
+                actionType: "command.toggled",
+                entityId: command.Id.ToString("D"),
+                beforeObj: beforeSnapshot,
+                afterObj: command);
+            await PublishCommandsInvalidatedAsync(_workspaceId.Value);
+
+            _errorMessage = null;
+            _statusMessage = $"Command !{NormalizeDisplayTrigger(command.Trigger)} is now {(newState ? "enabled" : "disabled")}.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            command.IsEnabled = beforeSnapshot.IsEnabled;
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Duplicates an existing custom command with a unique trigger and persists it.
+    /// </summary>
+    /// <param name="source">The source command to duplicate.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task DuplicateCommandAsync(CustomCommand source)
+    {
+        if (!_canCreate || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ICommandRepository? repository = ServiceProvider.GetService<ICommandRepository>();
+        if (repository is null)
+        {
+            _errorMessage = "Command repository service is unavailable.";
+            return;
+        }
+
+        string baseTrigger = NormalizeDisplayTrigger(source.Trigger);
+        string candidate = $"{baseTrigger}_copy";
+        int suffix = 2;
+        HashSet<string> existingTriggers = new(
+            _commands.Select(static c => NormalizeDisplayTrigger(c.Trigger)),
+            StringComparer.OrdinalIgnoreCase);
+
+        while (existingTriggers.Contains(candidate))
+        {
+            candidate = $"{baseTrigger}_copy{suffix}";
+            suffix++;
+        }
+
+        CustomCommand clone = CloneCommand(source);
+        clone.Id = Guid.CreateVersion7();
+        clone.WorkspaceId = _workspaceId.Value;
+        clone.Trigger = candidate;
+        clone.AliasesJson = "[]";
+
+        await repository.UpsertAsync(clone);
+        _commands.Add(clone);
+        _commands = [.. _commands.OrderBy(static c => NormalizeDisplayTrigger(c.Trigger), StringComparer.OrdinalIgnoreCase)];
+
+        await RecordAuditAsync("command.duplicated", clone.Id.ToString("D"), beforeObj: null, afterObj: clone);
+        await PublishCommandsInvalidatedAsync(_workspaceId.Value);
+
+        _errorMessage = null;
+        _statusMessage = $"Duplicated !{baseTrigger} as !{candidate}.";
+    }
+
+    /// <summary>
+    /// Deletes the confirmed custom command and cleans up orphaned command permissions.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ConfirmDeleteCommandAsync()
+    {
+        if (!_canDelete || !_workspaceId.HasValue || _pendingDeleteCommand is null)
+        {
+            return;
+        }
+
+        ICommandRepository? repository = ServiceProvider.GetService<ICommandRepository>();
+        if (repository is null)
+        {
+            _errorMessage = "Command repository service is unavailable.";
+            return;
+        }
+
+        CustomCommand target = _pendingDeleteCommand;
+        _pendingDeleteCommand = null;
+
+        await repository.DeleteAsync(_workspaceId.Value, target.Id);
+        _ = _commands.RemoveAll(c => c.Id == target.Id);
+
+        IWorkspaceCommandPermissionTracker? tracker = ServiceProvider.GetService<IWorkspaceCommandPermissionTracker>();
+        string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(target.Trigger);
+        if (tracker is not null && !string.IsNullOrEmpty(normalizedTrigger))
+        {
+            _ = await tracker.CleanupOrphanedCommandPermissionsAsync(_workspaceId.Value, [normalizedTrigger]);
+        }
+
+        await RecordAuditAsync("command.deleted", target.Id.ToString("D"), beforeObj: target, afterObj: null);
+        await PublishCommandsInvalidatedAsync(_workspaceId.Value);
+
+        _errorMessage = null;
+        _statusMessage = $"Deleted command !{NormalizeDisplayTrigger(target.Trigger)}.";
+    }
+
+    /// <summary>
+    /// Opens the slide-over editor drawer for creating a new custom command.
+    /// </summary>
+    private void BeginCreateCommand()
+    {
+        if (!_canCreate)
+        {
+            return;
+        }
+
+        _editingCommandId = null;
+        _editingOriginalCommand = null;
+        _drawerErrorMessage = null;
+        _draftTrigger = string.Empty;
+        _draftIsEnabled = true;
+        _draftAliasInput = string.Empty;
+        _draftAliases = [];
+        _draftGroupId = string.Empty;
+        _draftSimplePermission = "Inherit";
+        _draftGroupGrants = [];
+        _draftCostPoints = 0;
+        _draftRewardPoints = 0;
+        _draftGlobalCooldownSeconds = 0;
+        _draftUserCooldownSeconds = 0;
+        _draftDeliveryMode = CommandDeliveryMode.Chat;
+        _draftStreamStatusRequirement = StreamStatusRequirement.Both;
+        _draftExposeAsDiscordSlashCommand = false;
+        _draftIsHiddenFromPublicPortal = false;
+        _draftCounterSelectValue = string.Empty;
+        _draftBoundCounterName = string.Empty;
+        _draftCounterUsageBehavior = CounterUsageBehavior.None;
+        _draftCounterScopeMode = CounterScopeMode.Global;
+        _draftCounterMutateDesignations = PlatformUserDesignations.Moderator;
+        _draftCounterMutatePermissionKey = string.Empty;
+        _draftResponseMode = CommandResponseMode.Simple;
+        _draftResponseTemplate = string.Empty;
+        _draftTemplateDiagnostics = [];
+        _draftActionBlockTaskId = null;
+        _editingActionBlockTask = null;
+        _draftScriptPath = string.Empty;
+        _draftExtraSettings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        _isDrawerOpen = true;
+    }
+
+    /// <summary>
+    /// Opens the slide-over editor drawer populated from an existing <see cref="CustomCommand"/>.
+    /// </summary>
+    /// <param name="command">The command to edit or inspect.</param>
+    private void BeginEditCommand(CustomCommand command)
+    {
+        _editingCommandId = command.Id;
+        _editingOriginalCommand = CloneCommand(command);
+        _drawerErrorMessage = null;
+        _draftTrigger = NormalizeDisplayTrigger(command.Trigger);
+        _draftIsEnabled = command.IsEnabled;
+        _draftAliasInput = string.Empty;
+        _draftAliases = [.. ParseAliases(command.AliasesJson)];
+        _draftGroupId = command.CommandGroupId.HasValue && command.CommandGroupId.Value != Guid.Empty
+            ? command.CommandGroupId.Value.ToString("D")
+            : string.Empty;
+
+        string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(command.Trigger);
+        string permKey = $"command.{normalizedTrigger}";
+        _draftGroupGrants = [];
+        foreach (PermissionGroup grp in _permissionGroups)
+        {
+            if (_grantsByGroup.TryGetValue(grp.Id, out Dictionary<string, PermissionState>? groupMap)
+                && groupMap.TryGetValue(permKey, out PermissionState state)
+                && state != PermissionState.Inherit)
+            {
+                _draftGroupGrants[grp.Id] = state;
+            }
+        }
+
+        _draftSimplePermission = ResolveSimplePermissionFromCommand(command);
+        _draftCostPoints = command.CostPoints;
+        _draftRewardPoints = command.RewardPoints;
+        _draftGlobalCooldownSeconds = command.GlobalCooldownSeconds;
+        _draftUserCooldownSeconds = command.UserCooldownSeconds;
+        _draftDeliveryMode = command.DeliveryMode;
+        _draftStreamStatusRequirement = command.StreamStatusRequirement;
+        _draftExposeAsDiscordSlashCommand = command.ExposeAsDiscordSlashCommand;
+        _draftIsHiddenFromPublicPortal = command.IsHiddenFromPublicPortal;
+
+        _draftBoundCounterName = command.BoundCounterName ?? string.Empty;
+        _draftCounterSelectValue = string.IsNullOrWhiteSpace(_draftBoundCounterName)
+            ? string.Empty
+            : GetDistinctCounterNames().Contains(_draftBoundCounterName, StringComparer.OrdinalIgnoreCase)
+                ? _draftBoundCounterName
+                : _newCounterSentinel;
+        _draftCounterUsageBehavior = command.CounterUsageBehavior;
+        _draftCounterScopeMode = command.BoundCounterScopeMode ?? CounterScopeMode.Global;
+        _draftCounterMutateDesignations = command.Metadata?.CounterMutateDesignations ?? PlatformUserDesignations.Moderator;
+        _draftCounterMutatePermissionKey = command.Metadata?.CounterMutatePermissionKey ?? string.Empty;
+
+        _draftExtraSettings = command.Metadata?.ExtraSettings is not null
+            ? new Dictionary<string, string>(command.Metadata.ExtraSettings, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        if (_draftExtraSettings.TryGetValue(_actionBlockTaskIdSettingKey, out string? rawTaskId)
+            && Guid.TryParse(rawTaskId, out Guid taskId)
+            && taskId != Guid.Empty)
+        {
+            _draftResponseMode = CommandResponseMode.ActionBlocks;
+            _draftActionBlockTaskId = taskId;
+            _editingActionBlockTask = CloneTask(_actionBlockTasks.FirstOrDefault(t => t.Id == taskId));
+            _draftScriptPath = string.Empty;
+            _draftResponseTemplate = GetSimpleRoutinePreview(command);
+        }
+        else if (TryGetScriptPath(command, out string? scriptPath))
+        {
+            _draftResponseMode = _canUseClearScriptMode ? CommandResponseMode.ClearScript : CommandResponseMode.Simple;
+            _draftScriptPath = scriptPath ?? string.Empty;
+            _draftActionBlockTaskId = null;
+            _editingActionBlockTask = null;
+            _draftResponseTemplate = GetSimpleRoutinePreview(command);
+        }
+        else
+        {
+            _draftResponseMode = CommandResponseMode.Simple;
+            _draftActionBlockTaskId = null;
+            _editingActionBlockTask = null;
+            _draftScriptPath = string.Empty;
+            _draftResponseTemplate = GetSimpleRoutinePreview(command);
+        }
+
+        _draftTemplateDiagnostics = ParseTemplateDiagnostics(_draftResponseTemplate, TagRegistry, _activeWorkspacePlatformId);
+        _isDrawerOpen = true;
+    }
+
+    /// <summary>
+    /// Closes the slide-over command editor drawer and releases its focus trap.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous close operation.</returns>
+    private async Task CloseDrawerAsync()
+    {
+        _isDrawerOpen = false;
+        _drawerErrorMessage = null;
+        await ReleaseDrawerFocusTrapAsync();
+    }
+
+    /// <summary>
+    /// Handles <c>Escape</c> key presses inside the slide-over drawer backdrop.
+    /// </summary>
+    /// <param name="args">Keyboard event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private Task OnDrawerKeyDownAsync(KeyboardEventArgs args) =>
+        string.Equals(args.Key, "Escape", StringComparison.Ordinal) && !_isScriptModalOpen
+            ? CloseDrawerAsync()
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Handles <c>Enter</c> key presses inside the alias chip input to add the alias.
+    /// </summary>
+    /// <param name="args">Keyboard event arguments.</param>
+    private void OnAliasInputKeyDown(KeyboardEventArgs args)
+    {
+        if (string.Equals(args.Key, "Enter", StringComparison.Ordinal))
+        {
+            AddAlias();
+        }
+    }
+
+    /// <summary>
+    /// Adds one or more normalized aliases from <see cref="_draftAliasInput"/> to <see cref="_draftAliases"/>.
+    /// </summary>
+    private void AddAlias()
+    {
+        if (!CanSaveEditingCommand || string.IsNullOrWhiteSpace(_draftAliasInput))
+        {
+            return;
+        }
+
+        string primary = BuiltInCommandRegistry.NormalizeTrigger(_draftTrigger);
+        foreach (string rawPart in _draftAliasInput.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string normalized = BuiltInCommandRegistry.NormalizeTrigger(rawPart);
+            if (!string.IsNullOrEmpty(normalized)
+                && !string.Equals(normalized, primary, StringComparison.OrdinalIgnoreCase)
+                && !_draftAliases.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+            {
+                _draftAliases.Add(normalized);
+            }
+        }
+
+        _draftAliasInput = string.Empty;
+    }
+
+    /// <summary>
+    /// Removes an alias chip from <see cref="_draftAliases"/>.
+    /// </summary>
+    /// <param name="alias">The alias to remove.</param>
+    private void RemoveAlias(string alias) =>
+        _ = _draftAliases.RemoveAll(a => string.Equals(a, alias, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Updates <see cref="_draftSimplePermission"/> and synchronizes built-in group grants in <see cref="_draftGroupGrants"/>.
+    /// </summary>
+    /// <param name="args">Change event arguments.</param>
+    private void OnSimplePermissionChanged(ChangeEventArgs args)
+    {
+        string value = args.Value?.ToString() ?? "Inherit";
+        _draftSimplePermission = value;
+
+        if (string.Equals(value, "Custom", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        int targetRank = Array.FindIndex(_orderedDesignations, d => string.Equals(d, value, StringComparison.OrdinalIgnoreCase));
+        foreach (PermissionGroup grp in _permissionGroups)
+        {
+            if (string.IsNullOrWhiteSpace(grp.MappedPlatformDesignation))
+            {
+                continue;
+            }
+
+            if (targetRank < 0)
+            {
+                _ = _draftGroupGrants.Remove(grp.Id);
+                continue;
+            }
+
+            int groupRank = Array.FindIndex(_orderedDesignations, d => string.Equals(d, grp.MappedPlatformDesignation, StringComparison.OrdinalIgnoreCase));
+            if (groupRank >= targetRank)
+            {
+                _draftGroupGrants[grp.Id] = PermissionState.Allow;
+            }
+            else
+            {
+                _ = _draftGroupGrants.Remove(grp.Id);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Updates an individual workspace permission group's tri-state override for this command.
+    /// </summary>
+    /// <param name="groupId">The permission group identifier.</param>
+    /// <param name="args">Change event arguments.</param>
+    private void OnSmfGroupGrantChanged(Guid groupId, ChangeEventArgs args)
+    {
+        if (Enum.TryParse<PermissionState>(args.Value?.ToString(), out PermissionState state))
+        {
+            if (state == PermissionState.Inherit)
+            {
+                _ = _draftGroupGrants.Remove(groupId);
+            }
+            else
+            {
+                _draftGroupGrants[groupId] = state;
+            }
+
+            _draftSimplePermission = "Custom";
+        }
+    }
+
+    /// <summary>
+    /// Handles changes to the bound counter selector dropdown.
+    /// </summary>
+    /// <param name="args">Change event arguments.</param>
+    private void OnCounterSelectChanged(ChangeEventArgs args)
+    {
+        string value = args.Value?.ToString() ?? string.Empty;
+        _draftCounterSelectValue = value;
+
+        if (string.IsNullOrEmpty(value))
+        {
+            _draftBoundCounterName = string.Empty;
+        }
+        else if (string.Equals(value, _newCounterSentinel, StringComparison.Ordinal))
+        {
+            _draftBoundCounterName = string.Empty;
+        }
+        else
+        {
+            _draftBoundCounterName = value;
+            WorkspaceCounterInfo? existing = _counters.FirstOrDefault(c => string.Equals(c.CounterName, value, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+            {
+                _draftCounterScopeMode = existing.ScopeMode;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Switches the 3-tier response editor mode.
+    /// </summary>
+    /// <param name="mode">The target response mode.</param>
+    private void SwitchResponseMode(CommandResponseMode mode)
+    {
+        if (mode == CommandResponseMode.ClearScript && !_canUseClearScriptMode)
+        {
+            return;
+        }
+
+        _draftResponseMode = mode;
+    }
+
+    /// <summary>
+    /// Updates <see cref="_draftResponseTemplate"/> and live AST diagnostics on every keystroke.
+    /// </summary>
+    /// <param name="args">Input event arguments.</param>
+    private void OnTemplateInput(ChangeEventArgs args)
+    {
+        _draftResponseTemplate = args.Value?.ToString() ?? string.Empty;
+        _draftTemplateDiagnostics = ParseTemplateDiagnostics(_draftResponseTemplate, TagRegistry, _activeWorkspacePlatformId);
+    }
+
+    /// <summary>
+    /// Appends a clickable Variable Insert Pill expression into <see cref="_draftResponseTemplate"/> and re-validates AST diagnostics.
+    /// </summary>
+    /// <param name="pill">The variable/tag expression to insert.</param>
+    private void InsertTemplatePill(string pill)
+    {
+        if (!CanSaveEditingCommand)
+        {
+            return;
+        }
+
+        _draftResponseTemplate = string.IsNullOrEmpty(_draftResponseTemplate)
+            ? pill
+            : _draftResponseTemplate.EndsWith(' ')
+                ? $"{_draftResponseTemplate}{pill}"
+                : $"{_draftResponseTemplate} {pill}";
+
+        _draftTemplateDiagnostics = ParseTemplateDiagnostics(_draftResponseTemplate, TagRegistry, _activeWorkspacePlatformId);
+    }
+
+    /// <summary>
+    /// Performs 1-click upgrade from Simple Template mode to Action Blocks by creating a linked
+    /// <see cref="WorkspaceActionBlockTask"/> and <c>On Command</c> <see cref="WorkspaceActionBlockProfile"/> via <see cref="IActionBlockStore"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous upgrade operation.</returns>
+    private async Task UpgradeToActionBlocksAsync()
+    {
+        if (!CanSaveEditingCommand || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IActionBlockStore? actionBlockStore = ServiceProvider.GetService<IActionBlockStore>();
+        if (actionBlockStore is null)
+        {
+            _drawerErrorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(_draftTrigger);
+        if (string.IsNullOrEmpty(normalizedTrigger))
+        {
+            normalizedTrigger = "command";
+        }
+
+        List<ActionBlock> initialBlocks = [];
+        if (!string.IsNullOrWhiteSpace(_draftResponseTemplate))
+        {
+            initialBlocks.Add(new SendMessageActionBlock(
+                _draftResponseTemplate.Trim(),
+                TargetScope: OutboundTargetScope.OriginPlatform,
+                DeliveryMode: _draftDeliveryMode));
+        }
+
+        WorkspaceActionBlockTask task = new()
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            Name = $"Command: !{normalizedTrigger}",
+            IsEnabled = _draftIsEnabled,
+            Blocks = initialBlocks,
+        };
+
+        IActionBlockCatalog? catalog = ServiceProvider.GetService<IActionBlockCatalog>();
+        ITriggerDescriptor? chatCommandTrigger = catalog?.GetTrigger(BuiltInTriggerIds.ChatCommand);
+        if (chatCommandTrigger is not null)
+        {
+            foreach (TaskParameterDefinition outputParam in chatCommandTrigger.OutputParameters)
+            {
+                task.InputParameters.Add(outputParam with
+                {
+                    PopulatedFromTriggerKey = outputParam.PopulatedFromTriggerKey ?? outputParam.Name,
+                });
+            }
+        }
+
+        ProfileTriggerDefinition triggerDef = new()
+        {
+            TriggerId = BuiltInTriggerIds.ChatCommand,
+            CommandTrigger = normalizedTrigger,
+        };
+
+        WorkspaceActionBlockProfile profile = new()
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            Name = $"On !{normalizedTrigger}",
+            IsEnabled = _draftIsEnabled,
+            Trigger = triggerDef,
+            AttachedTaskId = task.Id,
+        };
+
+        if (chatCommandTrigger is not null)
+        {
+            foreach (TaskParameterDefinition outputParam in chatCommandTrigger.OutputParameters)
+            {
+                string sourceKey = outputParam.PopulatedFromTriggerKey ?? outputParam.Name;
+                profile.ParameterMappings[outputParam.Name] = $"{{var {sourceKey}}}";
+            }
+        }
+
+        WorkspaceActionBlockTask savedTask = await actionBlockStore.UpsertTaskAsync(task);
+        profile.AttachedTaskId = savedTask.Id;
+        WorkspaceActionBlockProfile savedProfile = await actionBlockStore.UpsertProfileAsync(profile);
+
+        _actionBlockTasks.Add(savedTask);
+        _actionBlockProfiles.Add(savedProfile);
+        _draftActionBlockTaskId = savedTask.Id;
+        _editingActionBlockTask = CloneTask(savedTask);
+        _draftExtraSettings[_actionBlockTaskIdSettingKey] = savedTask.Id.ToString("D");
+        _ = _draftExtraSettings.Remove(_scriptPathSettingKey);
+        _draftResponseMode = CommandResponseMode.ActionBlocks;
+        _drawerErrorMessage = null;
+        _statusMessage = $"Upgraded !{normalizedTrigger} to Action Blocks task '{savedTask.Name}'.";
+    }
+
+    /// <summary>
+    /// Updates the in-progress linked Action Block task draft when edited via <see cref="ActionBlockRoutineEditor"/>.
+    /// </summary>
+    /// <param name="updatedTask">The updated task model.</param>
+    private void OnLinkedTaskModelChanged(WorkspaceActionBlockTask updatedTask) =>
+        _editingActionBlockTask = updatedTask;
+
+    /// <summary>
+    /// Opens <see cref="ScriptEditorModal"/> over the command drawer for creating or editing the selected VFS script.
+    /// </summary>
+    private void OpenScriptModalForCommand()
+    {
+        if (!_canUseClearScriptMode)
+        {
+            return;
+        }
+
+        _modalScriptTarget = string.IsNullOrWhiteSpace(_draftScriptPath)
+            ? null
+            : _scripts.FirstOrDefault(s => string.Equals(s.Path, _draftScriptPath, StringComparison.OrdinalIgnoreCase));
+        _isScriptModalOpen = true;
+    }
+
+    /// <summary>
+    /// Closes <see cref="ScriptEditorModal"/>.
+    /// </summary>
+    private void CloseScriptModal()
+    {
+        _isScriptModalOpen = false;
+        _modalScriptTarget = null;
+    }
+
+    /// <summary>
+    /// Refreshes available scripts and binds a newly saved script to the command draft when applicable.
+    /// </summary>
+    /// <param name="savedScript">The persisted <see cref="WorkspaceScript"/>.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
+    private async Task OnInlineScriptSavedAsync(WorkspaceScript savedScript)
+    {
+        _isScriptModalOpen = false;
+        _modalScriptTarget = null;
+
+        _ = _scripts.RemoveAll(s => s.Id == savedScript.Id);
+        _scripts.Add(savedScript);
+        _scripts = [.. _scripts.OrderBy(static s => s.Path, StringComparer.OrdinalIgnoreCase)];
+
+        if (_draftResponseMode == CommandResponseMode.ClearScript)
+        {
+            _draftScriptPath = savedScript.Path;
+            _draftExtraSettings[_scriptPathSettingKey] = savedScript.Path;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// Validates and persists the edited or newly created custom command, linked Action Block task, counter, and permission overrides.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveCommandAsync()
+    {
+        if (!CanSaveEditingCommand || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ICommandRepository? commandRepository = ServiceProvider.GetService<ICommandRepository>();
+        if (commandRepository is null)
+        {
+            _drawerErrorMessage = "Command repository service is unavailable.";
+            return;
+        }
+
+        string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(_draftTrigger);
+        if (string.IsNullOrEmpty(normalizedTrigger))
+        {
+            _drawerErrorMessage = "Please enter a command trigger name.";
+            return;
+        }
+
+        if (_draftResponseMode == CommandResponseMode.Simple)
+        {
+            _draftTemplateDiagnostics = ParseTemplateDiagnostics(_draftResponseTemplate, TagRegistry, _activeWorkspacePlatformId);
+            if (_draftTemplateDiagnostics.Any(static d => d.Severity == TemplateDiagnosticSeverity.Error))
+            {
+                _drawerErrorMessage = "Please fix the template syntax errors before saving.";
+                return;
+            }
+        }
+
+        if (_draftResponseMode == CommandResponseMode.ClearScript && string.IsNullOrWhiteSpace(_draftScriptPath))
+        {
+            _drawerErrorMessage = "Please select or create a Workspace VFS script for ClearScript JS mode.";
+            return;
+        }
+
+        _isSaving = true;
+        _drawerErrorMessage = null;
+        try
+        {
+            Guid workspaceId = _workspaceId.Value;
+
+            if (_draftResponseMode == CommandResponseMode.ActionBlocks && _editingActionBlockTask is not null)
+            {
+                IActionBlockStore? actionBlockStore = ServiceProvider.GetService<IActionBlockStore>();
+                if (actionBlockStore is not null)
+                {
+                    WorkspaceActionBlockTask savedTask = await actionBlockStore.UpsertTaskAsync(_editingActionBlockTask);
+                    _editingActionBlockTask = savedTask;
+                    _draftActionBlockTaskId = savedTask.Id;
+                    _ = _actionBlockTasks.RemoveAll(t => t.Id == savedTask.Id);
+                    _actionBlockTasks.Add(savedTask);
+                }
+            }
+
+            string? trimmedCounter = string.IsNullOrWhiteSpace(_draftBoundCounterName) ? null : _draftBoundCounterName.Trim();
+            if (trimmedCounter is not null)
+            {
+                ICounterStore? counterStore = ServiceProvider.GetService<ICounterStore>();
+                if (counterStore is not null)
+                {
+                    WorkspaceCounterInfo? existingCounter = await counterStore.GetAsync(workspaceId, trimmedCounter, _draftCounterScopeMode);
+                    if (existingCounter is null)
+                    {
+                        WorkspaceCounterInfo createdCounter = await counterStore.SetAsync(workspaceId, trimmedCounter, 0L, _draftCounterScopeMode);
+                        _counters.Add(createdCounter);
+                    }
+                }
+            }
+
+            Dictionary<string, string> nextExtraSettings = new(_draftExtraSettings, StringComparer.OrdinalIgnoreCase);
+            _ = nextExtraSettings.Remove(_actionBlockTaskIdSettingKey);
+            _ = nextExtraSettings.Remove(_scriptPathSettingKey);
+
+            if (_draftResponseMode == CommandResponseMode.ActionBlocks && _draftActionBlockTaskId.HasValue && _draftActionBlockTaskId.Value != Guid.Empty)
+            {
+                nextExtraSettings[_actionBlockTaskIdSettingKey] = _draftActionBlockTaskId.Value.ToString("D");
+            }
+            else if (_draftResponseMode == CommandResponseMode.ClearScript && !string.IsNullOrWhiteSpace(_draftScriptPath))
+            {
+                nextExtraSettings[_scriptPathSettingKey] = _draftScriptPath.Trim();
+            }
+
+            if (string.Equals(_draftSimplePermission, "Inherit", StringComparison.Ordinal)
+                || string.Equals(_draftSimplePermission, "Custom", StringComparison.Ordinal))
+            {
+                _ = nextExtraSettings.Remove(_minDesignationSettingKey);
+            }
+            else
+            {
+                nextExtraSettings[_minDesignationSettingKey] = _draftSimplePermission;
+            }
+
+            string routineJson = _draftResponseMode == CommandResponseMode.Simple
+                ? CommandRoutine.FromPlainText(_draftResponseTemplate).ToJson()
+                : CommandRoutine.Empty.ToJson();
+
+            Guid? groupId = Guid.TryParse(_draftGroupId, out Guid parsedGroupId) && parsedGroupId != Guid.Empty
+                ? parsedGroupId
+                : null;
+
+            CustomCommand entity = new()
+            {
+                Id = _editingCommandId ?? Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                CommandGroupId = groupId,
+                Trigger = normalizedTrigger,
+                AliasesJson = JsonSerializer.Serialize(_draftAliases, _jsonOptions),
+                GlobalCooldownSeconds = Math.Max(0, _draftGlobalCooldownSeconds),
+                UserCooldownSeconds = Math.Max(0, _draftUserCooldownSeconds),
+                CostPoints = Math.Max(0L, _draftCostPoints),
+                RewardPoints = Math.Max(0L, _draftRewardPoints),
+                BoundCounterName = trimmedCounter,
+                BoundCounterScopeMode = trimmedCounter is null ? null : _draftCounterScopeMode,
+                CounterUsageBehavior = trimmedCounter is null ? CounterUsageBehavior.None : _draftCounterUsageBehavior,
+                DeliveryMode = _draftDeliveryMode,
+                StreamStatusRequirement = _draftStreamStatusRequirement,
+                IsHiddenFromPublicPortal = _draftIsHiddenFromPublicPortal,
+                ExposeAsDiscordSlashCommand = _draftExposeAsDiscordSlashCommand,
+                RoutineJson = routineJson,
+                IsEnabled = _draftIsEnabled,
+                Metadata = new CommandMetadata
+                {
+                    PlatformChannelOverride = _editingOriginalCommand?.Metadata?.PlatformChannelOverride,
+                    AllowCustomOverride = _editingOriginalCommand?.Metadata?.AllowCustomOverride ?? false,
+                    CounterMutateDesignations = _draftCounterMutateDesignations,
+                    CounterMutatePermissionKey = string.IsNullOrWhiteSpace(_draftCounterMutatePermissionKey)
+                        ? null
+                        : _draftCounterMutatePermissionKey.Trim(),
+                    AllowedPlatforms = _editingOriginalCommand?.Metadata?.AllowedPlatforms is { Count: > 0 } platforms
+                        ? [.. platforms]
+                        : null,
+                    TargetScope = _editingOriginalCommand?.Metadata?.TargetScope ?? OutboundTargetScope.OriginPlatform,
+                    ExtraSettings = nextExtraSettings,
+                },
+            };
+
+            await commandRepository.UpsertAsync(entity);
+
+            await SyncCommandPermissionsAsync(workspaceId, normalizedTrigger);
+
+            _ = _commands.RemoveAll(c => c.Id == entity.Id);
+            _commands.Add(entity);
+            _commands = [.. _commands.OrderBy(static c => NormalizeDisplayTrigger(c.Trigger), StringComparer.OrdinalIgnoreCase)];
+
+            await RecordAuditAsync(
+                actionType: _editingCommandId.HasValue ? "command.updated" : "command.created",
+                entityId: entity.Id.ToString("D"),
+                beforeObj: _editingOriginalCommand,
+                afterObj: entity);
+            await PublishCommandsInvalidatedAsync(workspaceId);
+
+            await CloseDrawerAsync();
+            _errorMessage = null;
+            _statusMessage = $"Saved command !{normalizedTrigger}.";
+        }
+        catch (ArgumentException ex)
+        {
+            _drawerErrorMessage = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _drawerErrorMessage = ex.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Persists <c>command.&lt;trigger&gt;</c> permission overrides via <see cref="IPermissionStore"/> when available.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="normalizedTrigger">The normalized primary trigger.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous sync operation.</returns>
+    private async Task SyncCommandPermissionsAsync(Guid workspaceId, string normalizedTrigger)
+    {
+        IPermissionStore? permissionStore = ServiceProvider.GetService<IPermissionStore>();
+        if (permissionStore is null || _permissionGroups.Count == 0)
+        {
+            return;
+        }
+
+        string permissionKey = $"command.{normalizedTrigger}";
+        IPermissionRegistry? permissionRegistry = ServiceProvider.GetService<IPermissionRegistry>();
+        if (permissionRegistry is not null && permissionRegistry.GetByKey(permissionKey) is null)
+        {
+            permissionRegistry.Register(new PermissionDescriptor(
+                Key: permissionKey,
+                Category: "Commands",
+                DisplayName: $"!{normalizedTrigger}",
+                Description: $"Allows invoking the !{normalizedTrigger} command.",
+                IsGloballyGated: false,
+                IsDangerousGlobalFeature: false,
+                DefaultAllowedDesignations: PlatformUserDesignations.Everyone));
+        }
+
+        foreach (PermissionGroup grp in _permissionGroups)
+        {
+            PermissionState targetState = _draftGroupGrants.TryGetValue(grp.Id, out PermissionState s)
+                ? s
+                : PermissionState.Inherit;
+
+            PermissionState previousState = _grantsByGroup.TryGetValue(grp.Id, out Dictionary<string, PermissionState>? existingMap)
+                && existingMap.TryGetValue(permissionKey, out PermissionState prev)
+                ? prev
+                : PermissionState.Inherit;
+
+            if (targetState != previousState)
+            {
+                await permissionStore.SetGrantAsync(grp.Id, permissionKey, targetState);
+                if (!_grantsByGroup.TryGetValue(grp.Id, out Dictionary<string, PermissionState>? map))
+                {
+                    map = new Dictionary<string, PermissionState>(StringComparer.OrdinalIgnoreCase);
+                    _grantsByGroup[grp.Id] = map;
+                }
+
+                map[permissionKey] = targetState;
+            }
+        }
+
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+        if (permissionService is not null)
+        {
+            await permissionService.InvalidateWorkspaceAsync(workspaceId);
+        }
+    }
+
+    /// <summary>
+    /// Toggles the top-level <c>!shortcut</c> exposure for a built-in command via <see cref="IBuiltInCommandRegistry"/>.
+    /// </summary>
+    /// <param name="item">The built-in command item.</param>
+    /// <param name="args">Checkbox change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous toggle operation.</returns>
+    private async Task ToggleBuiltInShortcutAsync(BuiltInCommandItem item, ChangeEventArgs args)
+    {
+        if (!_canEditBuiltIn || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IBuiltInCommandRegistry? registry = ServiceProvider.GetService<IBuiltInCommandRegistry>();
+        if (registry is null)
+        {
+            _errorMessage = "Built-in command registry service is unavailable.";
+            return;
+        }
+
+        bool enabled = args.Value is bool b && b;
+        bool previous = item.TopLevelAliasEnabled;
+        item.TopLevelAliasEnabled = enabled;
+
+        try
+        {
+            await registry.SetTopLevelAliasEnabledAsync(_workspaceId.Value, item.Registration.CommandId, enabled);
+            await RecordAuditAsync(
+                "builtin_command.shortcut_toggled",
+                item.Registration.CommandId,
+                new { TopLevelAliasEnabled = previous },
+                new { TopLevelAliasEnabled = enabled });
+            await PublishCommandsInvalidatedAsync(_workspaceId.Value);
+
+            _errorMessage = null;
+            _statusMessage = $"Top-level shortcut for !bot {item.Registration.DefaultSubCommandTrigger} is now {(enabled ? "enabled" : "disabled")}.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            item.TopLevelAliasEnabled = previous;
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Loads the selected localized response template when the operator switches the response key for a built-in command.
+    /// </summary>
+    /// <param name="item">The built-in command item.</param>
+    /// <param name="args">Change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous lookup.</returns>
+    private async Task OnBuiltInResponseKeyChangedAsync(BuiltInCommandItem item, ChangeEventArgs args)
+    {
+        string key = args.Value?.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(key) || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        item.SelectedResponseKey = key;
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        item.TemplateText = localizer is not null
+            ? await localizer.GetResponseTemplateAsync(_workspaceId.Value, item.Module, key) ?? string.Empty
+            : string.Empty;
+        item.Diagnostics = ParseTemplateDiagnostics(item.TemplateText, TagRegistry, _activeWorkspacePlatformId);
+    }
+
+    /// <summary>
+    /// Loads a custom localization key into the built-in command inline template editor.
+    /// </summary>
+    /// <param name="item">The built-in command item.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous lookup.</returns>
+    private async Task LoadCustomBuiltInResponseKeyAsync(BuiltInCommandItem item)
+    {
+        if (!_workspaceId.HasValue || string.IsNullOrWhiteSpace(item.CustomResponseKeyInput))
+        {
+            return;
+        }
+
+        string normalizedKey = item.CustomResponseKeyInput.Trim();
+        if (normalizedKey.StartsWith("responses.", StringComparison.OrdinalIgnoreCase))
+        {
+            normalizedKey = normalizedKey["responses.".Length..];
+        }
+
+        if (!item.AvailableResponseKeys.Contains(normalizedKey, StringComparer.OrdinalIgnoreCase))
+        {
+            item.AvailableResponseKeys.Add(normalizedKey);
+        }
+
+        item.SelectedResponseKey = normalizedKey;
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        item.TemplateText = localizer is not null
+            ? await localizer.GetResponseTemplateAsync(_workspaceId.Value, item.Module, normalizedKey) ?? string.Empty
+            : string.Empty;
+        item.Diagnostics = ParseTemplateDiagnostics(item.TemplateText, TagRegistry, _activeWorkspacePlatformId);
+    }
+
+    /// <summary>
+    /// Updates the built-in response template draft and live AST diagnostics.
+    /// </summary>
+    /// <param name="item">The built-in command item.</param>
+    /// <param name="args">Input event arguments.</param>
+    private void OnBuiltInTemplateInput(BuiltInCommandItem item, ChangeEventArgs args)
+    {
+        item.TemplateText = args.Value?.ToString() ?? string.Empty;
+        item.Diagnostics = ParseTemplateDiagnostics(item.TemplateText, TagRegistry, _activeWorkspacePlatformId);
+    }
+
+    /// <summary>
+    /// Saves cooldown overrides, permission designation grants, and localized response template overrides for a built-in command.
+    /// </summary>
+    /// <param name="item">The built-in command item.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveBuiltInSettingsAsync(BuiltInCommandItem item)
+    {
+        if (!_canEditBuiltIn || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        item.Diagnostics = ParseTemplateDiagnostics(item.TemplateText, TagRegistry, _activeWorkspacePlatformId);
+        if (item.Diagnostics.Any(static d => d.Severity == TemplateDiagnosticSeverity.Error))
+        {
+            _errorMessage = $"Please fix template syntax errors on !bot {item.Registration.DefaultSubCommandTrigger} before saving.";
+            return;
+        }
+
+        Guid workspaceId = _workspaceId.Value;
+
+        IWorkspaceKeyValueStore? keyValueStore = ServiceProvider.GetService<IWorkspaceKeyValueStore>();
+        if (keyValueStore is not null)
+        {
+            await keyValueStore.SetAsync(
+                workspaceId,
+                BuiltInCommandRegistry.KeyValueTable,
+                _builtInCooldownsSection,
+                $"{item.Registration.CommandId}.global",
+                Math.Max(0, item.GlobalCooldownSeconds).ToString(CultureInfo.InvariantCulture));
+            await keyValueStore.SetAsync(
+                workspaceId,
+                BuiltInCommandRegistry.KeyValueTable,
+                _builtInCooldownsSection,
+                $"{item.Registration.CommandId}.user",
+                Math.Max(0, item.UserCooldownSeconds).ToString(CultureInfo.InvariantCulture));
+        }
+
+        IPermissionStore? permissionStore = ServiceProvider.GetService<IPermissionStore>();
+        if (permissionStore is not null && !string.IsNullOrWhiteSpace(item.Registration.RequiredPermissionKey) && _permissionGroups.Count > 0)
+        {
+            int targetRank = Array.FindIndex(_orderedDesignations, d => string.Equals(d, item.PermissionDesignation, StringComparison.OrdinalIgnoreCase));
+            foreach (PermissionGroup grp in _permissionGroups)
+            {
+                if (string.IsNullOrWhiteSpace(grp.MappedPlatformDesignation))
+                {
+                    continue;
+                }
+
+                int groupRank = Array.FindIndex(_orderedDesignations, d => string.Equals(d, grp.MappedPlatformDesignation, StringComparison.OrdinalIgnoreCase));
+                PermissionState targetState = targetRank >= 0 && groupRank >= targetRank
+                    ? PermissionState.Allow
+                    : PermissionState.Inherit;
+                await permissionStore.SetGrantAsync(grp.Id, item.Registration.RequiredPermissionKey, targetState);
+            }
+
+            IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+            if (permissionService is not null)
+            {
+                await permissionService.InvalidateWorkspaceAsync(workspaceId);
+            }
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        if (localizer is not null && !string.IsNullOrWhiteSpace(item.SelectedResponseKey))
+        {
+            string overrideKey = item.SelectedResponseKey.StartsWith("responses.", StringComparison.OrdinalIgnoreCase)
+                ? item.SelectedResponseKey
+                : $"responses.{item.SelectedResponseKey}";
+            await localizer.SetWorkspaceOverrideAsync(workspaceId, item.Module, overrideKey, item.TemplateText);
+        }
+
+        await RecordAuditAsync(
+            "builtin_command.updated",
+            item.Registration.CommandId,
+            beforeObj: null,
+            afterObj: new
+            {
+                item.GlobalCooldownSeconds,
+                item.UserCooldownSeconds,
+                item.PermissionDesignation,
+                item.SelectedResponseKey,
+                item.TemplateText,
+            });
+        await PublishCommandsInvalidatedAsync(workspaceId);
+
+        _errorMessage = null;
+        _statusMessage = $"Saved overrides for !bot {item.Registration.DefaultSubCommandTrigger}.";
+    }
+
+    /// <summary>
+    /// Removes the workspace response template override for a built-in command and reloads its default localized template.
+    /// </summary>
+    /// <param name="item">The built-in command item.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous reset operation.</returns>
+    private async Task ResetBuiltInTemplateAsync(BuiltInCommandItem item)
+    {
+        if (!_canEditBuiltIn || !_workspaceId.HasValue || string.IsNullOrWhiteSpace(item.SelectedResponseKey))
+        {
+            return;
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        if (localizer is not null)
+        {
+            string overrideKey = item.SelectedResponseKey.StartsWith("responses.", StringComparison.OrdinalIgnoreCase)
+                ? item.SelectedResponseKey
+                : $"responses.{item.SelectedResponseKey}";
+            _ = await localizer.RemoveWorkspaceOverrideAsync(_workspaceId.Value, item.Module, overrideKey);
+            item.TemplateText = await localizer.GetResponseTemplateAsync(_workspaceId.Value, item.Module, item.SelectedResponseKey) ?? string.Empty;
+            item.Diagnostics = ParseTemplateDiagnostics(item.TemplateText, TagRegistry, _activeWorkspacePlatformId);
+        }
+
+        _errorMessage = null;
+        _statusMessage = $"Reset template '{item.SelectedResponseKey}' for !bot {item.Registration.DefaultSubCommandTrigger}.";
+    }
+
+    /// <summary>
+    /// Releases the JS focus trap for the slide-over command editor drawer when active.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous release operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Focus trap JS interop is optional progressive enhancement and must not fail minimal bUnit or disconnected circuits.")]
+    private async Task ReleaseDrawerFocusTrapAsync()
+    {
+        if (string.IsNullOrEmpty(_drawerFocusTrapId))
+        {
+            return;
+        }
+
+        string trapId = _drawerFocusTrapId;
+        _drawerFocusTrapId = null;
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await jsRuntime.InvokeVoidAsync("streamActionsShell.deactivateFocusTrap", trapId);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Publishes <see cref="CommandsInvalidatedEvent"/> via optional <see cref="IEventBus"/>.
+    /// </summary>
+    /// <param name="workspaceId">The affected workspace identifier.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous publish operation.</returns>
+    private async ValueTask PublishCommandsInvalidatedAsync(Guid workspaceId)
+    {
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            await eventBus.PublishAsync(new CommandsInvalidatedEvent(workspaceId));
+        }
+    }
+
+    /// <summary>
+    /// Records an audit log entry via optional <see cref="IAuditLogService"/>.
+    /// </summary>
+    /// <param name="actionType">The audit action type identifier.</param>
+    /// <param name="entityId">The affected entity identifier.</param>
+    /// <param name="beforeObj">Optional prior state snapshot.</param>
+    /// <param name="afterObj">Optional new state snapshot.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous write operation.</returns>
+    private async ValueTask RecordAuditAsync(string actionType, string entityId, object? beforeObj, object? afterObj)
+    {
+        IAuditLogService? auditService = ServiceProvider.GetService<IAuditLogService>();
+        if (auditService is null || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        string? beforeJson = beforeObj is null ? null : JsonSerializer.Serialize(beforeObj, _jsonOptions);
+        string? afterJson = afterObj is null ? null : JsonSerializer.Serialize(afterObj, _jsonOptions);
+
+        await auditService.RecordAsync(new WorkspaceAuditLog
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            ActorUserId = _actorUserId,
+            ActorDisplayName = _actorDisplayName,
+            Source = AuditSource.WebUI,
+            ActionType = actionType,
+            EntityId = entityId,
+            BeforeJsonRedacted = beforeJson,
+            AfterJsonRedacted = afterJson,
+            TimestampUtc = timeProvider.GetUtcNow(),
+        });
+    }
+
+    /// <summary>
+    /// Resolves custom permission groups without built-in platform designation mappings.
+    /// </summary>
+    /// <returns>Custom <see cref="PermissionGroup"/> entries.</returns>
+    private IEnumerable<PermissionGroup> GetCustomPermissionGroups() =>
+        _permissionGroups.Where(static g => string.IsNullOrWhiteSpace(g.MappedPlatformDesignation));
+
+    /// <summary>
+    /// Returns the distinct counter names currently loaded for the workspace.
+    /// </summary>
+    /// <returns>Ordered distinct counter names.</returns>
+    private IReadOnlyList<string> GetDistinctCounterNames() =>
+        [.. _counters.Select(static c => c.CounterName).Where(static n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(static n => n, StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>
+    /// Gets the draft tri-state permission grant for <paramref name="groupId"/>.
+    /// </summary>
+    /// <param name="groupId">The permission group identifier.</param>
+    /// <returns>The staged <see cref="PermissionState"/>.</returns>
+    private PermissionState GetDraftGroupGrant(Guid groupId) =>
+        _draftGroupGrants.TryGetValue(groupId, out PermissionState state) ? state : PermissionState.Inherit;
+
+    /// <summary>
+    /// Resolves the display name of a command group or <c>Ungrouped</c>.
+    /// </summary>
+    /// <param name="groupId">The optional command group identifier.</param>
+    /// <returns>The group display name.</returns>
+    private string GetCommandGroupName(Guid? groupId)
+    {
+        if (!groupId.HasValue || groupId.Value == Guid.Empty)
+        {
+            return "Ungrouped";
+        }
+
+        WorkspaceCommandGroup? found = _commandGroups.FirstOrDefault(g => g.Id == groupId.Value);
+        return found?.Name ?? "Ungrouped";
+    }
+
+    /// <summary>
+    /// Resolves a human-readable permission label for a custom command.
+    /// </summary>
+    /// <param name="command">The custom command.</param>
+    /// <returns>The permission tier or custom group label.</returns>
+    private string GetCommandPermissionLabel(CustomCommand command)
+    {
+        string simple = ResolveSimplePermissionFromCommand(command);
+        return string.Equals(simple, "Inherit", StringComparison.Ordinal)
+            ? "Everyone"
+            : string.Equals(simple, "Vip", StringComparison.OrdinalIgnoreCase)
+                ? "VIP"
+                : simple;
+    }
+
+    /// <summary>
+    /// Evaluates whether <paramref name="command"/> matches the selected permission filter value.
+    /// </summary>
+    /// <param name="command">The custom command.</param>
+    /// <param name="filterValue">The filter dropdown value.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private bool MatchesPermissionFilter(CustomCommand command, string filterValue)
+    {
+        if (filterValue.StartsWith(_customPermissionPrefix, StringComparison.Ordinal)
+            && Guid.TryParse(filterValue[_customPermissionPrefix.Length..], out Guid groupId))
+        {
+            string permKey = $"command.{BuiltInCommandRegistry.NormalizeTrigger(command.Trigger)}";
+            return _grantsByGroup.TryGetValue(groupId, out Dictionary<string, PermissionState>? groupMap)
+                && groupMap.TryGetValue(permKey, out PermissionState state)
+                && state == PermissionState.Allow;
+        }
+
+        string label = GetCommandPermissionLabel(command);
+        return string.Equals(label, filterValue, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Resolves the simple permission tier for <paramref name="command"/> from <see cref="_grantsByGroup"/> or <see cref="CommandMetadata.ExtraSettings"/>.
+    /// </summary>
+    /// <param name="command">The custom command.</param>
+    /// <returns>The resolved designation tier or <c>Inherit</c>/<c>Custom</c>.</returns>
+    private string ResolveSimplePermissionFromCommand(CustomCommand command)
+    {
+        string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(command.Trigger);
+        string permKey = $"command.{normalizedTrigger}";
+
+        if (_permissionGroups.Count > 0)
+        {
+            int lowestAllowedRank = int.MaxValue;
+            bool hasCustomAllowOrDeny = false;
+
+            foreach (PermissionGroup grp in _permissionGroups)
+            {
+                if (!_grantsByGroup.TryGetValue(grp.Id, out Dictionary<string, PermissionState>? groupMap)
+                    || !groupMap.TryGetValue(permKey, out PermissionState state)
+                    || state == PermissionState.Inherit)
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(grp.MappedPlatformDesignation) || state == PermissionState.Deny)
+                {
+                    hasCustomAllowOrDeny = true;
+                    continue;
+                }
+
+                int rank = Array.FindIndex(_orderedDesignations, d => string.Equals(d, grp.MappedPlatformDesignation, StringComparison.OrdinalIgnoreCase));
+                if (rank >= 0 && rank < lowestAllowedRank)
+                {
+                    lowestAllowedRank = rank;
+                }
+            }
+
+            if (hasCustomAllowOrDeny)
+            {
+                return "Custom";
+            }
+
+            if (lowestAllowedRank < _orderedDesignations.Length)
+            {
+                return _orderedDesignations[lowestAllowedRank];
+            }
+        }
+
+        if (command.Metadata?.ExtraSettings is not null
+            && command.Metadata.ExtraSettings.TryGetValue(_minDesignationSettingKey, out string? savedDesignation)
+            && !string.IsNullOrWhiteSpace(savedDesignation))
+        {
+            return savedDesignation;
+        }
+
+        return "Inherit";
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="command"/> is backed by an Action Block task or multi-step routine.
+    /// </summary>
+    /// <param name="command">The custom command.</param>
+    /// <returns><see langword="true"/> if Action Blocks-backed; otherwise, <see langword="false"/>.</returns>
+    private static bool HasActionBlocksRoutine(CustomCommand command)
+    {
+        if (command.Metadata?.ExtraSettings is not null
+            && command.Metadata.ExtraSettings.TryGetValue(_actionBlockTaskIdSettingKey, out string? rawTaskId)
+            && Guid.TryParse(rawTaskId, out Guid taskId)
+            && taskId != Guid.Empty)
+        {
+            return true;
+        }
+
+        CommandRoutine routine = CommandRoutine.Parse(command.RoutineJson);
+        return routine.Steps.Any(static s => s is UnknownCommandRoutineStep);
+    }
+
+    /// <summary>
+    /// Computes the Action Block step count for <paramref name="command"/>.
+    /// </summary>
+    /// <param name="command">The custom command.</param>
+    /// <returns>The total block count.</returns>
+    private int GetActionBlockCount(CustomCommand command)
+    {
+        if (command.Metadata?.ExtraSettings is not null
+            && command.Metadata.ExtraSettings.TryGetValue(_actionBlockTaskIdSettingKey, out string? rawTaskId)
+            && Guid.TryParse(rawTaskId, out Guid taskId))
+        {
+            WorkspaceActionBlockTask? linkedTask = _actionBlockTasks.FirstOrDefault(t => t.Id == taskId);
+            if (linkedTask is not null)
+            {
+                return ActionBlockJson.CountTotalBlocks(linkedTask.Blocks);
+            }
+        }
+
+        return CommandRoutine.Parse(command.RoutineJson).Steps.Count;
+    }
+
+    /// <summary>
+    /// Attempts to read a linked Workspace VFS script path from <paramref name="command"/> metadata.
+    /// </summary>
+    /// <param name="command">The custom command.</param>
+    /// <param name="scriptPath">Outputs the linked script path when configured.</param>
+    /// <returns><see langword="true"/> if a script path is configured; otherwise, <see langword="false"/>.</returns>
+    private static bool TryGetScriptPath(CustomCommand command, out string? scriptPath)
+    {
+        if (command.Metadata?.ExtraSettings is not null
+            && command.Metadata.ExtraSettings.TryGetValue(_scriptPathSettingKey, out string? path)
+            && !string.IsNullOrWhiteSpace(path))
+        {
+            scriptPath = path.Trim();
+            return true;
+        }
+
+        scriptPath = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Parses the chat template preview from <see cref="CustomCommand.RoutineJson"/> using <see cref="CommandRoutine.Parse"/>.
+    /// </summary>
+    /// <param name="command">The custom command.</param>
+    /// <returns>Joined chat response template text.</returns>
+    private static string GetSimpleRoutinePreview(CustomCommand command)
+    {
+        CommandRoutine routine = CommandRoutine.Parse(command.RoutineJson);
+        IReadOnlyList<string> messages = routine.GetChatMessages();
+        return messages.Count > 0 ? string.Join(" | ", messages) : string.Empty;
+    }
+
+    /// <summary>
+    /// Parses <paramref name="aliasesJson"/> into normalized alias triggers.
+    /// </summary>
+    /// <param name="aliasesJson">Serialized JSON array or comma-separated alias list.</param>
+    /// <returns>Normalized alias triggers.</returns>
+    private static IReadOnlyList<string> ParseAliases(string? aliasesJson)
+    {
+        if (string.IsNullOrWhiteSpace(aliasesJson))
+        {
+            return [];
+        }
+
+        string trimmed = aliasesJson.Trim();
+        List<string> aliases = [];
+
+        if (trimmed.StartsWith('['))
+        {
+            try
+            {
+                List<string>? parsed = JsonSerializer.Deserialize<List<string>>(trimmed, _jsonOptions);
+                if (parsed is not null)
+                {
+                    foreach (string raw in parsed)
+                    {
+                        string normalized = BuiltInCommandRegistry.NormalizeTrigger(raw);
+                        if (!string.IsNullOrEmpty(normalized) && !aliases.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                        {
+                            aliases.Add(normalized);
+                        }
+                    }
+                }
+
+                return aliases;
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        foreach (string raw in trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string normalized = BuiltInCommandRegistry.NormalizeTrigger(raw);
+            if (!string.IsNullOrEmpty(normalized) && !aliases.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+            {
+                aliases.Add(normalized);
+            }
+        }
+
+        return aliases;
+    }
+
+    /// <summary>
+    /// Parses template text via <see cref="TemplateParser.Parse"/> and returns any diagnostics.
+    /// </summary>
+    /// <param name="template">The template text to validate.</param>
+    /// <param name="tagRegistry">Optional tag registry for unknown-tag warnings.</param>
+    /// <param name="platformId">Optional platform identifier.</param>
+    /// <returns>The list of <see cref="TemplateDiagnostic"/> entries.</returns>
+    private static IReadOnlyList<TemplateDiagnostic> ParseTemplateDiagnostics(
+        string? template,
+        ITagRegistry? tagRegistry,
+        string? platformId) =>
+        string.IsNullOrEmpty(template)
+            ? []
+            : TemplateParser.Parse(template, tagRegistry, platformId).Diagnostics;
+
+    /// <summary>
+    /// Resolves category, localization module, and primary response keys for a built-in command registration.
+    /// </summary>
+    /// <param name="registration">The built-in command registration.</param>
+    /// <param name="localizedDef">Optional localized command definition.</param>
+    /// <returns>Category, localization module, and candidate response keys.</returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Localization module names are lowercase invariant.")]
+    private static (string Category, string Module, IReadOnlyList<string> ResponseKeys) ResolveBuiltInMetadata(
+        BuiltInCommandRegistration registration,
+        LocalizedCommandDefinition? localizedDef)
+    {
+        if (_builtInMetadata.TryGetValue(registration.CommandId, out (string Category, string Module, IReadOnlyList<string> Keys) mapped))
+        {
+            string module = !string.IsNullOrWhiteSpace(localizedDef?.Module) ? localizedDef.Module : mapped.Module;
+            return (mapped.Category, module, mapped.Keys);
+        }
+
+        string fallbackModule = !string.IsNullOrWhiteSpace(localizedDef?.Module)
+            ? localizedDef.Module
+            : "core";
+        string? nsSegment = registration.Handler.GetType().Namespace?.Split('.').LastOrDefault();
+        string fallbackCategory = !string.IsNullOrWhiteSpace(nsSegment) ? nsSegment : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(fallbackModule);
+        return (fallbackCategory, fallbackModule.ToLowerInvariant(), ["commandSuccess", "commandFailed", "invalidArguments"]);
+    }
+
+    /// <summary>
+    /// Resolves the minimum built-in designation tier allowed for <paramref name="permissionKey"/>.
+    /// </summary>
+    /// <param name="permissionKey">The permission key.</param>
+    /// <param name="groups">Loaded workspace permission groups.</param>
+    /// <param name="grantsByGroup">Loaded grants indexed by group identifier.</param>
+    /// <param name="fallback">Fallback designation when unconfigured.</param>
+    /// <returns>The designation name.</returns>
+    private static string ResolveMinimumDesignationForKey(
+        string? permissionKey,
+        IReadOnlyList<PermissionGroup> groups,
+        Dictionary<Guid, Dictionary<string, PermissionState>> grantsByGroup,
+        string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(permissionKey))
+        {
+            return fallback;
+        }
+
+        int lowestRank = int.MaxValue;
+        foreach (PermissionGroup grp in groups)
+        {
+            if (string.IsNullOrWhiteSpace(grp.MappedPlatformDesignation)
+                || !grantsByGroup.TryGetValue(grp.Id, out Dictionary<string, PermissionState>? groupMap)
+                || !groupMap.TryGetValue(permissionKey, out PermissionState state)
+                || state != PermissionState.Allow)
+            {
+                continue;
+            }
+
+            int rank = Array.FindIndex(_orderedDesignations, d => string.Equals(d, grp.MappedPlatformDesignation, StringComparison.OrdinalIgnoreCase));
+            if (rank >= 0 && rank < lowestRank)
+            {
+                lowestRank = rank;
+            }
+        }
+
+        return lowestRank < _orderedDesignations.Length ? _orderedDesignations[lowestRank] : fallback;
+    }
+
+    /// <summary>
+    /// Builds the permission filter dropdown value for a custom permission group.
+    /// </summary>
+    /// <param name="groupId">The custom permission group identifier.</param>
+    /// <returns>The option value string.</returns>
+    private static string GetCustomGroupFilterValue(Guid groupId) =>
+        $"{_customPermissionPrefix}{groupId:D}";
+
+    /// <summary>
+    /// Normalizes a command trigger for display without a leading <c>!</c>.
+    /// </summary>
+    /// <param name="trigger">The raw trigger string.</param>
+    /// <returns>The trimmed trigger without leading <c>!</c>.</returns>
+    private static string NormalizeDisplayTrigger(string? trigger) =>
+        string.IsNullOrWhiteSpace(trigger) ? string.Empty : trigger.Trim().TrimStart('!');
+
+    /// <summary>
+    /// Sanitizes an arbitrary identifier into a valid HTML element ID token.
+    /// </summary>
+    /// <param name="value">The raw identifier value.</param>
+    /// <returns>Sanitized identifier token.</returns>
+    private static string SanitizeDomId(string value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? "item"
+            : value.Replace('.', '-').Replace(' ', '-');
+
+    /// <summary>
+    /// Creates a detached clone of <paramref name="source"/> to avoid mutating list state prior to save.
+    /// </summary>
+    /// <param name="source">The source command.</param>
+    /// <returns>A cloned <see cref="CustomCommand"/> instance.</returns>
+    private static CustomCommand CloneCommand(CustomCommand source) => new()
+    {
+        Id = source.Id,
+        WorkspaceId = source.WorkspaceId,
+        CommandGroupId = source.CommandGroupId,
+        Trigger = source.Trigger,
+        AliasesJson = source.AliasesJson,
+        GlobalCooldownSeconds = source.GlobalCooldownSeconds,
+        UserCooldownSeconds = source.UserCooldownSeconds,
+        CostPoints = source.CostPoints,
+        RewardPoints = source.RewardPoints,
+        BoundCounterName = source.BoundCounterName,
+        BoundCounterScopeMode = source.BoundCounterScopeMode,
+        CounterUsageBehavior = source.CounterUsageBehavior,
+        DeliveryMode = source.DeliveryMode,
+        StreamStatusRequirement = source.StreamStatusRequirement,
+        IsHiddenFromPublicPortal = source.IsHiddenFromPublicPortal,
+        ExposeAsDiscordSlashCommand = source.ExposeAsDiscordSlashCommand,
+        RoutineJson = source.RoutineJson,
+        IsEnabled = source.IsEnabled,
+        Metadata = new CommandMetadata
+        {
+            PlatformChannelOverride = source.Metadata?.PlatformChannelOverride,
+            AllowCustomOverride = source.Metadata?.AllowCustomOverride ?? false,
+            CounterMutateDesignations = source.Metadata?.CounterMutateDesignations ?? PlatformUserDesignations.Moderator,
+            CounterMutatePermissionKey = source.Metadata?.CounterMutatePermissionKey,
+            AllowedPlatforms = source.Metadata?.AllowedPlatforms is { Count: > 0 } platforms ? [.. platforms] : null,
+            TargetScope = source.Metadata?.TargetScope ?? OutboundTargetScope.OriginPlatform,
+            ExtraSettings = source.Metadata?.ExtraSettings is not null
+                ? new Dictionary<string, string>(source.Metadata.ExtraSettings, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+        },
+    };
+
+    /// <summary>
+    /// Creates a detached clone of <paramref name="source"/> when non-null.
+    /// </summary>
+    /// <param name="source">The source Action Block task.</param>
+    /// <returns>A cloned task, or <see langword="null"/>.</returns>
+    private static WorkspaceActionBlockTask? CloneTask(WorkspaceActionBlockTask? source) =>
+        source is null
+            ? null
+            : new WorkspaceActionBlockTask
+            {
+                Id = source.Id,
+                WorkspaceId = source.WorkspaceId,
+                Name = source.Name,
+                IsEnabled = source.IsEnabled,
+                UpdatedAtUtc = source.UpdatedAtUtc,
+                InputParameters = [.. source.InputParameters],
+                Blocks = [.. source.Blocks],
+            };
+
+    /// <summary>
+    /// Top-level page tab options on <see cref="Commands"/>.
+    /// </summary>
+    private enum CommandsTab
+    {
+        /// <summary>Workspace custom commands tab.</summary>
+        Custom = 0,
+
+        /// <summary>Built-in default commands tab.</summary>
+        BuiltIn = 1,
+    }
+
+    /// <summary>
+    /// Response editor tier options inside the Command Editor drawer.
+    /// </summary>
+    private enum CommandResponseMode
+    {
+        /// <summary>Tier 1 Simple <c>{tag}</c> AST text template.</summary>
+        Simple = 0,
+
+        /// <summary>Tier 2 linked Action Block flow.</summary>
+        ActionBlocks = 1,
+
+        /// <summary>Tier 3 linked ClearScript V8 JavaScript file.</summary>
+        ClearScript = 2,
+    }
+
+    /// <summary>
+    /// Editable view model for a registered built-in command on Tab 2.
+    /// </summary>
+    private sealed class BuiltInCommandItem
+    {
+        /// <summary>Gets or sets the built-in command registration.</summary>
+        public required BuiltInCommandRegistration Registration { get; set; }
+
+        /// <summary>Gets or sets the category or plugin display name.</summary>
+        public string Category { get; set; } = "Core";
+
+        /// <summary>Gets or sets the localization catalog module name.</summary>
+        public string Module { get; set; } = "core";
+
+        /// <summary>Gets or sets the localized or default command description.</summary>
+        public string? Description { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether top-level <c>!shortcut</c> aliases are enabled.</summary>
+        public bool TopLevelAliasEnabled { get; set; }
+
+        /// <summary>Gets or sets the effective global cooldown in seconds.</summary>
+        public int GlobalCooldownSeconds { get; set; }
+
+        /// <summary>Gets or sets the effective per-user cooldown in seconds.</summary>
+        public int UserCooldownSeconds { get; set; }
+
+        /// <summary>Gets or sets the minimum permission designation name.</summary>
+        public string PermissionDesignation { get; set; } = "Moderator";
+
+        /// <summary>Gets or sets available response template keys for this built-in command.</summary>
+        public List<string> AvailableResponseKeys { get; set; } = [];
+
+        /// <summary>Gets or sets the currently selected response template key.</summary>
+        public string SelectedResponseKey { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets the custom response key input text.</summary>
+        public string CustomResponseKeyInput { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets the localized <c>{tag}</c> template text.</summary>
+        public string TemplateText { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets live AST diagnostics for <see cref="TemplateText"/>.</summary>
+        public IReadOnlyList<TemplateDiagnostic> Diagnostics { get; set; } = [];
+    }
+}

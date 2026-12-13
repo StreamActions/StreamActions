@@ -1,0 +1,2018 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Actions
+@using StreamActions.Core.Scripting
+@using StreamActions.Core.Templates
+
+@inject IServiceProvider ServiceProvider
+
+<div class="sa-routine-editor" data-routine-editor="@TaskModel.Id">
+    <div class="sa-step-header">
+        <h3>Action Block Steps (@TaskModel.Blocks.Count)</h3>
+        @if (CanEdit)
+        {
+            <button type="button"
+                    class="sa-btn sa-btn-primary sa-touch-target"
+                    data-add-action-toggle="true"
+                    @onclick="() => ToggleActionPicker(targetIfId: null, targetIsElse: false)">
+                @(_isPickerOpen && _pickerTargetIfId is null ? "Close Action Picker" : "Add Action")
+            </button>
+        }
+    </div>
+
+    @if (_isPickerOpen && CanEdit)
+    {
+        <section class="sa-card sa-action-picker" aria-label="Add Action Picker" data-action-picker="true">
+            <div class="sa-step-header">
+                <strong>
+                    @(_pickerTargetIfId is null
+                        ? "Add Action to Task"
+                        : _pickerTargetIsElse
+                            ? "Add Action to Else Branch"
+                            : "Add Action to Then Branch")
+                </strong>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        data-action-picker-close="true"
+                        @onclick="CloseActionPicker">
+                    Close
+                </button>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="@($"{_editorId}-picker-search")">Search Actions</label>
+                <input id="@($"{_editorId}-picker-search")"
+                       type="search"
+                       class="sa-input"
+                       data-action-picker-search="true"
+                       @bind="_pickerSearchQuery"
+                       @bind:event="oninput"
+                       placeholder="Search built-in or platform actions..." />
+            </div>
+
+            @* Desktop multi-level nested category tree (>=1024px & pointer: fine) *@
+            <div class="sa-action-picker-tree" data-action-picker-tree="true">
+                <div class="sa-picker-categories" role="tree" aria-label="Action Categories">
+                    @foreach (PickerCategoryNode rootNode in BuildMergedCategoryTree())
+                    {
+                        @RenderDesktopCategoryNode(rootNode, [])
+                    }
+                </div>
+                <div class="sa-picker-actions-pane" data-action-picker-desktop-list="true">
+                    @foreach (PickerActionItem item in GetDesktopVisiblePickerActions())
+                    {
+                        <div class="sa-picker-action-item" data-picker-action-key="@item.Key">
+                            <div>
+                                <strong>@item.DisplayName</strong>
+                                <div class="sa-form-help">@string.Join(" > ", item.CategoryPath)</div>
+                            </div>
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                    data-picker-add-action="@item.Key"
+                                    @onclick="() => AddActionFromPickerAsync(item)">
+                                Add
+                            </button>
+                        </div>
+                    }
+                    @if (GetDesktopVisiblePickerActions().Count == 0)
+                    {
+                        <p class="sa-form-help">No actions match your search or category filter.</p>
+                    }
+                </div>
+            </div>
+
+            @* Mobile/coarse-pointer drill-down category sheet (<1024px or pointer: coarse) *@
+            <div class="sa-action-picker-sheet"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-label="Add Action"
+                 data-action-picker-sheet="true">
+                <div class="sa-step-header">
+                    <strong>Add Action</strong>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-action-picker-sheet-close="true"
+                            @onclick="CloseActionPicker">
+                        Close
+                    </button>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="@($"{_editorId}-picker-sheet-search")">Search Actions</label>
+                    <input id="@($"{_editorId}-picker-sheet-search")"
+                           type="search"
+                           class="sa-input"
+                           data-action-picker-sheet-search="true"
+                           @bind="_pickerSearchQuery"
+                           @bind:event="oninput"
+                           placeholder="Search built-in or platform actions..." />
+                </div>
+
+                @if (string.IsNullOrWhiteSpace(_pickerSearchQuery))
+                {
+                    <div class="sa-step-header">
+                        <span class="sa-breadcrumbs" data-action-picker-breadcrumbs="true">
+                            @(_sheetCategoryPath.Count == 0 ? "All Categories" : $"All Categories > {string.Join(" > ", _sheetCategoryPath)}")
+                        </span>
+                        @if (_sheetCategoryPath.Count > 0)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-action-picker-back="true"
+                                    @onclick="DrillUpSheetCategory">
+                                Back
+                            </button>
+                        }
+                    </div>
+
+                    @foreach (PickerCategoryNode childNode in GetCurrentSheetChildCategories())
+                    {
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-picker-cat-btn sa-touch-target"
+                                data-action-picker-sheet-category="@childNode.Name"
+                                @onclick="() => DrillIntoSheetCategory(childNode.Name)">
+                            @childNode.Name &rsaquo;
+                        </button>
+                    }
+
+                    @foreach (PickerActionItem item in GetCurrentSheetNodeActions())
+                    {
+                        <div class="sa-picker-action-item">
+                            <div>
+                                <strong>@item.DisplayName</strong>
+                                <div class="sa-form-help">@string.Join(" > ", item.CategoryPath)</div>
+                            </div>
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-action-picker-sheet-add="@item.Key"
+                                    @onclick="() => AddActionFromPickerAsync(item)">
+                                Add
+                            </button>
+                        </div>
+                    }
+                }
+                else
+                {
+                    @foreach (PickerActionItem item in SearchAllPickerActions(_pickerSearchQuery))
+                    {
+                        <div class="sa-picker-action-item">
+                            <div>
+                                <strong>@item.DisplayName</strong>
+                                <div class="sa-form-help">@string.Join(" > ", item.CategoryPath)</div>
+                            </div>
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-action-picker-sheet-add="@item.Key"
+                                    @onclick="() => AddActionFromPickerAsync(item)">
+                                Add
+                            </button>
+                        </div>
+                    }
+                }
+            </div>
+        </section>
+    }
+
+    @RenderBlockList(TaskModel.Blocks, parentIfId: null, isElseBranch: false)
+
+    <section class="sa-card sa-dry-run-panel" aria-labelledby="@($"{_editorId}-dry-run-heading")" data-dry-run-panel="true">
+        <div class="sa-step-header">
+            <h3 id="@($"{_editorId}-dry-run-heading")">Test / Run Now (Dry-Run Debugger)</h3>
+            <button type="button"
+                    class="sa-btn sa-btn-primary sa-touch-target"
+                    data-dry-run-execute="true"
+                    disabled="@_isRunningDryRun"
+                    @onclick="RunDryRunAsync">
+                @(_isRunningDryRun ? "Running..." : "Test / Run Now")
+            </button>
+        </div>
+
+        <div class="sa-condition-row-grid">
+            <div class="sa-form-field">
+                <label for="@($"{_editorId}-dryrun-platform")">Test Platform</label>
+                <input id="@($"{_editorId}-dryrun-platform")"
+                       type="text"
+                       class="sa-input"
+                       data-dry-run-platform="true"
+                       @bind="_dryRunPlatformId" />
+            </div>
+            <div class="sa-form-field">
+                <label for="@($"{_editorId}-dryrun-channel")">Test Channel ID (optional)</label>
+                <input id="@($"{_editorId}-dryrun-channel")"
+                       type="text"
+                       class="sa-input"
+                       data-dry-run-channel="true"
+                       @bind="_dryRunChannelId"
+                       placeholder="channel-1" />
+            </div>
+        </div>
+
+        @if (TaskModel.InputParameters.Count > 0)
+        {
+            <div class="sa-kv-list" data-dry-run-inputs="true">
+                <span class="sa-form-help">Simulated Input Parameters (pre-generated from Task InputParameters):</span>
+                @foreach (TaskParameterDefinition paramDef in TaskModel.InputParameters)
+                {
+                    string inputId = $"{_editorId}-dryrun-param-{paramDef.Name}";
+                    string currentVal = GetDryRunInput(paramDef.Name, paramDef.DefaultValue);
+                    <div class="sa-form-field" @key="paramDef.Name">
+                        <label for="@inputId">@paramDef.Label (<code>@paramDef.Name</code>)</label>
+                        <input id="@inputId"
+                               type="text"
+                               class="sa-input"
+                               data-dry-run-input="@paramDef.Name"
+                               value="@currentVal"
+                               @oninput="(ChangeEventArgs args) => SetDryRunInput(paramDef.Name, args.Value?.ToString())" />
+                    </div>
+                }
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_dryRunError))
+        {
+            <div class="sa-banner sa-banner-danger" role="alert" data-dry-run-error="true">
+                <div class="sa-banner-content">@_dryRunError</div>
+            </div>
+        }
+
+        @if (_dryRunTrace is not null)
+        {
+            <div class="sa-page-section" data-dry-run-trace="true">
+                <div class="sa-mobile-card-header">
+                    <span class="sa-badge @(_dryRunTrace.Succeeded ? "sa-badge-success" : "sa-badge-danger")"
+                          data-dry-run-status-badge="true">
+                        @(_dryRunTrace.Succeeded ? "Succeeded" : "Failed")
+                    </span>
+                    <span class="sa-form-help" data-dry-run-duration="true">
+                        Duration: @($"{_dryRunTrace.TotalDuration.TotalMilliseconds:F1} ms") | Executed Steps: @_dryRunTrace.TotalExecutedSteps
+                    </span>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_dryRunTrace.FailureReason))
+                {
+                    <p class="sa-banner sa-banner-danger" role="alert">@_dryRunTrace.FailureReason</p>
+                }
+
+                <h4>Executed Steps</h4>
+                @if (_dryRunTrace.Steps.Count == 0)
+                {
+                    <p class="sa-form-help">No steps were visited.</p>
+                }
+                else
+                {
+                    <ul class="sa-trace-list" data-dry-run-steps="true">
+                        @foreach (ActionStepTraceEntry traceStep in _dryRunTrace.Steps)
+                        {
+                            <li class="sa-trace-item" @key="traceStep.StepIndex">
+                                <div class="sa-mobile-card-header">
+                                    <strong>#@(traceStep.StepIndex + 1): @traceStep.BlockType</strong>
+                                    <span class="sa-badge @(traceStep.Status == ActionStepExecutionStatus.Executed ? "sa-badge-success" : traceStep.Status == ActionStepExecutionStatus.Failed ? "sa-badge-danger" : "sa-badge-neutral")">
+                                        @traceStep.Status
+                                    </span>
+                                </div>
+                                <span class="sa-form-help">@($"{traceStep.Duration.TotalMilliseconds:F1} ms")@(!string.IsNullOrWhiteSpace(traceStep.Detail) ? $" — {traceStep.Detail}" : string.Empty)</span>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                <h4>Dry-Run Chat Outputs</h4>
+                @if (_dryRunTrace.DryRunOutboundMessages.Count == 0)
+                {
+                    <p class="sa-form-help">No outbound chat messages produced.</p>
+                }
+                else
+                {
+                    <ul class="sa-trace-list" data-dry-run-chat-outputs="true">
+                        @foreach (OutboundChatMessage chatOut in _dryRunTrace.DryRunOutboundMessages)
+                        {
+                            <li class="sa-trace-item">
+                                <span><strong>@chatOut.PlatformId</strong>@(chatOut.IsWhisper ? " (Whisper)" : string.Empty): @chatOut.Message</span>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                <h4>Final Variables</h4>
+                @if (_dryRunTrace.FinalVariables.Count == 0)
+                {
+                    <p class="sa-form-help">No variables set.</p>
+                }
+                else
+                {
+                    <div class="sa-chip-list" data-dry-run-final-vars="true">
+                        @foreach (KeyValuePair<string, string> kv in _dryRunTrace.FinalVariables)
+                        {
+                            <span class="sa-chip"><code class="sa-code-wrap">@kv.Key</code> = <code class="sa-code-wrap">@kv.Value</code></span>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    <ScriptEditorModal IsOpen="@_isScriptModalOpen"
+                       WorkspaceId="@WorkspaceId"
+                       Script="@_scriptModalTarget"
+                       CanEdit="@CanEditScripts"
+                       IsPersistentAllowed="@IsPersistentScriptsAllowed"
+                       OnSaved="HandleModalScriptSavedAsync"
+                       OnCancelled="CloseScriptModal" />
+</div>
+
+@code {
+    /// <summary>
+    /// Unique identifier prefix for component input labels.
+    /// </summary>
+    private readonly string _editorId = $"routine-{Guid.NewGuid():N}";
+
+    /// <summary>
+    /// Indicates whether the Add Action picker is currently open.
+    /// </summary>
+    private bool _isPickerOpen;
+
+    /// <summary>
+    /// Target <see cref="ActionBlock.Id"/> when adding to a nested branch, or <see langword="null"/> for root steps.
+    /// </summary>
+    private Guid? _pickerTargetIfId;
+
+    /// <summary>
+    /// Indicates whether the nested Add Action picker targets <see cref="IfActionBlock.ElseBlocks"/> instead of <see cref="IfActionBlock.ThenBlocks"/>.
+    /// </summary>
+    private bool _pickerTargetIsElse;
+
+    /// <summary>
+    /// Live search query inside the Add Action picker.
+    /// </summary>
+    private string _pickerSearchQuery = string.Empty;
+
+    /// <summary>
+    /// Selected desktop category path in the Add Action picker tree.
+    /// </summary>
+    private List<string> _desktopSelectedCategoryPath = [];
+
+    /// <summary>
+    /// Current mobile/coarse-pointer drill-down category path in the Add Action picker sheet.
+    /// </summary>
+    private List<string> _sheetCategoryPath = [];
+
+    /// <summary>
+    /// Dry-run test input variable overrides keyed by parameter name.
+    /// </summary>
+    private readonly Dictionary<string, string> _dryRunInputs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Platform identifier used for dry-run tests.
+    /// </summary>
+    private string _dryRunPlatformId = "twitch";
+
+    /// <summary>
+    /// Optional channel identifier used for dry-run tests.
+    /// </summary>
+    private string _dryRunChannelId = string.Empty;
+
+    /// <summary>
+    /// Indicates whether a dry-run execution is currently in progress.
+    /// </summary>
+    private bool _isRunningDryRun;
+
+    /// <summary>
+    /// Most recent dry-run execution trace.
+    /// </summary>
+    private ActionExecutionTrace? _dryRunTrace;
+
+    /// <summary>
+    /// Error message from a failed dry-run invocation.
+    /// </summary>
+    private string? _dryRunError;
+
+    /// <summary>
+    /// Indicates whether the inline <see cref="ScriptEditorModal"/> is open.
+    /// </summary>
+    private bool _isScriptModalOpen;
+
+    /// <summary>
+    /// Script opened inside <see cref="ScriptEditorModal"/>.
+    /// </summary>
+    private WorkspaceScript? _scriptModalTarget;
+
+    /// <summary>
+    /// Identifier of the <see cref="RunJsActionBlock"/> step that opened <see cref="ScriptEditorModal"/>.
+    /// </summary>
+    private Guid? _scriptModalSourceStepId;
+
+    /// <summary>
+    /// Gets or sets the edited <see cref="WorkspaceActionBlockTask"/>.
+    /// </summary>
+    [Parameter]
+    public WorkspaceActionBlockTask TaskModel { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the callback invoked when <see cref="TaskModel"/> changes.
+    /// </summary>
+    [Parameter]
+    public EventCallback<WorkspaceActionBlockTask> TaskModelChanged { get; set; }
+
+    /// <summary>
+    /// Gets or sets the owning workspace identifier.
+    /// </summary>
+    [Parameter]
+    public Guid WorkspaceId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the default platform identifier for template and condition validation.
+    /// </summary>
+    [Parameter]
+    public string PlatformId { get; set; } = "twitch";
+
+    /// <summary>
+    /// Gets or sets all workspace tasks selectable by <see cref="PerformTaskActionBlock"/>.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<WorkspaceActionBlockTask>? AvailableTasks { get; set; }
+
+    /// <summary>
+    /// Gets or sets all workspace profiles selectable by <see cref="EnableProfileActionBlock"/> and <see cref="DisableProfileActionBlock"/>.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<WorkspaceActionBlockProfile>? AvailableProfiles { get; set; }
+
+    /// <summary>
+    /// Gets or sets all workspace scripts selectable by <see cref="RunJsActionBlock"/>.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<WorkspaceScript>? AvailableScripts { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether routine steps can be edited.
+    /// </summary>
+    [Parameter]
+    public bool CanEdit { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether inline script editing is permitted.
+    /// </summary>
+    [Parameter]
+    public bool CanEditScripts { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether persistent ClearScript loading is allowed for the workspace.
+    /// </summary>
+    [Parameter]
+    public bool IsPersistentScriptsAllowed { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a callback invoked when a script is saved from the inline <see cref="ScriptEditorModal"/>.
+    /// </summary>
+    [Parameter]
+    public EventCallback<WorkspaceScript> OnScriptSaved { get; set; }
+
+    /// <summary>
+    /// Gets the optional <see cref="IActionBlockCatalog"/> from DI.
+    /// </summary>
+    private IActionBlockCatalog? Catalog => ServiceProvider.GetService<IActionBlockCatalog>();
+
+    /// <summary>
+    /// Gets the optional <see cref="ITagRegistry"/> from DI.
+    /// </summary>
+    private ITagRegistry? TagRegistry => ServiceProvider.GetService<ITagRegistry>();
+
+    /// <summary>
+    /// Gets the predicate descriptors from <see cref="Catalog"/>.
+    /// </summary>
+    private IReadOnlyList<ActionBlockPredicateDescriptor> Predicates => Catalog?.GetPredicates() ?? [];
+
+    /// <inheritdoc/>
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(_dryRunPlatformId) && !string.IsNullOrWhiteSpace(PlatformId))
+        {
+            _dryRunPlatformId = PlatformId;
+        }
+    }
+
+    /// <summary>
+    /// Renders an ordered step list (either root or a nested <see cref="IfActionBlock"/> branch).
+    /// </summary>
+    /// <param name="blocks">The blocks to render.</param>
+    /// <param name="parentIfId">The enclosing <see cref="ActionBlock.Id"/>, or <see langword="null"/> for root blocks.</param>
+    /// <param name="isElseBranch">Whether this list represents <see cref="IfActionBlock.ElseBlocks"/>.</param>
+    /// <returns>The rendered <see cref="RenderFragment"/>.</returns>
+    private RenderFragment RenderBlockList(IReadOnlyList<ActionBlock> blocks, Guid? parentIfId, bool isElseBranch) => __builder =>
+    {
+        <div class="sa-step-list" data-step-list="@(parentIfId?.ToString() ?? "root")">
+            @if (blocks.Count == 0)
+            {
+                <p class="sa-form-help">No steps in this @(parentIfId.HasValue ? (isElseBranch ? "Else" : "Then") + " branch" : "task").</p>
+            }
+            else
+            {
+                @for (int i = 0; i < blocks.Count; i++)
+                {
+                    int stepIndex = i;
+                    ActionBlock step = blocks[stepIndex];
+                    string stepKey = step.Id.ToString("N");
+                    string enabledId = $"{_editorId}-step-enabled-{stepKey}";
+
+                    <article @key="step.Id" class="sa-step-card" data-step-card="@step.Id">
+                        <div class="sa-step-header">
+                            <div class="sa-step-title-group">
+                                <span class="sa-badge sa-badge-neutral">#@(stepIndex + 1)</span>
+                                <strong>@GetStepDisplayTitle(step)</strong>
+                                @if (!step.IsEnabled)
+                                {
+                                    <span class="sa-badge sa-badge-warning">Disabled</span>
+                                }
+                            </div>
+
+                            <div class="sa-step-controls">
+                                <label class="sa-toggle-switch" for="@enabledId">
+                                    <input id="@enabledId"
+                                           type="checkbox"
+                                           data-step-enabled="@step.Id"
+                                           disabled="@(!CanEdit)"
+                                           checked="@step.IsEnabled"
+                                           @onchange="(ChangeEventArgs args) => ToggleStepEnabledAsync(parentIfId, isElseBranch, stepIndex, args.Value)" />
+                                    <span>Enabled</span>
+                                </label>
+
+                                @if (CanEdit)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-step-move-up="@step.Id"
+                                            disabled="@(stepIndex == 0)"
+                                            aria-label="@($"Move step {stepIndex + 1} up")"
+                                            @onclick="() => MoveStepAsync(parentIfId, isElseBranch, stepIndex, -1)">
+                                        Up
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-step-move-down="@step.Id"
+                                            disabled="@(stepIndex >= blocks.Count - 1)"
+                                            aria-label="@($"Move step {stepIndex + 1} down")"
+                                            @onclick="() => MoveStepAsync(parentIfId, isElseBranch, stepIndex, 1)">
+                                        Down
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-step-toggle-inline-condition="@step.Id"
+                                            @onclick="() => ToggleInlineConditionAsync(parentIfId, isElseBranch, stepIndex)">
+                                        @(step.InlineCondition is null ? "Add Inline Condition" : "Remove Inline Condition")
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-step-remove="@step.Id"
+                                            @onclick="() => RemoveStepAsync(parentIfId, isElseBranch, stepIndex)">
+                                        Remove
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        @if (step.InlineCondition is not null)
+                        {
+                            <div class="sa-step-branch" data-step-inline-condition="@step.Id">
+                                <ActionBlockConditionEditor Title="Inline Step Condition"
+                                                            EditorId="@($"{_editorId}-inline-{stepKey}")"
+                                                            Value="@step.InlineCondition"
+                                                            ValueChanged="(ActionBlockConditionGroup? updated) => UpdateInlineConditionAsync(parentIfId, isElseBranch, stepIndex, updated)"
+                                                            Predicates="@Predicates"
+                                                            TagRegistry="@TagRegistry"
+                                                            PlatformId="@PlatformId"
+                                                            Disabled="@(!CanEdit)" />
+                            </div>
+                        }
+
+                        @RenderStepBody(step, parentIfId, isElseBranch, stepIndex)
+                    </article>
+                }
+            }
+        </div>
+    };
+
+    /// <summary>
+    /// Renders the subtype-specific editor body for <paramref name="step"/>.
+    /// </summary>
+    /// <param name="step">The action block step.</param>
+    /// <param name="parentIfId">The enclosing <see cref="ActionBlock.Id"/>, if nested.</param>
+    /// <param name="isElseBranch">Whether this step resides in an Else branch.</param>
+    /// <param name="stepIndex">Zero-based step index within its list.</param>
+    /// <returns>The rendered <see cref="RenderFragment"/>.</returns>
+    private RenderFragment RenderStepBody(ActionBlock step, Guid? parentIfId, bool isElseBranch, int stepIndex) => __builder =>
+    {
+        string stepKey = step.Id.ToString("N");
+        switch (step)
+        {
+            case SendMessageActionBlock send:
+                {
+                    string msgId = $"{_editorId}-send-msg-{stepKey}";
+                    string scopeId = $"{_editorId}-send-scope-{stepKey}";
+                    string modeId = $"{_editorId}-send-mode-{stepKey}";
+                    string platId = $"{_editorId}-send-plat-{stepKey}";
+                    string chanId = $"{_editorId}-send-chan-{stepKey}";
+                    TemplateParseResult parseResult = TemplateParser.Parse(send.Message, TagRegistry, send.PlatformId ?? PlatformId);
+
+                    <div class="sa-form-grid" data-step-editor="send">
+                        <div class="sa-form-field">
+                            <label for="@msgId">Message Template</label>
+                            <textarea id="@msgId"
+                                      class="sa-input"
+                                      rows="2"
+                                      data-send-message-input="@step.Id"
+                                      disabled="@(!CanEdit)"
+                                      value="@send.Message"
+                                      @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, send with { Message = args.Value?.ToString() ?? string.Empty })"></textarea>
+                        </div>
+
+                        @if (parseResult.Diagnostics.Count > 0)
+                        {
+                            <div class="sa-banner @(parseResult.HasErrors ? "sa-banner-danger" : "sa-banner-warning")"
+                                 role="status"
+                                 data-send-template-diagnostics="@step.Id">
+                                <div class="sa-banner-content">
+                                    <ul class="sa-condition-diagnostics">
+                                        @foreach (TemplateDiagnostic diag in parseResult.Diagnostics)
+                                        {
+                                            <li>@diag.Severity: @diag.Message (pos @diag.Position)</li>
+                                        }
+                                    </ul>
+                                </div>
+                            </div>
+                        }
+
+                        <div class="sa-condition-row-grid">
+                            <div class="sa-form-field">
+                                <label for="@scopeId">Target Scope</label>
+                                <select id="@scopeId"
+                                        class="sa-select"
+                                        disabled="@(!CanEdit)"
+                                        value="@send.TargetScope"
+                                        @onchange="(ChangeEventArgs args) => UpdateSendScopeAsync(parentIfId, isElseBranch, stepIndex, send, args.Value?.ToString())">
+                                    @foreach (OutboundTargetScope scope in Enum.GetValues<OutboundTargetScope>())
+                                    {
+                                        <option value="@scope">@scope</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="@modeId">Delivery Mode</label>
+                                <select id="@modeId"
+                                        class="sa-select"
+                                        disabled="@(!CanEdit)"
+                                        value="@send.DeliveryMode"
+                                        @onchange="(ChangeEventArgs args) => UpdateSendDeliveryModeAsync(parentIfId, isElseBranch, stepIndex, send, args.Value?.ToString())">
+                                    @foreach (CommandDeliveryMode mode in Enum.GetValues<CommandDeliveryMode>())
+                                    {
+                                        <option value="@mode">@mode</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="@platId">Platform Override (optional)</label>
+                                <input id="@platId"
+                                       type="text"
+                                       class="sa-input"
+                                       disabled="@(!CanEdit)"
+                                       value="@(send.PlatformId ?? string.Empty)"
+                                       @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, send with { PlatformId = NullIfEmpty(args.Value?.ToString()) })" />
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="@chanId">Channel ID Override (optional)</label>
+                                <input id="@chanId"
+                                       type="text"
+                                       class="sa-input"
+                                       disabled="@(!CanEdit)"
+                                       value="@(send.ChannelId ?? string.Empty)"
+                                       @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, send with { ChannelId = NullIfEmpty(args.Value?.ToString()) })" />
+                            </div>
+                        </div>
+                    </div>
+                    break;
+                }
+
+            case DelayActionBlock delay:
+                {
+                    string msId = $"{_editorId}-delay-ms-{stepKey}";
+                    string tplId = $"{_editorId}-delay-tpl-{stepKey}";
+                    <div class="sa-condition-row-grid" data-step-editor="delay">
+                        <div class="sa-form-field">
+                            <label for="@msId">Duration (ms)</label>
+                            <input id="@msId"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-delay-ms-input="@step.Id"
+                                   disabled="@(!CanEdit)"
+                                   value="@delay.DurationMs"
+                                   @oninput="(ChangeEventArgs args) => UpdateDelayMsAsync(parentIfId, isElseBranch, stepIndex, delay, args.Value?.ToString())" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="@tplId">Duration Template (optional)</label>
+                            <input id="@tplId"
+                                   type="text"
+                                   class="sa-input"
+                                   disabled="@(!CanEdit)"
+                                   value="@(delay.DurationTemplate ?? string.Empty)"
+                                   placeholder="{var delayMs}"
+                                   @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, delay with { DurationTemplate = NullIfEmpty(args.Value?.ToString()) })" />
+                        </div>
+                    </div>
+                    break;
+                }
+
+            case SetVariableActionBlock setVar:
+                {
+                    string nameId = $"{_editorId}-setvar-name-{stepKey}";
+                    string valId = $"{_editorId}-setvar-val-{stepKey}";
+                    <div class="sa-condition-row-grid" data-step-editor="set_var">
+                        <div class="sa-form-field">
+                            <label for="@nameId">Variable Name</label>
+                            <input id="@nameId"
+                                   type="text"
+                                   class="sa-input"
+                                   data-setvar-name-input="@step.Id"
+                                   disabled="@(!CanEdit)"
+                                   value="@setVar.VariableName"
+                                   @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, setVar with { VariableName = args.Value?.ToString() ?? string.Empty })" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="@valId">Value Template</label>
+                            <input id="@valId"
+                                   type="text"
+                                   class="sa-input"
+                                   data-setvar-value-input="@step.Id"
+                                   disabled="@(!CanEdit)"
+                                   value="@setVar.ValueTemplate"
+                                   @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, setVar with { ValueTemplate = args.Value?.ToString() ?? string.Empty })" />
+                        </div>
+                    </div>
+                    break;
+                }
+
+            case IfActionBlock ifBlock:
+                {
+                    <div class="sa-form-grid" data-step-editor="if">
+                        <ActionBlockConditionEditor Title="If Condition"
+                                                    EditorId="@($"{_editorId}-if-cond-{stepKey}")"
+                                                    Value="@ifBlock.Condition"
+                                                    ValueChanged="(ActionBlockConditionGroup? updated) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, ifBlock with { Condition = updated ?? new ActionBlockConditionGroup([]) })"
+                                                    Predicates="@Predicates"
+                                                    TagRegistry="@TagRegistry"
+                                                    PlatformId="@PlatformId"
+                                                    Disabled="@(!CanEdit)" />
+
+                        <div class="sa-step-branch" data-if-then-branch="@step.Id">
+                            <div class="sa-step-header">
+                                <strong>Then (@ifBlock.ThenBlocks.Count)</strong>
+                                @if (CanEdit)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-if-add-then="@step.Id"
+                                            @onclick="() => ToggleActionPicker(ifBlock.Id, targetIsElse: false)">
+                                        Add Then Action
+                                    </button>
+                                }
+                            </div>
+                            @RenderBlockList(ifBlock.ThenBlocks, ifBlock.Id, isElseBranch: false)
+                        </div>
+
+                        <div class="sa-step-branch" data-if-else-branch="@step.Id">
+                            <div class="sa-step-header">
+                                <strong>Else (@(ifBlock.ElseBlocks?.Count ?? 0))</strong>
+                                @if (CanEdit)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-if-add-else="@step.Id"
+                                            @onclick="() => ToggleActionPicker(ifBlock.Id, targetIsElse: true)">
+                                        Add Else Action
+                                    </button>
+                                }
+                            </div>
+                            @RenderBlockList(ifBlock.ElseBlocks ?? [], ifBlock.Id, isElseBranch: true)
+                        </div>
+                    </div>
+                    break;
+                }
+
+            case PerformTaskActionBlock performTask:
+                {
+                    string targetId = $"{_editorId}-perform-task-{stepKey}";
+                    string prefixId = $"{_editorId}-perform-prefix-{stepKey}";
+                    IReadOnlyList<WorkspaceActionBlockTask> selectableTasks = (AvailableTasks ?? [])
+                        .Where(t => t.Id != TaskModel.Id)
+                        .ToList();
+
+                    <div class="sa-form-grid" data-step-editor="perform_task">
+                        <div class="sa-condition-row-grid">
+                            <div class="sa-form-field">
+                                <label for="@targetId">Target Task (by Name)</label>
+                                <select id="@targetId"
+                                        class="sa-select"
+                                        data-perform-task-select="@step.Id"
+                                        disabled="@(!CanEdit)"
+                                        value="@(performTask.TargetTaskId == Guid.Empty ? string.Empty : performTask.TargetTaskId.ToString())"
+                                        @onchange="(ChangeEventArgs args) => UpdatePerformTaskTargetAsync(parentIfId, isElseBranch, stepIndex, performTask, args.Value?.ToString())">
+                                    <option value="">Select target task...</option>
+                                    @foreach (WorkspaceActionBlockTask candidateTask in selectableTasks)
+                                    {
+                                        <option value="@candidateTask.Id">@candidateTask.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="@prefixId">Result Variable Prefix (optional)</label>
+                                <input id="@prefixId"
+                                       type="text"
+                                       class="sa-input"
+                                       disabled="@(!CanEdit)"
+                                       value="@(performTask.ResultVariablePrefix ?? string.Empty)"
+                                       @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, performTask with { ResultVariablePrefix = NullIfEmpty(args.Value?.ToString()) })" />
+                            </div>
+                        </div>
+
+                        @RenderDictionaryEditor(
+                            $"perform-{stepKey}",
+                            "Task Arguments",
+                            performTask.Arguments,
+                            updated => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, performTask with { Arguments = updated }))
+                    </div>
+                    break;
+                }
+
+            case EnableProfileActionBlock enableProfile:
+                {
+                    string targetId = $"{_editorId}-enable-prof-{stepKey}";
+                    <div class="sa-form-field" data-step-editor="enable_profile">
+                        <label for="@targetId">Target Profile (by Name)</label>
+                        <select id="@targetId"
+                                class="sa-select"
+                                data-enable-profile-select="@step.Id"
+                                disabled="@(!CanEdit)"
+                                value="@(enableProfile.TargetProfileId == Guid.Empty ? string.Empty : enableProfile.TargetProfileId.ToString())"
+                                @onchange="(ChangeEventArgs args) => UpdateEnableProfileTargetAsync(parentIfId, isElseBranch, stepIndex, enableProfile, args.Value?.ToString())">
+                            <option value="">Select profile...</option>
+                            @foreach (WorkspaceActionBlockProfile profile in AvailableProfiles ?? [])
+                            {
+                                <option value="@profile.Id">@profile.Name</option>
+                            }
+                        </select>
+                    </div>
+                    break;
+                }
+
+            case DisableProfileActionBlock disableProfile:
+                {
+                    string targetId = $"{_editorId}-disable-prof-{stepKey}";
+                    <div class="sa-form-field" data-step-editor="disable_profile">
+                        <label for="@targetId">Target Profile (by Name)</label>
+                        <select id="@targetId"
+                                class="sa-select"
+                                data-disable-profile-select="@step.Id"
+                                disabled="@(!CanEdit)"
+                                value="@(disableProfile.TargetProfileId == Guid.Empty ? string.Empty : disableProfile.TargetProfileId.ToString())"
+                                @onchange="(ChangeEventArgs args) => UpdateDisableProfileTargetAsync(parentIfId, isElseBranch, stepIndex, disableProfile, args.Value?.ToString())">
+                            <option value="">Select profile...</option>
+                            @foreach (WorkspaceActionBlockProfile profile in AvailableProfiles ?? [])
+                            {
+                                <option value="@profile.Id">@profile.Name</option>
+                            }
+                        </select>
+                    </div>
+                    break;
+                }
+
+            case PlatformActionBlock platformAction:
+                {
+                    IPlatformActionHandler? handler = Catalog?.GetAction(platformAction.ActionId);
+                    string outVarId = $"{_editorId}-plat-out-{stepKey}";
+
+                    <div class="sa-form-grid" data-step-editor="platform" data-platform-action-id="@platformAction.ActionId">
+                        <p class="sa-form-help">Action ID: <code>@platformAction.ActionId</code></p>
+                        @if (handler is not null)
+                        {
+                            <div class="sa-condition-row-grid">
+                                @foreach (ActionParameterSchema schema in handler.Parameters)
+                                {
+                                    string pId = $"{_editorId}-plat-{stepKey}-{schema.Key}";
+                                    string currentVal = platformAction.Parameters.TryGetValue(schema.Key, out string? existingVal)
+                                        ? existingVal
+                                        : schema.DefaultValue ?? string.Empty;
+
+                                    <div class="sa-form-field" @key="schema.Key">
+                                        <label for="@pId">@schema.Label@(schema.IsRequired ? " *" : string.Empty)</label>
+                                        @if (schema.Kind == ActionInputKind.SelectList && schema.AllowedValues is { Count: > 0 })
+                                        {
+                                            <select id="@pId"
+                                                    class="sa-select"
+                                                    data-platform-param="@schema.Key"
+                                                    disabled="@(!CanEdit)"
+                                                    value="@currentVal"
+                                                    @onchange="(ChangeEventArgs args) => UpdatePlatformParamAsync(parentIfId, isElseBranch, stepIndex, platformAction, schema.Key, args.Value?.ToString())">
+                                                @foreach (string opt in schema.AllowedValues)
+                                                {
+                                                    <option value="@opt">@opt</option>
+                                                }
+                                            </select>
+                                        }
+                                        else if (schema.Kind == ActionInputKind.Boolean)
+                                        {
+                                            <select id="@pId"
+                                                    class="sa-select"
+                                                    data-platform-param="@schema.Key"
+                                                    disabled="@(!CanEdit)"
+                                                    value="@currentVal"
+                                                    @onchange="(ChangeEventArgs args) => UpdatePlatformParamAsync(parentIfId, isElseBranch, stepIndex, platformAction, schema.Key, args.Value?.ToString())">
+                                                <option value="true">true</option>
+                                                <option value="false">false</option>
+                                            </select>
+                                        }
+                                        else
+                                        {
+                                            <input id="@pId"
+                                                   type="text"
+                                                   class="sa-input"
+                                                   data-platform-param="@schema.Key"
+                                                   disabled="@(!CanEdit)"
+                                                   value="@currentVal"
+                                                   placeholder="@(schema.DefaultValue ?? string.Empty)"
+                                                   @oninput="(ChangeEventArgs args) => UpdatePlatformParamAsync(parentIfId, isElseBranch, stepIndex, platformAction, schema.Key, args.Value?.ToString())" />
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            @RenderDictionaryEditor(
+                                $"plat-raw-{stepKey}",
+                                "Action Parameters",
+                                platformAction.Parameters,
+                                updated => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, platformAction with { Parameters = updated }))
+                        }
+
+                        <div class="sa-form-field">
+                            <label for="@outVarId">Output Variable Name (optional)</label>
+                            <input id="@outVarId"
+                                   type="text"
+                                   class="sa-input"
+                                   disabled="@(!CanEdit)"
+                                   value="@(platformAction.OutputVariableName ?? string.Empty)"
+                                   placeholder="@(handler?.DefaultOutputVariableName ?? "output")"
+                                   @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, platformAction with { OutputVariableName = NullIfEmpty(args.Value?.ToString()) })" />
+                        </div>
+                    </div>
+                    break;
+                }
+
+            case RunJsActionBlock runJs:
+                {
+                    string scriptSelectId = $"{_editorId}-runjs-script-{stepKey}";
+                    string entryId = $"{_editorId}-runjs-entry-{stepKey}";
+                    string outId = $"{_editorId}-runjs-out-{stepKey}";
+
+                    <div class="sa-form-grid" data-step-editor="run_js">
+                        <div class="sa-condition-row-grid">
+                            <div class="sa-form-field">
+                                <label for="@scriptSelectId">Workspace VFS Script</label>
+                                <select id="@scriptSelectId"
+                                        class="sa-select"
+                                        data-runjs-script-select="@step.Id"
+                                        disabled="@(!CanEdit)"
+                                        value="@(runJs.ScriptId == Guid.Empty ? string.Empty : runJs.ScriptId.ToString())"
+                                        @onchange="(ChangeEventArgs args) => UpdateRunJsScriptAsync(parentIfId, isElseBranch, stepIndex, runJs, args.Value?.ToString())">
+                                    <option value="">Select VFS script...</option>
+                                    @foreach (WorkspaceScript script in AvailableScripts ?? [])
+                                    {
+                                        <option value="@script.Id">@script.Path</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-edit-runjs-script="@step.Id"
+                                        @onclick="() => OpenInlineScriptEditor(step.Id, runJs.ScriptId)">
+                                    @(runJs.ScriptId != Guid.Empty ? "Edit" : "Create & Edit Script")
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="sa-condition-row-grid">
+                            <div class="sa-form-field">
+                                <label for="@entryId">Entry Function (optional)</label>
+                                <input id="@entryId"
+                                       type="text"
+                                       class="sa-input"
+                                       disabled="@(!CanEdit)"
+                                       value="@(runJs.EntryFunction ?? string.Empty)"
+                                       placeholder="run"
+                                       @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, runJs with { EntryFunction = NullIfEmpty(args.Value?.ToString()) })" />
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="@outId">Output Variable Name (optional)</label>
+                                <input id="@outId"
+                                       type="text"
+                                       class="sa-input"
+                                       disabled="@(!CanEdit)"
+                                       value="@(runJs.OutputVariableName ?? string.Empty)"
+                                       placeholder="scriptResult"
+                                       @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, runJs with { OutputVariableName = NullIfEmpty(args.Value?.ToString()) })" />
+                            </div>
+                        </div>
+
+                        @RenderDictionaryEditor(
+                            $"runjs-args-{stepKey}",
+                            "Script Arguments",
+                            runJs.Arguments ?? new Dictionary<string, string>(),
+                            updated => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, runJs with { Arguments = updated }))
+                    </div>
+                    break;
+                }
+        }
+    };
+
+    /// <summary>
+    /// Recursively renders desktop category tree buttons.
+    /// </summary>
+    /// <param name="node">The current category node.</param>
+    /// <param name="parentPath">Ancestor category path segments.</param>
+    /// <returns>The rendered <see cref="RenderFragment"/>.</returns>
+    private RenderFragment RenderDesktopCategoryNode(PickerCategoryNode node, IReadOnlyList<string> parentPath) => __builder =>
+    {
+        List<string> fullPath = [.. parentPath, node.Name];
+        bool isSelected = _desktopSelectedCategoryPath.SequenceEqual(fullPath, StringComparer.OrdinalIgnoreCase);
+
+        <div class="sa-picker-cat-branch" @key="@string.Join('/', fullPath)">
+            <button type="button"
+                    role="treeitem"
+                    aria-selected="@(isSelected ? "true" : "false")"
+                    class="sa-btn sa-btn-ghost sa-btn-sm sa-picker-cat-btn @(isSelected ? "sa-picker-cat-btn-active" : null)"
+                    data-action-picker-tree-category="@string.Join(" > ", fullPath)"
+                    @onclick="() => SelectDesktopCategory(fullPath)">
+                @node.Name
+            </button>
+            @if (node.Children.Count > 0)
+            {
+                <div class="sa-picker-cat-children" role="group">
+                    @foreach (PickerCategoryNode child in node.Children)
+                    {
+                        @RenderDesktopCategoryNode(child, fullPath)
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    /// <summary>
+    /// Renders an editable key-value dictionary section for action or script arguments.
+    /// </summary>
+    /// <param name="prefix">Unique input ID prefix.</param>
+    /// <param name="heading">Section label.</param>
+    /// <param name="values">Current dictionary entries.</param>
+    /// <param name="onChanged">Callback invoked with updated dictionary.</param>
+    /// <returns>The rendered <see cref="RenderFragment"/>.</returns>
+    private RenderFragment RenderDictionaryEditor(
+        string prefix,
+        string heading,
+        IReadOnlyDictionary<string, string> values,
+        Func<IReadOnlyDictionary<string, string>, Task> onChanged) => __builder =>
+    {
+        List<KeyValuePair<string, string>> entries = [.. values];
+        <div class="sa-kv-list">
+            <div class="sa-step-header">
+                <span class="sa-form-help">@heading</span>
+                @if (CanEdit)
+                {
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                            @onclick="() => AddDictionaryEntryAsync(entries, onChanged)">
+                        Add Entry
+                    </button>
+                }
+            </div>
+
+            @for (int idx = 0; idx < entries.Count; idx++)
+            {
+                int entryIndex = idx;
+                KeyValuePair<string, string> entry = entries[entryIndex];
+                string kId = $"{_editorId}-{prefix}-k-{entryIndex}";
+                string vId = $"{_editorId}-{prefix}-v-{entryIndex}";
+
+                <div class="sa-kv-row" @key="entryIndex">
+                    <div class="sa-form-field">
+                        <label for="@kId">Key</label>
+                        <input id="@kId"
+                               type="text"
+                               class="sa-input"
+                               disabled="@(!CanEdit)"
+                               value="@entry.Key"
+                               @onchange="(ChangeEventArgs args) => UpdateDictionaryKeyAsync(entries, entryIndex, args.Value?.ToString(), onChanged)" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="@vId">Value / Template</label>
+                        <input id="@vId"
+                               type="text"
+                               class="sa-input"
+                               disabled="@(!CanEdit)"
+                               value="@entry.Value"
+                               @oninput="(ChangeEventArgs args) => UpdateDictionaryValueAsync(entries, entryIndex, args.Value?.ToString(), onChanged)" />
+                    </div>
+                    @if (CanEdit)
+                    {
+                        <button type="button"
+                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                @onclick="() => RemoveDictionaryEntryAsync(entries, entryIndex, onChanged)">
+                            Remove
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    /// <summary>
+    /// Opens or closes the Add Action picker for the root list or a nested <see cref="IfActionBlock"/> branch.
+    /// </summary>
+    /// <param name="targetIfId">Target <see cref="ActionBlock.Id"/>, or <see langword="null"/> for root blocks.</param>
+    /// <param name="targetIsElse">Whether to target <see cref="IfActionBlock.ElseBlocks"/>.</param>
+    private void ToggleActionPicker(Guid? targetIfId, bool targetIsElse)
+    {
+        if (_isPickerOpen && _pickerTargetIfId == targetIfId && _pickerTargetIsElse == targetIsElse)
+        {
+            CloseActionPicker();
+            return;
+        }
+
+        _isPickerOpen = true;
+        _pickerTargetIfId = targetIfId;
+        _pickerTargetIsElse = targetIsElse;
+        _pickerSearchQuery = string.Empty;
+        _sheetCategoryPath = [];
+        if (_desktopSelectedCategoryPath.Count == 0)
+        {
+            IReadOnlyList<PickerCategoryNode> tree = BuildMergedCategoryTree();
+            if (tree.Count > 0)
+            {
+                _desktopSelectedCategoryPath = [tree[0].Name];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Closes the Add Action picker.
+    /// </summary>
+    private void CloseActionPicker()
+    {
+        _isPickerOpen = false;
+        _pickerTargetIfId = null;
+        _pickerTargetIsElse = false;
+    }
+
+    /// <summary>
+    /// Selects a category path in the desktop Add Action tree.
+    /// </summary>
+    /// <param name="path">The selected category path segments.</param>
+    private void SelectDesktopCategory(List<string> path) => _desktopSelectedCategoryPath = path;
+
+    /// <summary>
+    /// Drills one level deeper in the mobile/coarse-pointer Add Action sheet.
+    /// </summary>
+    /// <param name="categoryName">Child category name.</param>
+    private void DrillIntoSheetCategory(string categoryName) => _sheetCategoryPath.Add(categoryName);
+
+    /// <summary>
+    /// Navigates up one level in the mobile/coarse-pointer Add Action sheet.
+    /// </summary>
+    private void DrillUpSheetCategory()
+    {
+        if (_sheetCategoryPath.Count > 0)
+        {
+            _sheetCategoryPath.RemoveAt(_sheetCategoryPath.Count - 1);
+        }
+    }
+
+    /// <summary>
+    /// Builds the combined hierarchical category tree containing built-in actions and <see cref="IActionBlockCatalog.BuildActionCategoryTree"/> actions.
+    /// </summary>
+    /// <returns>Ordered top-level category nodes.</returns>
+    private IReadOnlyList<PickerCategoryNode> BuildMergedCategoryTree()
+    {
+        MutablePickerCategoryNode root = new("Root");
+        foreach (PickerActionItem builtIn in GetBuiltInPickerActions())
+        {
+            root.Insert(builtIn.CategoryPath, builtIn);
+        }
+
+        if (Catalog is not null)
+        {
+            foreach (ActionCategoryNode catalogNode in Catalog.BuildActionCategoryTree())
+            {
+                InsertCatalogNode(root, catalogNode, []);
+            }
+        }
+
+        return root.ToImmutable().Children;
+    }
+
+    /// <summary>
+    /// Recursively merges an <see cref="ActionCategoryNode"/> from <see cref="IActionBlockCatalog"/> into <paramref name="root"/>.
+    /// </summary>
+    /// <param name="root">The mutable root node.</param>
+    /// <param name="node">The catalog node to insert.</param>
+    /// <param name="prefix">The accumulated category path.</param>
+    private static void InsertCatalogNode(MutablePickerCategoryNode root, ActionCategoryNode node, IReadOnlyList<string> prefix)
+    {
+        List<string> currentPath = [.. prefix, node.Name];
+        foreach (IPlatformActionHandler action in node.Actions)
+        {
+            root.Insert(currentPath, new PickerActionItem(
+                Key: $"platform:{action.ActionId}",
+                DisplayName: action.DisplayName,
+                CategoryPath: currentPath,
+                PlatformActionId: action.ActionId,
+                PlatformHandler: action));
+        }
+
+        foreach (ActionCategoryNode child in node.Children)
+        {
+            InsertCatalogNode(root, child, currentPath);
+        }
+    }
+
+    /// <summary>
+    /// Returns the built-in core Action Block picker entries.
+    /// </summary>
+    /// <returns>Built-in picker items.</returns>
+    private static IReadOnlyList<PickerActionItem> GetBuiltInPickerActions() =>
+    [
+        new("builtin:chat.send", "Send Message", ["Chat"], BuiltInKind: "chat.send"),
+        new("builtin:flow.delay", "Delay", ["Flow"], BuiltInKind: "flow.delay"),
+        new("builtin:flow.set_var", "Set Variable", ["Flow"], BuiltInKind: "flow.set_var"),
+        new("builtin:flow.if", "If Condition", ["Flow"], BuiltInKind: "flow.if"),
+        new("builtin:flow.perform_task", "Perform Task", ["Flow", "Action Blocks"], BuiltInKind: "flow.perform_task"),
+        new("builtin:flow.enable_profile", "Enable Profile", ["Flow", "Action Blocks"], BuiltInKind: "flow.enable_profile"),
+        new("builtin:flow.disable_profile", "Disable Profile", ["Flow", "Action Blocks"], BuiltInKind: "flow.disable_profile"),
+        new("builtin:script.clearscript", "Run Script", ["Script", "ClearScript"], BuiltInKind: "script.clearscript"),
+    ];
+
+    /// <summary>
+    /// Resolves actions visible in the desktop picker pane based on search query or selected tree node.
+    /// </summary>
+    /// <returns>Visible <see cref="PickerActionItem"/> entries.</returns>
+    private IReadOnlyList<PickerActionItem> GetDesktopVisiblePickerActions()
+    {
+        if (!string.IsNullOrWhiteSpace(_pickerSearchQuery))
+        {
+            return SearchAllPickerActions(_pickerSearchQuery);
+        }
+
+        PickerCategoryNode? node = FindCategoryNode(BuildMergedCategoryTree(), _desktopSelectedCategoryPath);
+        if (node is null)
+        {
+            return [];
+        }
+
+        List<PickerActionItem> collected = [];
+        CollectSubtreeActions(node, collected);
+        return collected;
+    }
+
+    /// <summary>
+    /// Gets child categories at the current mobile drill-down path.
+    /// </summary>
+    /// <returns>Child <see cref="PickerCategoryNode"/> items.</returns>
+    private IReadOnlyList<PickerCategoryNode> GetCurrentSheetChildCategories()
+    {
+        IReadOnlyList<PickerCategoryNode> tree = BuildMergedCategoryTree();
+        if (_sheetCategoryPath.Count == 0)
+        {
+            return tree;
+        }
+
+        PickerCategoryNode? current = FindCategoryNode(tree, _sheetCategoryPath);
+        return current?.Children ?? [];
+    }
+
+    /// <summary>
+    /// Gets direct actions at the current mobile drill-down path.
+    /// </summary>
+    /// <returns>Direct <see cref="PickerActionItem"/> items.</returns>
+    private IReadOnlyList<PickerActionItem> GetCurrentSheetNodeActions()
+    {
+        if (_sheetCategoryPath.Count == 0)
+        {
+            return [];
+        }
+
+        PickerCategoryNode? current = FindCategoryNode(BuildMergedCategoryTree(), _sheetCategoryPath);
+        return current?.Actions ?? [];
+    }
+
+    /// <summary>
+    /// Searches all built-in and catalog actions matching <paramref name="query"/>.
+    /// </summary>
+    /// <param name="query">The search query.</param>
+    /// <returns>Matching <see cref="PickerActionItem"/> entries.</returns>
+    private IReadOnlyList<PickerActionItem> SearchAllPickerActions(string query)
+    {
+        string trimmed = query.Trim();
+        List<PickerActionItem> all = [.. GetBuiltInPickerActions()];
+        if (Catalog is not null)
+        {
+            foreach (IPlatformActionHandler action in Catalog.SearchActions(trimmed))
+            {
+                all.Add(new PickerActionItem(
+                    Key: $"platform:{action.ActionId}",
+                    DisplayName: action.DisplayName,
+                    CategoryPath: action.CategoryPath.Count > 0 ? action.CategoryPath : ["General"],
+                    PlatformActionId: action.ActionId,
+                    PlatformHandler: action));
+            }
+        }
+
+        return [.. all
+            .Where(item =>
+                item.DisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+                || item.Key.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+                || item.CategoryPath.Any(seg => seg.Contains(trimmed, StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(static item => item.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(static g => g.First())
+            .OrderByDescending(item => item.DisplayName.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(static item => item.DisplayName, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// Creates the concrete <see cref="ActionBlock"/> for <paramref name="item"/> and appends it to the active target list.
+    /// </summary>
+    /// <param name="item">The selected picker item.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private async Task AddActionFromPickerAsync(PickerActionItem item)
+    {
+        ActionBlock newBlock = CreateBlockFromPickerItem(item);
+        await MutateBlockListAsync(
+            _pickerTargetIfId,
+            _pickerTargetIsElse,
+            list => list.Add(newBlock));
+        CloseActionPicker();
+    }
+
+    /// <summary>
+    /// Instantiates a default <see cref="ActionBlock"/> corresponding to <paramref name="item"/>.
+    /// </summary>
+    /// <param name="item">The picker action item.</param>
+    /// <returns>A newly constructed <see cref="ActionBlock"/>.</returns>
+    private ActionBlock CreateBlockFromPickerItem(PickerActionItem item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.PlatformActionId))
+        {
+            Dictionary<string, string> defaults = new(StringComparer.OrdinalIgnoreCase);
+            if (item.PlatformHandler is not null)
+            {
+                foreach (ActionParameterSchema schema in item.PlatformHandler.Parameters)
+                {
+                    if (!string.IsNullOrEmpty(schema.DefaultValue))
+                    {
+                        defaults[schema.Key] = schema.DefaultValue;
+                    }
+                }
+            }
+
+            return new PlatformActionBlock(
+                item.PlatformActionId,
+                defaults,
+                item.PlatformHandler?.DefaultOutputVariableName);
+        }
+
+        return item.BuiltInKind switch
+        {
+            "chat.send" => new SendMessageActionBlock(string.Empty),
+            "flow.delay" => new DelayActionBlock(1000),
+            "flow.set_var" => new SetVariableActionBlock("myVar", string.Empty),
+            "flow.if" => new IfActionBlock(new ActionBlockConditionGroup([]), []),
+            "flow.perform_task" => new PerformTaskActionBlock(Guid.Empty, new Dictionary<string, string>()),
+            "flow.enable_profile" => new EnableProfileActionBlock(Guid.Empty),
+            "flow.disable_profile" => new DisableProfileActionBlock(Guid.Empty),
+            "script.clearscript" => new RunJsActionBlock(AvailableScripts is { Count: > 0 } ? AvailableScripts[0].Id : Guid.Empty),
+            _ => new SendMessageActionBlock(string.Empty),
+        };
+    }
+
+    /// <summary>
+    /// Toggles <see cref="ActionBlock.IsEnabled"/> on a step.
+    /// </summary>
+    private Task ToggleStepEnabledAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, object? rawChecked)
+    {
+        bool isEnabled = rawChecked is bool b && b;
+        return MutateBlockListAsync(parentIfId, isElseBranch, list =>
+        {
+            if (stepIndex >= 0 && stepIndex < list.Count)
+            {
+                list[stepIndex] = list[stepIndex] with { IsEnabled = isEnabled };
+            }
+        });
+    }
+
+    /// <summary>
+    /// Moves a step up or down within its containing list.
+    /// </summary>
+    private Task MoveStepAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, int delta) =>
+        MutateBlockListAsync(parentIfId, isElseBranch, list =>
+        {
+            int targetIndex = stepIndex + delta;
+            if (stepIndex >= 0 && stepIndex < list.Count && targetIndex >= 0 && targetIndex < list.Count)
+            {
+                (list[stepIndex], list[targetIndex]) = (list[targetIndex], list[stepIndex]);
+            }
+        });
+
+    /// <summary>
+    /// Removes a step from its containing list.
+    /// </summary>
+    private Task RemoveStepAsync(Guid? parentIfId, bool isElseBranch, int stepIndex) =>
+        MutateBlockListAsync(parentIfId, isElseBranch, list =>
+        {
+            if (stepIndex >= 0 && stepIndex < list.Count)
+            {
+                list.RemoveAt(stepIndex);
+            }
+        });
+
+    /// <summary>
+    /// Adds or removes an <see cref="ActionBlock.InlineCondition"/> on a step.
+    /// </summary>
+    private Task ToggleInlineConditionAsync(Guid? parentIfId, bool isElseBranch, int stepIndex) =>
+        MutateBlockListAsync(parentIfId, isElseBranch, list =>
+        {
+            if (stepIndex >= 0 && stepIndex < list.Count)
+            {
+                ActionBlock current = list[stepIndex];
+                list[stepIndex] = current with
+                {
+                    InlineCondition = current.InlineCondition is null
+                        ? new ActionBlockConditionGroup([new ActionBlockConditionClause(string.Empty, ActionBlockComparisonOperator.Equals, string.Empty)])
+                        : null,
+                };
+            }
+        });
+
+    /// <summary>
+    /// Updates <see cref="ActionBlock.InlineCondition"/> on a step.
+    /// </summary>
+    private Task UpdateInlineConditionAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, ActionBlockConditionGroup? updated) =>
+        MutateBlockListAsync(parentIfId, isElseBranch, list =>
+        {
+            if (stepIndex >= 0 && stepIndex < list.Count)
+            {
+                list[stepIndex] = list[stepIndex] with { InlineCondition = updated };
+            }
+        });
+
+    /// <summary>
+    /// Replaces a step at <paramref name="stepIndex"/> with <paramref name="replacement"/>.
+    /// </summary>
+    private Task ReplaceStepAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, ActionBlock replacement) =>
+        MutateBlockListAsync(parentIfId, isElseBranch, list =>
+        {
+            if (stepIndex >= 0 && stepIndex < list.Count)
+            {
+                list[stepIndex] = replacement;
+            }
+        });
+
+    /// <summary>
+    /// Updates <see cref="SendMessageActionBlock.TargetScope"/>.
+    /// </summary>
+    private Task UpdateSendScopeAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, SendMessageActionBlock send, string? rawScope) =>
+        Enum.TryParse(rawScope, out OutboundTargetScope parsed)
+            ? ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, send with { TargetScope = parsed })
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Updates <see cref="SendMessageActionBlock.DeliveryMode"/>.
+    /// </summary>
+    private Task UpdateSendDeliveryModeAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, SendMessageActionBlock send, string? rawMode) =>
+        Enum.TryParse(rawMode, out CommandDeliveryMode parsed)
+            ? ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, send with { DeliveryMode = parsed })
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Updates <see cref="DelayActionBlock.DurationMs"/>.
+    /// </summary>
+    private Task UpdateDelayMsAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, DelayActionBlock delay, string? rawMs) =>
+        int.TryParse(rawMs, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, delay with { DurationMs = Math.Max(0, parsed) })
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Updates <see cref="PerformTaskActionBlock.TargetTaskId"/> and seeds missing argument keys from the target task's <see cref="WorkspaceActionBlockTask.InputParameters"/>.
+    /// </summary>
+    private Task UpdatePerformTaskTargetAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, PerformTaskActionBlock performTask, string? rawTaskId)
+    {
+        Guid parsedId = Guid.TryParse(rawTaskId, out Guid id) ? id : Guid.Empty;
+        Dictionary<string, string> nextArgs = new(performTask.Arguments, StringComparer.OrdinalIgnoreCase);
+
+        if (parsedId != Guid.Empty && AvailableTasks is not null)
+        {
+            WorkspaceActionBlockTask? target = AvailableTasks.FirstOrDefault(t => t.Id == parsedId);
+            if (target is not null)
+            {
+                foreach (TaskParameterDefinition paramDef in target.InputParameters)
+                {
+                    if (!nextArgs.ContainsKey(paramDef.Name))
+                    {
+                        nextArgs[paramDef.Name] = paramDef.DefaultValue ?? $"{{var {paramDef.Name}}}";
+                    }
+                }
+            }
+        }
+
+        return ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, performTask with
+        {
+            TargetTaskId = parsedId,
+            Arguments = nextArgs,
+        });
+    }
+
+    /// <summary>
+    /// Updates <see cref="EnableProfileActionBlock.TargetProfileId"/>.
+    /// </summary>
+    private Task UpdateEnableProfileTargetAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, EnableProfileActionBlock block, string? rawProfileId) =>
+        ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, block with
+        {
+            TargetProfileId = Guid.TryParse(rawProfileId, out Guid id) ? id : Guid.Empty,
+        });
+
+    /// <summary>
+    /// Updates <see cref="DisableProfileActionBlock.TargetProfileId"/>.
+    /// </summary>
+    private Task UpdateDisableProfileTargetAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, DisableProfileActionBlock block, string? rawProfileId) =>
+        ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, block with
+        {
+            TargetProfileId = Guid.TryParse(rawProfileId, out Guid id) ? id : Guid.Empty,
+        });
+
+    /// <summary>
+    /// Updates a single parameter key on a <see cref="PlatformActionBlock"/>.
+    /// </summary>
+    private Task UpdatePlatformParamAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, PlatformActionBlock block, string key, string? value)
+    {
+        Dictionary<string, string> nextParams = new(block.Parameters, StringComparer.OrdinalIgnoreCase)
+        {
+            [key] = value ?? string.Empty,
+        };
+        return ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, block with { Parameters = nextParams });
+    }
+
+    /// <summary>
+    /// Updates <see cref="RunJsActionBlock.ScriptId"/>.
+    /// </summary>
+    private Task UpdateRunJsScriptAsync(Guid? parentIfId, bool isElseBranch, int stepIndex, RunJsActionBlock block, string? rawScriptId) =>
+        ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, block with
+        {
+            ScriptId = Guid.TryParse(rawScriptId, out Guid id) ? id : Guid.Empty,
+        });
+
+    /// <summary>
+    /// Appends an entry to an editable argument dictionary.
+    /// </summary>
+    private Task AddDictionaryEntryAsync(List<KeyValuePair<string, string>> entries, Func<IReadOnlyDictionary<string, string>, Task> onChanged)
+    {
+        entries.Add(new KeyValuePair<string, string>($"arg{entries.Count + 1}", string.Empty));
+        return onChanged(ToDictionary(entries));
+    }
+
+    /// <summary>
+    /// Updates a key in an editable argument dictionary.
+    /// </summary>
+    private Task UpdateDictionaryKeyAsync(List<KeyValuePair<string, string>> entries, int index, string? newKey, Func<IReadOnlyDictionary<string, string>, Task> onChanged)
+    {
+        if (index >= 0 && index < entries.Count)
+        {
+            entries[index] = new KeyValuePair<string, string>(newKey?.Trim() ?? string.Empty, entries[index].Value);
+        }
+
+        return onChanged(ToDictionary(entries));
+    }
+
+    /// <summary>
+    /// Updates a value in an editable argument dictionary.
+    /// </summary>
+    private Task UpdateDictionaryValueAsync(List<KeyValuePair<string, string>> entries, int index, string? newValue, Func<IReadOnlyDictionary<string, string>, Task> onChanged)
+    {
+        if (index >= 0 && index < entries.Count)
+        {
+            entries[index] = new KeyValuePair<string, string>(entries[index].Key, newValue ?? string.Empty);
+        }
+
+        return onChanged(ToDictionary(entries));
+    }
+
+    /// <summary>
+    /// Removes an entry from an editable argument dictionary.
+    /// </summary>
+    private Task RemoveDictionaryEntryAsync(List<KeyValuePair<string, string>> entries, int index, Func<IReadOnlyDictionary<string, string>, Task> onChanged)
+    {
+        if (index >= 0 && index < entries.Count)
+        {
+            entries.RemoveAt(index);
+        }
+
+        return onChanged(ToDictionary(entries));
+    }
+
+    /// <summary>
+    /// Mutates either the root <see cref="WorkspaceActionBlockTask.Blocks"/> or a nested <see cref="IfActionBlock"/> branch and notifies <see cref="TaskModelChanged"/>.
+    /// </summary>
+    private async Task MutateBlockListAsync(Guid? parentIfId, bool isElseBranch, Action<List<ActionBlock>> mutator)
+    {
+        if (!parentIfId.HasValue)
+        {
+            mutator(TaskModel.Blocks);
+        }
+        else
+        {
+            _ = TryMutateNestedBranch(TaskModel.Blocks, parentIfId.Value, isElseBranch, mutator);
+        }
+
+        if (TaskModelChanged.HasDelegate)
+        {
+            await TaskModelChanged.InvokeAsync(TaskModel);
+        }
+    }
+
+    /// <summary>
+    /// Recursively locates an <see cref="IfActionBlock"/> by <paramref name="targetIfId"/> and applies <paramref name="mutator"/> to its Then or Else branch.
+    /// </summary>
+    private static bool TryMutateNestedBranch(
+        List<ActionBlock> blocks,
+        Guid targetIfId,
+        bool isElseBranch,
+        Action<List<ActionBlock>> mutator)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            if (blocks[i] is not IfActionBlock ifBlock)
+            {
+                continue;
+            }
+
+            if (ifBlock.Id == targetIfId)
+            {
+                List<ActionBlock> branchCopy = isElseBranch
+                    ? [.. ifBlock.ElseBlocks ?? []]
+                    : [.. ifBlock.ThenBlocks];
+                mutator(branchCopy);
+                blocks[i] = isElseBranch
+                    ? ifBlock with { ElseBlocks = branchCopy }
+                    : ifBlock with { ThenBlocks = branchCopy };
+                return true;
+            }
+
+            List<ActionBlock> thenCopy = [.. ifBlock.ThenBlocks];
+            if (TryMutateNestedBranch(thenCopy, targetIfId, isElseBranch, mutator))
+            {
+                blocks[i] = ifBlock with { ThenBlocks = thenCopy };
+                return true;
+            }
+
+            if (ifBlock.ElseBlocks is { Count: > 0 })
+            {
+                List<ActionBlock> elseCopy = [.. ifBlock.ElseBlocks];
+                if (TryMutateNestedBranch(elseCopy, targetIfId, isElseBranch, mutator))
+                {
+                    blocks[i] = ifBlock with { ElseBlocks = elseCopy };
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Opens <see cref="ScriptEditorModal"/> inline from a <see cref="RunJsActionBlock"/> step.
+    /// </summary>
+    /// <param name="stepId">The step identifier.</param>
+    /// <param name="scriptId">The selected script identifier, or <see cref="Guid.Empty"/> to create a new script.</param>
+    private void OpenInlineScriptEditor(Guid stepId, Guid scriptId)
+    {
+        _scriptModalSourceStepId = stepId;
+        _scriptModalTarget = scriptId != Guid.Empty && AvailableScripts is not null
+            ? AvailableScripts.FirstOrDefault(s => s.Id == scriptId)
+            : null;
+        _isScriptModalOpen = true;
+    }
+
+    /// <summary>
+    /// Closes the inline <see cref="ScriptEditorModal"/>.
+    /// </summary>
+    private void CloseScriptModal()
+    {
+        _isScriptModalOpen = false;
+        _scriptModalTarget = null;
+        _scriptModalSourceStepId = null;
+    }
+
+    /// <summary>
+    /// Handles saving a script from the inline <see cref="ScriptEditorModal"/>, binding newly created scripts back to the originating step.
+    /// </summary>
+    /// <param name="saved">The persisted script.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private async Task HandleModalScriptSavedAsync(WorkspaceScript saved)
+    {
+        Guid? sourceStepId = _scriptModalSourceStepId;
+        _isScriptModalOpen = false;
+        _scriptModalTarget = null;
+        _scriptModalSourceStepId = null;
+
+        if (sourceStepId.HasValue)
+        {
+            _ = TryBindSavedScriptId(TaskModel.Blocks, sourceStepId.Value, saved.Id);
+            if (TaskModelChanged.HasDelegate)
+            {
+                await TaskModelChanged.InvokeAsync(TaskModel);
+            }
+        }
+
+        if (OnScriptSaved.HasDelegate)
+        {
+            await OnScriptSaved.InvokeAsync(saved);
+        }
+    }
+
+    /// <summary>
+    /// Updates a <see cref="RunJsActionBlock"/> matching <paramref name="stepId"/> with <paramref name="scriptId"/> across root and nested branches.
+    /// </summary>
+    private static bool TryBindSavedScriptId(List<ActionBlock> blocks, Guid stepId, Guid scriptId)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            if (blocks[i].Id == stepId && blocks[i] is RunJsActionBlock runJs)
+            {
+                blocks[i] = runJs with { ScriptId = scriptId };
+                return true;
+            }
+
+            if (blocks[i] is IfActionBlock ifBlock)
+            {
+                List<ActionBlock> thenCopy = [.. ifBlock.ThenBlocks];
+                if (TryBindSavedScriptId(thenCopy, stepId, scriptId))
+                {
+                    blocks[i] = ifBlock with { ThenBlocks = thenCopy };
+                    return true;
+                }
+
+                if (ifBlock.ElseBlocks is { Count: > 0 })
+                {
+                    List<ActionBlock> elseCopy = [.. ifBlock.ElseBlocks];
+                    if (TryBindSavedScriptId(elseCopy, stepId, scriptId))
+                    {
+                        blocks[i] = ifBlock with { ElseBlocks = elseCopy };
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Executes the current <see cref="TaskModel"/> in dry-run mode using <see cref="IActionFlowRunner"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous dry-run execution.</returns>
+    private async Task RunDryRunAsync()
+    {
+        IActionFlowRunner? flowRunner = ServiceProvider.GetService<IActionFlowRunner>();
+        if (flowRunner is null)
+        {
+            _dryRunError = "Action flow runner service is unavailable.";
+            return;
+        }
+
+        _isRunningDryRun = true;
+        _dryRunError = null;
+        try
+        {
+            Dictionary<string, string> initialVars = new(StringComparer.OrdinalIgnoreCase);
+            foreach (TaskParameterDefinition paramDef in TaskModel.InputParameters)
+            {
+                initialVars[paramDef.Name] = GetDryRunInput(paramDef.Name, paramDef.DefaultValue);
+            }
+
+            ActionExecutionRequest request = new()
+            {
+                WorkspaceId = WorkspaceId,
+                TaskId = TaskModel.Id,
+                TaskOverride = TaskModel,
+                PlatformId = string.IsNullOrWhiteSpace(_dryRunPlatformId) ? PlatformId : _dryRunPlatformId.Trim(),
+                ChannelId = _dryRunChannelId?.Trim() ?? string.Empty,
+                InitialVariables = initialVars,
+                DryRun = true,
+            };
+
+            _dryRunTrace = await flowRunner.ExecuteAsync(request);
+        }
+        catch (ActionFlowQuotaExceededException ex)
+        {
+            _dryRunError = ex.Message;
+        }
+        catch (ActionFlowRecursionLimitException ex)
+        {
+            _dryRunError = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _dryRunError = ex.Message;
+        }
+        finally
+        {
+            _isRunningDryRun = false;
+        }
+    }
+
+    /// <summary>
+    /// Gets the current dry-run test input value for <paramref name="name"/>.
+    /// </summary>
+    private string GetDryRunInput(string name, string? defaultValue) =>
+        _dryRunInputs.TryGetValue(name, out string? value) ? value : defaultValue ?? string.Empty;
+
+    /// <summary>
+    /// Updates a dry-run test input value.
+    /// </summary>
+    private void SetDryRunInput(string name, string? value) =>
+        _dryRunInputs[name] = value ?? string.Empty;
+
+    /// <summary>
+    /// Resolves a human-readable step title for display in the step card header.
+    /// </summary>
+    private string GetStepDisplayTitle(ActionBlock step) =>
+        step switch
+        {
+            SendMessageActionBlock => "Chat: Send Message",
+            DelayActionBlock => "Flow: Delay",
+            SetVariableActionBlock => "Flow: Set Variable",
+            IfActionBlock => "Flow: If Condition",
+            PerformTaskActionBlock => "Flow: Perform Task",
+            EnableProfileActionBlock => "Flow: Enable Profile",
+            DisableProfileActionBlock => "Flow: Disable Profile",
+            PlatformActionBlock plat => Catalog?.GetAction(plat.ActionId)?.DisplayName ?? $"Platform: {plat.ActionId}",
+            RunJsActionBlock => "Script: Run ClearScript V8",
+            _ => step.GetType().Name,
+        };
+
+    /// <summary>
+    /// Converts a list of key-value pairs to a case-insensitive dictionary preserving unique non-empty keys.
+    /// </summary>
+    private static Dictionary<string, string> ToDictionary(IEnumerable<KeyValuePair<string, string>> entries)
+    {
+        Dictionary<string, string> dict = new(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, string> entry in entries)
+        {
+            if (!string.IsNullOrWhiteSpace(entry.Key))
+            {
+                dict[entry.Key.Trim()] = entry.Value ?? string.Empty;
+            }
+        }
+
+        return dict;
+    }
+
+    /// <summary>
+    /// Returns <see langword="null"/> when <paramref name="value"/> is null or whitespace; otherwise, returns the trimmed string.
+    /// </summary>
+    private static string? NullIfEmpty(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Finds a category node matching <paramref name="path"/>.
+    /// </summary>
+    private static PickerCategoryNode? FindCategoryNode(IReadOnlyList<PickerCategoryNode> roots, IReadOnlyList<string> path)
+    {
+        if (path.Count == 0)
+        {
+            return null;
+        }
+
+        IReadOnlyList<PickerCategoryNode> currentLevel = roots;
+        PickerCategoryNode? matched = null;
+        foreach (string segment in path)
+        {
+            matched = currentLevel.FirstOrDefault(n => string.Equals(n.Name, segment, StringComparison.OrdinalIgnoreCase));
+            if (matched is null)
+            {
+                return null;
+            }
+
+            currentLevel = matched.Children;
+        }
+
+        return matched;
+    }
+
+    /// <summary>
+    /// Recursively collects all actions under <paramref name="node"/>.
+    /// </summary>
+    private static void CollectSubtreeActions(PickerCategoryNode node, List<PickerActionItem> target)
+    {
+        target.AddRange(node.Actions);
+        foreach (PickerCategoryNode child in node.Children)
+        {
+            CollectSubtreeActions(child, target);
+        }
+    }
+
+    /// <summary>
+    /// Immutable picker action entry representing either a built-in or catalog action handler.
+    /// </summary>
+    /// <param name="Key">Unique picker key.</param>
+    /// <param name="DisplayName">Human-readable action name.</param>
+    /// <param name="CategoryPath">Hierarchical category path.</param>
+    /// <param name="BuiltInKind">Built-in step kind identifier, if built-in.</param>
+    /// <param name="PlatformActionId">Platform action handler identifier, if catalog-backed.</param>
+    /// <param name="PlatformHandler">Catalog handler descriptor, if catalog-backed.</param>
+    private sealed record PickerActionItem(
+        string Key,
+        string DisplayName,
+        IReadOnlyList<string> CategoryPath,
+        string? BuiltInKind = null,
+        string? PlatformActionId = null,
+        IPlatformActionHandler? PlatformHandler = null);
+
+    /// <summary>
+    /// Immutable category node in the merged Add Action picker tree.
+    /// </summary>
+    /// <param name="Name">Category display name.</param>
+    /// <param name="Children">Child category nodes.</param>
+    /// <param name="Actions">Direct action items in this category.</param>
+    private sealed record PickerCategoryNode(
+        string Name,
+        IReadOnlyList<PickerCategoryNode> Children,
+        IReadOnlyList<PickerActionItem> Actions);
+
+    /// <summary>
+    /// Mutable category tree builder merging built-in and catalog actions.
+    /// </summary>
+    /// <param name="name">Category node name.</param>
+    private sealed class MutablePickerCategoryNode(string name)
+    {
+        /// <summary>Gets the category name.</summary>
+        public string Name { get; } = name;
+
+        /// <summary>Gets child category nodes keyed case-insensitively.</summary>
+        public Dictionary<string, MutablePickerCategoryNode> Children { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Gets action items directly under this node.</summary>
+        public List<PickerActionItem> Actions { get; } = [];
+
+        /// <summary>
+        /// Inserts <paramref name="item"/> at <paramref name="path"/>.
+        /// </summary>
+        public void Insert(IReadOnlyList<string> path, PickerActionItem item)
+        {
+            MutablePickerCategoryNode cursor = this;
+            foreach (string segment in path)
+            {
+                if (!cursor.Children.TryGetValue(segment, out MutablePickerCategoryNode? child))
+                {
+                    child = new MutablePickerCategoryNode(segment);
+                    cursor.Children[segment] = child;
+                }
+
+                cursor = child;
+            }
+
+            cursor.Actions.Add(item);
+        }
+
+        /// <summary>
+        /// Freezes this node and all descendants into immutable <see cref="PickerCategoryNode"/> records.
+        /// </summary>
+        public PickerCategoryNode ToImmutable() => new(
+            Name,
+            [.. Children.Values.OrderBy(static c => c.Name, StringComparer.OrdinalIgnoreCase).Select(static c => c.ToImmutable())],
+            [.. Actions.OrderBy(static a => a.DisplayName, StringComparer.OrdinalIgnoreCase)]);
+    }
+}

@@ -44,127 +44,145 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-betting-status="true">@_statusMessage</p>
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-betting-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-betting-error="true">@_errorMessage</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-betting-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
 }
 
 @if (!_loaded)
 {
-    <p>Loading betting pools…</p>
+    <p class="sa-policy-notice">Loading betting pools…</p>
 }
 else if (_workspaceId is null)
 {
-    <p data-betting-no-workspace="true">No accessible workspace is currently selected.</p>
+    <div class="sa-banner sa-banner-info sa-page-section" data-betting-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
 }
 else if (!_hasViewPermission && !_hasManagePermission)
 {
-    <div role="alert" data-betting-unauthorized="true">
-        <h2>Unauthorized</h2>
-        <p>You do not have permission to view betting pools for this workspace (<code>@BettingPlugin.UiBettingViewPermissionKey</code> or <code>@BettingPlugin.UiBettingManagePermissionKey</code> is required).</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-betting-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view betting pools for this workspace (<code class="sa-code-wrap">@BettingPlugin.UiBettingViewPermissionKey</code> or <code class="sa-code-wrap">@BettingPlugin.UiBettingManagePermissionKey</code> is required).</p>
+            </div>
+        </div>
     </div>
 }
 else
 {
-    <div class="sa-betting-workspace-summary" data-betting-workspace="@_workspaceId">
+    <div class="sa-card sa-page-section sa-betting-workspace-summary" data-betting-workspace="@_workspaceId">
         @if (_activeWorkspace is not null)
         {
-            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code class="sa-code-wrap">@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
         }
     </div>
 
     @if (_hasManagePermission)
     {
-        <section aria-labelledby="betting-open-heading" data-betting-open-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <section class="sa-card sa-page-section" aria-labelledby="betting-open-heading" data-betting-open-section="true">
             <h2 id="betting-open-heading">Open Betting Pool</h2>
 
-            <div style="display: grid; gap: 0.75rem; max-width: 64rem;">
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="betting-title">Title:</label>
                         <input id="betting-title"
+                               class="sa-input"
                                data-betting-title="true"
                                type="text"
                                maxlength="200"
                                @bind="_newTitle"
                                placeholder="Who wins this match?" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="betting-slug">Slug (optional):</label>
                         <input id="betting-slug"
+                               class="sa-input"
                                data-betting-slug="true"
                                type="text"
                                maxlength="64"
                                @bind="_newSlug"
                                placeholder="match-winner" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="betting-payout-mode">Payout Mode:</label>
-                        <select id="betting-payout-mode" data-betting-payout-mode="true" @bind="_newPayoutMode">
+                        <select id="betting-payout-mode" class="sa-select" data-betting-payout-mode="true" @bind="_newPayoutMode">
                             <option value="@BettingPayoutMode.Parimutuel">Parimutuel (Pool Split)</option>
                             <option value="@BettingPayoutMode.FixedOdds">Fixed Odds</option>
                         </select>
                     </div>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="betting-min-bet">Min Bet (Points):</label>
-                        <input id="betting-min-bet" data-betting-min-bet="true" type="number" min="0" @bind="_newMinBetPoints" />
+                        <input id="betting-min-bet" class="sa-input" data-betting-min-bet="true" type="number" min="0" @bind="_newMinBetPoints" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="betting-max-bet">Max Bet (0 = Unlimited):</label>
-                        <input id="betting-max-bet" data-betting-max-bet="true" type="number" min="0" @bind="_newMaxBetPoints" />
+                        <input id="betting-max-bet" class="sa-input" data-betting-max-bet="true" type="number" min="0" @bind="_newMaxBetPoints" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="betting-lock-seconds">Auto-Lock Timer (s, optional):</label>
-                        <input id="betting-lock-seconds" data-betting-lock-seconds="true" type="number" min="1" @bind="_newLockDurationSeconds" />
+                        <input id="betting-lock-seconds" class="sa-input" data-betting-lock-seconds="true" type="number" min="1" @bind="_newLockDurationSeconds" />
                     </div>
                 </div>
 
-                <fieldset style="border: 1px solid #d0d7de; border-radius: 4px; padding: 0.75rem;" data-betting-options-editor="true">
+                <fieldset class="sa-fieldset" data-betting-options-editor="true">
                     <legend>Betting Options</legend>
-                    <div style="display: grid; gap: 0.5rem;">
+                    <div class="sa-form-grid">
                         @for (int index = 0; index < _newOptions.Count; index++)
                         {
                             int capturedIndex = index;
                             OptionDraftRow row = _newOptions[capturedIndex];
-                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;" data-betting-option-row="@capturedIndex">
-                                <label for="@($"bet-opt-label-{capturedIndex}")">Option #@(capturedIndex + 1):</label>
-                                <input id="@($"bet-opt-label-{capturedIndex}")"
-                                       data-betting-option-label="@capturedIndex"
-                                       type="text"
-                                       maxlength="160"
-                                       @bind="row.Label"
-                                       placeholder="Team / Outcome" />
+                            <div class="sa-form-row" data-betting-option-row="@capturedIndex">
+                                <div class="sa-form-field">
+                                    <label for="@($"bet-opt-label-{capturedIndex}")">Option #@(capturedIndex + 1):</label>
+                                    <input id="@($"bet-opt-label-{capturedIndex}")"
+                                           class="sa-input"
+                                           data-betting-option-label="@capturedIndex"
+                                           type="text"
+                                           maxlength="160"
+                                           @bind="row.Label"
+                                           placeholder="Team / Outcome" />
+                                </div>
                                 @if (_newPayoutMode == BettingPayoutMode.FixedOdds)
                                 {
-                                    <label for="@($"bet-opt-mult-{capturedIndex}")">Odds Multiplier:</label>
-                                    <input id="@($"bet-opt-mult-{capturedIndex}")"
-                                           data-betting-option-mult="@capturedIndex"
-                                           type="number"
-                                           min="1.01"
-                                           step="0.1"
-                                           @bind="row.FixedOddsMultiplier" />
+                                    <div class="sa-form-field">
+                                        <label for="@($"bet-opt-mult-{capturedIndex}")">Odds Multiplier:</label>
+                                        <input id="@($"bet-opt-mult-{capturedIndex}")"
+                                               class="sa-input"
+                                               data-betting-option-mult="@capturedIndex"
+                                               type="number"
+                                               min="1.01"
+                                               step="0.1"
+                                               @bind="row.FixedOddsMultiplier" />
+                                    </div>
                                 }
                                 @if (_newOptions.Count > 2)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                             data-betting-remove-option="@capturedIndex"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => RemoveOptionRow(capturedIndex)">
                                         Remove
                                     </button>
                                 }
                             </div>
                         }
-                        <div>
+                        <div class="sa-form-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
                                     data-betting-add-option="true"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="AddOptionRow">
                                 Add Option
                             </button>
@@ -172,16 +190,16 @@ else
                     </div>
                 </fieldset>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-betting-open-submit="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="OpenPoolAsync">
                         Open Pool
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
                             data-betting-open-reset="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="ResetOpenForm">
                         Reset
                     </button>
@@ -190,7 +208,7 @@ else
         </section>
     }
 
-    <section aria-labelledby="betting-pools-heading" data-betting-pools-section="true" style="margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="betting-pools-heading" data-betting-pools-section="true">
         <h2 id="betting-pools-heading">Workspace Betting Pools</h2>
         <DataTableGrid TItem="WorkspaceBettingPool"
                        GridId="workspace-betting-pools-grid"
@@ -218,9 +236,9 @@ else
                     <td>
                         <strong>@pool.Title</strong>
                         <br />
-                        <code>@pool.Slug</code>
+                        <code class="sa-code-wrap">@pool.Slug</code>
                     </td>
-                    <td data-betting-pool-status="@pool.Id">@pool.Status</td>
+                    <td><span class="sa-badge sa-badge-neutral" data-betting-pool-status="@pool.Id">@pool.Status</span></td>
                     <td>
                         @pool.PayoutMode
                         <br />
@@ -228,7 +246,7 @@ else
                     </td>
                     <td data-betting-pool-total="@pool.Id">@summary.TotalPoolPoints pts (@summary.TotalWagers bets)</td>
                     <td data-betting-pool-ratios="@pool.Id">
-                        <ul style="margin: 0; padding-left: 1.1rem;">
+                        <ul class="sa-compact-list">
                             @foreach (BettingOptionSummary opt in summary.Options)
                             {
                                 <li data-betting-option-ratio="@opt.OptionId">
@@ -237,17 +255,17 @@ else
                                     (@opt.TotalBetPoints pts, @opt.WagerCount bets)
                                     @if (pool.WinningOptionId == opt.OptionId)
                                     {
-                                        <span data-betting-winner-badge="@opt.OptionId"> [Winner]</span>
+                                        <span class="sa-badge sa-badge-success" data-betting-winner-badge="@opt.OptionId">Winner</span>
                                     }
                                 </li>
                             }
                         </ul>
                     </td>
                     <td>
-                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                        <div class="sa-form-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-betting-select="@pool.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => SelectPool(pool.Id)">
                                 Wagers
                             </button>
@@ -256,8 +274,8 @@ else
                                 @if (pool.Status == BettingPoolStatus.Open)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-betting-lock="@pool.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => LockPoolAsync(pool.Id)">
                                         Lock
                                     </button>
@@ -267,15 +285,15 @@ else
                                     @foreach (WorkspaceBettingOption option in pool.Options.OrderBy(static o => o.OptionNumber))
                                     {
                                         <button type="button"
+                                                class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                                 data-betting-resolve="@($"{pool.Id}:{option.Id}")"
-                                                style="min-width: 44px; min-height: 44px;"
                                                 @onclick="() => ResolvePoolAsync(pool.Id, option.Id)">
                                             Resolve Winner: #@option.OptionNumber @option.Label
                                         </button>
                                     }
                                     <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                             data-betting-cancel-refund="@pool.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => CancelAndRefundPoolAsync(pool.Id)">
                                         Cancel &amp; Auto-Refund All Bets
                                     </button>
@@ -289,27 +307,33 @@ else
                 @{
                     BettingPoolSummary mobileSummary = SummarizePool(pool);
                 }
-                <article data-mobile-betting-pool-card="@pool.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
-                    <header>
+                <article data-mobile-betting-pool-card="@pool.Id">
+                    <header class="sa-mobile-card-header">
                         <strong>@pool.Title</strong>
-                        <div><code>@pool.Slug</code> — <span>@pool.Status</span> (@pool.PayoutMode, @mobileSummary.TotalPoolPoints pts, @mobileSummary.TotalWagers bets)</div>
+                        <span class="sa-badge sa-badge-neutral">@pool.Status</span>
                     </header>
-                    <ul style="margin: 0.5rem 0; padding-left: 1.1rem;">
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@pool.Slug</code>
+                        <span>@pool.PayoutMode</span>
+                        <span>@mobileSummary.TotalPoolPoints pts</span>
+                        <span>@mobileSummary.TotalWagers bets</span>
+                    </div>
+                    <ul class="sa-compact-list">
                         @foreach (BettingOptionSummary opt in mobileSummary.Options)
                         {
                             <li>
                                 <strong>#@opt.OptionNumber @opt.Label</strong> — @FormatRatio(opt.WinToBetRatio) (@opt.TotalBetPoints pts)
                                 @if (pool.WinningOptionId == opt.OptionId)
                                 {
-                                    <span> [Winner]</span>
+                                    <span class="sa-badge sa-badge-success">Winner</span>
                                 }
                             </li>
                         }
                     </ul>
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                    <div class="sa-mobile-card-actions">
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                 data-mobile-betting-select="@pool.Id"
-                                style="min-width: 44px; min-height: 44px;"
                                 @onclick="() => SelectPool(pool.Id)">
                             Wagers
                         </button>
@@ -318,8 +342,8 @@ else
                             @if (pool.Status == BettingPoolStatus.Open)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-betting-lock="@pool.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => LockPoolAsync(pool.Id)">
                                     Lock
                                 </button>
@@ -329,15 +353,15 @@ else
                                 @foreach (WorkspaceBettingOption option in pool.Options.OrderBy(static o => o.OptionNumber))
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                             data-mobile-betting-resolve="@($"{pool.Id}:{option.Id}")"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => ResolvePoolAsync(pool.Id, option.Id)">
                                         Win #@option.OptionNumber
                                     </button>
                                 }
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-mobile-betting-cancel-refund="@pool.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => CancelAndRefundPoolAsync(pool.Id)">
                                     Cancel &amp; Auto-Refund All Bets
                                 </button>
@@ -351,8 +375,8 @@ else
 
     @if (SelectedPool is WorkspaceBettingPool selected)
     {
-        <section aria-labelledby="betting-wagers-heading" data-betting-wagers-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
-            <h2 id="betting-wagers-heading">Wagers: @selected.Title (<code>@selected.Status</code>)</h2>
+        <section class="sa-card sa-page-section" aria-labelledby="betting-wagers-heading" data-betting-wagers-section="@selected.Id">
+            <h2 id="betting-wagers-heading">Wagers: @selected.Title (<code class="sa-code-wrap">@selected.Status</code>)</h2>
 
             <DataTableGrid TItem="WorkspaceBettingWager"
                            GridId="betting-wagers-grid"
@@ -379,11 +403,11 @@ else
                     }
                     <tr @key="wager.Id" data-betting-wager-row="@wager.Id">
                         <td>@wager.DisplayName</td>
-                        <td><code>@wager.PlatformId</code></td>
+                        <td><code class="sa-code-wrap">@wager.PlatformId</code></td>
                         <td>@optionLabel</td>
                         <td>@wager.AmountPoints</td>
                         <td>@wager.PayoutPoints</td>
-                        <td>@(wager.IsRefunded ? "Refunded" : wager.PayoutPoints > 0 ? "Paid" : "Active")</td>
+                        <td><span class="sa-badge sa-badge-neutral">@(wager.IsRefunded ? "Refunded" : wager.PayoutPoints > 0 ? "Paid" : "Active")</span></td>
                     </tr>
                 </RowTemplate>
                 <MobileCardTemplate Context="wager">
@@ -391,10 +415,17 @@ else
                         WorkspaceBettingOption? mobileOption = selected.Options.FirstOrDefault(o => o.Id == wager.OptionId);
                         string mobileOptionLabel = mobileOption is not null ? $"#{mobileOption.OptionNumber} {mobileOption.Label}" : wager.OptionId.ToString();
                     }
-                    <article data-mobile-betting-wager-card="@wager.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
-                        <div><strong>@wager.DisplayName</strong> (<code>@wager.PlatformId</code>)</div>
-                        <div>Option: @mobileOptionLabel</div>
-                        <div>Wager: @wager.AmountPoints pts — Payout: @wager.PayoutPoints pts (@(wager.IsRefunded ? "Refunded" : wager.PayoutPoints > 0 ? "Paid" : "Active"))</div>
+                    <article data-mobile-betting-wager-card="@wager.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@wager.DisplayName</strong>
+                            <span class="sa-badge sa-badge-neutral">@(wager.IsRefunded ? "Refunded" : wager.PayoutPoints > 0 ? "Paid" : "Active")</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <code class="sa-code-wrap">@wager.PlatformId</code>
+                            <span>Option: @mobileOptionLabel</span>
+                            <span>Wager: @wager.AmountPoints pts</span>
+                            <span>Payout: @wager.PayoutPoints pts</span>
+                        </div>
                     </article>
                 </MobileCardTemplate>
             </DataTableGrid>

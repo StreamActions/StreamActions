@@ -40,6 +40,22 @@ internal static class ShellNavigationCatalog
             DefaultExpanded: true,
             CategoryNameKey: "ui.nav.dashboard"),
         new UiNavCategory(
+            Id: "automation",
+            Title: "Automation",
+            Icon: "zap",
+            SortOrder: 15,
+            Items:
+            [
+                new UiNavItem("Commands", "/commands", Icon: "terminal", RequiredPermission: BuiltInPermissionKeys.UiCommandsView, SortOrder: 10, TitleKey: "ui.nav.commands"),
+                new UiNavItem("Action Blocks", "/action-blocks", Icon: "workflow", RequiredPermission: BuiltInPermissionKeys.UiActionBlocksView, SortOrder: 20, TitleKey: "ui.nav.actionBlocks"),
+                new UiNavItem("Scripts", "/scripts", Icon: "code", RequiredPermission: BuiltInPermissionKeys.UiScriptsView, SortOrder: 30, TitleKey: "ui.nav.scripts"),
+                new UiNavItem("Task Manager", "/task-manager", Icon: "activity", RequiredPermission: BuiltInPermissionKeys.UiTaskManagerView, SortOrder: 40, TitleKey: "ui.nav.taskManager"),
+                new UiNavItem("Timers", "/timers", Icon: "clock", RequiredPermission: BuiltInPermissionKeys.UiTimersView, SortOrder: 50, TitleKey: "ui.nav.timers"),
+                new UiNavItem("Countdown Timers", "/countdown-timers", Icon: "hourglass", RequiredPermission: BuiltInPermissionKeys.UiCountdownTimersView, SortOrder: 60, TitleKey: "ui.nav.countdownTimers"),
+            ],
+            DefaultExpanded: true,
+            CategoryNameKey: "ui.nav.automation"),
+        new UiNavCategory(
             Id: "engagement",
             Title: "Engagement",
             Icon: "sparkles",
@@ -53,6 +69,8 @@ internal static class ShellNavigationCatalog
                 new UiNavItem("Betting", "/betting", Icon: "coins", SortOrder: 50, TitleKey: "ui.nav.betting"),
                 new UiNavItem("Songs", "/songs", Icon: "music", SortOrder: 60, TitleKey: "ui.nav.songRequests"),
                 new UiNavItem("YT Player", "/ytplayer", Icon: "play", SortOrder: 70),
+                new UiNavItem("Loyalty", "/loyalty", Icon: "award", RequiredPermission: BuiltInPermissionKeys.UiLoyaltyView, SortOrder: 80, TitleKey: "ui.nav.loyalty"),
+                new UiNavItem("Quotes", "/quotes", Icon: "quote", RequiredPermission: BuiltInPermissionKeys.UiQuotesView, SortOrder: 90, TitleKey: "ui.nav.quotes"),
             ],
             DefaultExpanded: true,
             CategoryNameKey: "ui.nav.engagement"),

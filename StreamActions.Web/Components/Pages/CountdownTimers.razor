@@ -1,0 +1,541 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/countdown-timers"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Countdown Timers", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="countdown-timers-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="countdown-timers-page-heading">Countdown Timers</h1>
+        @if (_loaded && _workspaceId.HasValue && _canView)
+        {
+            <span class="sa-badge sa-badge-info" data-countdown-runtime-status="true">
+                @(_summaryCards.Count > 0 ? $"{_summaryCards.Count} Configured" : "Ready")
+            </span>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-countdown-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading countdown timers...</p>
+}
+else if (!_workspaceId.HasValue)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-countdown-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-countdown-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view countdown timers for this workspace (<code>@BuiltInPermissionKeys.UiCountdownTimersView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-countdown-ready-guidance="true">
+        <div class="sa-banner-content">
+            <div>
+                <strong>Stream Countdown Timer Workspace View</strong>
+                <p class="sa-form-help">
+                    @(_summaryCards.Count == 0
+                        ? "No active stream countdown timers are configured yet. Summary metrics, live timer controls, and trigger history activate automatically as timers are configured."
+                        : "Select a countdown timer card to inspect its zero-crossing rules, cap configuration, and trigger history.")
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <div class="sa-tabs sa-page-section" role="tablist" aria-label="Countdown Timer Views">
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_viewMode == CountdownViewMode.All ? "sa-tab-active" : null)"
+                aria-selected="@(_viewMode == CountdownViewMode.All ? "true" : "false")"
+                data-countdown-view-tab="all"
+                @onclick="() => SetViewMode(CountdownViewMode.All)">
+            Summary &amp; Detail
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_viewMode == CountdownViewMode.Summary ? "sa-tab-active" : null)"
+                aria-selected="@(_viewMode == CountdownViewMode.Summary ? "true" : "false")"
+                data-countdown-view-tab="summary"
+                @onclick="() => SetViewMode(CountdownViewMode.Summary)">
+            Summary View
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_viewMode == CountdownViewMode.Detail ? "sa-tab-active" : null)"
+                aria-selected="@(_viewMode == CountdownViewMode.Detail ? "true" : "false")"
+                data-countdown-view-tab="detail"
+                @onclick="() => SetViewMode(CountdownViewMode.Detail)">
+            Detail View
+        </button>
+    </div>
+
+    @if (_viewMode is CountdownViewMode.All or CountdownViewMode.Summary)
+    {
+        <section class="sa-page-section" aria-labelledby="countdown-summary-heading" data-countdown-summary-section="true">
+            <h2 id="countdown-summary-heading">Summary View</h2>
+
+            <div class="sa-widget-grid-container" data-countdown-widget-grid="true">
+                <div class="sa-widget-grid">
+                    @if (_summaryCards.Count == 0)
+                    {
+                        <article class="sa-card sa-widget-card" data-countdown-summary-card="configured">
+                            <header class="sa-widget-card-header">
+                                <h3 class="sa-widget-card-title">Configured Timers</h3>
+                                <p class="sa-widget-card-description">Workspace countdown timer definitions</p>
+                            </header>
+                            <div class="sa-widget-card-body">
+                                <div class="sa-mobile-card-header">
+                                    <strong>0 Timers</strong>
+                                    <span class="sa-badge sa-badge-neutral">Empty</span>
+                                </div>
+                                <p class="sa-form-help">Create a countdown timer or connect a loyalty store increase item to track live countdowns.</p>
+                            </div>
+                        </article>
+
+                        <article class="sa-card sa-widget-card" data-countdown-summary-card="active">
+                            <header class="sa-widget-card-header">
+                                <h3 class="sa-widget-card-title">Active Running</h3>
+                                <p class="sa-widget-card-description">Timers currently counting down live</p>
+                            </header>
+                            <div class="sa-widget-card-body">
+                                <div class="sa-mobile-card-header">
+                                    <strong>0 Active</strong>
+                                    <span class="sa-badge sa-badge-info">Idle</span>
+                                </div>
+                                <p class="sa-form-help">Live remaining durations and elapsed totals display here during an active stream timer.</p>
+                            </div>
+                        </article>
+
+                        <article class="sa-card sa-widget-card" data-countdown-summary-card="caps">
+                            <header class="sa-widget-card-header">
+                                <h3 class="sa-widget-card-title">Zero-Crossing &amp; Cap Policy</h3>
+                                <p class="sa-widget-card-description">Default runtime boundary behavior</p>
+                            </header>
+                            <div class="sa-widget-card-body">
+                                <div class="sa-mobile-card-header">
+                                    <strong>Stop at Zero</strong>
+                                    <span class="sa-badge sa-badge-neutral">No Cap Set</span>
+                                </div>
+                                <p class="sa-form-help">Zero-crossing modes and maximum cap limits are enforced per timer in Detail View.</p>
+                            </div>
+                        </article>
+                    }
+                    else
+                    {
+                        @foreach (CountdownTimerSummaryCard card in _summaryCards)
+                        {
+                            <article class="sa-card sa-widget-card" data-countdown-summary-card="@card.Slug" @key="card.Slug">
+                                <header class="sa-widget-card-header">
+                                    <h3 class="sa-widget-card-title">@card.Title</h3>
+                                    <p class="sa-widget-card-description">@($"Slug: {card.Slug}")</p>
+                                </header>
+                                <div class="sa-widget-card-body">
+                                    <div class="sa-mobile-card-header">
+                                        <strong>@card.RemainingFormatted</strong>
+                                        <span class="sa-badge @(card.IsRunning ? "sa-badge-success" : "sa-badge-neutral")">
+                                            @(card.IsRunning ? "Running" : "Paused")
+                                        </span>
+                                    </div>
+                                    <p class="sa-form-help">Zero-Crossing: @card.ZeroCrossingMode &bull; Cap: @card.CapSummary</p>
+                                </div>
+                            </article>
+                        }
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (_viewMode is CountdownViewMode.All or CountdownViewMode.Detail)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="countdown-detail-heading" data-countdown-detail-section="true">
+            <div class="sa-mobile-card-header">
+                <h2 id="countdown-detail-heading">Detail View</h2>
+                <span class="sa-badge sa-badge-neutral">
+                    @(_canManage ? "Manage Enabled" : "Read-Only")
+                </span>
+            </div>
+
+            <div class="sa-metric-grid">
+                <article class="sa-metric-card" data-countdown-controls-card="true">
+                    <h3>Timer Controls</h3>
+                    <p class="sa-form-help">
+                        @(_summaryCards.Count == 0
+                            ? "Timer playback and duration adjustment controls become active when a countdown timer is configured."
+                            : "Control the selected workspace countdown timer.")
+                    </p>
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-countdown-control="start"
+                                disabled="@(!_canManage || _summaryCards.Count == 0)"
+                                @onclick="() => NotifyControlUnavailable()">
+                            Start
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-countdown-control="pause"
+                                disabled="@(!_canManage || _summaryCards.Count == 0)"
+                                @onclick="() => NotifyControlUnavailable()">
+                            Pause
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-countdown-control="reset"
+                                disabled="@(!_canManage || _summaryCards.Count == 0)"
+                                @onclick="() => NotifyControlUnavailable()">
+                            Reset
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-countdown-control="add-1m"
+                                disabled="@(!_canManage || _summaryCards.Count == 0)"
+                                @onclick="() => NotifyControlUnavailable()">
+                            +1m
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-countdown-control="add-5m"
+                                disabled="@(!_canManage || _summaryCards.Count == 0)"
+                                @onclick="() => NotifyControlUnavailable()">
+                            +5m
+                        </button>
+                    </div>
+                </article>
+
+                <article class="sa-metric-card" data-countdown-cap-summary="true">
+                    <h3>Zero-Crossing Mode &amp; Cap Summary</h3>
+                    <dl class="sa-form-grid">
+                        <div class="sa-mobile-card-header">
+                            <dt>Zero-Crossing Mode</dt>
+                            <dd>Stop at 00:00:00</dd>
+                        </div>
+                        <div class="sa-mobile-card-header">
+                            <dt>Maximum Duration Cap</dt>
+                            <dd>Unbounded (configurable per timer)</dd>
+                        </div>
+                        <div class="sa-mobile-card-header">
+                            <dt>Active Trigger Rules</dt>
+                            <dd>@_triggerHistory.Count.ToString(CultureInfo.InvariantCulture) recorded</dd>
+                        </div>
+                    </dl>
+                </article>
+            </div>
+
+            <div class="sa-page-section" data-countdown-history-section="true">
+                <h3>Trigger History Log</h3>
+
+                <DataTableGrid TItem="CountdownTriggerLogEntry"
+                               GridId="countdown-history-grid"
+                               Items="@_triggerHistory"
+                               FilterPredicate="@MatchesHistorySearch"
+                               SearchPlaceholder="Filter trigger history...">
+                    <EmptyContent>
+                        <p>No countdown timer trigger events have been recorded for this workspace.</p>
+                    </EmptyContent>
+                    <HeaderContent>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Timer</th>
+                            <th>Event / Source</th>
+                            <th>Delta</th>
+                            <th>Resulting Remaining</th>
+                        </tr>
+                    </HeaderContent>
+                    <RowTemplate Context="entry">
+                        <tr @key="entry.Id" data-countdown-history-row="@entry.Id">
+                            <td>@entry.OccurredAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</td>
+                            <td><strong>@entry.TimerSlug</strong></td>
+                            <td>@entry.SourceSummary</td>
+                            <td>@entry.DeltaSummary</td>
+                            <td>@entry.ResultingRemaining</td>
+                        </tr>
+                    </RowTemplate>
+                    <MobileCardTemplate Context="entry">
+                        <article data-mobile-countdown-history-card="@entry.Id">
+                            <div class="sa-mobile-card-header">
+                                <strong>@entry.TimerSlug</strong>
+                                <span class="sa-badge sa-badge-info">@entry.DeltaSummary</span>
+                            </div>
+                            <div class="sa-mobile-card-meta">
+                                <span>@entry.SourceSummary</span>
+                                <span>Remaining: @entry.ResultingRemaining</span>
+                                <span>@entry.OccurredAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+                            </div>
+                        </article>
+                    </MobileCardTemplate>
+                </DataTableGrid>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace session context subscribed for workspace changes.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Operator-configured instance display name.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the current actor can view countdown timers.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Indicates whether the current actor can manage countdown timers.
+    /// </summary>
+    private bool _canManage;
+
+    /// <summary>
+    /// Active view mode for Summary and Detail sections.
+    /// </summary>
+    private CountdownViewMode _viewMode = CountdownViewMode.All;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Configured countdown timer summary cards.
+    /// </summary>
+    private IReadOnlyList<CountdownTimerSummaryCard> _summaryCards = [];
+
+    /// <summary>
+    /// Recorded countdown trigger history log entries.
+    /// </summary>
+    private IReadOnlyList<CountdownTriggerLogEntry> _triggerHistory = [];
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceSession.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads workspace permissions and state when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            _statusMessage = null;
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads workspace permissions into local buffers before updating component state.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string instanceName = settingsService is not null
+            ? AuthPolicyParser.ResolveInstanceName(await settingsService.GetAsync())
+            : AuthPolicyParser.DefaultInstanceName;
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId ?? activeWorkspace?.Workspace.Id;
+
+        if (!workspaceId.HasValue || workspaceId.Value == Guid.Empty)
+        {
+            _instanceName = instanceName;
+            _workspaceId = null;
+            _canView = false;
+            _canManage = false;
+            _summaryCards = [];
+            _triggerHistory = [];
+            _loaded = true;
+            return;
+        }
+
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            activeWorkspace,
+            panelUserStore);
+
+        bool canManage = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiCountdownTimersManage);
+        bool canView = canManage || await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiCountdownTimersView);
+
+        _instanceName = instanceName;
+        _workspaceId = workspaceId;
+        _canManage = canManage;
+        _canView = canView;
+        _summaryCards = [];
+        _triggerHistory = [];
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Switches the active display mode between Summary, Detail, or both views.
+    /// </summary>
+    /// <param name="mode">The selected view mode.</param>
+    private void SetViewMode(CountdownViewMode mode) => _viewMode = mode;
+
+    /// <summary>
+    /// Reports status when timer controls are clicked without an active timer runtime service.
+    /// </summary>
+    private void NotifyControlUnavailable() =>
+        _statusMessage = "No active countdown timer runtime service is currently attached.";
+
+    /// <summary>
+    /// Filters trigger history log entries by search query.
+    /// </summary>
+    /// <param name="entry">The history entry.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesHistorySearch(CountdownTriggerLogEntry entry, string query) =>
+        entry.TimerSlug.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || entry.SourceSummary.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || entry.DeltaSummary.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Display modes for the countdown timers page.
+    /// </summary>
+    private enum CountdownViewMode
+    {
+        /// <summary>
+        /// Displays both Summary View and Detail View.
+        /// </summary>
+        All = 0,
+
+        /// <summary>
+        /// Displays only Summary View.
+        /// </summary>
+        Summary = 1,
+
+        /// <summary>
+        /// Displays only Detail View.
+        /// </summary>
+        Detail = 2,
+    }
+
+    /// <summary>
+    /// View model representing a summary card for a configured countdown timer.
+    /// </summary>
+    /// <param name="Slug">The timer slug.</param>
+    /// <param name="Title">The timer display title.</param>
+    /// <param name="RemainingFormatted">The formatted remaining duration.</param>
+    /// <param name="IsRunning">Whether the timer is currently running.</param>
+    /// <param name="ZeroCrossingMode">The configured zero-crossing mode summary.</param>
+    /// <param name="CapSummary">The configured cap summary.</param>
+    private sealed record CountdownTimerSummaryCard(
+        string Slug,
+        string Title,
+        string RemainingFormatted,
+        bool IsRunning,
+        string ZeroCrossingMode,
+        string CapSummary);
+
+    /// <summary>
+    /// View model representing a countdown timer trigger history log entry.
+    /// </summary>
+    /// <param name="Id">The unique entry identifier.</param>
+    /// <param name="TimerSlug">The countdown timer slug.</param>
+    /// <param name="SourceSummary">The trigger event or source description.</param>
+    /// <param name="DeltaSummary">The duration delta applied.</param>
+    /// <param name="ResultingRemaining">The resulting remaining duration after the event.</param>
+    /// <param name="OccurredAtUtc">The UTC timestamp when the trigger occurred.</param>
+    private sealed record CountdownTriggerLogEntry(
+        Guid Id,
+        string TimerSlug,
+        string SourceSummary,
+        string DeltaSummary,
+        string ResultingRemaining,
+        DateTimeOffset OccurredAtUtc);
+}

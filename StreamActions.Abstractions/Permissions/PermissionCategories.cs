@@ -175,9 +175,29 @@ public static class BuiltInPermissionKeys
     public const string UiCommandsView = "ui.commands.view";
 
     /// <summary>
+    /// Allows creating custom commands in the web panel.
+    /// </summary>
+    public const string UiCommandsCreate = "ui.commands.create";
+
+    /// <summary>
     /// Allows creating, editing, and deleting custom commands in the web panel.
     /// </summary>
     public const string UiCommandsEdit = "ui.commands.edit";
+
+    /// <summary>
+    /// Allows enabling and disabling custom commands in the web panel.
+    /// </summary>
+    public const string UiCommandsToggle = "ui.commands.toggle";
+
+    /// <summary>
+    /// Allows deleting custom commands in the web panel.
+    /// </summary>
+    public const string UiCommandsDelete = "ui.commands.delete";
+
+    /// <summary>
+    /// Allows editing built-in command settings and overrides in the web panel.
+    /// </summary>
+    public const string UiCommandsBuiltinEdit = "ui.commands.builtin.edit";
 
     /// <summary>
     /// Allows editing custom command script routines in the web panel.
@@ -195,9 +215,29 @@ public static class BuiltInPermissionKeys
     public const string UiSecretsManage = "ui.secrets.manage";
 
     /// <summary>
+    /// Allows viewing scheduled chat timers in the web panel.
+    /// </summary>
+    public const string UiTimersView = "ui.timers.view";
+
+    /// <summary>
     /// Allows managing timers in the web panel.
     /// </summary>
     public const string UiTimersManage = "ui.timers.manage";
+
+    /// <summary>
+    /// Allows viewing countdown timers in the web panel.
+    /// </summary>
+    public const string UiCountdownTimersView = "ui.countdown_timers.view";
+
+    /// <summary>
+    /// Allows creating, editing, controlling, and deleting countdown timers in the web panel.
+    /// </summary>
+    public const string UiCountdownTimersManage = "ui.countdown_timers.manage";
+
+    /// <summary>
+    /// Allows viewing channel quotes in the web panel.
+    /// </summary>
+    public const string UiQuotesView = "ui.quotes.view";
 
     /// <summary>
     /// Allows managing quotes in the web panel.
@@ -208,6 +248,11 @@ public static class BuiltInPermissionKeys
     /// Allows managing counters in the web panel.
     /// </summary>
     public const string UiCountersManage = "ui.counters.manage";
+
+    /// <summary>
+    /// Allows viewing moderation settings, filters, and activity in the web panel.
+    /// </summary>
+    public const string UiModerationView = "ui.moderation.view";
 
     /// <summary>
     /// Allows managing moderation settings and filters in the web panel.
@@ -228,6 +273,11 @@ public static class BuiltInPermissionKeys
     /// Allows viewing the workspace audit log in the web panel.
     /// </summary>
     public const string UiAuditLogView = "ui.audit_log.view";
+
+    /// <summary>
+    /// Allows viewing viewer loyalty points, leaderboards, and settings in the web panel.
+    /// </summary>
+    public const string UiLoyaltyView = "ui.loyalty.view";
 
     /// <summary>
     /// Allows managing viewer loyalty points and settings in the web panel and chat templates.
@@ -303,6 +353,81 @@ public static class BuiltInPermissionKeys
     /// Allows exporting and importing portable workspace backup archives in the web panel.
     /// </summary>
     public const string UiWorkspaceBackup = "ui.workspace.backup";
+
+    /// <summary>
+    /// Allows viewing polls and option results in the web panel.
+    /// </summary>
+    public const string UiPollsView = "ui.polls.view";
+
+    /// <summary>
+    /// Allows creating, editing, opening, locking, closing, resetting, and deleting polls in the web panel.
+    /// </summary>
+    public const string UiPollsManage = "ui.polls.manage";
+
+    /// <summary>
+    /// Allows viewing viewer queues and waiting lists in the web panel.
+    /// </summary>
+    public const string UiQueuesView = "ui.queues.view";
+
+    /// <summary>
+    /// Allows creating, opening, locking, closing, and clearing viewer queues in the web panel.
+    /// </summary>
+    public const string UiQueuesManage = "ui.queues.manage";
+
+    /// <summary>
+    /// Allows picking or advancing entrants from viewer queues in the web panel.
+    /// </summary>
+    public const string UiQueuesPick = "ui.queues.pick";
+
+    /// <summary>
+    /// Allows viewing the song request queue, backup playlist, and player in the web panel.
+    /// </summary>
+    public const string UiSongsView = "ui.songs.view";
+
+    /// <summary>
+    /// Allows promoting, skipping, removing, blocking, and configuring song requests in the web panel.
+    /// </summary>
+    public const string UiSongsManage = "ui.songs.manage";
+
+    /// <summary>
+    /// Allows viewing giveaways and entrants in the web panel.
+    /// </summary>
+    public const string UiGiveawaysView = "ui.giveaways.view";
+
+    /// <summary>
+    /// Allows creating, editing, opening, locking, closing, and deleting giveaways in the web panel.
+    /// </summary>
+    public const string UiGiveawaysManage = "ui.giveaways.manage";
+
+    /// <summary>
+    /// Allows drawing and rerolling giveaway winners in the web panel.
+    /// </summary>
+    public const string UiGiveawaysDraw = "ui.giveaways.draw";
+
+    /// <summary>
+    /// Allows viewing betting pools, wagers, and payout ratios in the web panel.
+    /// </summary>
+    public const string UiBettingView = "ui.betting.view";
+
+    /// <summary>
+    /// Allows opening, locking, resolving, and canceling betting pools in the web panel.
+    /// </summary>
+    public const string UiBettingManage = "ui.betting.manage";
+
+    /// <summary>
+    /// Allows viewing Action Block profiles, tasks, and condition rules in the web panel.
+    /// </summary>
+    public const string UiActionBlocksView = "ui.action_blocks.view";
+
+    /// <summary>
+    /// Allows creating, editing, testing, and deleting Action Block profiles and tasks in the web panel.
+    /// </summary>
+    public const string UiActionBlocksManage = "ui.action_blocks.manage";
+
+    /// <summary>
+    /// Allows viewing workspace ClearScript V8 scripts and virtual files in the web panel.
+    /// </summary>
+    public const string UiScriptsView = "ui.scripts.view";
 
     /// <summary>
     /// Allows viewing public commands on the public workspace portal.

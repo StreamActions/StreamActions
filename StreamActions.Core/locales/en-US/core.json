@@ -24,9 +24,11 @@
     },
     "nav": {
       "dashboard": "Dashboard",
-      "commands": "Commands & Automation",
+      "automation": "Automation",
+      "commands": "Commands",
       "customCommands": "Custom Commands",
       "timers": "Timers",
+      "countdownTimers": "Countdown Timers",
       "keywords": "Keywords",
       "actionBlocks": "Action Blocks",
       "scripts": "Scripts",

@@ -1,0 +1,1770 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/loyalty"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Loyalty
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Loyalty", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="loyalty-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="loyalty-page-heading">Loyalty</h1>
+        @if (_loaded && _workspaceId.HasValue && _canView)
+        {
+            <span class="sa-badge @(_settings.IsLoyaltyEnabled ? "sa-badge-success" : "sa-badge-neutral")" data-loyalty-enabled-badge="true">
+                @(_settings.IsLoyaltyEnabled ? "Loyalty Enabled" : "Loyalty Disabled")
+            </span>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-loyalty-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-loyalty-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading loyalty configuration...</p>
+}
+else if (!_workspaceId.HasValue)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-loyalty-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-loyalty-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view loyalty settings for this workspace (<code>@BuiltInPermissionKeys.UiLoyaltyView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="sa-tabs sa-page-section" role="tablist" aria-label="Loyalty Sections">
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_activeTab == LoyaltyTab.Economy ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == LoyaltyTab.Economy ? "true" : "false")"
+                data-loyalty-tab="economy"
+                @onclick="() => SwitchTab(LoyaltyTab.Economy)">
+            Economy &amp; Settings
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_activeTab == LoyaltyTab.Store ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == LoyaltyTab.Store ? "true" : "false")"
+                data-loyalty-tab="store"
+                @onclick="() => SwitchTab(LoyaltyTab.Store)">
+            Loyalty Store &amp; Redemptions (@_storeItems.Count)
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_activeTab == LoyaltyTab.Leaderboard ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == LoyaltyTab.Leaderboard ? "true" : "false")"
+                data-loyalty-tab="leaderboard"
+                @onclick="() => SwitchTab(LoyaltyTab.Leaderboard)">
+            Viewer Balances &amp; Leaderboard (@_leaderboard.Count)
+        </button>
+    </div>
+
+    @if (_activeTab == LoyaltyTab.Economy)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="loyalty-economy-heading" data-loyalty-economy-section="true">
+            <h2 id="loyalty-economy-heading">Economy &amp; Settings</h2>
+
+            <div class="sa-form-grid">
+                <label class="sa-toggle-switch" for="loyalty-enabled">
+                    <input id="loyalty-enabled"
+                           type="checkbox"
+                           data-loyalty-enabled="true"
+                           disabled="@(!_canManage)"
+                           @bind="_settings.IsLoyaltyEnabled" />
+                    <span>Enable Loyalty Currency &amp; Watch-Time Payouts</span>
+                </label>
+
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="loyalty-currency-singular">Currency Name (Singular)</label>
+                        <input id="loyalty-currency-singular"
+                               type="text"
+                               class="sa-input"
+                               data-loyalty-currency-singular="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.CurrencySingularName" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-currency-plural">Currency Name (Plural)</label>
+                        <input id="loyalty-currency-plural"
+                               type="text"
+                               class="sa-input"
+                               data-loyalty-currency-plural="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.CurrencyPluralName" />
+                    </div>
+                </div>
+
+                <h3>Watch-Time Payouts &amp; Subscriber Multipliers</h3>
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="loyalty-online-interval">Online Tick Interval (s)</label>
+                        <input id="loyalty-online-interval"
+                               type="number"
+                               min="1"
+                               class="sa-input"
+                               data-loyalty-online-interval="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.OnlineTickIntervalSeconds" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-online-payout">Online Base Payout</label>
+                        <input id="loyalty-online-payout"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-online-payout="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.OnlineBasePayoutPoints" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-offline-interval">Offline Tick Interval (s, 0 disables)</label>
+                        <input id="loyalty-offline-interval"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-offline-interval="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.OfflineTickIntervalSeconds" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-offline-payout">Offline Base Payout</label>
+                        <input id="loyalty-offline-payout"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-offline-payout="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.OfflineBasePayoutPoints" />
+                    </div>
+                </div>
+
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="loyalty-tier1-mult">Tier 1 Multiplier</label>
+                        <input id="loyalty-tier1-mult"
+                               type="number"
+                               step="0.1"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-tier1-mult="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.Tier1Multiplier" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-tier2-mult">Tier 2 Multiplier</label>
+                        <input id="loyalty-tier2-mult"
+                               type="number"
+                               step="0.1"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-tier2-mult="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.Tier2Multiplier" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-tier3-mult">Tier 3 Multiplier</label>
+                        <input id="loyalty-tier3-mult"
+                               type="number"
+                               step="0.1"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-tier3-mult="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.Tier3Multiplier" />
+                    </div>
+                </div>
+
+                <h3>Inactivity Decay</h3>
+                <label class="sa-toggle-switch" for="loyalty-decay-enabled">
+                    <input id="loyalty-decay-enabled"
+                           type="checkbox"
+                           data-loyalty-decay-enabled="true"
+                           disabled="@(!_canManage)"
+                           @bind="_settings.InactivityDecayEnabled" />
+                    <span>Enable Inactivity Points Decay</span>
+                </label>
+
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="loyalty-decay-days">Inactive Days Before Decay</label>
+                        <input id="loyalty-decay-days"
+                               type="number"
+                               min="1"
+                               class="sa-input"
+                               data-loyalty-decay-days="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.InactivityDecayDays" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-decay-mode">Decay Mode</label>
+                        <select id="loyalty-decay-mode"
+                                class="sa-select"
+                                data-loyalty-decay-mode="true"
+                                disabled="@(!_canManage)"
+                                @bind="_settings.InactivityDecayMode">
+                            <option value="@LoyaltyDecayMode.Percentage">Percentage</option>
+                            <option value="@LoyaltyDecayMode.Flat">Flat</option>
+                        </select>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-decay-value">Decay Value</label>
+                        <input id="loyalty-decay-value"
+                               type="number"
+                               step="0.1"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-decay-value="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.InactivityDecayValue" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-decay-floor">Decay Floor Points</label>
+                        <input id="loyalty-decay-floor"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-decay-floor="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.InactivityDecayFloorPoints" />
+                    </div>
+                </div>
+
+                <h3>Chat XP &amp; Leveling</h3>
+                <div class="sa-form-actions">
+                    <label class="sa-toggle-switch" for="loyalty-xp-enabled">
+                        <input id="loyalty-xp-enabled"
+                               type="checkbox"
+                               data-loyalty-xp-enabled="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.IsXpEnabled" />
+                        <span>Enable Chat XP</span>
+                    </label>
+
+                    <label class="sa-toggle-switch" for="loyalty-xp-announce">
+                        <input id="loyalty-xp-announce"
+                               type="checkbox"
+                               data-loyalty-xp-announce="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.AnnounceLevelUpInChat" />
+                        <span>Announce Level-Ups in Chat</span>
+                    </label>
+                </div>
+
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="loyalty-xp-per-msg">XP Per Chat Message</label>
+                        <input id="loyalty-xp-per-msg"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-xp-per-msg="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.XpPerChatMessage" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-xp-cooldown">XP Chat Cooldown (s)</label>
+                        <input id="loyalty-xp-cooldown"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-xp-cooldown="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.XpChatCooldownSeconds" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-xp-base">Base XP Requirement</label>
+                        <input id="loyalty-xp-base"
+                               type="number"
+                               step="1"
+                               min="1"
+                               class="sa-input"
+                               data-loyalty-xp-base="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.XpBaseRequirement" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-xp-growth">XP Growth Factor</label>
+                        <input id="loyalty-xp-growth"
+                               type="number"
+                               step="0.1"
+                               min="1"
+                               class="sa-input"
+                               data-loyalty-xp-growth="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.XpGrowthFactor" />
+                    </div>
+                </div>
+
+                <h3>Point Transfers</h3>
+                <div class="sa-form-actions">
+                    <label class="sa-toggle-switch" for="loyalty-allow-transfers">
+                        <input id="loyalty-allow-transfers"
+                               type="checkbox"
+                               data-loyalty-allow-transfers="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.AllowPointTransfers" />
+                        <span>Allow Point Transfers</span>
+                    </label>
+
+                    <label class="sa-toggle-switch" for="loyalty-allow-portal-transfers">
+                        <input id="loyalty-allow-portal-transfers"
+                               type="checkbox"
+                               data-loyalty-allow-portal-transfers="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.AllowPortalPointTransfers" />
+                        <span>Allow Portal Point Transfers</span>
+                    </label>
+                </div>
+
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="loyalty-transfer-min">Min Transfer Amount</label>
+                        <input id="loyalty-transfer-min"
+                               type="number"
+                               min="1"
+                               class="sa-input"
+                               data-loyalty-transfer-min="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.MinPointTransferAmount" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-transfer-max">Max Transfer Amount (0 = unlimited)</label>
+                        <input id="loyalty-transfer-max"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-transfer-max="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.MaxPointTransferAmount" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="loyalty-transfer-cooldown">Transfer Cooldown (s)</label>
+                        <input id="loyalty-transfer-cooldown"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-loyalty-transfer-cooldown="true"
+                               disabled="@(!_canManage)"
+                               @bind="_settings.PointTransferCooldownSeconds" />
+                    </div>
+                </div>
+
+                @if (_canManage)
+                {
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-loyalty-save-settings="true"
+                                @onclick="SaveEconomySettingsAsync">
+                            Save Economy Settings
+                        </button>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+    else if (_activeTab == LoyaltyTab.Store)
+    {
+        @if (_pendingDeleteStoreItem is not null)
+        {
+            <div class="sa-banner sa-banner-warning sa-page-section"
+                 role="alertdialog"
+                 aria-labelledby="confirm-delete-store-item-heading"
+                 data-confirm-delete-store-item-dialog="true">
+                <div class="sa-banner-content">
+                    <div>
+                        <h2 id="confirm-delete-store-item-heading">Confirm Store Item Deletion</h2>
+                        <p>Delete store item <strong>@_pendingDeleteStoreItem.Title</strong> (<code>@_pendingDeleteStoreItem.Slug</code>)?</p>
+                    </div>
+                </div>
+                <div class="sa-banner-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-danger sa-touch-target"
+                            data-confirm-delete-store-item="@_pendingDeleteStoreItem.Id"
+                            @onclick="ConfirmDeleteStoreItemAsync">
+                        Confirm Delete
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-cancel-delete-store-item="true"
+                            @onclick="CancelDeleteStoreItem">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (_canManage)
+        {
+            <section class="sa-card sa-page-section" aria-labelledby="loyalty-store-editor-heading" data-loyalty-store-editor="true">
+                <div class="sa-mobile-card-header">
+                    <h2 id="loyalty-store-editor-heading">@(_editingStoreItemId.HasValue ? "Edit Store Item" : "Create Store Item")</h2>
+                    @if (_editingStoreItemId.HasValue)
+                    {
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                data-store-item-cancel-edit="true"
+                                @onclick="ResetStoreItemDraft">
+                            New Item
+                        </button>
+                    }
+                </div>
+
+                <div class="sa-form-grid">
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="store-item-slug">Slug</label>
+                            <input id="store-item-slug"
+                                   type="text"
+                                   class="sa-input"
+                                   data-store-item-slug="true"
+                                   @bind="_draftItemSlug"
+                                   placeholder="hydrate" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="store-item-title">Title</label>
+                            <input id="store-item-title"
+                                   type="text"
+                                   class="sa-input"
+                                   data-store-item-title="true"
+                                   @bind="_draftItemTitle"
+                                   placeholder="Hydrate Reminder" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="store-item-type">Item Type</label>
+                            <select id="store-item-type"
+                                    class="sa-select"
+                                    data-store-item-type="true"
+                                    @bind="_draftItemType">
+                                <option value="@LoyaltyStoreItemType.CustomRoutine">Custom Routine</option>
+                                <option value="@LoyaltyStoreItemType.ActionBlockTask">Action Block Task</option>
+                                <option value="@LoyaltyStoreItemType.SoundboardAlert">Soundboard Alert</option>
+                                <option value="@LoyaltyStoreItemType.CountdownTimerIncrease">Countdown Timer Increase</option>
+                                <option value="@LoyaltyStoreItemType.TtsMessage">TTS Message</option>
+                                <option value="@LoyaltyStoreItemType.MediaAlert">Media Alert</option>
+                            </select>
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="store-item-cost">Cost (Points)</label>
+                            <input id="store-item-cost"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-store-item-cost="true"
+                                   @bind="_draftItemCostPoints" />
+                        </div>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="store-item-description">Description</label>
+                        <input id="store-item-description"
+                               type="text"
+                               class="sa-input"
+                               data-store-item-description="true"
+                               @bind="_draftItemDescription"
+                               placeholder="Remind the streamer to drink water." />
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="store-item-global-cd">Global Cooldown (s)</label>
+                            <input id="store-item-global-cd"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-store-item-global-cd="true"
+                                   @bind="_draftItemGlobalCooldown" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="store-item-user-cd">User Cooldown (s)</label>
+                            <input id="store-item-user-cd"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-store-item-user-cd="true"
+                                   @bind="_draftItemUserCooldown" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="store-item-max-stream">Max Per Stream (optional)</label>
+                            <input id="store-item-max-stream"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-store-item-max-stream="true"
+                                   @bind="_draftItemMaxPerStream" />
+                        </div>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="store-item-alert-template">Alert Template Text (optional)</label>
+                        <input id="store-item-alert-template"
+                               type="text"
+                               class="sa-input"
+                               data-store-item-alert-template="true"
+                               @bind="_draftItemAlertTemplate"
+                               placeholder="{user} redeemed {item}!" />
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <label class="sa-toggle-switch" for="store-item-require-live">
+                            <input id="store-item-require-live"
+                                   type="checkbox"
+                                   data-store-item-require-live="true"
+                                   @bind="_draftItemRequireStreamLive" />
+                            <span>Require Stream Live</span>
+                        </label>
+
+                        <label class="sa-toggle-switch" for="store-item-enabled">
+                            <input id="store-item-enabled"
+                                   type="checkbox"
+                                   data-store-item-enabled="true"
+                                   @bind="_draftItemIsEnabled" />
+                            <span>Item Enabled</span>
+                        </label>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-store-item-save="true"
+                                @onclick="SaveStoreItemAsync">
+                            @(_editingStoreItemId.HasValue ? "Update Store Item" : "Save Store Item")
+                        </button>
+                    </div>
+                </div>
+            </section>
+        }
+
+        <section class="sa-card sa-page-section" aria-labelledby="loyalty-store-items-heading" data-loyalty-store-items-section="true">
+            <h2 id="loyalty-store-items-heading">Store Items</h2>
+
+            <DataTableGrid TItem="WorkspaceLoyaltyStoreItem"
+                           GridId="loyalty-store-items-grid"
+                           Items="@_storeItems"
+                           FilterPredicate="@MatchesStoreItemSearch"
+                           SearchPlaceholder="Filter store items...">
+                <EmptyContent>
+                    <p>No loyalty store items configured yet.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Enabled</th>
+                        <th>Item</th>
+                        <th>Type</th>
+                        <th>Cost</th>
+                        <th class="sa-col-hide-sm">Limits &amp; Cooldowns</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="item">
+                    <tr @key="item.Id" data-store-item-row="@item.Id">
+                        <td>
+                            <label class="sa-toggle-switch" for="@($"store-toggle-{item.Id}")">
+                                <input id="@($"store-toggle-{item.Id}")"
+                                       type="checkbox"
+                                       data-store-item-toggle="@item.Id"
+                                       checked="@item.IsEnabled"
+                                       disabled="@(!_canManage)"
+                                       @onchange="(ChangeEventArgs args) => ToggleStoreItemEnabledAsync(item, args)" />
+                                <span class="sa-badge @(item.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                    @(item.IsEnabled ? "Enabled" : "Disabled")
+                                </span>
+                            </label>
+                        </td>
+                        <td>
+                            <div>
+                                <strong>@item.Title</strong>
+                                <div class="sa-form-help"><code>@item.Slug</code></div>
+                                @if (!string.IsNullOrWhiteSpace(item.Description))
+                                {
+                                    <div class="sa-form-help">@item.Description</div>
+                                }
+                            </div>
+                        </td>
+                        <td><span class="sa-badge sa-badge-info">@item.ItemType</span></td>
+                        <td>@($"{item.CostPoints.ToString("N0", CultureInfo.CurrentCulture)} {_settings.CurrencyPluralName}")</td>
+                        <td class="sa-col-hide-sm">
+                            <div class="sa-chip-list">
+                                <span class="sa-chip">@($"{item.GlobalCooldownSeconds}s / {item.UserCooldownSeconds}s")</span>
+                                @if (item.MaxRedemptionsPerStream.HasValue)
+                                {
+                                    <span class="sa-chip">@($"Max {item.MaxRedemptionsPerStream.Value}/stream")</span>
+                                }
+                                @if (item.RequireStreamLive)
+                                {
+                                    <span class="sa-badge sa-badge-info">Live Only</span>
+                                }
+                            </div>
+                        </td>
+                        <td>
+                            <div class="sa-form-actions">
+                                @if (_canManage)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-edit-store-item="@item.Id"
+                                            @onclick="() => BeginEditStoreItem(item)">
+                                        Edit
+                                    </button>
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-delete-store-item="@item.Id"
+                                            @onclick="() => _pendingDeleteStoreItem = item">
+                                        Delete
+                                    </button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="item">
+                    <article data-mobile-store-item-card="@item.Id">
+                        <div class="sa-mobile-card-header">
+                            <div class="sa-chip-list">
+                                <strong>@item.Title</strong>
+                                <code>@item.Slug</code>
+                                <span class="sa-badge sa-badge-info">@item.ItemType</span>
+                            </div>
+                            <label class="sa-toggle-switch" for="@($"mobile-store-toggle-{item.Id}")">
+                                <input id="@($"mobile-store-toggle-{item.Id}")"
+                                       type="checkbox"
+                                       data-mobile-store-item-toggle="@item.Id"
+                                       checked="@item.IsEnabled"
+                                       disabled="@(!_canManage)"
+                                       @onchange="(ChangeEventArgs args) => ToggleStoreItemEnabledAsync(item, args)" />
+                                <span>@(item.IsEnabled ? "On" : "Off")</span>
+                            </label>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>Cost: @($"{item.CostPoints.ToString("N0", CultureInfo.CurrentCulture)} {_settings.CurrencyPluralName}")</span>
+                            <span>Cooldowns: @($"{item.GlobalCooldownSeconds}s / {item.UserCooldownSeconds}s")</span>
+                            @if (item.MaxRedemptionsPerStream.HasValue)
+                            {
+                                <span>Max/Stream: @item.MaxRedemptionsPerStream.Value</span>
+                            }
+                            @if (item.RequireStreamLive)
+                            {
+                                <span>Live Only</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(item.Description))
+                        {
+                            <p class="sa-form-help">@item.Description</p>
+                        }
+                        @if (_canManage)
+                        {
+                            <div class="sa-mobile-card-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-mobile-edit-store-item="@item.Id"
+                                        @onclick="() => BeginEditStoreItem(item)">
+                                    Edit
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-touch-target"
+                                        data-mobile-delete-store-item="@item.Id"
+                                        @onclick="() => _pendingDeleteStoreItem = item">
+                                    Delete
+                                </button>
+                            </div>
+                        }
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="loyalty-redemptions-heading" data-loyalty-redemptions-section="true">
+            <h2 id="loyalty-redemptions-heading">Recent Redemptions</h2>
+
+            <DataTableGrid TItem="WorkspaceLoyaltyRedemption"
+                           GridId="loyalty-redemptions-grid"
+                           Items="@_redemptions"
+                           FilterPredicate="@MatchesRedemptionSearch"
+                           SearchPlaceholder="Filter redemptions...">
+                <EmptyContent>
+                    <p>No loyalty store redemptions recorded yet.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Item</th>
+                        <th>Viewer</th>
+                        <th>Cost</th>
+                        <th>Status</th>
+                        <th class="sa-col-hide-sm">Redeemed</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="redemption">
+                    <tr @key="redemption.Id" data-redemption-row="@redemption.Id">
+                        <td>
+                            <strong>@redemption.ItemTitle</strong>
+                            <div class="sa-form-help"><code>@redemption.ItemSlug</code></div>
+                        </td>
+                        <td>
+                            <span>@(string.IsNullOrWhiteSpace(redemption.RedeemerDisplayName) ? redemption.RedeemerLogin : redemption.RedeemerDisplayName)</span>
+                            @if (!string.IsNullOrWhiteSpace(redemption.UserInput))
+                            {
+                                <div class="sa-form-help">@redemption.UserInput</div>
+                            }
+                        </td>
+                        <td>@redemption.CostPoints.ToString("N0", CultureInfo.CurrentCulture)</td>
+                        <td>
+                            <span class="sa-badge @GetRedemptionStatusBadgeClass(redemption.Status)" data-redemption-status="@redemption.Id">
+                                @redemption.Status
+                            </span>
+                        </td>
+                        <td class="sa-col-hide-sm">@redemption.RedeemedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</td>
+                        <td>
+                            @if (_canManage && CanRefundRedemption(redemption))
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-warning sa-touch-target"
+                                        data-refund-redemption="@redemption.Id"
+                                        @onclick="() => RefundRedemptionAsync(redemption)">
+                                    Refund
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="redemption">
+                    <article data-mobile-redemption-card="@redemption.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@redemption.ItemTitle</strong>
+                            <span class="sa-badge @GetRedemptionStatusBadgeClass(redemption.Status)">@redemption.Status</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>Viewer: @(string.IsNullOrWhiteSpace(redemption.RedeemerDisplayName) ? redemption.RedeemerLogin : redemption.RedeemerDisplayName)</span>
+                            <span>Cost: @redemption.CostPoints.ToString("N0", CultureInfo.CurrentCulture)</span>
+                            <span>@redemption.RedeemedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(redemption.UserInput))
+                        {
+                            <p class="sa-form-help">@redemption.UserInput</p>
+                        }
+                        @if (_canManage && CanRefundRedemption(redemption))
+                        {
+                            <div class="sa-mobile-card-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-warning sa-touch-target"
+                                        data-mobile-refund-redemption="@redemption.Id"
+                                        @onclick="() => RefundRedemptionAsync(redemption)">
+                                    Refund
+                                </button>
+                            </div>
+                        }
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+    }
+    else
+    {
+        @if (_canManage)
+        {
+            <section class="sa-card sa-page-section" aria-labelledby="loyalty-adjust-heading" data-loyalty-adjust-section="true">
+                <h2 id="loyalty-adjust-heading">Quick Balance Adjustment &amp; Active Bonus</h2>
+
+                <div class="sa-form-grid">
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="loyalty-adjust-target">Viewer Handle / User ID</label>
+                            <input id="loyalty-adjust-target"
+                                   type="text"
+                                   class="sa-input"
+                                   data-loyalty-adjust-target="true"
+                                   @bind="_adjustTargetInput"
+                                   placeholder="viewer_handle" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="loyalty-adjust-platform">Platform</label>
+                            <input id="loyalty-adjust-platform"
+                                   type="text"
+                                   class="sa-input"
+                                   data-loyalty-adjust-platform="true"
+                                   @bind="_adjustPlatformId"
+                                   placeholder="twitch" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="loyalty-adjust-action">Action</label>
+                            <select id="loyalty-adjust-action"
+                                    class="sa-select"
+                                    data-loyalty-adjust-action="true"
+                                    @bind="_adjustAction">
+                                <option value="Add">Add Points</option>
+                                <option value="Take">Take Points</option>
+                                <option value="Set">Set Balance</option>
+                            </select>
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="loyalty-adjust-amount">Points Amount</label>
+                            <input id="loyalty-adjust-amount"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-loyalty-adjust-amount="true"
+                                   @bind="_adjustAmount" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="loyalty-adjust-apply" class="sa-sr-only">Apply Balance Adjustment</label>
+                            <button id="loyalty-adjust-apply"
+                                    type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-loyalty-adjust-apply="true"
+                                    @onclick="ApplyBalanceAdjustmentAsync">
+                                Apply Adjustment
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="loyalty-give-all-amount">Bonus Amount for All Active Viewers</label>
+                            <input id="loyalty-give-all-amount"
+                                   type="number"
+                                   min="1"
+                                   class="sa-input"
+                                   data-loyalty-give-all-amount="true"
+                                   @bind="_giveAllActiveAmount" />
+                        </div>
+
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-loyalty-give-all-active="true"
+                                @onclick="GiveAllActiveAsync">
+                            Give All Active
+                        </button>
+                    </div>
+                </div>
+            </section>
+        }
+
+        <section class="sa-card sa-page-section" aria-labelledby="loyalty-leaderboard-heading" data-loyalty-leaderboard-section="true">
+            <h2 id="loyalty-leaderboard-heading">Viewer Leaderboard</h2>
+
+            <DataTableGrid TItem="ViewerLoyaltyProfile"
+                           GridId="loyalty-leaderboard-grid"
+                           Items="@_leaderboard"
+                           FilterPredicate="@MatchesViewerSearch"
+                           SearchPlaceholder="Filter viewers...">
+                <EmptyContent>
+                    <p>No viewer loyalty balances recorded yet.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Viewer</th>
+                        <th>Platform</th>
+                        <th>Points</th>
+                        <th>Watch-Time</th>
+                        <th>XP</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="profile">
+                    <tr @key="profile.Id" data-leaderboard-row="@profile.PlatformUserId">
+                        <td>
+                            <strong>@(string.IsNullOrWhiteSpace(profile.LastKnownDisplayName) ? profile.LastKnownLogin : profile.LastKnownDisplayName)</strong>
+                            @if (!string.IsNullOrWhiteSpace(profile.LastKnownLogin))
+                            {
+                                <div class="sa-form-help">@($"@{profile.LastKnownLogin}")</div>
+                            }
+                        </td>
+                        <td><span class="sa-badge sa-badge-neutral">@profile.PlatformId</span></td>
+                        <td data-leaderboard-points="@profile.PlatformUserId">@profile.Points.ToString("N0", CultureInfo.CurrentCulture)</td>
+                        <td>@FormatWatchTime(profile.WatchTimeSeconds)</td>
+                        <td>@profile.ChatXp.ToString("N0", CultureInfo.CurrentCulture)</td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="profile">
+                    <article data-mobile-leaderboard-card="@profile.PlatformUserId">
+                        <div class="sa-mobile-card-header">
+                            <div class="sa-chip-list">
+                                <strong>@(string.IsNullOrWhiteSpace(profile.LastKnownDisplayName) ? profile.LastKnownLogin : profile.LastKnownDisplayName)</strong>
+                                <span class="sa-badge sa-badge-neutral">@profile.PlatformId</span>
+                            </div>
+                            <span class="sa-badge sa-badge-info">@($"{profile.Points.ToString("N0", CultureInfo.CurrentCulture)} {_settings.CurrencyPluralName}")</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            @if (!string.IsNullOrWhiteSpace(profile.LastKnownLogin))
+                            {
+                                <span>@($"@{profile.LastKnownLogin}")</span>
+                            }
+                            <span>Watch-Time: @FormatWatchTime(profile.WatchTimeSeconds)</span>
+                            <span>XP: @profile.ChatXp.ToString("N0", CultureInfo.CurrentCulture)</span>
+                        </div>
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace session context subscribed for workspace changes.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Operator-configured instance display name.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active workspace primary platform identifier.
+    /// </summary>
+    private string _activePlatformId = "twitch";
+
+    /// <summary>
+    /// Panel user identifier of the current actor, if authenticated with a panel account.
+    /// </summary>
+    private Guid? _actorUserId;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the current actor can view loyalty data.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Indicates whether the current actor can manage loyalty data.
+    /// </summary>
+    private bool _canManage;
+
+    /// <summary>
+    /// Active tab on the loyalty page.
+    /// </summary>
+    private LoyaltyTab _activeTab = LoyaltyTab.Economy;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Editable workspace loyalty settings model.
+    /// </summary>
+    private WorkspaceLoyaltySettings _settings = new();
+
+    /// <summary>
+    /// Loaded loyalty store items.
+    /// </summary>
+    private IReadOnlyList<WorkspaceLoyaltyStoreItem> _storeItems = [];
+
+    /// <summary>
+    /// Loaded recent loyalty store redemptions.
+    /// </summary>
+    private IReadOnlyList<WorkspaceLoyaltyRedemption> _redemptions = [];
+
+    /// <summary>
+    /// Loaded viewer loyalty leaderboard profiles.
+    /// </summary>
+    private IReadOnlyList<ViewerLoyaltyProfile> _leaderboard = [];
+
+    /// <summary>
+    /// Store item pending delete confirmation.
+    /// </summary>
+    private WorkspaceLoyaltyStoreItem? _pendingDeleteStoreItem;
+
+    /// <summary>
+    /// Identifier of the store item currently being edited, or <see langword="null"/> when creating.
+    /// </summary>
+    private Guid? _editingStoreItemId;
+
+    /// <summary>
+    /// Draft store item slug.
+    /// </summary>
+    private string _draftItemSlug = string.Empty;
+
+    /// <summary>
+    /// Draft store item title.
+    /// </summary>
+    private string _draftItemTitle = string.Empty;
+
+    /// <summary>
+    /// Draft store item description.
+    /// </summary>
+    private string _draftItemDescription = string.Empty;
+
+    /// <summary>
+    /// Draft store item behavior type.
+    /// </summary>
+    private LoyaltyStoreItemType _draftItemType = LoyaltyStoreItemType.CustomRoutine;
+
+    /// <summary>
+    /// Draft store item points cost.
+    /// </summary>
+    private long _draftItemCostPoints = 100;
+
+    /// <summary>
+    /// Draft store item global cooldown in seconds.
+    /// </summary>
+    private int _draftItemGlobalCooldown;
+
+    /// <summary>
+    /// Draft store item per-user cooldown in seconds.
+    /// </summary>
+    private int _draftItemUserCooldown;
+
+    /// <summary>
+    /// Draft store item per-stream max redemption limit.
+    /// </summary>
+    private int? _draftItemMaxPerStream;
+
+    /// <summary>
+    /// Draft store item alert template text.
+    /// </summary>
+    private string _draftItemAlertTemplate = string.Empty;
+
+    /// <summary>
+    /// Draft store item live-stream requirement flag.
+    /// </summary>
+    private bool _draftItemRequireStreamLive;
+
+    /// <summary>
+    /// Draft store item enabled flag.
+    /// </summary>
+    private bool _draftItemIsEnabled = true;
+
+    /// <summary>
+    /// Target viewer handle or user ID for quick balance adjustment.
+    /// </summary>
+    private string _adjustTargetInput = string.Empty;
+
+    /// <summary>
+    /// Target platform identifier for quick balance adjustment.
+    /// </summary>
+    private string _adjustPlatformId = "twitch";
+
+    /// <summary>
+    /// Selected quick balance adjustment mode (<c>Add</c>, <c>Take</c>, or <c>Set</c>).
+    /// </summary>
+    private string _adjustAction = "Add";
+
+    /// <summary>
+    /// Points amount for quick balance adjustment.
+    /// </summary>
+    private long _adjustAmount = 100;
+
+    /// <summary>
+    /// Bonus points amount for <see cref="GiveAllActiveAsync"/>.
+    /// </summary>
+    private long _giveAllActiveAmount = 50;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceSession.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads loyalty state when the active workspace selection changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            _statusMessage = null;
+            _errorMessage = null;
+            _pendingDeleteStoreItem = null;
+            ResetStoreItemDraft();
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads permissions, economy settings, store catalog, redemptions, and leaderboard into local buffers before updating component state.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadAsync()
+    {
+        IInstanceSettingsService? instanceSettingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string instanceName = instanceSettingsService is not null
+            ? AuthPolicyParser.ResolveInstanceName(await instanceSettingsService.GetAsync())
+            : AuthPolicyParser.DefaultInstanceName;
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId ?? activeWorkspace?.Workspace.Id;
+
+        if (!workspaceId.HasValue || workspaceId.Value == Guid.Empty)
+        {
+            _instanceName = instanceName;
+            _workspaceId = null;
+            _canView = false;
+            _canManage = false;
+            _settings = new WorkspaceLoyaltySettings();
+            _storeItems = [];
+            _redemptions = [];
+            _leaderboard = [];
+            _loaded = true;
+            return;
+        }
+
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            activeWorkspace,
+            panelUserStore);
+        Guid? actorUserId = principal is not null ? AuthClaims.GetPanelUserId(principal) : null;
+
+        bool canManage = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiLoyaltyManage);
+        bool canView = canManage || await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiLoyaltyView);
+
+        WorkspaceLoyaltySettings loadedSettings = new() { WorkspaceId = workspaceId.Value };
+        List<WorkspaceLoyaltyStoreItem> loadedItems = [];
+        List<WorkspaceLoyaltyRedemption> loadedRedemptions = [];
+        List<ViewerLoyaltyProfile> loadedLeaderboard = [];
+
+        if (canView)
+        {
+            ILoyaltySettingsStore? settingsStore = ServiceProvider.GetService<ILoyaltySettingsStore>();
+            if (settingsStore is not null)
+            {
+                loadedSettings = CloneSettings(await settingsStore.GetOrDefaultAsync(workspaceId.Value));
+            }
+
+            ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+            if (storeService is not null)
+            {
+                loadedItems = [.. (await storeService.GetItemsAsync(workspaceId.Value))
+                    .OrderBy(static i => i.Title, StringComparer.OrdinalIgnoreCase)];
+                loadedRedemptions = [.. (await storeService.GetRedemptionsAsync(workspaceId.Value, limit: 100))
+                    .OrderByDescending(static r => r.RedeemedAtUtc)];
+            }
+
+            ILoyaltyPointsService? pointsService = ServiceProvider.GetService<ILoyaltyPointsService>();
+            IViewerProfileStore? profileStore = ServiceProvider.GetService<IViewerProfileStore>();
+            if (pointsService is not null)
+            {
+                loadedLeaderboard = [.. await pointsService.GetLeaderboardAsync(workspaceId.Value, count: 100)];
+            }
+            else if (profileStore is not null)
+            {
+                loadedLeaderboard = [.. await profileStore.GetTopByPointsAsync(workspaceId.Value, count: 100)];
+            }
+        }
+
+        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        _instanceName = instanceName;
+        _workspaceId = workspaceId;
+        _activePlatformId = platformId;
+        if (string.IsNullOrWhiteSpace(_adjustPlatformId))
+        {
+            _adjustPlatformId = platformId;
+        }
+
+        _actorUserId = actorUserId;
+        _canManage = canManage;
+        _canView = canView;
+        _settings = loadedSettings;
+        _storeItems = loadedItems;
+        _redemptions = loadedRedemptions;
+        _leaderboard = loadedLeaderboard;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Switches the active tab on the loyalty page.
+    /// </summary>
+    /// <param name="tab">The target tab.</param>
+    private void SwitchTab(LoyaltyTab tab)
+    {
+        _activeTab = tab;
+        _pendingDeleteStoreItem = null;
+    }
+
+    /// <summary>
+    /// Persists workspace loyalty economy settings via <see cref="ILoyaltySettingsStore.UpsertAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveEconomySettingsAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ILoyaltySettingsStore? settingsStore = ServiceProvider.GetService<ILoyaltySettingsStore>();
+        if (settingsStore is null)
+        {
+            _errorMessage = "Loyalty settings store service is unavailable.";
+            return;
+        }
+
+        _settings.WorkspaceId = _workspaceId.Value;
+        _settings.CurrencySingularName = string.IsNullOrWhiteSpace(_settings.CurrencySingularName) ? "point" : _settings.CurrencySingularName.Trim();
+        _settings.CurrencyPluralName = string.IsNullOrWhiteSpace(_settings.CurrencyPluralName) ? "points" : _settings.CurrencyPluralName.Trim();
+        _settings.UpdatedAtUtc = DateTimeOffset.UtcNow;
+
+        WorkspaceLoyaltySettings saved = await settingsStore.UpsertAsync(CloneSettings(_settings));
+        _settings = CloneSettings(saved);
+        _errorMessage = null;
+        _statusMessage = "Loyalty economy settings saved.";
+    }
+
+    /// <summary>
+    /// Populates the store item editor with an existing <see cref="WorkspaceLoyaltyStoreItem"/>.
+    /// </summary>
+    /// <param name="item">The store item to edit.</param>
+    private void BeginEditStoreItem(WorkspaceLoyaltyStoreItem item)
+    {
+        if (!_canManage)
+        {
+            return;
+        }
+
+        _editingStoreItemId = item.Id;
+        _draftItemSlug = item.Slug;
+        _draftItemTitle = item.Title;
+        _draftItemDescription = item.Description;
+        _draftItemType = item.ItemType;
+        _draftItemCostPoints = item.CostPoints;
+        _draftItemGlobalCooldown = item.GlobalCooldownSeconds;
+        _draftItemUserCooldown = item.UserCooldownSeconds;
+        _draftItemMaxPerStream = item.MaxRedemptionsPerStream;
+        _draftItemAlertTemplate = item.AlertTemplateText ?? string.Empty;
+        _draftItemRequireStreamLive = item.RequireStreamLive;
+        _draftItemIsEnabled = item.IsEnabled;
+        _pendingDeleteStoreItem = null;
+    }
+
+    /// <summary>
+    /// Resets the store item draft fields for creating a new item.
+    /// </summary>
+    private void ResetStoreItemDraft()
+    {
+        _editingStoreItemId = null;
+        _draftItemSlug = string.Empty;
+        _draftItemTitle = string.Empty;
+        _draftItemDescription = string.Empty;
+        _draftItemType = LoyaltyStoreItemType.CustomRoutine;
+        _draftItemCostPoints = 100;
+        _draftItemGlobalCooldown = 0;
+        _draftItemUserCooldown = 0;
+        _draftItemMaxPerStream = null;
+        _draftItemAlertTemplate = string.Empty;
+        _draftItemRequireStreamLive = false;
+        _draftItemIsEnabled = true;
+    }
+
+    /// <summary>
+    /// Validates and saves the current store item draft via <see cref="ILoyaltyStoreService.SaveItemAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveStoreItemAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+        if (storeService is null)
+        {
+            _errorMessage = "Loyalty store service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_draftItemSlug) || string.IsNullOrWhiteSpace(_draftItemTitle))
+        {
+            _errorMessage = "Store item slug and title are required.";
+            return;
+        }
+
+        if (_draftItemCostPoints < 0 || _draftItemGlobalCooldown < 0 || _draftItemUserCooldown < 0 || (_draftItemMaxPerStream is int maxPerStream && maxPerStream < 0))
+        {
+            _errorMessage = "Store item cost, cooldowns, and max redemptions cannot be negative.";
+            return;
+        }
+
+        WorkspaceLoyaltyStoreItem entity = new()
+        {
+            Id = _editingStoreItemId ?? Guid.NewGuid(),
+            WorkspaceId = _workspaceId.Value,
+            Slug = _draftItemSlug.Trim(),
+            Title = _draftItemTitle.Trim(),
+            Description = _draftItemDescription.Trim(),
+            ItemType = _draftItemType,
+            CostPoints = _draftItemCostPoints,
+            GlobalCooldownSeconds = _draftItemGlobalCooldown,
+            UserCooldownSeconds = _draftItemUserCooldown,
+            MaxRedemptionsPerStream = _draftItemMaxPerStream,
+            AlertTemplateText = string.IsNullOrWhiteSpace(_draftItemAlertTemplate) ? null : _draftItemAlertTemplate.Trim(),
+            RequireStreamLive = _draftItemRequireStreamLive,
+            IsEnabled = _draftItemIsEnabled,
+        };
+
+        WorkspaceLoyaltyStoreItem saved = await storeService.SaveItemAsync(entity);
+        bool wasEdit = _editingStoreItemId.HasValue;
+        ResetStoreItemDraft();
+        _errorMessage = null;
+        _statusMessage = wasEdit
+            ? $"Updated store item \"{saved.Title}\"."
+            : $"Created store item \"{saved.Title}\".";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Toggles a loyalty store item's enabled state and persists via <see cref="ILoyaltyStoreService.SaveItemAsync"/>.
+    /// </summary>
+    /// <param name="item">The store item to toggle.</param>
+    /// <param name="args">Checkbox change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous toggle operation.</returns>
+    private async Task ToggleStoreItemEnabledAsync(WorkspaceLoyaltyStoreItem item, ChangeEventArgs args)
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+        if (storeService is null)
+        {
+            _errorMessage = "Loyalty store service is unavailable.";
+            return;
+        }
+
+        bool newState = args.Value is bool b && b;
+        WorkspaceLoyaltyStoreItem updated = new()
+        {
+            Id = item.Id,
+            WorkspaceId = item.WorkspaceId,
+            Slug = item.Slug,
+            Title = item.Title,
+            Description = item.Description,
+            ItemType = item.ItemType,
+            CostPoints = item.CostPoints,
+            GlobalCooldownSeconds = item.GlobalCooldownSeconds,
+            UserCooldownSeconds = item.UserCooldownSeconds,
+            MaxRedemptionsPerStream = item.MaxRedemptionsPerStream,
+            RoutineJson = item.RoutineJson,
+            ActionTaskId = item.ActionTaskId,
+            SoundAssetKey = item.SoundAssetKey,
+            AlertTemplateText = item.AlertTemplateText,
+            CountdownTimerSlug = item.CountdownTimerSlug,
+            CountdownTimerIncreaseSeconds = item.CountdownTimerIncreaseSeconds,
+            RequireStreamLive = item.RequireStreamLive,
+            IsEnabled = newState,
+            CreatedAtUtc = item.CreatedAtUtc,
+            UpdatedAtUtc = DateTimeOffset.UtcNow,
+        };
+
+        _ = await storeService.SaveItemAsync(updated);
+        _errorMessage = null;
+        _statusMessage = $"Store item \"{item.Title}\" is now {(newState ? "enabled" : "disabled")}.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Cancels a pending store item deletion.
+    /// </summary>
+    private void CancelDeleteStoreItem() => _pendingDeleteStoreItem = null;
+
+    /// <summary>
+    /// Deletes <see cref="_pendingDeleteStoreItem"/> via <see cref="ILoyaltyStoreService.DeleteItemAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task ConfirmDeleteStoreItemAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _pendingDeleteStoreItem is null)
+        {
+            return;
+        }
+
+        ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+        if (storeService is null)
+        {
+            _errorMessage = "Loyalty store service is unavailable.";
+            return;
+        }
+
+        WorkspaceLoyaltyStoreItem target = _pendingDeleteStoreItem;
+        await storeService.DeleteItemAsync(_workspaceId.Value, target.Id);
+        _pendingDeleteStoreItem = null;
+        _errorMessage = null;
+        _statusMessage = $"Deleted store item \"{target.Title}\".";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Refunds a redemption via <see cref="ILoyaltyStoreService.RefundRedemptionAsync"/>.
+    /// </summary>
+    /// <param name="redemption">The redemption record to refund.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refund operation.</returns>
+    private async Task RefundRedemptionAsync(WorkspaceLoyaltyRedemption redemption)
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ILoyaltyStoreService? storeService = ServiceProvider.GetService<ILoyaltyStoreService>();
+        if (storeService is null)
+        {
+            _errorMessage = "Loyalty store service is unavailable.";
+            return;
+        }
+
+        LoyaltyRefundResult result = await storeService.RefundRedemptionAsync(
+            _workspaceId.Value,
+            redemption.Id,
+            _actorUserId,
+            "Refunded from web panel");
+
+        if (result.Succeeded)
+        {
+            _errorMessage = null;
+            _statusMessage = $"Refunded {result.PointsRefunded.ToString("N0", CultureInfo.CurrentCulture)} {_settings.CurrencyPluralName} for \"{redemption.ItemTitle}\".";
+            await LoadAsync();
+            return;
+        }
+
+        _errorMessage = result.AlreadyRefunded
+            ? "This redemption was already refunded or cancelled."
+            : result.FailureReason ?? "Failed to refund redemption.";
+    }
+
+    /// <summary>
+    /// Applies a manual Add, Take, or Set points adjustment for a viewer via <see cref="ILoyaltyPointsService"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous balance adjustment operation.</returns>
+    private async Task ApplyBalanceAdjustmentAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ILoyaltyPointsService? pointsService = ServiceProvider.GetService<ILoyaltyPointsService>();
+        if (pointsService is null)
+        {
+            _errorMessage = "Loyalty points service is unavailable.";
+            return;
+        }
+
+        string cleanTarget = _adjustTargetInput.Trim().TrimStart('@');
+        if (string.IsNullOrWhiteSpace(cleanTarget))
+        {
+            _errorMessage = "Viewer handle or user ID is required.";
+            return;
+        }
+
+        if (_adjustAmount < 0)
+        {
+            _errorMessage = "Points amount cannot be negative.";
+            return;
+        }
+
+        string platformId = string.IsNullOrWhiteSpace(_adjustPlatformId) ? _activePlatformId : _adjustPlatformId.Trim();
+        string targetUserId = cleanTarget;
+        string displayLabel = cleanTarget;
+
+        IViewerProfileStore? profileStore = ServiceProvider.GetService<IViewerProfileStore>();
+        if (profileStore is not null)
+        {
+            ViewerLoyaltyProfile? byLogin = await profileStore.GetProfileByLoginAsync(_workspaceId.Value, platformId, cleanTarget);
+            if (byLogin is not null)
+            {
+                targetUserId = byLogin.PlatformUserId;
+                displayLabel = string.IsNullOrWhiteSpace(byLogin.LastKnownDisplayName) ? byLogin.LastKnownLogin : byLogin.LastKnownDisplayName;
+            }
+        }
+
+        ViewerLoyaltyProfile updated = _adjustAction switch
+        {
+            "Take" => await pointsService.TakePointsAsync(_workspaceId.Value, platformId, targetUserId, _adjustAmount),
+            "Set" => await pointsService.SetPointsAsync(_workspaceId.Value, platformId, targetUserId, _adjustAmount),
+            _ => await pointsService.AddPointsAsync(_workspaceId.Value, platformId, targetUserId, _adjustAmount),
+        };
+
+        _errorMessage = null;
+        _statusMessage = $"Updated {displayLabel} balance to {updated.Points.ToString("N0", CultureInfo.CurrentCulture)} {_settings.CurrencyPluralName}.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Awards bonus points to all active viewers via <see cref="ILoyaltyPointsService.GiveAllActiveAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous award operation.</returns>
+    private async Task GiveAllActiveAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ILoyaltyPointsService? pointsService = ServiceProvider.GetService<ILoyaltyPointsService>();
+        if (pointsService is null)
+        {
+            _errorMessage = "Loyalty points service is unavailable.";
+            return;
+        }
+
+        if (_giveAllActiveAmount <= 0)
+        {
+            _errorMessage = "Bonus amount must be greater than zero.";
+            return;
+        }
+
+        int awardedCount = await pointsService.GiveAllActiveAsync(_workspaceId.Value, _giveAllActiveAmount);
+        _errorMessage = null;
+        _statusMessage = $"Awarded {_giveAllActiveAmount.ToString("N0", CultureInfo.CurrentCulture)} {_settings.CurrencyPluralName} to {awardedCount} active viewer(s).";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Determines whether a redemption can be refunded from the panel.
+    /// </summary>
+    /// <param name="redemption">The redemption record.</param>
+    /// <returns><see langword="true"/> if pending or fulfilled; otherwise, <see langword="false"/>.</returns>
+    private static bool CanRefundRedemption(WorkspaceLoyaltyRedemption redemption) =>
+        redemption.Status is LoyaltyRedemptionStatus.Pending or LoyaltyRedemptionStatus.Fulfilled;
+
+    /// <summary>
+    /// Resolves the badge CSS class for a redemption status.
+    /// </summary>
+    /// <param name="status">The redemption status.</param>
+    /// <returns>The badge CSS class.</returns>
+    private static string GetRedemptionStatusBadgeClass(LoyaltyRedemptionStatus status) => status switch
+    {
+        LoyaltyRedemptionStatus.Fulfilled => "sa-badge-success",
+        LoyaltyRedemptionStatus.Pending => "sa-badge-warning",
+        LoyaltyRedemptionStatus.Refunded => "sa-badge-info",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Filters store items by search query.
+    /// </summary>
+    /// <param name="item">The store item.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesStoreItemSearch(WorkspaceLoyaltyStoreItem item, string query) =>
+        item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || item.Slug.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || item.Description.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Filters redemptions by search query.
+    /// </summary>
+    /// <param name="redemption">The redemption entry.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesRedemptionSearch(WorkspaceLoyaltyRedemption redemption, string query) =>
+        redemption.ItemTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || redemption.ItemSlug.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || redemption.RedeemerDisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || redemption.RedeemerLogin.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Filters leaderboard entries by search query.
+    /// </summary>
+    /// <param name="profile">The viewer profile.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesViewerSearch(ViewerLoyaltyProfile profile, string query) =>
+        profile.LastKnownDisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || profile.LastKnownLogin.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || profile.PlatformUserId.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Formats accumulated watch time seconds into a compact hours/minutes label.
+    /// </summary>
+    /// <param name="watchTimeSeconds">Total watch time in seconds.</param>
+    /// <returns>Formatted watch time string.</returns>
+    private static string FormatWatchTime(long watchTimeSeconds)
+    {
+        TimeSpan duration = TimeSpan.FromSeconds(Math.Max(0, watchTimeSeconds));
+        return duration.TotalHours >= 1
+            ? $"{(int)duration.TotalHours}h {duration.Minutes}m"
+            : $"{duration.Minutes}m";
+    }
+
+    /// <summary>
+    /// Creates a detached clone of <paramref name="source"/> to avoid mutating cached store instances before save.
+    /// </summary>
+    /// <param name="source">The source settings instance.</param>
+    /// <returns>A cloned <see cref="WorkspaceLoyaltySettings"/> instance.</returns>
+    private static WorkspaceLoyaltySettings CloneSettings(WorkspaceLoyaltySettings source) => new()
+    {
+        Id = source.Id,
+        WorkspaceId = source.WorkspaceId,
+        IsLoyaltyEnabled = source.IsLoyaltyEnabled,
+        CurrencySingularName = source.CurrencySingularName,
+        CurrencyPluralName = source.CurrencyPluralName,
+        OnlineTickIntervalSeconds = source.OnlineTickIntervalSeconds,
+        OfflineTickIntervalSeconds = source.OfflineTickIntervalSeconds,
+        OnlineBasePayoutPoints = source.OnlineBasePayoutPoints,
+        OfflineBasePayoutPoints = source.OfflineBasePayoutPoints,
+        Tier1Multiplier = source.Tier1Multiplier,
+        Tier2Multiplier = source.Tier2Multiplier,
+        Tier3Multiplier = source.Tier3Multiplier,
+        SubBaseAwardPoints = source.SubBaseAwardPoints,
+        ResubBaseAwardPoints = source.ResubBaseAwardPoints,
+        GiftSubGiverPointsPerSub = source.GiftSubGiverPointsPerSub,
+        AwardGiftSubRecipientBonus = source.AwardGiftSubRecipientBonus,
+        GiftSubRecipientBonusPoints = source.GiftSubRecipientBonusPoints,
+        InactivityDecayEnabled = source.InactivityDecayEnabled,
+        InactivityDecayDays = source.InactivityDecayDays,
+        InactivityDecayMode = source.InactivityDecayMode,
+        InactivityDecayValue = source.InactivityDecayValue,
+        InactivityDecayFloorPoints = source.InactivityDecayFloorPoints,
+        InactivityDecayIntervalHours = source.InactivityDecayIntervalHours,
+        IsXpEnabled = source.IsXpEnabled,
+        XpPerChatMessage = source.XpPerChatMessage,
+        XpChatCooldownSeconds = source.XpChatCooldownSeconds,
+        XpBaseRequirement = source.XpBaseRequirement,
+        XpGrowthFactor = source.XpGrowthFactor,
+        AnnounceLevelUpInChat = source.AnnounceLevelUpInChat,
+        RankTiersJson = source.RankTiersJson,
+        ViewerIdentityLinkCooldownHours = source.ViewerIdentityLinkCooldownHours,
+        AllowPointTransfers = source.AllowPointTransfers,
+        AllowPortalPointTransfers = source.AllowPortalPointTransfers,
+        MinPointTransferAmount = source.MinPointTransferAmount,
+        MaxPointTransferAmount = source.MaxPointTransferAmount,
+        PointTransferCooldownSeconds = source.PointTransferCooldownSeconds,
+        UpdatedAtUtc = source.UpdatedAtUtc,
+    };
+
+    /// <summary>
+    /// Tab identifiers for <see cref="Loyalty"/>.
+    /// </summary>
+    private enum LoyaltyTab
+    {
+        /// <summary>
+        /// Economy and general loyalty settings tab.
+        /// </summary>
+        Economy = 0,
+
+        /// <summary>
+        /// Store catalog items and redemptions tab.
+        /// </summary>
+        Store = 1,
+
+        /// <summary>
+        /// Viewer balances, quick adjustments, and leaderboard tab.
+        /// </summary>
+        Leaderboard = 2,
+    }
+}

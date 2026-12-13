@@ -30,6 +30,7 @@
 @using StreamActions.Core.Entities.Auth
 @using StreamActions.Core.Entities.Configuration
 @using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Polls
 @using StreamActions.Core.Workspaces
 
@@ -45,41 +46,51 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-polls-status="true">@_statusMessage</p>
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-polls-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-polls-error="true">@_errorMessage</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-polls-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
 }
 
 @if (!_loaded)
 {
-    <p>Loading polls…</p>
+    <p class="sa-policy-notice">Loading polls…</p>
 }
 else if (_workspaceId is null)
 {
-    <p data-polls-no-workspace="true">No accessible workspace is currently selected.</p>
+    <div class="sa-banner sa-banner-info sa-page-section" data-polls-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
 }
 else if (!_hasViewPermission && !_hasManagePermission)
 {
-    <div role="alert" data-polls-unauthorized="true">
-        <h2>Unauthorized</h2>
-        <p>You do not have permission to view polls for this workspace (<code>@PollsPlugin.UiPollsViewPermissionKey</code> or <code>@PollsPlugin.UiPollsManagePermissionKey</code> is required).</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-polls-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view polls for this workspace (<code class="sa-code-wrap">@PollsPlugin.UiPollsViewPermissionKey</code> or <code class="sa-code-wrap">@PollsPlugin.UiPollsManagePermissionKey</code> is required).</p>
+            </div>
+        </div>
     </div>
 }
 else
 {
-    <div class="sa-polls-workspace-summary" data-polls-workspace="@_workspaceId">
+    <div class="sa-card sa-page-section sa-polls-workspace-summary" data-polls-workspace="@_workspaceId">
         @if (_activeWorkspace is not null)
         {
-            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code class="sa-code-wrap">@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
         }
     </div>
 
     @if (_hasManagePermission)
     {
-        <section aria-labelledby="poll-draft-heading" data-poll-draft-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <section class="sa-card sa-page-section" aria-labelledby="poll-draft-heading" data-poll-draft-section="true">
             <h2 id="poll-draft-heading">
                 @(_editingPollId.HasValue
                     ? "Edit Poll"
@@ -90,34 +101,39 @@ else
 
             @if (_isUnsavedCloneDraft)
             {
-                <p role="note" data-poll-unsaved-clone-banner="true">
-                    Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.
-                </p>
+                <div class="sa-banner sa-banner-warning" role="note" data-poll-unsaved-clone-banner="true">
+                    <div class="sa-banner-content">
+                        <span>Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.</span>
+                    </div>
+                </div>
             }
 
-            <div style="display: grid; gap: 0.75rem; max-width: 58rem;">
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="poll-title">Question / Title:</label>
                         <input id="poll-title"
+                               class="sa-input"
                                data-poll-title="true"
                                type="text"
                                maxlength="200"
                                @bind="_draftTitle"
                                placeholder="What should we play next?" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="poll-slug">Slug (optional):</label>
                         <input id="poll-slug"
+                               class="sa-input"
                                data-poll-slug="true"
                                type="text"
                                maxlength="64"
                                @bind="_draftSlug"
                                placeholder="next-game" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="poll-custom-command">Custom Vote Command (optional):</label>
                         <input id="poll-custom-command"
+                               class="sa-input"
                                data-poll-custom-command="true"
                                type="text"
                                maxlength="64"
@@ -126,14 +142,15 @@ else
                                placeholder="poll1" />
                         @if (!string.IsNullOrWhiteSpace(_commandCollisionMessage))
                         {
-                            <div role="alert" data-poll-command-collision="true" style="color: #b91c1c;">
-                                @_commandCollisionMessage
+                            <div class="sa-banner sa-banner-danger" role="alert" data-poll-command-collision="true">
+                                <div class="sa-banner-content">@_commandCollisionMessage</div>
                             </div>
                         }
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="poll-max-choices">Max Choices:</label>
                         <input id="poll-max-choices"
+                               class="sa-input"
                                data-poll-max-choices="true"
                                type="number"
                                min="1"
@@ -141,36 +158,39 @@ else
                     </div>
                 </div>
 
-                <fieldset style="border: 1px solid #d0d7de; border-radius: 4px; padding: 0.75rem;" data-poll-options-editor="true">
+                <fieldset class="sa-fieldset" data-poll-options-editor="true">
                     <legend>Options</legend>
-                    <div style="display: grid; gap: 0.5rem;">
+                    <div class="sa-form-grid">
                         @for (int index = 0; index < _draftOptions.Count; index++)
                         {
                             int capturedIndex = index;
-                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
-                                <label for="@($"poll-option-{capturedIndex}")">#@(capturedIndex + 1):</label>
-                                <input id="@($"poll-option-{capturedIndex}")"
-                                       data-poll-option-input="@capturedIndex"
-                                       type="text"
-                                       maxlength="160"
-                                       value="@_draftOptions[capturedIndex]"
-                                       @onchange="e => UpdateDraftOption(capturedIndex, e.Value?.ToString())"
-                                       placeholder="@($"Option {capturedIndex + 1}")" />
+                            <div class="sa-form-row">
+                                <div class="sa-form-field">
+                                    <label for="@($"poll-option-{capturedIndex}")">#@(capturedIndex + 1):</label>
+                                    <input id="@($"poll-option-{capturedIndex}")"
+                                           class="sa-input"
+                                           data-poll-option-input="@capturedIndex"
+                                           type="text"
+                                           maxlength="160"
+                                           value="@_draftOptions[capturedIndex]"
+                                           @onchange="e => UpdateDraftOption(capturedIndex, e.Value?.ToString())"
+                                           placeholder="@($"Option {capturedIndex + 1}")" />
+                                </div>
                                 @if (_draftOptions.Count > 2)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                             data-poll-remove-option="@capturedIndex"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => RemoveDraftOption(capturedIndex)">
                                         Remove
                                     </button>
                                 }
                             </div>
                         }
-                        <div>
+                        <div class="sa-form-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
                                     data-poll-add-option="true"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="AddDraftOption">
                                 Add Option
                             </button>
@@ -178,108 +198,159 @@ else
                     </div>
                 </fieldset>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
-                    <label for="poll-allow-vote-change">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="poll-allow-vote-change">
                         <input id="poll-allow-vote-change" data-poll-allow-vote-change="true" type="checkbox" @bind="_draftAllowVoteChange" />
-                        Allow Vote Change
+                        <span>Allow Vote Change</span>
                     </label>
-                    <label for="poll-require-command">
+                    <label class="sa-toggle-switch" for="poll-require-command">
                         <input id="poll-require-command" data-poll-require-command="true" type="checkbox" @bind="_draftRequireCommandToVote" />
-                        Require Command to Vote (unchecked allows bare chat on primary single-choice poll)
+                        <span>Require Command to Vote (unchecked allows bare chat on primary single-choice poll)</span>
                     </label>
-                    <label for="poll-allow-option-text">
+                    <label class="sa-toggle-switch" for="poll-allow-option-text">
                         <input id="poll-allow-option-text" data-poll-allow-option-text="true" type="checkbox" @bind="_draftAllowOptionTextVoting" />
-                        Allow Option Text Voting
+                        <span>Allow Option Text Voting</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="poll-results-visibility">Results Visibility:</label>
-                        <select id="poll-results-visibility" data-poll-results-visibility="true" @bind="_draftResultsVisibility">
+                        <select id="poll-results-visibility" class="sa-select" data-poll-results-visibility="true" @bind="_draftResultsVisibility">
                             <option value="@PollResultsVisibility.Live">Live</option>
                             <option value="@PollResultsVisibility.AfterVoting">After Voting</option>
                             <option value="@PollResultsVisibility.AfterClose">After Close</option>
                         </select>
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="poll-display-type">Display Type:</label>
-                        <select id="poll-display-type" data-poll-display-type="true" @bind="_draftDisplayType">
+                        <select id="poll-display-type" class="sa-select" data-poll-display-type="true" @bind="_draftDisplayType">
                             <option value="@PollDisplayType.BarChart">Bar Chart</option>
                             <option value="@PollDisplayType.PieChart">Pie Chart</option>
                             <option value="@PollDisplayType.DonutChart">Donut Chart</option>
                         </select>
                     </div>
-                    <label for="poll-show-vote-count">
+                    <label class="sa-toggle-switch" for="poll-show-vote-count">
                         <input id="poll-show-vote-count" data-poll-show-vote-count="true" type="checkbox" @bind="_draftShowVoteCount" />
-                        Show Vote Count
+                        <span>Show Vote Count</span>
                     </label>
-                    <label for="poll-show-vote-percent">
+                    <label class="sa-toggle-switch" for="poll-show-vote-percent">
                         <input id="poll-show-vote-percent" data-poll-show-vote-percent="true" type="checkbox" @bind="_draftShowVotePercent" />
-                        Show Vote Percent
+                        <span>Show Vote Percent</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
-                    <label for="poll-allow-everyone">
+                <div class="sa-poll-preview-card" data-poll-draft-preview="true">
+                    <div class="sa-mobile-card-header">
+                        <h3>Live Chart Preview</h3>
+                        <span class="sa-badge sa-badge-info" data-poll-draft-preview-visibility="true">Visibility: @_draftResultsVisibility</span>
+                    </div>
+                    <PollChart Title="@(string.IsNullOrWhiteSpace(_draftTitle) ? "Poll Preview" : _draftTitle)"
+                               DisplayType="@_draftDisplayType"
+                               ShowVoteCount="@_draftShowVoteCount"
+                               ShowVotePercent="@_draftShowVotePercent"
+                               HideResults="false"
+                               Options="@BuildDraftPreviewSlices()" />
+                </div>
+
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="poll-allow-everyone">
                         <input id="poll-allow-everyone" data-poll-allow-everyone="true" type="checkbox" @bind="_draftAllowEveryone" />
-                        Allow Everyone
+                        <span>Allow Everyone</span>
                     </label>
-                    <label for="poll-require-follower">
+                    <label class="sa-toggle-switch" for="poll-require-follower">
                         <input id="poll-require-follower" data-poll-require-follower="true" type="checkbox" @bind="_draftRequireFollower" />
-                        Require Follower
+                        <span>Require Follower</span>
                     </label>
-                    <label for="poll-require-vip">
+                    <label class="sa-toggle-switch" for="poll-require-vip">
                         <input id="poll-require-vip" data-poll-require-vip="true" type="checkbox" @bind="_draftRequireVip" />
-                        Require VIP
+                        <span>Require VIP</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="poll-min-sub-tier">Min Sub Tier:</label>
-                        <select id="poll-min-sub-tier" data-poll-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
+                        <select id="poll-min-sub-tier" class="sa-select" data-poll-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
                             <option value="">None</option>
                             <option value="1">Tier 1</option>
                             <option value="2">Tier 2</option>
                             <option value="3">Tier 3</option>
                         </select>
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="poll-min-points">Min Points Balance:</label>
-                        <input id="poll-min-points" data-poll-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
-                    </div>
-                    <div>
-                        <label for="poll-allowed-platforms">Allowed Platforms (comma-separated):</label>
-                        <input id="poll-allowed-platforms" data-poll-allowed-platforms="true" type="text" @bind="_draftAllowedPlatformsText" placeholder="twitch, youtube, discord" />
+                        <input id="poll-min-points" class="sa-input" data-poll-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
                     </div>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <fieldset class="sa-fieldset" data-poll-platform-access="true">
+                    <legend>Platform &amp; Portal Access</legend>
+                    <label class="sa-toggle-switch" for="poll-portal-participate">
+                        <input id="poll-portal-participate"
+                               data-poll-portal-participate="true"
+                               type="checkbox"
+                               checked="@IsPortalParticipationAllowed"
+                               @onchange="OnPortalParticipationChanged" />
+                        <span>Allow Public Portal Voting</span>
+                    </label>
+                    @{
+                        IReadOnlyList<string> availablePlatforms = GetAvailablePlatformIds();
+                    }
+                    @if (availablePlatforms.Count > 0)
+                    {
+                        <div class="sa-checkbox-grid" data-poll-platforms-grid="true">
+                            @foreach (string platformId in availablePlatforms)
+                            {
+                                string capturedPlatform = platformId;
+                                <label class="sa-toggle-switch" for="@($"poll-platform-{capturedPlatform}")">
+                                    <input id="@($"poll-platform-{capturedPlatform}")"
+                                           data-poll-platform-checkbox="@capturedPlatform"
+                                           type="checkbox"
+                                           checked="@IsPlatformSelected(capturedPlatform)"
+                                           @onchange="e => OnPlatformCheckboxChanged(capturedPlatform, e)" />
+                                    <span>@capturedPlatform</span>
+                                </label>
+                            }
+                        </div>
+                    }
+                    <div class="sa-form-field">
+                        <label for="poll-allowed-platforms">Allowed Platforms (comma-separated):</label>
+                        <input id="poll-allowed-platforms"
+                               class="sa-input"
+                               data-poll-allowed-platforms="true"
+                               type="text"
+                               value="@_draftAllowedPlatformsText"
+                               @onchange="OnAllowedPlatformsTextChanged"
+                               placeholder="twitch, youtube, discord" />
+                    </div>
+                </fieldset>
+
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="poll-autoclose-sec">Auto-Close Duration (s):</label>
-                        <input id="poll-autoclose-sec" data-poll-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
+                        <input id="poll-autoclose-sec" class="sa-input" data-poll-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="poll-warning-sec">Warning Before Close (s):</label>
-                        <input id="poll-warning-sec" data-poll-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
+                        <input id="poll-warning-sec" class="sa-input" data-poll-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
                     </div>
-                    <label for="poll-announce-autoclose">
+                    <label class="sa-toggle-switch" for="poll-announce-autoclose">
                         <input id="poll-announce-autoclose" data-poll-announce-autoclose="true" type="checkbox" @bind="_draftAnnounceOnAutoClose" />
-                        Announce Summary on Auto-Close
+                        <span>Announce Summary on Auto-Close</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-poll-create-save="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="SaveDraftOrEditAsync">
                         @(_editingPollId.HasValue ? "Save Changes" : "Save Draft")
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
                             data-poll-draft-reset="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="ResetDraftForm">
                         Reset
                     </button>
@@ -288,7 +359,7 @@ else
         </section>
     }
 
-    <section aria-labelledby="polls-list-heading" data-polls-list-section="true" style="margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="polls-list-heading" data-polls-list-section="true">
         <h2 id="polls-list-heading">Workspace Polls</h2>
         <DataTableGrid TItem="WorkspacePoll"
                        GridId="workspace-polls-grid"
@@ -317,16 +388,16 @@ else
                         <strong>@poll.Title</strong>
                         @if (poll.IsPrimary)
                         {
-                            <span data-poll-primary-badge="@poll.Id"> [Primary]</span>
+                            <span class="sa-badge sa-badge-info" data-poll-primary-badge="@poll.Id">Primary</span>
                         }
                         <br />
-                        <code>@poll.Slug</code>
+                        <code class="sa-code-wrap">@poll.Slug</code>
                     </td>
-                    <td data-poll-status="@poll.Id">@poll.Status</td>
+                    <td><span class="sa-badge sa-badge-neutral" data-poll-status="@poll.Id">@poll.Status</span></td>
                     <td>
                         @if (!string.IsNullOrWhiteSpace(poll.CustomVotingCommand))
                         {
-                            <code>!@poll.CustomVotingCommand</code>
+                            <code class="sa-code-wrap">!@poll.CustomVotingCommand</code>
                         }
                         else
                         {
@@ -340,18 +411,18 @@ else
                         @poll.DisplayType / @poll.ResultsVisibility
                         @if (poll.ShowVoteCount)
                         {
-                            <span> [Count]</span>
+                            <span class="sa-badge sa-badge-neutral">Count</span>
                         }
                         @if (poll.ShowVotePercent)
                         {
-                            <span> [Percent]</span>
+                            <span class="sa-badge sa-badge-neutral">Percent</span>
                         }
                     </td>
                     <td>
-                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                        <div class="sa-form-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-poll-select="@poll.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => SelectPollAsync(poll.Id)">
                                 Results
                             </button>
@@ -360,8 +431,8 @@ else
                                 @if (poll.Status == EngagementInstanceStatus.Draft)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                             data-poll-open="@poll.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => OpenPollAsync(poll.Id)">
                                         Open
                                     </button>
@@ -369,8 +440,8 @@ else
                                 @if (poll.Status == EngagementInstanceStatus.Open)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-poll-lock="@poll.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => LockPollAsync(poll.Id)">
                                         Lock
                                     </button>
@@ -378,8 +449,8 @@ else
                                 @if (poll.Status == EngagementInstanceStatus.Locked)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-poll-unlock="@poll.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => UnlockPollAsync(poll.Id)">
                                         Unlock
                                     </button>
@@ -387,45 +458,45 @@ else
                                 @if (poll.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-poll-close="@poll.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => ClosePollAsync(poll.Id)">
                                         Close
                                     </button>
                                     @if (!poll.IsPrimary)
                                     {
                                         <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                                 data-poll-set-primary="@poll.Id"
-                                                style="min-width: 44px; min-height: 44px;"
                                                 @onclick="() => SetPrimaryPollAsync(poll.Id)">
                                             Set Primary
                                         </button>
                                     }
                                 }
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-poll-clone="@poll.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => ClonePollToDraftAsync(poll.Id)">
                                     Clone
                                 </button>
                                 @if (poll.Status != EngagementInstanceStatus.Closed)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-poll-edit="@poll.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => BeginEditPoll(poll)">
                                         Edit
                                     </button>
                                 }
                                 <button type="button"
+                                        class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
                                         data-poll-reset-votes="@poll.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => ResetPollVotesAsync(poll.Id)">
                                     Reset Votes
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-poll-delete="@poll.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => DeletePollAsync(poll.Id)">
                                     Delete
                                 </button>
@@ -438,19 +509,26 @@ else
                 @{
                     int mobileVoters = poll.Votes.Select(static v => v.ViewerProfileId).Distinct().Count();
                 }
-                <article data-mobile-poll-card="@poll.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
-                    <header>
-                        <strong>@poll.Title</strong>
-                        @if (poll.IsPrimary)
-                        {
-                            <span> [Primary]</span>
-                        }
-                        <div><code>@poll.Slug</code> — <span>@poll.Status</span> (@poll.Votes.Count votes, @mobileVoters voters)</div>
+                <article data-mobile-poll-card="@poll.Id">
+                    <header class="sa-mobile-card-header">
+                        <div>
+                            <strong>@poll.Title</strong>
+                            @if (poll.IsPrimary)
+                            {
+                                <span class="sa-badge sa-badge-info">Primary</span>
+                            }
+                        </div>
+                        <span class="sa-badge sa-badge-neutral">@poll.Status</span>
                     </header>
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@poll.Slug</code>
+                        <span>@poll.Votes.Count votes</span>
+                        <span>@mobileVoters voters</span>
+                    </div>
+                    <div class="sa-mobile-card-actions">
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                 data-mobile-poll-select="@poll.Id"
-                                style="min-width: 44px; min-height: 44px;"
                                 @onclick="() => SelectPollAsync(poll.Id)">
                             Results
                         </button>
@@ -459,8 +537,8 @@ else
                             @if (poll.Status == EngagementInstanceStatus.Draft)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                         data-mobile-poll-open="@poll.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => OpenPollAsync(poll.Id)">
                                     Open
                                 </button>
@@ -468,8 +546,8 @@ else
                             @if (poll.Status == EngagementInstanceStatus.Open)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-poll-lock="@poll.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => LockPollAsync(poll.Id)">
                                     Lock
                                 </button>
@@ -477,8 +555,8 @@ else
                             @if (poll.Status == EngagementInstanceStatus.Locked)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-poll-unlock="@poll.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => UnlockPollAsync(poll.Id)">
                                     Unlock
                                 </button>
@@ -486,27 +564,36 @@ else
                             @if (poll.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-poll-close="@poll.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => ClosePollAsync(poll.Id)">
                                     Close
                                 </button>
+                                @if (!poll.IsPrimary)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-mobile-poll-set-primary="@poll.Id"
+                                            @onclick="() => SetPrimaryPollAsync(poll.Id)">
+                                        Set Primary
+                                    </button>
+                                }
                             }
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-mobile-poll-clone="@poll.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => ClonePollToDraftAsync(poll.Id)">
                                 Clone
                             </button>
                             <button type="button"
+                                    class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
                                     data-mobile-poll-reset-votes="@poll.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => ResetPollVotesAsync(poll.Id)">
                                 Reset Votes
                             </button>
                             <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                     data-mobile-poll-delete="@poll.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => DeletePollAsync(poll.Id)">
                                 Delete
                             </button>
@@ -519,11 +606,23 @@ else
 
     @if (_selectedResults is PollResultsSnapshot results)
     {
-        <section aria-labelledby="poll-results-heading" data-poll-results-section="@results.PollId" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
-            <h2 id="poll-results-heading">Poll Breakdown: @results.Title (<code>@results.Status</code> — @results.DisplayType)</h2>
-            <p data-poll-results-totals="@results.PollId">
-                Total Votes: <strong>@results.TotalVotes</strong> | Total Voters: <strong>@results.TotalVoters</strong> | Visibility: <code>@results.ResultsVisibility</code>
+        <section class="sa-card sa-page-section" aria-labelledby="poll-results-heading" data-poll-results-section="@results.PollId">
+            <h2 id="poll-results-heading">Poll Breakdown: @results.Title (<code class="sa-code-wrap">@results.Status</code> — @results.DisplayType)</h2>
+            <p class="sa-mobile-card-meta" data-poll-results-totals="@results.PollId">
+                <span>Total Votes: <strong>@results.TotalVotes</strong></span>
+                <span>Total Voters: <strong>@results.TotalVoters</strong></span>
+                <span>Visibility: <code class="sa-code-wrap">@results.ResultsVisibility</code></span>
             </p>
+
+            <div class="sa-poll-preview-card" data-poll-results-chart="true">
+                <PollChart Title="@results.Title"
+                           DisplayType="@results.DisplayType"
+                           ShowVoteCount="@results.ShowVoteCount"
+                           ShowVotePercent="@results.ShowVotePercent"
+                           HideResults="@(!results.ResultsVisible)"
+                           HiddenResultsMessage="Results are currently hidden."
+                           Options="@BuildResultChartSlices(results)" />
+            </div>
 
             <DataTableGrid TItem="PollOptionResult"
                            GridId="poll-options-breakdown-grid"
@@ -550,16 +649,14 @@ else
                     </tr>
                 </RowTemplate>
                 <MobileCardTemplate Context="option">
-                    <article data-mobile-poll-option-card="@option.OptionId" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
-                        <div><strong>#@option.OptionNumber @option.Label</strong></div>
-                        <div>
+                    <article data-mobile-poll-option-card="@option.OptionId">
+                        <div class="sa-mobile-card-header">
+                            <strong>#@option.OptionNumber @option.Label</strong>
+                        </div>
+                        <div class="sa-mobile-card-meta">
                             @if (results.ShowVoteCount)
                             {
                                 <span>@option.VoteCount vote(s)</span>
-                            }
-                            @if (results.ShowVoteCount && results.ShowVotePercent)
-                            {
-                                <span> — </span>
                             }
                             @if (results.ShowVotePercent)
                             {
@@ -624,6 +721,11 @@ else
     /// Loaded workspace polls.
     /// </summary>
     private IReadOnlyList<WorkspacePoll> _polls = [];
+
+    /// <summary>
+    /// Attached non-portal platform identifiers for the active workspace.
+    /// </summary>
+    private IReadOnlyList<string> _workspacePlatformIds = [];
 
     /// <summary>
     /// Currently selected poll identifier for detailed results breakdown.
@@ -853,13 +955,16 @@ else
             _hasViewPermission = false;
             _hasManagePermission = false;
             _polls = [];
+            _workspacePlatformIds = [];
             _selectedResults = null;
             return;
         }
 
+        IReadOnlyList<string> platformIds = await ResolveWorkspacePlatformIdsAsync(workspaceId.Value, activeWorkspace);
         (bool canView, bool canManage) = await CheckPollPermissionsAsync(workspaceId.Value, activeWorkspace);
         _activeWorkspace = activeWorkspace;
         _workspaceId = workspaceId;
+        _workspacePlatformIds = platformIds;
         _hasViewPermission = canView;
         _hasManagePermission = canManage;
 
@@ -1502,4 +1607,186 @@ else
     /// </summary>
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Gets a value indicating whether public viewer portal participation is enabled for the draft poll.
+    /// </summary>
+    private bool IsPortalParticipationAllowed
+    {
+        get
+        {
+            List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+            return tokens.Count == 0 || tokens.Contains("portal", StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Builds live <see cref="PollChartSlice"/> preview items from the current draft options.
+    /// </summary>
+    private IReadOnlyList<PollChartSlice> BuildDraftPreviewSlices()
+    {
+        int count = _draftOptions.Count;
+        List<PollChartSlice> slices = new(count);
+        for (int index = 0; index < count; index++)
+        {
+            string raw = _draftOptions[index];
+            string label = string.IsNullOrWhiteSpace(raw) ? $"Option {index + 1}" : raw.Trim();
+            slices.Add(new PollChartSlice(label, Math.Max(1, count - index)));
+        }
+
+        return slices;
+    }
+
+    /// <summary>
+    /// Converts a <see cref="PollResultsSnapshot"/> into <see cref="PollChartSlice"/> records for <see cref="PollChart"/>.
+    /// </summary>
+    private static IReadOnlyList<PollChartSlice> BuildResultChartSlices(PollResultsSnapshot results) =>
+        [.. results.Options.Select(static option => new PollChartSlice(option.Label, option.VoteCount))];
+
+    /// <summary>
+    /// Resolves the distinct non-portal platform identifiers attached to the active workspace.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ResolveWorkspacePlatformIdsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        IReadOnlyList<WorkspacePlatform> platforms = activeWorkspace?.Platforms ?? [];
+        if (platforms.Count == 0)
+        {
+            IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+            if (workspaceStore is not null)
+            {
+                platforms = await workspaceStore.GetPlatformsAsync(workspaceId);
+            }
+        }
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [];
+        if (!string.IsNullOrWhiteSpace(activeWorkspace?.Workspace.PrimaryPlatformId))
+        {
+            string primary = activeWorkspace.Workspace.PrimaryPlatformId.Trim();
+            if (!string.Equals(primary, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(primary))
+            {
+                result.Add(primary);
+            }
+        }
+
+        foreach (WorkspacePlatform wp in platforms)
+        {
+            if (string.IsNullOrWhiteSpace(wp.PlatformId))
+            {
+                continue;
+            }
+
+            string id = wp.PlatformId.Trim();
+            if (!string.Equals(id, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns the distinct non-portal platform identifiers displayed as checkboxes in the draft form.
+    /// </summary>
+    private IReadOnlyList<string> GetAvailablePlatformIds()
+    {
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [];
+
+        foreach (string id in _workspacePlatformIds)
+        {
+            if (seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        foreach (string token in ParseAllowedPlatforms(_draftAllowedPlatformsText))
+        {
+            if (!string.Equals(token, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(token))
+            {
+                result.Add(token);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns whether <paramref name="platformId"/> is currently selected in the allowed platforms list.
+    /// </summary>
+    private bool IsPlatformSelected(string platformId) =>
+        ParseAllowedPlatforms(_draftAllowedPlatformsText).Contains(platformId, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Updates <see cref="_draftAllowedPlatformsText"/> when a structured platform checkbox changes.
+    /// </summary>
+    private void OnPlatformCheckboxChanged(string platformId, ChangeEventArgs args)
+    {
+        bool isChecked = args.Value is bool b && b;
+        bool wasPortalAllowed = IsPortalParticipationAllowed;
+        List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+
+        if (isChecked)
+        {
+            if (!tokens.Contains(platformId, StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add(platformId);
+            }
+
+            if (wasPortalAllowed && !tokens.Contains("portal", StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add("portal");
+            }
+        }
+        else
+        {
+            _ = tokens.RemoveAll(t => string.Equals(t, platformId, StringComparison.OrdinalIgnoreCase));
+            if (wasPortalAllowed && tokens.Count == 1 && string.Equals(tokens[0], "portal", StringComparison.OrdinalIgnoreCase))
+            {
+                tokens.Clear();
+            }
+        }
+
+        _draftAllowedPlatformsText = string.Join(", ", tokens);
+    }
+
+    /// <summary>
+    /// Updates <see cref="_draftAllowedPlatformsText"/> when the public portal participation toggle changes.
+    /// </summary>
+    private void OnPortalParticipationChanged(ChangeEventArgs args)
+    {
+        bool allowPortal = args.Value is bool b && b;
+        List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+
+        if (allowPortal)
+        {
+            if (tokens.Count > 0 && !tokens.Contains("portal", StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add("portal");
+            }
+        }
+        else
+        {
+            if (tokens.Count == 0)
+            {
+                tokens.AddRange(_workspacePlatformIds);
+            }
+            else
+            {
+                _ = tokens.RemoveAll(static t => string.Equals(t, "portal", StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        _draftAllowedPlatformsText = string.Join(", ", tokens);
+    }
+
+    /// <summary>
+    /// Synchronizes <see cref="_draftAllowedPlatformsText"/> when edited directly via the text input.
+    /// </summary>
+    private void OnAllowedPlatformsTextChanged(ChangeEventArgs args) =>
+        _draftAllowedPlatformsText = args.Value?.ToString() ?? string.Empty;
 }

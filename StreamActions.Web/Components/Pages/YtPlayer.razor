@@ -43,17 +43,23 @@
 
 @if (!_loaded)
 {
-    <p>Loading YouTube player…</p>
+    <p class="sa-policy-notice">Loading YouTube player…</p>
 }
 else if (_workspaceId is null)
 {
-    <p data-ytplayer-no-workspace="true">No accessible workspace is currently selected.</p>
+    <div class="sa-banner sa-banner-info sa-page-section" data-ytplayer-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
 }
 else if (!_hasViewPermission && !_hasManagePermission)
 {
-    <div role="alert" data-ytplayer-unauthorized="true">
-        <h2>Unauthorized</h2>
-        <p>You do not have permission to view the YouTube player for this workspace (<code>@SongRequestsPlugin.UiSongsViewPermissionKey</code> or <code>@SongRequestsPlugin.UiSongsManagePermissionKey</code> is required).</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-ytplayer-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view the YouTube player for this workspace (<code class="sa-code-wrap">@SongRequestsPlugin.UiSongsViewPermissionKey</code> or <code class="sa-code-wrap">@SongRequestsPlugin.UiSongsManagePermissionKey</code> is required).</p>
+            </div>
+        </div>
     </div>
 }
 else
@@ -64,57 +70,59 @@ else
                       Description="Mobile browsers restrict background and unmuted autoplay when the screen locks or switches apps. For live broadcasts, open /ytplayer on desktop or inside an OBS Browser Source with Application Audio Capture, and manage requests from /songs on mobile.">
         <QuickActions>
             <a href="/songs"
-               data-ytplayer-songs-link="true"
-               style="min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; padding: 0.5rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px;">
+               class="sa-btn sa-btn-secondary sa-touch-target"
+               data-ytplayer-songs-link="true">
                 Manage Song Queue (/songs)
             </a>
         </QuickActions>
         <ChildContent>
-            <div data-ytplayer-host="true" style="display: grid; gap: 1rem;">
-                <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
-                    @if (_activeWorkspace is not null)
-                    {
-                        <p style="margin: 0;">Workspace: <strong>@_activeWorkspace.Workspace.Name</strong></p>
-                    }
-                    <a href="/songs"
-                       data-ytplayer-songs-link="true"
-                       style="min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; padding: 0.5rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px;">
-                        Open Queue Manager (/songs)
-                    </a>
-                </div>
+            <div class="sa-page-section" data-ytplayer-host="true">
+                <section class="sa-card sa-page-section" aria-label="Workspace navigation">
+                    <div class="sa-mobile-card-header">
+                        @if (_activeWorkspace is not null)
+                        {
+                            <p>Workspace: <strong>@_activeWorkspace.Workspace.Name</strong></p>
+                        }
+                        <a href="/songs"
+                           class="sa-btn sa-btn-secondary sa-touch-target"
+                           data-ytplayer-songs-link="true">
+                            Open Queue Manager (/songs)
+                        </a>
+                    </div>
+                </section>
 
                 @if (_currentSong is WorkspaceSongQueueItem current && YouTubeVideoIdParser.TryParseVideoId(current.VideoId, out string safeVideoId))
                 {
-                    <section aria-labelledby="ytplayer-now-playing" data-ytplayer-now-playing="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+                    <section class="sa-card sa-page-section" aria-labelledby="ytplayer-now-playing" data-ytplayer-now-playing="true">
                         <h2 id="ytplayer-now-playing">@current.Title</h2>
-                        <p>
-                            Video ID: <code>@safeVideoId</code>
-                            — Requested by <strong>@current.RequesterDisplayName</strong>
+                        <p class="sa-mobile-card-meta">
+                            <span>Video ID: <code class="sa-code-wrap">@safeVideoId</code></span>
+                            <span>Requested by <strong>@current.RequesterDisplayName</strong></span>
                             @if (current.IsBackupPlaylistItem)
                             {
-                                <span> [Backup Playlist]</span>
+                                <span class="sa-badge sa-badge-info">Backup Playlist</span>
                             }
                         </p>
-                        <div class="sa-ytplayer-embed" style="position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; margin-bottom: 1rem;">
-                            <iframe data-ytplayer-iframe="@safeVideoId"
+                        <div class="sa-ytplayer-embed">
+                            <iframe class="sa-ytplayer-iframe"
+                                    data-ytplayer-iframe="@safeVideoId"
                                     title="@current.Title"
                                     src="@($"https://www.youtube-nocookie.com/embed/{safeVideoId}?autoplay=1&enablejsapi=1")"
                                     allow="autoplay; encrypted-media; picture-in-picture"
-                                    allowfullscreen
-                                    style="width: 100%; height: 100%; border: 0; border-radius: 6px;"></iframe>
+                                    allowfullscreen></iframe>
                         </div>
                         @if (_hasManagePermission)
                         {
-                            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                            <div class="sa-form-actions">
                                 <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
                                         data-ytplayer-next="true"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="AdvanceAsync">
                                     Play Next
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
                                         data-ytplayer-skip="true"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="SkipCurrentAsync">
                                     Skip Current
                                 </button>
@@ -124,30 +132,32 @@ else
                 }
                 else
                 {
-                    <section data-ytplayer-idle="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+                    <section class="sa-card sa-page-section" data-ytplayer-idle="true">
                         <h2>No Track Playing</h2>
-                        <p>Start playback to play the next requested song or backup playlist track.</p>
+                        <p class="sa-policy-notice">Start playback to play the next requested song or backup playlist track.</p>
                         @if (_hasManagePermission)
                         {
-                            <button type="button"
-                                    data-ytplayer-next="true"
-                                    style="min-width: 44px; min-height: 44px;"
-                                    @onclick="AdvanceAsync">
-                                Play Next
-                            </button>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
+                                        data-ytplayer-next="true"
+                                        @onclick="AdvanceAsync">
+                                    Play Next
+                                </button>
+                            </div>
                         }
                     </section>
                 }
 
-                <section aria-labelledby="ytplayer-up-next-heading" data-ytplayer-up-next="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+                <section class="sa-card sa-page-section" aria-labelledby="ytplayer-up-next-heading" data-ytplayer-up-next="true">
                     <h2 id="ytplayer-up-next-heading">Up Next (@_queuedSongs.Count)</h2>
                     @if (_queuedSongs.Count == 0)
                     {
-                        <p>No viewer requests waiting in queue.</p>
+                        <p class="sa-policy-notice">No viewer requests waiting in queue.</p>
                     }
                     else
                     {
-                        <ol>
+                        <ol class="sa-compact-list">
                             @foreach (WorkspaceSongQueueItem queued in _queuedSongs.Take(10))
                             {
                                 <li @key="queued.Id">@queued.Title — requested by @queued.RequesterDisplayName</li>

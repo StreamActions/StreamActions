@@ -151,16 +151,18 @@ public sealed class SongRequestsPageTests
 
         _ = component.Find("[data-songs-ytplayer-link='true']").GetAttribute("href").Should().Be("/ytplayer");
 
-        // MobileCardTemplate rendered with >= 44x44px touch controls.
+        // MobileCardTemplate rendered with .sa-touch-target controls and zero inline styles.
+        _ = component.Find("[data-songs-ytplayer-link='true']").ClassList.Should().Contain("sa-touch-target");
         _ = component.Find($"[data-mobile-song-card='{first.Item!.Id}']").TextContent.Should().Contain("Never Gonna Give You Up");
         AngleSharp.Dom.IElement mobilePromote = component.Find($"[data-mobile-song-promote='{second.Item!.Id}']");
-        _ = mobilePromote.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = mobilePromote.ClassList.Should().Contain("sa-touch-target");
         AngleSharp.Dom.IElement mobileRemove = component.Find($"[data-mobile-song-remove='{third.Item!.Id}']");
-        _ = mobileRemove.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = mobileRemove.ClassList.Should().Contain("sa-touch-target");
         AngleSharp.Dom.IElement mobileBlockVideo = component.Find($"[data-mobile-song-block-video='{third.Item.Id}']");
-        _ = mobileBlockVideo.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = mobileBlockVideo.ClassList.Should().Contain("sa-touch-target");
         AngleSharp.Dom.IElement mobileBlockChannel = component.Find($"[data-mobile-song-block-channel='{third.Item.Id}']");
-        _ = mobileBlockChannel.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = mobileBlockChannel.ClassList.Should().Contain("sa-touch-target");
+        _ = component.FindAll("[style]").Should().BeEmpty();
 
         // Promote second song -> becomes priority > 0 and advances first.
         await component.ClickElementAsync($"[data-mobile-song-promote='{second.Item.Id}']");

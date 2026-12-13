@@ -1,0 +1,158 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-routine-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-4);
+    min-width: 0;
+}
+
+.sa-step-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+}
+
+.sa-step-title-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-step-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+}
+
+.sa-step-branch {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    padding: var(--sa-space-3);
+    border: 1px dashed var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface-muted);
+    min-width: 0;
+}
+
+.sa-kv-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-kv-row {
+    display: grid;
+    grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto;
+    gap: var(--sa-space-2);
+    align-items: end;
+    min-width: 0;
+}
+
+@media (max-width: 767px) {
+    .sa-kv-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.sa-picker-categories {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+    min-width: 0;
+}
+
+.sa-picker-cat-branch {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}
+
+.sa-picker-cat-children {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+    padding-inline-start: var(--sa-space-3);
+    border-inline-start: 1px solid var(--sa-border-subtle);
+}
+
+.sa-picker-cat-btn {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: start;
+}
+
+.sa-picker-cat-btn-active {
+    background-color: var(--sa-accent-subtle);
+    border-color: var(--sa-accent);
+    color: var(--sa-accent-text);
+    font-weight: 600;
+}
+
+.sa-picker-actions-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-picker-action-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    padding: var(--sa-space-2);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface-muted);
+}
+
+.sa-dry-run-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    min-width: 0;
+}
+
+.sa-trace-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+}
+
+.sa-trace-item {
+    padding: var(--sa-space-2) var(--sa-space-3);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface-muted);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}

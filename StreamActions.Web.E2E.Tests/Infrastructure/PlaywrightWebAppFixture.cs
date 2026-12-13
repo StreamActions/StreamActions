@@ -25,12 +25,23 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using StreamActions.Abstractions.Actions;
+using StreamActions.Abstractions.Messaging;
+using StreamActions.Abstractions.Permissions;
+using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
+using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Auth;
 using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Loyalty;
+using StreamActions.Core.Moderation;
 using StreamActions.Core.Permissions;
+using StreamActions.Core.Polls;
+using StreamActions.Core.Quotes;
+using StreamActions.Core.Scripting;
 using StreamActions.Core.Workspaces;
 using StreamActions.Web.Security;
 using System.Diagnostics.CodeAnalysis;
@@ -340,8 +351,192 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
         this._workspace = await workspaceStore.CreateWorkspaceAsync(workspace, twitchPlatform).ConfigureAwait(false);
 
         IPermissionStore permissionStore = this.Services.GetRequiredService<IPermissionStore>();
-        PermissionGroup globalDefaultGroup = await permissionStore.SeedDefaultGlobalGroupAsync().ConfigureAwait(false);
+        PermissionGroup globalDefaultGroup = await permissionStore.SeedDefaultGlobalGroupAsync(
+            [BuiltInPermissionKeys.FeatureScriptingClearScript]).ConfigureAwait(false);
         await permissionStore.AssignWorkspaceToGlobalGroupAsync(this._workspace.Id, globalDefaultGroup.Id).ConfigureAwait(false);
+
+        await this.SeedManagementAndAutomationSamplesAsync(this._workspace.Id).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Seeds lightweight deterministic management and automation records so E2E audits exercise populated grids, cards, and charts.
+    /// </summary>
+    /// <param name="workspaceId">The seeded workspace identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous seeding operation.</returns>
+    private async Task SeedManagementAndAutomationSamplesAsync(Guid workspaceId)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        ICommandRepository commandRepository = this.Services.GetRequiredService<ICommandRepository>();
+        await commandRepository.UpsertAsync(new CustomCommand
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            Trigger = "hello",
+            AliasesJson = "[\"hi\"]",
+            GlobalCooldownSeconds = 5,
+            UserCooldownSeconds = 10,
+            RoutineJson = CommandRoutine.FromPlainText("Hello {sender}!").ToJson(),
+            IsEnabled = true,
+        }).ConfigureAwait(false);
+
+        IActionBlockStore actionBlockStore = this.Services.GetRequiredService<IActionBlockStore>();
+        WorkspaceActionBlockTask sampleTask = await actionBlockStore.UpsertTaskAsync(new WorkspaceActionBlockTask
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            Name = "Welcome Shoutout",
+            IsEnabled = true,
+            Blocks = [new SendMessageActionBlock("Welcome to the stream, {sender}!")],
+            UpdatedAtUtc = now,
+        }).ConfigureAwait(false);
+
+        _ = await actionBlockStore.UpsertProfileAsync(new WorkspaceActionBlockProfile
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            Name = "Welcome Command Profile",
+            IsEnabled = true,
+            Trigger = new ProfileTriggerDefinition
+            {
+                TriggerId = BuiltInTriggerIds.ChatCommand,
+                CommandTrigger = "welcome",
+            },
+            AttachedTaskId = sampleTask.Id,
+            UpdatedAtUtc = now,
+        }).ConfigureAwait(false);
+
+        IWorkspaceScriptStore scriptStore = this.Services.GetRequiredService<IWorkspaceScriptStore>();
+        WorkspaceScript sampleScript = await scriptStore.UpsertAsync(new WorkspaceScript
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            Path = "scripts/commands/e2e_sample.js",
+            Code = "$.say('E2E sample script');",
+            IsEnabled = true,
+            UpdatedAtUtc = now,
+        }).ConfigureAwait(false);
+
+        IRuntimeExecutionTracker executionTracker = this.Services.GetRequiredService<IRuntimeExecutionTracker>();
+        executionTracker.RegisterFlow(
+            new RunningActionFlowInfo(
+                Guid.CreateVersion7(),
+                workspaceId,
+                sampleTask.Id,
+                sampleTask.Name,
+                null,
+                "Welcome Command Profile",
+                0,
+                "Send Message",
+                now,
+                30),
+            static () => { });
+
+        LoadedScriptInstanceInfo sampleIsolate = new(
+            Guid.CreateVersion7(),
+            workspaceId,
+            sampleScript.Id,
+            sampleScript.Path,
+            ScriptLifecycleMode.EventOnDemand,
+            256 * 1024,
+            16 * 1024 * 1024,
+            TimeSpan.FromMilliseconds(42),
+            ["runSample"],
+            ["chatMessage"],
+            now,
+            now);
+        executionTracker.RegisterScriptIsolate(
+            workspaceId,
+            sampleScript.Id,
+            () => sampleIsolate,
+            static _ => ValueTask.CompletedTask);
+
+        ITimerRepository timerRepository = this.Services.GetRequiredService<ITimerRepository>();
+        _ = await timerRepository.UpsertAsync(new WorkspaceTimer
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            PoolName = "General",
+            SelectionMode = TimerSelectionMode.Sequential,
+            IntervalSeconds = 300,
+            MinChatLinesThreshold = 5,
+            StreamStatusRequirement = StreamStatusRequirement.Both,
+            RoutineJson = CommandRoutine.FromPlainText("Remember to follow the channel!").ToJson(),
+            IsEnabled = true,
+        }).ConfigureAwait(false);
+
+        IQuoteService quoteService = this.Services.GetRequiredService<IQuoteService>();
+        _ = await quoteService.AddQuoteAsync(
+            workspaceId,
+            "Stay hydrated during stream!",
+            "E2E Streamer",
+            "twitch",
+            "Just Chatting").ConfigureAwait(false);
+
+        ILoyaltyStoreService loyaltyStoreService = this.Services.GetRequiredService<ILoyaltyStoreService>();
+        _ = await loyaltyStoreService.SaveItemAsync(new WorkspaceLoyaltyStoreItem
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            Slug = "hydrate",
+            Title = "Hydration Check",
+            Description = "Remind the streamer to drink water.",
+            ItemType = LoyaltyStoreItemType.CustomRoutine,
+            CostPoints = 100,
+            RoutineJson = CommandRoutine.FromPlainText("{sender} redeemed Hydration Check!").ToJson(),
+            IsEnabled = true,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        }).ConfigureAwait(false);
+
+        IModerationStore moderationStore = this.Services.GetRequiredService<IModerationStore>();
+        _ = await moderationStore.UpsertFilterRuleAsync(new ModerationFilterRule
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            Name = "Sample Phrase Rule",
+            Category = ModerationFilterCategory.BannedPhrases,
+            RuleType = ModerationFilterRuleType.Phrase,
+            Pattern = "sampleblockedphrase",
+            IsEnabled = true,
+            Priority = 1,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        }).ConfigureAwait(false);
+
+        IPollService pollService = this.Services.GetRequiredService<IPollService>();
+        WorkspacePoll draftPoll = await pollService.CreateDraftAsync(new PollDraft(
+            WorkspaceId: workspaceId,
+            Title: "Next Stream Game?",
+            IsPrimary: true,
+            DisplayType: PollDisplayType.DonutChart,
+            Options: ["Valorant", "Minecraft", "Just Chatting"])).ConfigureAwait(false);
+        WorkspacePoll openPoll = await pollService.OpenAsync(
+            workspaceId,
+            draftPoll.Id,
+            setAsPrimary: true).ConfigureAwait(false);
+
+        List<WorkspacePollOption> orderedOptions = [.. openPoll.Options.OrderBy(static o => o.OptionNumber)];
+        if (orderedOptions.Count >= 2)
+        {
+            _ = await pollService.CastVoteByOptionIdsAsync(new PollVoteByOptionIdsRequest(
+                workspaceId,
+                openPoll.Id,
+                [orderedOptions[0].Id],
+                "twitch",
+                "e2e-voter-1",
+                "E2EVoterOne",
+                IsNonChatChannel: true)).ConfigureAwait(false);
+
+            _ = await pollService.CastVoteByOptionIdsAsync(new PollVoteByOptionIdsRequest(
+                workspaceId,
+                openPoll.Id,
+                [orderedOptions[1].Id],
+                "twitch",
+                "e2e-voter-2",
+                "E2EVoterTwo",
+                IsNonChatChannel: true)).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

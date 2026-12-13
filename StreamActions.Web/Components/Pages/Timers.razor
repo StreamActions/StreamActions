@@ -1,0 +1,1072 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/timers"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Commands
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Templates
+@using StreamActions.Core.Timers
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Timers", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="timers-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="timers-page-heading">Timers</h1>
+        @if (_loaded && _workspaceId.HasValue && _canManage)
+        {
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-timers-evaluate-now="true"
+                        disabled="@_isEvaluating"
+                        @onclick="EvaluateNowAsync">
+                    @(_isEvaluating ? "Evaluating..." : "Evaluate Now")
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-create-timer="true"
+                        @onclick="BeginCreateTimer">
+                    + Create Timer
+                </button>
+            </div>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-timers-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-timers-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading timers...</p>
+}
+else if (!_workspaceId.HasValue)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-timers-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-timers-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view scheduled timers for this workspace (<code>@BuiltInPermissionKeys.UiTimersView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-label="Timer Filters" data-timers-filter-bar="true">
+        <div class="sa-form-actions">
+            <div class="sa-form-field">
+                <label for="timers-search-input">Search Timers</label>
+                <input id="timers-search-input"
+                       type="search"
+                       class="sa-input"
+                       data-timers-search="true"
+                       value="@_searchQuery"
+                       @oninput="OnSearchInput"
+                       placeholder="Filter by pool, game, or template text..." />
+            </div>
+        </div>
+    </section>
+
+    @if (_pendingDeleteTimer is not null)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="confirm-delete-timer-heading"
+             data-confirm-delete-timer-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="confirm-delete-timer-heading">Confirm Timer Deletion</h2>
+                    <p>Delete timer in pool <strong>@_pendingDeleteTimer.PoolName</strong>?</p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-confirm-delete-timer="@_pendingDeleteTimer.Id"
+                        @onclick="ConfirmDeleteTimerAsync">
+                    Confirm Delete
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-cancel-delete-timer="true"
+                        @onclick="CancelDeleteTimer">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (_isEditorOpen && _canManage)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="timer-editor-heading" data-timer-editor="true">
+            <div class="sa-mobile-card-header">
+                <h2 id="timer-editor-heading">@(_editingTimerId.HasValue ? "Edit Scheduled Timer" : "Create Scheduled Timer")</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        aria-label="Close timer editor"
+                        data-timer-editor-close="true"
+                        @onclick="CloseEditor">
+                    Close
+                </button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_editorErrorMessage))
+            {
+                <div class="sa-banner sa-banner-danger" role="alert" data-timer-editor-error="true">
+                    <div class="sa-banner-content">@_editorErrorMessage</div>
+                </div>
+            }
+
+            <div class="sa-form-grid">
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="timer-pool-name">Pool Name</label>
+                        <input id="timer-pool-name"
+                               type="text"
+                               class="sa-input"
+                               data-timer-pool-name="true"
+                               @bind="_draftPoolName"
+                               placeholder="main-announcements" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="timer-selection-mode">Pool Selection Mode</label>
+                        <select id="timer-selection-mode"
+                                class="sa-select"
+                                data-timer-selection-mode="true"
+                                @bind="_draftSelectionMode">
+                            <option value="@TimerSelectionMode.Sequential">Sequential</option>
+                            <option value="@TimerSelectionMode.RandomShuffle">Random Shuffle</option>
+                        </select>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="timer-interval-seconds">Interval (seconds)</label>
+                        <input id="timer-interval-seconds"
+                               type="number"
+                               min="1"
+                               class="sa-input"
+                               data-timer-interval-seconds="true"
+                               @bind="_draftIntervalSeconds" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="timer-min-chat-lines">Minimum Chat Lines</label>
+                        <input id="timer-min-chat-lines"
+                               type="number"
+                               min="0"
+                               class="sa-input"
+                               data-timer-min-chat-lines="true"
+                               @bind="_draftMinChatLinesThreshold" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="timer-stream-status">Stream Status Requirement</label>
+                        <select id="timer-stream-status"
+                                class="sa-select"
+                                data-timer-stream-status="true"
+                                @bind="_draftStreamStatusRequirement">
+                            <option value="@StreamStatusRequirement.Both">Both (Online &amp; Offline)</option>
+                            <option value="@StreamStatusRequirement.OnlineOnly">Online Only</option>
+                            <option value="@StreamStatusRequirement.OfflineOnly">Offline Only</option>
+                        </select>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="timer-game-restriction">Game / Category Restriction (optional)</label>
+                        <input id="timer-game-restriction"
+                               type="text"
+                               class="sa-input"
+                               data-timer-game-restriction="true"
+                               @bind="_draftGameRestriction"
+                               placeholder="Just Chatting" />
+                    </div>
+                </div>
+
+                <label class="sa-toggle-switch" for="timer-enabled">
+                    <input id="timer-enabled"
+                           type="checkbox"
+                           data-timer-enabled="true"
+                           @bind="_draftIsEnabled" />
+                    <span>Timer Enabled</span>
+                </label>
+
+                <div class="sa-form-field">
+                    <label for="timer-routine-message">Response Template ({tag} syntax supported)</label>
+                    <textarea id="timer-routine-message"
+                              class="sa-code-textarea"
+                              rows="3"
+                              data-timer-routine-message="true"
+                              value="@_draftRoutineMessage"
+                              @oninput="OnDraftRoutineInput"
+                              placeholder="Follow the channel for stream updates!"></textarea>
+                </div>
+
+                @if (_draftDiagnostics.Count > 0)
+                {
+                    <ul class="sa-credential-list" data-timer-template-diagnostics="true" aria-label="Template validation diagnostics">
+                        @foreach (TemplateDiagnostic diag in _draftDiagnostics)
+                        {
+                            <li class="sa-banner @(diag.Severity == TemplateDiagnosticSeverity.Error ? "sa-banner-danger" : "sa-banner-warning")">
+                                <span><strong>@diag.Code</strong> (pos @diag.Position): @diag.Message</span>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-timer-save="true"
+                            @onclick="SaveTimerAsync">
+                        @(_editingTimerId.HasValue ? "Save Timer" : "Create Timer")
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-timer-cancel="true"
+                            @onclick="CloseEditor">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    IReadOnlyList<WorkspaceTimer> filteredTimers = GetFilteredTimers();
+    <section class="sa-card sa-page-section" aria-labelledby="timers-list-heading" data-timers-list-section="true">
+        <h2 id="timers-list-heading" class="sa-sr-only">Scheduled Timers</h2>
+
+        <DataTableGrid TItem="WorkspaceTimer"
+                       GridId="timers-grid"
+                       Items="@filteredTimers"
+                       TotalUnfilteredCount="@_timers.Count"
+                       ShowSearchInput="false">
+            <EmptyContent>
+                <p>No scheduled timers match your current filters.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Enabled</th>
+                    <th>Pool &amp; Mode</th>
+                    <th>Cadence</th>
+                    <th class="sa-col-hide-sm">Requirements</th>
+                    <th>Routine Preview</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="timer">
+                @{
+                    string preview = GetRoutinePreview(timer);
+                }
+                <tr @key="timer.Id" data-timer-row="@timer.Id">
+                    <td>
+                        <label class="sa-toggle-switch" for="@($"timer-toggle-{timer.Id}")">
+                            <input id="@($"timer-toggle-{timer.Id}")"
+                                   type="checkbox"
+                                   data-timer-toggle="@timer.Id"
+                                   checked="@timer.IsEnabled"
+                                   disabled="@(!_canManage)"
+                                   @onchange="(ChangeEventArgs args) => ToggleTimerEnabledAsync(timer, args)" />
+                            <span class="sa-badge @(timer.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")" data-timer-enabled-badge="@timer.Id">
+                                @(timer.IsEnabled ? "Enabled" : "Disabled")
+                            </span>
+                        </label>
+                    </td>
+                    <td>
+                        <div class="sa-chip-list">
+                            <strong data-timer-pool="@timer.Id">@timer.PoolName</strong>
+                            <span class="sa-badge sa-badge-info" data-timer-mode="@timer.Id">@FormatSelectionMode(timer.SelectionMode)</span>
+                        </div>
+                    </td>
+                    <td data-timer-cadence="@timer.Id">
+                        <span>@($"{timer.IntervalSeconds}s")</span>
+                        <span class="sa-form-help">@($"{timer.MinChatLinesThreshold} lines min")</span>
+                    </td>
+                    <td class="sa-col-hide-sm">
+                        <div class="sa-chip-list">
+                            <span class="sa-badge @GetStreamStatusBadgeClass(timer.StreamStatusRequirement)" data-timer-status-req="@timer.Id">
+                                @FormatStreamStatus(timer.StreamStatusRequirement)
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(timer.GameRestriction))
+                            {
+                                <span class="sa-chip" data-timer-game="@timer.Id">@timer.GameRestriction</span>
+                            }
+                        </div>
+                    </td>
+                    <td data-timer-preview="@timer.Id">
+                        @if (!string.IsNullOrWhiteSpace(preview))
+                        {
+                            <span class="sa-code-wrap">@preview</span>
+                        }
+                        else
+                        {
+                            <span class="sa-policy-notice">Empty routine</span>
+                        }
+                    </td>
+                    <td>
+                        <div class="sa-form-actions">
+                            @if (_canManage)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-edit-timer="@timer.Id"
+                                        @onclick="() => BeginEditTimer(timer)">
+                                    Edit
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-delete-timer="@timer.Id"
+                                        @onclick="() => RequestDeleteTimer(timer)">
+                                    Delete
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="sa-policy-notice">Read-only</span>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="timer">
+                @{
+                    string preview = GetRoutinePreview(timer);
+                }
+                <article data-mobile-timer-card="@timer.Id">
+                    <div class="sa-mobile-card-header">
+                        <div class="sa-chip-list">
+                            <strong>@timer.PoolName</strong>
+                            <span class="sa-badge sa-badge-info">@FormatSelectionMode(timer.SelectionMode)</span>
+                            <span class="sa-badge @(timer.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                @(timer.IsEnabled ? "Enabled" : "Disabled")
+                            </span>
+                        </div>
+                        <label class="sa-toggle-switch" for="@($"mobile-timer-toggle-{timer.Id}")">
+                            <input id="@($"mobile-timer-toggle-{timer.Id}")"
+                                   type="checkbox"
+                                   data-mobile-timer-toggle="@timer.Id"
+                                   checked="@timer.IsEnabled"
+                                   disabled="@(!_canManage)"
+                                   @onchange="(ChangeEventArgs args) => ToggleTimerEnabledAsync(timer, args)" />
+                            <span>@(timer.IsEnabled ? "On" : "Off")</span>
+                        </label>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>Interval: @($"{timer.IntervalSeconds}s")</span>
+                        <span>Min Chat Lines: @timer.MinChatLinesThreshold</span>
+                        <span>Status: @FormatStreamStatus(timer.StreamStatusRequirement)</span>
+                        @if (!string.IsNullOrWhiteSpace(timer.GameRestriction))
+                        {
+                            <span>Game: @timer.GameRestriction</span>
+                        }
+                    </div>
+                    <div class="sa-form-help">
+                        @if (!string.IsNullOrWhiteSpace(preview))
+                        {
+                            <span class="sa-code-wrap">@preview</span>
+                        }
+                        else
+                        {
+                            <span>Empty routine</span>
+                        }
+                    </div>
+                    @if (_canManage)
+                    {
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-edit-timer="@timer.Id"
+                                    @onclick="() => BeginEditTimer(timer)">
+                                Edit
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-mobile-delete-timer="@timer.Id"
+                                    @onclick="() => RequestDeleteTimer(timer)">
+                                Delete
+                            </button>
+                        </div>
+                    }
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace session context subscribed for workspace changes.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Operator-configured instance display name.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active workspace primary platform identifier for template diagnostics.
+    /// </summary>
+    private string _activePlatformId = "twitch";
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the current actor can view timers.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Indicates whether the current actor can manage timers.
+    /// </summary>
+    private bool _canManage;
+
+    /// <summary>
+    /// Indicates whether an on-demand timer evaluation is in progress.
+    /// </summary>
+    private bool _isEvaluating;
+
+    /// <summary>
+    /// Indicates whether the create/edit timer editor is currently open.
+    /// </summary>
+    private bool _isEditorOpen;
+
+    /// <summary>
+    /// Loaded workspace timers.
+    /// </summary>
+    private IReadOnlyList<WorkspaceTimer> _timers = [];
+
+    /// <summary>
+    /// Page-level search query string.
+    /// </summary>
+    private string _searchQuery = string.Empty;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Editor validation error message.
+    /// </summary>
+    private string? _editorErrorMessage;
+
+    /// <summary>
+    /// Timer awaiting delete confirmation.
+    /// </summary>
+    private WorkspaceTimer? _pendingDeleteTimer;
+
+    /// <summary>
+    /// Identifier of the timer currently being edited, or <see langword="null"/> when creating.
+    /// </summary>
+    private Guid? _editingTimerId;
+
+    /// <summary>
+    /// Draft pool name in the editor.
+    /// </summary>
+    private string _draftPoolName = string.Empty;
+
+    /// <summary>
+    /// Draft pool selection mode in the editor.
+    /// </summary>
+    private TimerSelectionMode _draftSelectionMode = TimerSelectionMode.Sequential;
+
+    /// <summary>
+    /// Draft interval in seconds in the editor.
+    /// </summary>
+    private int _draftIntervalSeconds = 300;
+
+    /// <summary>
+    /// Draft minimum chat line threshold in the editor.
+    /// </summary>
+    private int _draftMinChatLinesThreshold = 5;
+
+    /// <summary>
+    /// Draft stream status requirement in the editor.
+    /// </summary>
+    private StreamStatusRequirement _draftStreamStatusRequirement = StreamStatusRequirement.OnlineOnly;
+
+    /// <summary>
+    /// Draft optional game or category restriction in the editor.
+    /// </summary>
+    private string _draftGameRestriction = string.Empty;
+
+    /// <summary>
+    /// Draft enabled flag in the editor.
+    /// </summary>
+    private bool _draftIsEnabled = true;
+
+    /// <summary>
+    /// Draft chat message template in the editor.
+    /// </summary>
+    private string _draftRoutineMessage = string.Empty;
+
+    /// <summary>
+    /// Preserved existing routine JSON when editing a timer with non-chat steps.
+    /// </summary>
+    private string _editingOriginalRoutineJson = string.Empty;
+
+    /// <summary>
+    /// Live AST validation diagnostics for <see cref="_draftRoutineMessage"/>.
+    /// </summary>
+    private IReadOnlyList<TemplateDiagnostic> _draftDiagnostics = [];
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceSession.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads timer data when the active workspace selection changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            _isEditorOpen = false;
+            _pendingDeleteTimer = null;
+            _statusMessage = null;
+            _errorMessage = null;
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads workspace permissions and scheduled timers into local buffers before updating state.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string instanceName = settingsService is not null
+            ? AuthPolicyParser.ResolveInstanceName(await settingsService.GetAsync())
+            : AuthPolicyParser.DefaultInstanceName;
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId ?? activeWorkspace?.Workspace.Id;
+
+        if (!workspaceId.HasValue || workspaceId.Value == Guid.Empty)
+        {
+            _instanceName = instanceName;
+            _workspaceId = null;
+            _canView = false;
+            _canManage = false;
+            _timers = [];
+            _loaded = true;
+            return;
+        }
+
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            activeWorkspace,
+            panelUserStore);
+
+        bool canManage = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiTimersManage);
+        bool canView = canManage || await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiTimersView);
+
+        List<WorkspaceTimer> loadedTimers = [];
+        if (canView)
+        {
+            ITimerRepository? repository = ServiceProvider.GetService<ITimerRepository>();
+            if (repository is not null)
+            {
+                loadedTimers = [.. (await repository.GetTimersAsync(workspaceId.Value))
+                    .OrderBy(static t => t.PoolName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(static t => t.IntervalSeconds)];
+            }
+        }
+
+        _instanceName = instanceName;
+        _workspaceId = workspaceId;
+        _activePlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        _canManage = canManage;
+        _canView = canView;
+        _timers = loadedTimers;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Updates the page-level search filter query.
+    /// </summary>
+    /// <param name="args">The input event arguments.</param>
+    private void OnSearchInput(ChangeEventArgs args) =>
+        _searchQuery = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Filters loaded timers by <see cref="_searchQuery"/>.
+    /// </summary>
+    /// <returns>The filtered list of <see cref="WorkspaceTimer"/> items.</returns>
+    private IReadOnlyList<WorkspaceTimer> GetFilteredTimers()
+    {
+        string needle = _searchQuery.Trim();
+        if (string.IsNullOrEmpty(needle))
+        {
+            return _timers;
+        }
+
+        List<WorkspaceTimer> results = [];
+        foreach (WorkspaceTimer timer in _timers)
+        {
+            bool poolMatch = timer.PoolName.Contains(needle, StringComparison.OrdinalIgnoreCase);
+            bool gameMatch = !string.IsNullOrWhiteSpace(timer.GameRestriction)
+                && timer.GameRestriction.Contains(needle, StringComparison.OrdinalIgnoreCase);
+            bool routineMatch = GetRoutinePreview(timer).Contains(needle, StringComparison.OrdinalIgnoreCase);
+
+            if (poolMatch || gameMatch || routineMatch)
+            {
+                results.Add(timer);
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Opens the timer editor initialized for creating a new timer.
+    /// </summary>
+    private void BeginCreateTimer()
+    {
+        if (!_canManage)
+        {
+            return;
+        }
+
+        _editingTimerId = null;
+        _editingOriginalRoutineJson = string.Empty;
+        _draftPoolName = string.Empty;
+        _draftSelectionMode = TimerSelectionMode.Sequential;
+        _draftIntervalSeconds = 300;
+        _draftMinChatLinesThreshold = 5;
+        _draftStreamStatusRequirement = StreamStatusRequirement.OnlineOnly;
+        _draftGameRestriction = string.Empty;
+        _draftIsEnabled = true;
+        _draftRoutineMessage = string.Empty;
+        _draftDiagnostics = [];
+        _editorErrorMessage = null;
+        _pendingDeleteTimer = null;
+        _isEditorOpen = true;
+    }
+
+    /// <summary>
+    /// Opens the timer editor populated with an existing <see cref="WorkspaceTimer"/>.
+    /// </summary>
+    /// <param name="timer">The timer to edit.</param>
+    private void BeginEditTimer(WorkspaceTimer timer)
+    {
+        if (!_canManage)
+        {
+            return;
+        }
+
+        _editingTimerId = timer.Id;
+        _editingOriginalRoutineJson = timer.RoutineJson;
+        _draftPoolName = timer.PoolName;
+        _draftSelectionMode = timer.SelectionMode;
+        _draftIntervalSeconds = timer.IntervalSeconds > 0 ? timer.IntervalSeconds : 300;
+        _draftMinChatLinesThreshold = Math.Max(0, timer.MinChatLinesThreshold);
+        _draftStreamStatusRequirement = timer.StreamStatusRequirement;
+        _draftGameRestriction = timer.GameRestriction ?? string.Empty;
+        _draftIsEnabled = timer.IsEnabled;
+        _draftRoutineMessage = GetRoutinePreview(timer);
+        _draftDiagnostics = ParseTemplateDiagnostics(_draftRoutineMessage);
+        _editorErrorMessage = null;
+        _pendingDeleteTimer = null;
+        _isEditorOpen = true;
+    }
+
+    /// <summary>
+    /// Closes the timer editor without saving changes.
+    /// </summary>
+    private void CloseEditor()
+    {
+        _isEditorOpen = false;
+        _editorErrorMessage = null;
+    }
+
+    /// <summary>
+    /// Updates the draft template message and performs live <see cref="TemplateParser.Parse"/> validation.
+    /// </summary>
+    /// <param name="args">The input event arguments.</param>
+    private void OnDraftRoutineInput(ChangeEventArgs args)
+    {
+        _draftRoutineMessage = args.Value?.ToString() ?? string.Empty;
+        _draftDiagnostics = ParseTemplateDiagnostics(_draftRoutineMessage);
+    }
+
+    /// <summary>
+    /// Saves the created or edited timer using <see cref="ITimerRepository.UpsertAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveTimerAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ITimerRepository? repository = ServiceProvider.GetService<ITimerRepository>();
+        if (repository is null)
+        {
+            _editorErrorMessage = "Timer repository service is unavailable.";
+            return;
+        }
+
+        string trimmedPool = _draftPoolName.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedPool))
+        {
+            _editorErrorMessage = "Pool name is required.";
+            return;
+        }
+
+        if (_draftIntervalSeconds <= 0)
+        {
+            _editorErrorMessage = "Interval must be at least 1 second.";
+            return;
+        }
+
+        if (_draftMinChatLinesThreshold < 0)
+        {
+            _editorErrorMessage = "Minimum chat lines cannot be negative.";
+            return;
+        }
+
+        _draftDiagnostics = ParseTemplateDiagnostics(_draftRoutineMessage);
+        if (_draftDiagnostics.Any(static d => d.Severity == TemplateDiagnosticSeverity.Error))
+        {
+            _editorErrorMessage = "Resolve template syntax errors before saving.";
+            return;
+        }
+
+        string routineJson = BuildRoutineJson(_draftRoutineMessage, _editingOriginalRoutineJson);
+        WorkspaceTimer entity = new()
+        {
+            Id = _editingTimerId ?? Guid.NewGuid(),
+            WorkspaceId = _workspaceId.Value,
+            PoolName = trimmedPool,
+            SelectionMode = _draftSelectionMode,
+            IntervalSeconds = _draftIntervalSeconds,
+            MinChatLinesThreshold = _draftMinChatLinesThreshold,
+            StreamStatusRequirement = _draftStreamStatusRequirement,
+            GameRestriction = string.IsNullOrWhiteSpace(_draftGameRestriction) ? null : _draftGameRestriction.Trim(),
+            RoutineJson = routineJson,
+            IsEnabled = _draftIsEnabled,
+        };
+
+        _ = await repository.UpsertAsync(entity);
+        _isEditorOpen = false;
+        _editorErrorMessage = null;
+        _errorMessage = null;
+        _statusMessage = _editingTimerId.HasValue
+            ? $"Updated timer in pool \"{trimmedPool}\"."
+            : $"Created timer in pool \"{trimmedPool}\".";
+
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Toggles the enabled state of <paramref name="timer"/> and persists the change.
+    /// </summary>
+    /// <param name="timer">The timer to toggle.</param>
+    /// <param name="args">Checkbox change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous toggle operation.</returns>
+    private async Task ToggleTimerEnabledAsync(WorkspaceTimer timer, ChangeEventArgs args)
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ITimerRepository? repository = ServiceProvider.GetService<ITimerRepository>();
+        if (repository is null)
+        {
+            _errorMessage = "Timer repository service is unavailable.";
+            return;
+        }
+
+        bool newState = args.Value is bool b && b;
+        WorkspaceTimer updated = new()
+        {
+            Id = timer.Id,
+            WorkspaceId = timer.WorkspaceId,
+            PoolName = timer.PoolName,
+            SelectionMode = timer.SelectionMode,
+            IntervalSeconds = timer.IntervalSeconds,
+            MinChatLinesThreshold = timer.MinChatLinesThreshold,
+            StreamStatusRequirement = timer.StreamStatusRequirement,
+            GameRestriction = timer.GameRestriction,
+            RoutineJson = timer.RoutineJson,
+            IsEnabled = newState,
+        };
+
+        _ = await repository.UpsertAsync(updated);
+        _errorMessage = null;
+        _statusMessage = $"Timer in pool \"{timer.PoolName}\" is now {(newState ? "enabled" : "disabled")}.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Opens the delete confirmation prompt for <paramref name="timer"/>.
+    /// </summary>
+    /// <param name="timer">The timer selected for deletion.</param>
+    private void RequestDeleteTimer(WorkspaceTimer timer)
+    {
+        if (!_canManage)
+        {
+            return;
+        }
+
+        _pendingDeleteTimer = timer;
+    }
+
+    /// <summary>
+    /// Cancels a pending timer deletion.
+    /// </summary>
+    private void CancelDeleteTimer() => _pendingDeleteTimer = null;
+
+    /// <summary>
+    /// Deletes <see cref="_pendingDeleteTimer"/> via <see cref="ITimerRepository.DeleteAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task ConfirmDeleteTimerAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _pendingDeleteTimer is null)
+        {
+            return;
+        }
+
+        ITimerRepository? repository = ServiceProvider.GetService<ITimerRepository>();
+        if (repository is null)
+        {
+            _errorMessage = "Timer repository service is unavailable.";
+            return;
+        }
+
+        WorkspaceTimer target = _pendingDeleteTimer;
+        await repository.DeleteAsync(_workspaceId.Value, target.Id);
+        _pendingDeleteTimer = null;
+        _errorMessage = null;
+        _statusMessage = $"Deleted timer from pool \"{target.PoolName}\".";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Triggers immediate evaluation of due timers for the active workspace via <see cref="ISmartTimerService.EvaluateWorkspaceTimersAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous evaluation operation.</returns>
+    private async Task EvaluateNowAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ISmartTimerService? smartTimerService = ServiceProvider.GetService<ISmartTimerService>();
+        if (smartTimerService is null)
+        {
+            _errorMessage = "Smart timer evaluation service is unavailable.";
+            return;
+        }
+
+        _isEvaluating = true;
+        try
+        {
+            int firedCount = await smartTimerService.EvaluateWorkspaceTimersAsync(_workspaceId.Value);
+            _errorMessage = null;
+            _statusMessage = firedCount == 1
+                ? "Evaluated timers: 1 timer fired."
+                : $"Evaluated timers: {firedCount} timers fired.";
+        }
+        finally
+        {
+            _isEvaluating = false;
+        }
+    }
+
+    /// <summary>
+    /// Parses live template AST diagnostics using <see cref="TemplateParser.Parse"/>.
+    /// </summary>
+    /// <param name="template">The template string to validate.</param>
+    /// <returns>A read-only list of <see cref="TemplateDiagnostic"/> entries.</returns>
+    private IReadOnlyList<TemplateDiagnostic> ParseTemplateDiagnostics(string? template)
+    {
+        if (string.IsNullOrEmpty(template))
+        {
+            return [];
+        }
+
+        ITagRegistry? tagRegistry = ServiceProvider.GetService<ITagRegistry>();
+        return TemplateParser.Parse(template, tagRegistry, _activePlatformId).Diagnostics;
+    }
+
+    /// <summary>
+    /// Extracts a readable preview of chat template messages from <see cref="WorkspaceTimer.RoutineJson"/>.
+    /// </summary>
+    /// <param name="timer">The timer entity.</param>
+    /// <returns>The joined message text or empty string.</returns>
+    private static string GetRoutinePreview(WorkspaceTimer timer)
+    {
+        CommandRoutine routine = CommandRoutine.Parse(timer.RoutineJson);
+        IReadOnlyList<string> messages = routine.GetChatMessages();
+        return messages.Count > 0 ? string.Join(" | ", messages) : string.Empty;
+    }
+
+    /// <summary>
+    /// Serializes a timer routine message into <see cref="CommandRoutine"/> JSON while preserving any non-chat steps when editing.
+    /// </summary>
+    /// <param name="message">The chat message template.</param>
+    /// <param name="existingRoutineJson">Existing routine JSON when editing.</param>
+    /// <returns>Serialized routine JSON.</returns>
+    private static string BuildRoutineJson(string message, string existingRoutineJson)
+    {
+        if (string.IsNullOrWhiteSpace(existingRoutineJson))
+        {
+            return CommandRoutine.FromPlainText(message).ToJson();
+        }
+
+        CommandRoutine existing = CommandRoutine.Parse(existingRoutineJson);
+        List<CommandRoutineStep> preservedOtherSteps = [.. existing.Steps.Where(static s => s is not ChatSendActionStep)];
+        if (preservedOtherSteps.Count == 0)
+        {
+            return CommandRoutine.FromPlainText(message).ToJson();
+        }
+
+        List<CommandRoutineStep> combined = [];
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            combined.Add(new ChatSendActionStep(message.Trim()));
+        }
+
+        combined.AddRange(preservedOtherSteps);
+        return new CommandRoutine(combined.AsReadOnly()).ToJson();
+    }
+
+    /// <summary>
+    /// Formats <see cref="TimerSelectionMode"/> for display.
+    /// </summary>
+    /// <param name="mode">The selection mode.</param>
+    /// <returns>Human-readable label.</returns>
+    private static string FormatSelectionMode(TimerSelectionMode mode) => mode switch
+    {
+        TimerSelectionMode.Sequential => "Sequential",
+        TimerSelectionMode.RandomShuffle => "Random Shuffle",
+        _ => mode.ToString(),
+    };
+
+    /// <summary>
+    /// Formats <see cref="StreamStatusRequirement"/> for display.
+    /// </summary>
+    /// <param name="requirement">The stream status requirement.</param>
+    /// <returns>Human-readable label.</returns>
+    private static string FormatStreamStatus(StreamStatusRequirement requirement) => requirement switch
+    {
+        StreamStatusRequirement.Both => "Online & Offline",
+        StreamStatusRequirement.OnlineOnly => "Online Only",
+        StreamStatusRequirement.OfflineOnly => "Offline Only",
+        _ => requirement.ToString(),
+    };
+
+    /// <summary>
+    /// Resolves the badge CSS class for <see cref="StreamStatusRequirement"/>.
+    /// </summary>
+    /// <param name="requirement">The stream status requirement.</param>
+    /// <returns>The CSS class string.</returns>
+    private static string GetStreamStatusBadgeClass(StreamStatusRequirement requirement) => requirement switch
+    {
+        StreamStatusRequirement.OnlineOnly => "sa-badge-info",
+        StreamStatusRequirement.OfflineOnly => "sa-badge-warning",
+        _ => "sa-badge-neutral",
+    };
+}

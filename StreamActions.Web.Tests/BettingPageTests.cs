@@ -93,7 +93,8 @@ public sealed class BettingPageTests
         IRenderedComponent<Betting> component = harness.Context.Render<Betting>();
 
         AngleSharp.Dom.IElement openButton = component.Find("[data-betting-open-submit='true']");
-        _ = openButton.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = openButton.ClassList.Should().Contain("sa-touch-target");
+        _ = component.FindAll("[style]").Should().BeEmpty();
 
         // Open Pool #1 (Parimutuel) via UI.
         await component.ChangeElementAsync("[data-betting-title='true']", "Speedrun PB?");
@@ -122,9 +123,10 @@ public sealed class BettingPageTests
         string ratiosText = component.Find($"[data-betting-pool-ratios='{pool1.Id}']").TextContent;
         _ = ratiosText.Should().Contain("4x").And.Contain("1.33x");
 
-        // Verify 1-click Cancel & Auto-Refund All Bets button >= 44x44px and refunds points.
+        // Verify 1-click Cancel & Auto-Refund All Bets button has .sa-touch-target and refunds points.
         AngleSharp.Dom.IElement cancelRefundBtn = component.Find($"[data-betting-cancel-refund='{pool1.Id}']");
-        _ = cancelRefundBtn.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = cancelRefundBtn.ClassList.Should().Contain("sa-touch-target");
+        _ = component.FindAll("[style]").Should().BeEmpty();
         await component.ClickElementAsync($"[data-betting-cancel-refund='{pool1.Id}']");
 
         _ = component.Find($"[data-betting-pool-status='{pool1.Id}']").TextContent.Should().Be("Canceled");

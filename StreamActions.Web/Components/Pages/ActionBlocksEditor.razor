@@ -1,0 +1,1904 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/action-blocks"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Actions
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Scripting
+@using StreamActions.Core.Templates
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Action Blocks", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="action-blocks-heading">
+    <h1 id="action-blocks-heading">Action Blocks</h1>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p class="sa-banner sa-banner-info sa-page-section" role="status" data-action-blocks-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-action-blocks-error="true">@_errorMessage</p>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading Action Blocks...</p>
+}
+else if (_workspaceId is null)
+{
+    <p class="sa-banner sa-banner-info sa-page-section" data-action-blocks-no-workspace="true">No accessible workspace is currently selected.</p>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-action-blocks-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view Action Blocks for this workspace (<code>@BuiltInPermissionKeys.UiActionBlocksView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="sa-tabs sa-page-section" role="tablist" aria-label="Action Blocks Views">
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_activeTab == EditorTab.Profiles ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == EditorTab.Profiles ? "true" : "false")"
+                data-action-blocks-tab="profiles"
+                @onclick="() => SwitchTab(EditorTab.Profiles)">
+            Profiles (Triggers) (@_profiles.Count)
+        </button>
+        <button type="button"
+                role="tab"
+                class="sa-tab @(_activeTab == EditorTab.Tasks ? "sa-tab-active" : null)"
+                aria-selected="@(_activeTab == EditorTab.Tasks ? "true" : "false")"
+                data-action-blocks-tab="tasks"
+                @onclick="() => SwitchTab(EditorTab.Tasks)">
+            Tasks (Action Block Flows) (@_tasks.Count)
+        </button>
+    </div>
+
+    @if (_pendingDeleteProfile is not null)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="confirm-delete-profile-heading"
+             data-confirm-delete-profile-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="confirm-delete-profile-heading">Confirm Profile Deletion</h2>
+                    <p>Delete profile <strong>@_pendingDeleteProfile.Name</strong>?</p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-confirm-delete-profile="@_pendingDeleteProfile.Id"
+                        @onclick="ConfirmDeleteProfileAsync">
+                    Confirm Delete
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-cancel-delete-profile="true"
+                        @onclick="() => _pendingDeleteProfile = null">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (_pendingDeleteTask is not null)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="confirm-delete-task-heading"
+             data-confirm-delete-task-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="confirm-delete-task-heading">Confirm Task Deletion</h2>
+                    <p>Delete task <strong>@_pendingDeleteTask.Name</strong>?</p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-confirm-delete-task="@_pendingDeleteTask.Id"
+                        @onclick="ConfirmDeleteTaskAsync">
+                    Confirm Delete
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-cancel-delete-task="true"
+                        @onclick="() => _pendingDeleteTask = null">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (_activeTab == EditorTab.Profiles)
+    {
+        @if (_editingProfile is null)
+        {
+            <section class="sa-card sa-page-section" aria-labelledby="profiles-list-heading" data-profiles-list-section="true">
+                <div class="sa-mobile-card-header">
+                    <h2 id="profiles-list-heading">Profiles (Triggers)</h2>
+                    @if (_canManage)
+                    {
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-create-profile="true"
+                                @onclick="BeginCreateProfile">
+                            Create Profile
+                        </button>
+                    }
+                </div>
+
+                <DataTableGrid TItem="WorkspaceActionBlockProfile"
+                               GridId="action-blocks-profiles-grid"
+                               Items="@_profiles"
+                               FilterPredicate="MatchesProfileSearch"
+                               SearchPlaceholder="Search profiles or triggers...">
+                    <EmptyContent>
+                        <p>No Action Block profiles configured yet.</p>
+                    </EmptyContent>
+                    <HeaderContent>
+                        <tr>
+                            <th>Name</th>
+                            <th>Trigger</th>
+                            <th class="sa-col-hide-sm">Attached Task</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </HeaderContent>
+                    <RowTemplate Context="profile">
+                        <tr @key="profile.Id" data-profile-row="@profile.Id">
+                            <td><strong>@profile.Name</strong></td>
+                            <td>@GetTriggerDisplayName(profile.Trigger.TriggerId)</td>
+                            <td class="sa-col-hide-sm">@GetTaskDisplayName(profile.AttachedTaskId)</td>
+                            <td>
+                                <span class="sa-badge @(profile.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                    @(profile.IsEnabled ? "Enabled" : "Disabled")
+                                </span>
+                            </td>
+                            <td>
+                                <div class="sa-form-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-edit-profile="@profile.Id"
+                                            @onclick="() => BeginEditProfile(profile)">
+                                        @(_canManage ? "Edit" : "View")
+                                    </button>
+                                    @if (_canManage)
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-toggle-profile="@profile.Id"
+                                                @onclick="() => ToggleProfileEnabledAsync(profile)">
+                                            @(profile.IsEnabled ? "Disable" : "Enable")
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-delete-profile="@profile.Id"
+                                                @onclick="() => _pendingDeleteProfile = profile">
+                                            Delete
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    </RowTemplate>
+                    <MobileCardTemplate Context="profile">
+                        <div class="sa-mobile-card-header">
+                            <strong>@profile.Name</strong>
+                            <span class="sa-badge @(profile.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                @(profile.IsEnabled ? "Enabled" : "Disabled")
+                            </span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>Trigger: @GetTriggerDisplayName(profile.Trigger.TriggerId)</span>
+                            <span>Task: @GetTaskDisplayName(profile.AttachedTaskId)</span>
+                        </div>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-edit-profile="@profile.Id"
+                                    @onclick="() => BeginEditProfile(profile)">
+                                @(_canManage ? "Edit" : "View")
+                            </button>
+                            @if (_canManage)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-mobile-toggle-profile="@profile.Id"
+                                        @onclick="() => ToggleProfileEnabledAsync(profile)">
+                                    @(profile.IsEnabled ? "Disable" : "Enable")
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-touch-target"
+                                        data-mobile-delete-profile="@profile.Id"
+                                        @onclick="() => _pendingDeleteProfile = profile">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </MobileCardTemplate>
+                </DataTableGrid>
+            </section>
+        }
+        else
+        {
+            ITriggerDescriptor? selectedTrigger = GetTriggerDescriptor(_editingProfile.Trigger.TriggerId);
+            bool showSchedulePanel = (selectedTrigger?.SupportsSchedule ?? false)
+                || _editingProfile.Trigger.ScheduleMode != ProfileTriggerScheduleMode.None
+                || string.Equals(_editingProfile.Trigger.TriggerId, BuiltInTriggerIds.TimerOrCron, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(_editingProfile.Trigger.TriggerId, BuiltInTriggerIds.OneShotSchedule, StringComparison.OrdinalIgnoreCase);
+
+            <section class="sa-card sa-page-section" aria-labelledby="profile-editor-heading" data-profile-editor="true">
+                <div class="sa-mobile-card-header">
+                    <h2 id="profile-editor-heading">Profile Editor: @(string.IsNullOrWhiteSpace(_editingProfile.Name) ? "New Profile" : _editingProfile.Name)</h2>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-profile-back="true"
+                            @onclick="() => _editingProfile = null">
+                        Back to Profiles
+                    </button>
+                </div>
+
+                <div class="sa-form-grid">
+                    <div class="sa-ab-grid-two">
+                        <div class="sa-form-field">
+                            <label for="profile-name">Profile Name</label>
+                            <input id="profile-name"
+                                   type="text"
+                                   class="sa-input"
+                                   data-profile-name="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editingProfile.Name"
+                                   placeholder="On Follow Welcome" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="profile-trigger">Primary Trigger</label>
+                            <select id="profile-trigger"
+                                    class="sa-select"
+                                    data-profile-trigger="true"
+                                    disabled="@(!_canManage)"
+                                    value="@_editingProfile.Trigger.TriggerId"
+                                    @onchange="OnProfileTriggerChanged">
+                                <option value="">Select a trigger...</option>
+                                @foreach (ITriggerDescriptor trigger in _triggers)
+                                {
+                                    <option value="@trigger.TriggerId">@trigger.DisplayName (@string.Join(" / ", trigger.CategoryPath))</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    @if (selectedTrigger is not null)
+                    {
+                        <p class="sa-form-help">@selectedTrigger.Description</p>
+                        @if (selectedTrigger.OutputParameters.Count > 0)
+                        {
+                            <div class="sa-chip-list">
+                                <span class="sa-form-help">Trigger Outputs:</span>
+                                @foreach (TaskParameterDefinition outputParam in selectedTrigger.OutputParameters)
+                                {
+                                    <span class="sa-chip"><code class="sa-code-wrap">@outputParam.Name</code></span>
+                                }
+                            </div>
+                        }
+                    }
+
+                    <label class="sa-toggle-switch" for="profile-enabled">
+                        <input id="profile-enabled"
+                               type="checkbox"
+                               data-profile-enabled="true"
+                               disabled="@(!_canManage)"
+                               @bind="_editingProfile.IsEnabled" />
+                        <span>Profile Enabled</span>
+                    </label>
+
+                    <div class="sa-ab-grid-two">
+                        <div class="sa-form-field">
+                            <label for="profile-platform-filter">Platform Filter (optional)</label>
+                            <input id="profile-platform-filter"
+                                   type="text"
+                                   class="sa-input"
+                                   data-profile-platform-filter="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editingProfile.Trigger.PlatformId"
+                                   placeholder="All workspace platforms" />
+                        </div>
+
+                        @if (string.Equals(_editingProfile.Trigger.TriggerId, BuiltInTriggerIds.ChatCommand, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <div class="sa-form-field">
+                                <label for="profile-command-trigger">Command Trigger</label>
+                                <input id="profile-command-trigger"
+                                       type="text"
+                                       class="sa-input"
+                                       data-profile-command-trigger="true"
+                                       disabled="@(!_canManage)"
+                                       @bind="_editingProfile.Trigger.CommandTrigger"
+                                       placeholder="!shoutout" />
+                            </div>
+                        }
+                        else if (string.Equals(_editingProfile.Trigger.TriggerId, BuiltInTriggerIds.ChatKeyword, StringComparison.OrdinalIgnoreCase))
+                        {
+                            <div class="sa-form-field">
+                                <label for="profile-keyword-pattern">Keyword / Pattern</label>
+                                <input id="profile-keyword-pattern"
+                                       type="text"
+                                       class="sa-input"
+                                       data-profile-keyword-pattern="true"
+                                       disabled="@(!_canManage)"
+                                       @bind="_editingProfile.Trigger.KeywordPattern"
+                                       placeholder="discord|socials" />
+                            </div>
+                        }
+                    </div>
+
+                    @if (showSchedulePanel)
+                    {
+                        TimeZoneInfo effectiveTz = ScheduleTimeZoneHelper.ResolveEffectiveTimeZone(
+                            _editingProfile.Trigger.TimeZoneId,
+                            _workspaceTimeZoneId);
+
+                        <div class="sa-ab-subpanel" data-profile-schedule-panel="true">
+                            <h3>Schedule &amp; Timezone Configuration</h3>
+
+                            @if (!_offlineScheduleFeatureAllowed)
+                            {
+                                <div class="sa-banner sa-banner-warning" role="status" data-offline-schedule-blocked="true">
+                                    <div class="sa-banner-content">
+                                        <span>Off-stream schedule execution after the 30-minute post-stream grace period is disabled (blocked by root policy: <code>@BuiltInPermissionKeys.FeatureActionBlocksOfflineSchedule</code>).</span>
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="sa-ab-grid-two">
+                                <div class="sa-form-field">
+                                    <label for="profile-schedule-mode">Schedule Mode</label>
+                                    <select id="profile-schedule-mode"
+                                            class="sa-select"
+                                            data-profile-schedule-mode="true"
+                                            disabled="@(!_canManage)"
+                                            @bind="_editingProfile.Trigger.ScheduleMode">
+                                        @foreach (ProfileTriggerScheduleMode mode in Enum.GetValues<ProfileTriggerScheduleMode>())
+                                        {
+                                            <option value="@mode">@mode</option>
+                                        }
+                                    </select>
+                                </div>
+
+                                @if (_editingProfile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.Interval)
+                                {
+                                    <div class="sa-form-field">
+                                        <label for="profile-interval-seconds">Interval (seconds)</label>
+                                        <input id="profile-interval-seconds"
+                                               type="number"
+                                               min="1"
+                                               class="sa-input"
+                                               data-profile-interval-seconds="true"
+                                               disabled="@(!_canManage)"
+                                               @bind="_editingProfile.Trigger.IntervalSeconds" />
+                                    </div>
+                                }
+                                else if (_editingProfile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.Cron)
+                                {
+                                    string? cronError = CronScheduleExpression.Validate(_editingProfile.Trigger.CronExpression);
+                                    <div class="sa-form-field">
+                                        <label for="profile-cron-expression">5-Field Cron Expression</label>
+                                        <input id="profile-cron-expression"
+                                               type="text"
+                                               class="sa-input sa-code-wrap"
+                                               data-profile-cron-expression="true"
+                                               disabled="@(!_canManage)"
+                                               @bind="_editingProfile.Trigger.CronExpression"
+                                               @bind:event="oninput"
+                                               placeholder="0 18 * * 5" />
+                                        @if (!string.IsNullOrWhiteSpace(cronError))
+                                        {
+                                            <span class="sa-policy-notice" role="alert" data-cron-validation="error">@cronError</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="sa-form-help" data-cron-validation="valid">Valid 5-field cron expression.</span>
+                                        }
+                                    </div>
+                                }
+                                else if (_editingProfile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.OneShot)
+                                {
+                                    <div class="sa-form-field">
+                                        <label for="profile-oneshot-local">One-Shot Local Date &amp; Time (@effectiveTz.Id)</label>
+                                        <input id="profile-oneshot-local"
+                                               type="datetime-local"
+                                               class="sa-input"
+                                               data-profile-oneshot-local="true"
+                                               disabled="@(!_canManage)"
+                                               value="@_oneShotLocalInput"
+                                               @oninput="(ChangeEventArgs args) => _oneShotLocalInput = args.Value?.ToString() ?? string.Empty" />
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="sa-ab-grid-two">
+                                <div class="sa-form-field">
+                                    <label for="profile-timezone-search">Filter Timezones</label>
+                                    <input id="profile-timezone-search"
+                                           type="search"
+                                           class="sa-input"
+                                           data-timezone-search="true"
+                                           @bind="_timeZoneSearchQuery"
+                                           @bind:event="oninput"
+                                           placeholder="Search IANA or Windows timezone..." />
+                                </div>
+                                <div class="sa-form-field">
+                                    <label for="profile-timezone">Schedule Timezone</label>
+                                    <select id="profile-timezone"
+                                            class="sa-select"
+                                            data-profile-timezone="true"
+                                            disabled="@(!_canManage)"
+                                            @bind="_editingProfile.Trigger.TimeZoneId">
+                                        <option value="">Workspace Default (@_workspaceTimeZoneId)</option>
+                                        <option value="UTC">UTC</option>
+                                        @foreach (TimeZoneInfo tz in GetFilteredTimeZones())
+                                        {
+                                            <option value="@tz.Id">@tz.Id — @tz.DisplayName</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="sa-banner sa-banner-info" data-schedule-utc-preview="true">
+                                <div class="sa-banner-content">
+                                    <span>@BuildSchedulePreviewText(effectiveTz)</span>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="sa-ab-subpanel" data-profile-predicates-panel="true">
+                        <ActionBlockConditionEditor Title="Profile Predicates"
+                                                    EditorId="profile-predicates"
+                                                    Value="@_editingProfile.Predicates"
+                                                    ValueChanged="(ActionBlockConditionGroup? updated) => _editingProfile.Predicates = updated"
+                                                    Predicates="@_predicates"
+                                                    TagRegistry="@TagRegistry"
+                                                    PlatformId="@(_editingProfile.Trigger.PlatformId ?? _activeWorkspacePlatformId)"
+                                                    Disabled="@(!_canManage)" />
+                    </div>
+
+                    <div class="sa-ab-subpanel" data-profile-task-binding="true">
+                        <h3>Attached Task</h3>
+                        <div class="sa-ab-grid-two">
+                            <div class="sa-form-field">
+                                <label for="profile-attached-task">Task (by Name)</label>
+                                <select id="profile-attached-task"
+                                        class="sa-select"
+                                        data-profile-attached-task="true"
+                                        disabled="@(!_canManage)"
+                                        value="@(_editingProfile.AttachedTaskId == Guid.Empty ? string.Empty : _editingProfile.AttachedTaskId.ToString())"
+                                        @onchange="OnProfileAttachedTaskChanged">
+                                    <option value="">Select attached task...</option>
+                                    @foreach (WorkspaceActionBlockTask task in _tasks)
+                                    {
+                                        <option value="@task.Id">@task.Name</option>
+                                    }
+                                </select>
+                            </div>
+
+                            @if (_canManage)
+                            {
+                                <div class="sa-form-field">
+                                    <label for="profile-new-task-name">New Attached Task Name</label>
+                                    <div class="sa-form-actions">
+                                        <input id="profile-new-task-name"
+                                               type="text"
+                                               class="sa-input"
+                                               data-new-attached-task-name="true"
+                                               @bind="_newAttachedTaskName"
+                                               placeholder="Welcome Routine" />
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-create-attached-task="true"
+                                                @onclick="CreateNewAttachedTaskFromProfileAsync">
+                                            Create New Attached Task
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        @if (_canManage)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-save-profile="true"
+                                    @onclick="SaveProfileAsync">
+                                Save Profile
+                            </button>
+                        }
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                @onclick="() => _editingProfile = null">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            </section>
+        }
+    }
+    else
+    {
+        @if (_editingTask is null)
+        {
+            <section class="sa-card sa-page-section" aria-labelledby="tasks-list-heading" data-tasks-list-section="true">
+                <div class="sa-mobile-card-header">
+                    <h2 id="tasks-list-heading">Tasks (Action Block Flows)</h2>
+                    @if (_canManage)
+                    {
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-create-task="true"
+                                @onclick="BeginCreateTask">
+                            Create Task
+                        </button>
+                    }
+                </div>
+
+                <DataTableGrid TItem="WorkspaceActionBlockTask"
+                               GridId="action-blocks-tasks-grid"
+                               Items="@_tasks"
+                               FilterPredicate="MatchesTaskSearch"
+                               SearchPlaceholder="Search tasks...">
+                    <EmptyContent>
+                        <p>No Action Block tasks configured yet.</p>
+                    </EmptyContent>
+                    <HeaderContent>
+                        <tr>
+                            <th>Name</th>
+                            <th class="sa-col-hide-sm">Steps</th>
+                            <th class="sa-col-hide-md">Input Parameters</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </HeaderContent>
+                    <RowTemplate Context="task">
+                        <tr @key="task.Id" data-task-row="@task.Id">
+                            <td><strong>@task.Name</strong></td>
+                            <td class="sa-col-hide-sm">@ActionBlockJson.CountTotalBlocks(task.Blocks)</td>
+                            <td class="sa-col-hide-md">@task.InputParameters.Count</td>
+                            <td>
+                                <span class="sa-badge @(task.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                    @(task.IsEnabled ? "Enabled" : "Disabled")
+                                </span>
+                            </td>
+                            <td>
+                                <div class="sa-form-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-edit-task="@task.Id"
+                                            @onclick="() => BeginEditTask(task)">
+                                        @(_canManage ? "Edit" : "View")
+                                    </button>
+                                    @if (_canManage)
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-delete-task="@task.Id"
+                                                @onclick="() => _pendingDeleteTask = task">
+                                            Delete
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    </RowTemplate>
+                    <MobileCardTemplate Context="task">
+                        <div class="sa-mobile-card-header">
+                            <strong>@task.Name</strong>
+                            <span class="sa-badge @(task.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                @(task.IsEnabled ? "Enabled" : "Disabled")
+                            </span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>Steps: @ActionBlockJson.CountTotalBlocks(task.Blocks)</span>
+                            <span>Inputs: @task.InputParameters.Count</span>
+                        </div>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-edit-task="@task.Id"
+                                    @onclick="() => BeginEditTask(task)">
+                                @(_canManage ? "Edit" : "View")
+                            </button>
+                            @if (_canManage)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-touch-target"
+                                        data-mobile-delete-task="@task.Id"
+                                        @onclick="() => _pendingDeleteTask = task">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </MobileCardTemplate>
+                </DataTableGrid>
+            </section>
+        }
+        else
+        {
+            <section class="sa-card sa-page-section" aria-labelledby="task-editor-heading" data-task-editor="true">
+                <div class="sa-mobile-card-header">
+                    <h2 id="task-editor-heading">Task Editor: @(string.IsNullOrWhiteSpace(_editingTask.Name) ? "New Task" : _editingTask.Name)</h2>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-task-back="true"
+                            @onclick="() => _editingTask = null">
+                        Back to Tasks
+                    </button>
+                </div>
+
+                <div class="sa-form-grid">
+                    <div class="sa-ab-grid-two">
+                        <div class="sa-form-field">
+                            <label for="task-name">Task Name</label>
+                            <input id="task-name"
+                                   type="text"
+                                   class="sa-input"
+                                   data-task-name="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editingTask.Name"
+                                   placeholder="Welcome Follower Routine" />
+                        </div>
+
+                        <label class="sa-toggle-switch" for="task-enabled">
+                            <input id="task-enabled"
+                                   type="checkbox"
+                                   data-task-enabled="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editingTask.IsEnabled" />
+                            <span>Task Enabled</span>
+                        </label>
+                    </div>
+
+                    <div class="sa-ab-subpanel" data-task-attach-profile-panel="true">
+                        <h3>Attach to Existing or New Profile (Trigger)</h3>
+                        <p class="sa-form-help">Attaching a profile auto-populates this task's Input Parameters from the profile trigger's Output Parameters.</p>
+
+                        @if (_canManage)
+                        {
+                            <div class="sa-ab-grid-two">
+                                <div class="sa-form-field">
+                                    <label for="task-attach-existing-profile">Attach Existing Profile</label>
+                                    <div class="sa-form-actions">
+                                        <select id="task-attach-existing-profile"
+                                                class="sa-select"
+                                                data-task-existing-profile-select="true"
+                                                @bind="_taskAttachExistingProfileId">
+                                            <option value="">Select existing profile...</option>
+                                            @foreach (WorkspaceActionBlockProfile profile in _profiles)
+                                            {
+                                                <option value="@profile.Id">@profile.Name (@GetTriggerDisplayName(profile.Trigger.TriggerId))</option>
+                                            }
+                                        </select>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-attach-existing-profile="true"
+                                                @onclick="AttachExistingProfileToEditingTaskAsync">
+                                            Attach Existing Profile
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="sa-form-field">
+                                    <label for="task-new-profile-name">Or Create &amp; Attach New Profile</label>
+                                    <div class="sa-form-grid">
+                                        <input id="task-new-profile-name"
+                                               type="text"
+                                               class="sa-input"
+                                               data-task-new-profile-name="true"
+                                               @bind="_taskNewProfileName"
+                                               placeholder="New Profile Name" />
+                                        <label for="task-new-profile-trigger" class="sa-sr-only">Trigger for new profile</label>
+                                        <select id="task-new-profile-trigger"
+                                                class="sa-select"
+                                                data-task-new-profile-trigger="true"
+                                                @bind="_taskNewProfileTriggerId">
+                                            <option value="">Select trigger...</option>
+                                            @foreach (ITriggerDescriptor trigger in _triggers)
+                                            {
+                                                <option value="@trigger.TriggerId">@trigger.DisplayName</option>
+                                            }
+                                        </select>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-create-attach-profile="true"
+                                                @onclick="CreateAndAttachProfileToEditingTaskAsync">
+                                            Create &amp; Attach Profile
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="sa-ab-subpanel" data-task-input-parameters="true">
+                        <div class="sa-mobile-card-header">
+                            <h3>Task Input Parameters (@_editingTask.InputParameters.Count)</h3>
+                            @if (_canManage)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-add-task-input-param="true"
+                                        @onclick="AddTaskInputParameter">
+                                    Add Parameter
+                                </button>
+                            }
+                        </div>
+
+                        @for (int pIdx = 0; pIdx < _editingTask.InputParameters.Count; pIdx++)
+                        {
+                            int index = pIdx;
+                            TaskParameterDefinition paramDef = _editingTask.InputParameters[index];
+                            <div @key="index" class="sa-ab-param-row" data-task-input-param-row="@paramDef.Name">
+                                <div class="sa-form-field">
+                                    <label for="@($"task-param-name-{index}")">Name</label>
+                                    <input id="@($"task-param-name-{index}")"
+                                           type="text"
+                                           class="sa-input"
+                                           disabled="@(!_canManage)"
+                                           value="@paramDef.Name"
+                                           @oninput="(ChangeEventArgs args) => UpdateTaskParam(index, paramDef with { Name = args.Value?.ToString() ?? string.Empty })" />
+                                </div>
+                                <div class="sa-form-field">
+                                    <label for="@($"task-param-label-{index}")">Label</label>
+                                    <input id="@($"task-param-label-{index}")"
+                                           type="text"
+                                           class="sa-input"
+                                           disabled="@(!_canManage)"
+                                           value="@paramDef.Label"
+                                           @oninput="(ChangeEventArgs args) => UpdateTaskParam(index, paramDef with { Label = args.Value?.ToString() ?? string.Empty })" />
+                                </div>
+                                <div class="sa-form-field">
+                                    <label for="@($"task-param-default-{index}")">Default Value</label>
+                                    <input id="@($"task-param-default-{index}")"
+                                           type="text"
+                                           class="sa-input"
+                                           disabled="@(!_canManage)"
+                                           value="@(paramDef.DefaultValue ?? string.Empty)"
+                                           @oninput="(ChangeEventArgs args) => UpdateTaskParam(index, paramDef with { DefaultValue = args.Value?.ToString() })" />
+                                </div>
+                                @if (_canManage)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            @onclick="() => RemoveTaskInputParameter(index)">
+                                        Remove
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <ActionBlockRoutineEditor TaskModel="@_editingTask"
+                                              TaskModelChanged="OnTaskModelChanged"
+                                              WorkspaceId="@_workspaceId.Value"
+                                              PlatformId="@_activeWorkspacePlatformId"
+                                              AvailableTasks="@_tasks"
+                                              AvailableProfiles="@_profiles"
+                                              AvailableScripts="@_scripts"
+                                              CanEdit="@_canManage"
+                                              CanEditScripts="@_canEditScripts"
+                                              IsPersistentScriptsAllowed="@_persistentScriptsAllowed"
+                                              OnScriptSaved="OnInlineScriptSavedAsync" />
+
+                    <div class="sa-form-actions">
+                        @if (_canManage)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-save-task="true"
+                                    @onclick="SaveTaskAsync">
+                                Save Task
+                            </button>
+                        }
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                @onclick="() => _editingTask = null">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            </section>
+        }
+    }
+}
+
+@code {
+    /// <summary>
+    /// Active tab on the Action Blocks page.
+    /// </summary>
+    private enum EditorTab
+    {
+        /// <summary>Profiles (Triggers) tab.</summary>
+        Profiles = 0,
+
+        /// <summary>Tasks (Action Block Flows) tab.</summary>
+        Tasks = 1,
+    }
+
+    /// <summary>
+    /// Instance display name shown in the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Optional workspace session context subscribed for workspace switches.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Primary platform identifier of the active workspace.
+    /// </summary>
+    private string _activeWorkspacePlatformId = "twitch";
+
+    /// <summary>
+    /// Default timezone identifier configured on the active workspace.
+    /// </summary>
+    private string _workspaceTimeZoneId = "UTC";
+
+    /// <summary>
+    /// Indicates whether initial page load is complete.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the current operator can view Action Blocks.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Indicates whether the current operator can manage Action Blocks.
+    /// </summary>
+    private bool _canManage;
+
+    /// <summary>
+    /// Indicates whether the current operator can edit inline VFS scripts.
+    /// </summary>
+    private bool _canEditScripts;
+
+    /// <summary>
+    /// Indicates whether persistent ClearScript loading is allowed for the workspace.
+    /// </summary>
+    private bool _persistentScriptsAllowed;
+
+    /// <summary>
+    /// Indicates whether <see cref="BuiltInPermissionKeys.FeatureActionBlocksOfflineSchedule"/> is allowed for the workspace.
+    /// </summary>
+    private bool _offlineScheduleFeatureAllowed;
+
+    /// <summary>
+    /// Currently selected top-level tab.
+    /// </summary>
+    private EditorTab _activeTab = EditorTab.Profiles;
+
+    /// <summary>
+    /// Loaded workspace Action Block profiles.
+    /// </summary>
+    private IReadOnlyList<WorkspaceActionBlockProfile> _profiles = [];
+
+    /// <summary>
+    /// Loaded workspace Action Block tasks.
+    /// </summary>
+    private IReadOnlyList<WorkspaceActionBlockTask> _tasks = [];
+
+    /// <summary>
+    /// Loaded workspace VFS scripts.
+    /// </summary>
+    private IReadOnlyList<WorkspaceScript> _scripts = [];
+
+    /// <summary>
+    /// Registered triggers from <see cref="IActionBlockCatalog"/>.
+    /// </summary>
+    private IReadOnlyList<ITriggerDescriptor> _triggers = [];
+
+    /// <summary>
+    /// Registered predicates from <see cref="IActionBlockCatalog"/>.
+    /// </summary>
+    private IReadOnlyList<ActionBlockPredicateDescriptor> _predicates = [];
+
+    /// <summary>
+    /// Cached system timezones for the searchable timezone picker.
+    /// </summary>
+    private IReadOnlyList<TimeZoneInfo> _systemTimeZones = TimeZoneInfo.GetSystemTimeZones();
+
+    /// <summary>
+    /// Active search filter for the timezone picker.
+    /// </summary>
+    private string _timeZoneSearchQuery = string.Empty;
+
+    /// <summary>
+    /// Currently edited profile draft, or <see langword="null"/> when browsing the list.
+    /// </summary>
+    private WorkspaceActionBlockProfile? _editingProfile;
+
+    /// <summary>
+    /// Local wall-clock date/time string bound to <c>datetime-local</c> for <see cref="ProfileTriggerScheduleMode.OneShot"/>.
+    /// </summary>
+    private string _oneShotLocalInput = string.Empty;
+
+    /// <summary>
+    /// New task name input used by the Profile -&gt; Create New Attached Task workflow.
+    /// </summary>
+    private string _newAttachedTaskName = string.Empty;
+
+    /// <summary>
+    /// Currently edited task draft, or <see langword="null"/> when browsing the list.
+    /// </summary>
+    private WorkspaceActionBlockTask? _editingTask;
+
+    /// <summary>
+    /// Selected existing profile identifier in the Task -&gt; Attach Existing Profile panel.
+    /// </summary>
+    private string _taskAttachExistingProfileId = string.Empty;
+
+    /// <summary>
+    /// New profile name in the Task -&gt; Create &amp; Attach Profile panel.
+    /// </summary>
+    private string _taskNewProfileName = string.Empty;
+
+    /// <summary>
+    /// Selected trigger identifier in the Task -&gt; Create &amp; Attach Profile panel.
+    /// </summary>
+    private string _taskNewProfileTriggerId = string.Empty;
+
+    /// <summary>
+    /// Profile awaiting delete confirmation.
+    /// </summary>
+    private WorkspaceActionBlockProfile? _pendingDeleteProfile;
+
+    /// <summary>
+    /// Task awaiting delete confirmation.
+    /// </summary>
+    private WorkspaceActionBlockTask? _pendingDeleteTask;
+
+    /// <summary>
+    /// Status feedback banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error feedback banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Gets the optional <see cref="IActionBlockCatalog"/> from DI.
+    /// </summary>
+    private IActionBlockCatalog? Catalog => ServiceProvider.GetService<IActionBlockCatalog>();
+
+    /// <summary>
+    /// Gets the optional <see cref="ITagRegistry"/> from DI.
+    /// </summary>
+    private ITagRegistry? TagRegistry => ServiceProvider.GetService<ITagRegistry>();
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceSession.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads workspace Action Blocks data when the active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            _editingProfile = null;
+            _editingTask = null;
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads workspace permissions, feature gates, profiles, tasks, scripts, triggers, and predicates.
+    /// </summary>
+    private async Task LoadAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string instanceName = settingsService is not null
+            ? AuthPolicyParser.ResolveInstanceName(await settingsService.GetAsync())
+            : AuthPolicyParser.DefaultInstanceName;
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId ?? activeWorkspace?.Workspace.Id;
+
+        if (!workspaceId.HasValue || workspaceId.Value == Guid.Empty)
+        {
+            _instanceName = instanceName;
+            _workspaceId = null;
+            _canView = false;
+            _canManage = false;
+            _profiles = [];
+            _tasks = [];
+            _scripts = [];
+            _loaded = true;
+            return;
+        }
+
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            activeWorkspace,
+            panelUserStore);
+
+        bool canViewUi = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiActionBlocksView);
+        bool canManageUi = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiActionBlocksManage);
+        bool canEditScriptUi = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiCommandsScriptEdit);
+
+        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        string workspaceTimeZoneId = string.IsNullOrWhiteSpace(activeWorkspace?.Workspace.TimeZoneId)
+            ? "UTC"
+            : activeWorkspace.Workspace.TimeZoneId;
+
+        PlatformUserIdentity workspaceActor = new(
+            platformId,
+            "__workspace__",
+            "workspace",
+            PlatformUserDesignations.Broadcaster);
+
+        bool clearScriptAllowed = permissionService is null
+            || await permissionService.IsAllowedAsync(workspaceId.Value, workspaceActor, BuiltInPermissionKeys.FeatureScriptingClearScript);
+        bool persistentAllowed = permissionService is null
+            || await permissionService.IsAllowedAsync(workspaceId.Value, workspaceActor, BuiltInPermissionKeys.FeatureScriptingClearScriptPersistent);
+        bool offlineScheduleAllowed = permissionService is null
+            || await permissionService.IsAllowedAsync(workspaceId.Value, workspaceActor, BuiltInPermissionKeys.FeatureActionBlocksOfflineSchedule);
+
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        IWorkspaceScriptStore? scriptStore = ServiceProvider.GetService<IWorkspaceScriptStore>();
+
+        IReadOnlyList<WorkspaceActionBlockProfile> profiles = (canViewUi || canManageUi) && store is not null
+            ? await store.GetProfilesAsync(workspaceId.Value)
+            : [];
+        IReadOnlyList<WorkspaceActionBlockTask> tasks = (canViewUi || canManageUi) && store is not null
+            ? await store.GetTasksAsync(workspaceId.Value)
+            : [];
+        IReadOnlyList<WorkspaceScript> scripts = (canViewUi || canManageUi) && scriptStore is not null
+            ? await scriptStore.GetScriptsAsync(workspaceId.Value)
+            : [];
+
+        _instanceName = instanceName;
+        _workspaceId = workspaceId;
+        _activeWorkspacePlatformId = platformId;
+        _workspaceTimeZoneId = workspaceTimeZoneId;
+        _canView = canViewUi || canManageUi;
+        _canManage = canManageUi;
+        _canEditScripts = canEditScriptUi && clearScriptAllowed;
+        _persistentScriptsAllowed = persistentAllowed;
+        _offlineScheduleFeatureAllowed = offlineScheduleAllowed;
+        _profiles = profiles;
+        _tasks = tasks;
+        _scripts = scripts;
+        _triggers = Catalog?.GetAllTriggers() ?? [];
+        _predicates = Catalog?.GetPredicates() ?? [];
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Switches between the Profiles and Tasks tabs.
+    /// </summary>
+    private void SwitchTab(EditorTab tab)
+    {
+        ClearMessages();
+        _activeTab = tab;
+    }
+
+    /// <summary>
+    /// Opens a blank profile draft for creation.
+    /// </summary>
+    private void BeginCreateProfile()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ClearMessages();
+        _editingProfile = new WorkspaceActionBlockProfile
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            Name = string.Empty,
+            IsEnabled = true,
+            Trigger = new ProfileTriggerDefinition
+            {
+                TriggerId = _triggers.Count > 0 ? _triggers[0].TriggerId : BuiltInTriggerIds.ChatCommand,
+            },
+        };
+        _oneShotLocalInput = string.Empty;
+        _newAttachedTaskName = string.Empty;
+        _timeZoneSearchQuery = string.Empty;
+    }
+
+    /// <summary>
+    /// Loads a cloned copy of <paramref name="profile"/> into the Profile editor.
+    /// </summary>
+    private void BeginEditProfile(WorkspaceActionBlockProfile profile)
+    {
+        ClearMessages();
+        _editingProfile = CloneProfile(profile);
+        TimeZoneInfo effectiveTz = ScheduleTimeZoneHelper.ResolveEffectiveTimeZone(
+            _editingProfile.Trigger.TimeZoneId,
+            _workspaceTimeZoneId);
+        _oneShotLocalInput = _editingProfile.Trigger.ScheduledAtUtc.HasValue
+            ? TimeZoneInfo.ConvertTime(_editingProfile.Trigger.ScheduledAtUtc.Value, effectiveTz)
+                .DateTime
+                .ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)
+            : string.Empty;
+        _newAttachedTaskName = string.Empty;
+        _timeZoneSearchQuery = string.Empty;
+    }
+
+    /// <summary>
+    /// Handles changes to the selected trigger on the active profile draft.
+    /// </summary>
+    private void OnProfileTriggerChanged(ChangeEventArgs args)
+    {
+        if (_editingProfile is null)
+        {
+            return;
+        }
+
+        string triggerId = args.Value?.ToString() ?? string.Empty;
+        _editingProfile.Trigger.TriggerId = triggerId;
+
+        if (string.Equals(triggerId, BuiltInTriggerIds.TimerOrCron, StringComparison.OrdinalIgnoreCase)
+            && _editingProfile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.None)
+        {
+            _editingProfile.Trigger.ScheduleMode = ProfileTriggerScheduleMode.Interval;
+            if (_editingProfile.Trigger.IntervalSeconds <= 0)
+            {
+                _editingProfile.Trigger.IntervalSeconds = 300;
+            }
+        }
+        else if (string.Equals(triggerId, BuiltInTriggerIds.OneShotSchedule, StringComparison.OrdinalIgnoreCase))
+        {
+            _editingProfile.Trigger.ScheduleMode = ProfileTriggerScheduleMode.OneShot;
+        }
+    }
+
+    /// <summary>
+    /// Updates <see cref="WorkspaceActionBlockProfile.AttachedTaskId"/> from the task selector.
+    /// </summary>
+    private void OnProfileAttachedTaskChanged(ChangeEventArgs args)
+    {
+        if (_editingProfile is null)
+        {
+            return;
+        }
+
+        _editingProfile.AttachedTaskId = Guid.TryParse(args.Value?.ToString(), out Guid taskId)
+            ? taskId
+            : Guid.Empty;
+    }
+
+    /// <summary>
+    /// Persists the active profile draft, converting one-shot local wall-clock input into UTC when configured.
+    /// </summary>
+    private async Task SaveProfileAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _editingProfile is null)
+        {
+            return;
+        }
+
+        ClearMessages();
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editingProfile.Name))
+        {
+            _errorMessage = "Profile Name is required.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editingProfile.Trigger.TriggerId))
+        {
+            _errorMessage = "Please select a primary trigger.";
+            return;
+        }
+
+        if (!TryApplyScheduleInputsToProfile(_editingProfile, out string? scheduleError))
+        {
+            _errorMessage = scheduleError;
+            return;
+        }
+
+        _editingProfile.WorkspaceId = _workspaceId.Value;
+        _editingProfile.Name = _editingProfile.Name.Trim();
+        _editingProfile.Trigger.TimeZoneId = string.IsNullOrWhiteSpace(_editingProfile.Trigger.TimeZoneId)
+            ? null
+            : _editingProfile.Trigger.TimeZoneId.Trim();
+
+        WorkspaceActionBlockProfile saved = await store.UpsertProfileAsync(_editingProfile);
+        _editingProfile = null;
+        _statusMessage = $"Saved profile '{saved.Name}'.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Creates a new <see cref="WorkspaceActionBlockTask"/> with auto-populated <see cref="WorkspaceActionBlockTask.InputParameters"/>
+    /// from the profile's selected trigger, binds it to the profile, and switches to the Task editor.
+    /// </summary>
+    private async Task CreateNewAttachedTaskFromProfileAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _editingProfile is null)
+        {
+            return;
+        }
+
+        ClearMessages();
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editingProfile.Trigger.TriggerId))
+        {
+            _errorMessage = "Select a primary trigger before creating an attached task.";
+            return;
+        }
+
+        if (!TryApplyScheduleInputsToProfile(_editingProfile, out string? scheduleError))
+        {
+            _errorMessage = scheduleError;
+            return;
+        }
+
+        string triggerId = _editingProfile.Trigger.TriggerId;
+        string triggerName = GetTriggerDisplayName(triggerId);
+        string profileName = string.IsNullOrWhiteSpace(_editingProfile.Name)
+            ? $"{triggerName} Profile"
+            : _editingProfile.Name.Trim();
+        string taskName = string.IsNullOrWhiteSpace(_newAttachedTaskName)
+            ? $"{profileName} Task"
+            : _newAttachedTaskName.Trim();
+
+        WorkspaceActionBlockTask newTask = new()
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            Name = taskName,
+            IsEnabled = true,
+        };
+
+        _editingProfile.WorkspaceId = _workspaceId.Value;
+        _editingProfile.Name = profileName;
+        _editingProfile.AttachedTaskId = newTask.Id;
+        PopulateInputParametersFromTrigger(newTask, _editingProfile, triggerId);
+
+        WorkspaceActionBlockTask savedTask = await store.UpsertTaskAsync(newTask);
+        _editingProfile.AttachedTaskId = savedTask.Id;
+        _ = await store.UpsertProfileAsync(_editingProfile);
+
+        await LoadAsync();
+        _editingProfile = null;
+        _activeTab = EditorTab.Tasks;
+        _editingTask = CloneTask(savedTask);
+        _statusMessage = $"Created attached task '{savedTask.Name}' with trigger output parameters.";
+    }
+
+    /// <summary>
+    /// Toggles <see cref="WorkspaceActionBlockProfile.IsEnabled"/> on <paramref name="profile"/>.
+    /// </summary>
+    private async Task ToggleProfileEnabledAsync(WorkspaceActionBlockProfile profile)
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ClearMessages();
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        _ = await store.SetProfileEnabledAsync(_workspaceId.Value, profile.Id, !profile.IsEnabled);
+        _statusMessage = $"Profile '{profile.Name}' is now {(!profile.IsEnabled ? "enabled" : "disabled")}.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Deletes the pending profile after confirmation.
+    /// </summary>
+    private async Task ConfirmDeleteProfileAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _pendingDeleteProfile is null)
+        {
+            return;
+        }
+
+        WorkspaceActionBlockProfile target = _pendingDeleteProfile;
+        _pendingDeleteProfile = null;
+        ClearMessages();
+
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        bool deleted = await store.DeleteProfileAsync(_workspaceId.Value, target.Id);
+        _statusMessage = deleted ? $"Deleted profile '{target.Name}'." : $"Profile '{target.Name}' was not found.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Opens a blank task draft for creation.
+    /// </summary>
+    private void BeginCreateTask()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        ClearMessages();
+        _editingTask = new WorkspaceActionBlockTask
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            Name = string.Empty,
+            IsEnabled = true,
+        };
+        _taskAttachExistingProfileId = string.Empty;
+        _taskNewProfileName = string.Empty;
+        _taskNewProfileTriggerId = _triggers.Count > 0 ? _triggers[0].TriggerId : BuiltInTriggerIds.ChatCommand;
+    }
+
+    /// <summary>
+    /// Loads a cloned copy of <paramref name="task"/> into the Task editor.
+    /// </summary>
+    private void BeginEditTask(WorkspaceActionBlockTask task)
+    {
+        ClearMessages();
+        _editingTask = CloneTask(task);
+        _taskAttachExistingProfileId = string.Empty;
+        _taskNewProfileName = string.Empty;
+        _taskNewProfileTriggerId = _triggers.Count > 0 ? _triggers[0].TriggerId : BuiltInTriggerIds.ChatCommand;
+    }
+
+    /// <summary>
+    /// Persists the active task draft.
+    /// </summary>
+    private async Task SaveTaskAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _editingTask is null)
+        {
+            return;
+        }
+
+        ClearMessages();
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editingTask.Name))
+        {
+            _errorMessage = "Task Name is required.";
+            return;
+        }
+
+        _editingTask.WorkspaceId = _workspaceId.Value;
+        _editingTask.Name = _editingTask.Name.Trim();
+
+        try
+        {
+            WorkspaceActionBlockTask saved = await store.UpsertTaskAsync(_editingTask);
+            _editingTask = null;
+            _statusMessage = $"Saved task '{saved.Name}'.";
+            await LoadAsync();
+        }
+        catch (ActionFlowQuotaExceededException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Attaches an existing profile to the currently edited task and auto-populates missing <see cref="WorkspaceActionBlockTask.InputParameters"/>.
+    /// </summary>
+    private async Task AttachExistingProfileToEditingTaskAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _editingTask is null)
+        {
+            return;
+        }
+
+        ClearMessages();
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        if (!Guid.TryParse(_taskAttachExistingProfileId, out Guid profileId))
+        {
+            _errorMessage = "Select an existing profile to attach.";
+            return;
+        }
+
+        WorkspaceActionBlockProfile? profile = _profiles.FirstOrDefault(p => p.Id == profileId);
+        if (profile is null)
+        {
+            _errorMessage = "Selected profile could not be found.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editingTask.Name))
+        {
+            _editingTask.Name = $"{profile.Name} Task";
+        }
+
+        WorkspaceActionBlockProfile updatedProfile = CloneProfile(profile);
+        updatedProfile.AttachedTaskId = _editingTask.Id;
+        PopulateInputParametersFromTrigger(_editingTask, updatedProfile, updatedProfile.Trigger.TriggerId);
+
+        WorkspaceActionBlockTask savedTask = await store.UpsertTaskAsync(_editingTask);
+        updatedProfile.AttachedTaskId = savedTask.Id;
+        _ = await store.UpsertProfileAsync(updatedProfile);
+
+        await LoadAsync();
+        _editingTask = CloneTask(savedTask);
+        _statusMessage = $"Attached existing profile '{updatedProfile.Name}' and populated trigger inputs.";
+    }
+
+    /// <summary>
+    /// Creates a new profile bound to the currently edited task and auto-populates <see cref="WorkspaceActionBlockTask.InputParameters"/>.
+    /// </summary>
+    private async Task CreateAndAttachProfileToEditingTaskAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _editingTask is null)
+        {
+            return;
+        }
+
+        ClearMessages();
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_taskNewProfileTriggerId))
+        {
+            _errorMessage = "Select a trigger for the new profile.";
+            return;
+        }
+
+        string profileName = string.IsNullOrWhiteSpace(_taskNewProfileName)
+            ? $"On {GetTriggerDisplayName(_taskNewProfileTriggerId)}"
+            : _taskNewProfileName.Trim();
+
+        if (string.IsNullOrWhiteSpace(_editingTask.Name))
+        {
+            _editingTask.Name = $"{profileName} Task";
+        }
+
+        WorkspaceActionBlockProfile newProfile = new()
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            Name = profileName,
+            IsEnabled = true,
+            Trigger = new ProfileTriggerDefinition
+            {
+                TriggerId = _taskNewProfileTriggerId,
+            },
+            AttachedTaskId = _editingTask.Id,
+        };
+
+        PopulateInputParametersFromTrigger(_editingTask, newProfile, _taskNewProfileTriggerId);
+
+        WorkspaceActionBlockTask savedTask = await store.UpsertTaskAsync(_editingTask);
+        newProfile.AttachedTaskId = savedTask.Id;
+        WorkspaceActionBlockProfile savedProfile = await store.UpsertProfileAsync(newProfile);
+
+        await LoadAsync();
+        _editingTask = CloneTask(savedTask);
+        _taskNewProfileName = string.Empty;
+        _statusMessage = $"Created and attached profile '{savedProfile.Name}' with trigger inputs.";
+    }
+
+    /// <summary>
+    /// Deletes the pending task after confirmation.
+    /// </summary>
+    private async Task ConfirmDeleteTaskAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _pendingDeleteTask is null)
+        {
+            return;
+        }
+
+        WorkspaceActionBlockTask target = _pendingDeleteTask;
+        _pendingDeleteTask = null;
+        ClearMessages();
+
+        IActionBlockStore? store = ServiceProvider.GetService<IActionBlockStore>();
+        if (store is null)
+        {
+            _errorMessage = "Action Block store service is unavailable.";
+            return;
+        }
+
+        bool deleted = await store.DeleteTaskAsync(_workspaceId.Value, target.Id);
+        _statusMessage = deleted ? $"Deleted task '{target.Name}'." : $"Task '{target.Name}' was not found.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Handles routine editor model changes.
+    /// </summary>
+    private void OnTaskModelChanged(WorkspaceActionBlockTask updated) => _editingTask = updated;
+
+    /// <summary>
+    /// Refreshes available VFS scripts after an inline edit in <see cref="ActionBlockRoutineEditor"/>.
+    /// </summary>
+    private async Task OnInlineScriptSavedAsync(WorkspaceScript saved)
+    {
+        if (_workspaceId.HasValue && ServiceProvider.GetService<IWorkspaceScriptStore>() is IWorkspaceScriptStore scriptStore)
+        {
+            _scripts = await scriptStore.GetScriptsAsync(_workspaceId.Value);
+        }
+    }
+
+    /// <summary>
+    /// Appends a new blank <see cref="TaskParameterDefinition"/> to the edited task.
+    /// </summary>
+    private void AddTaskInputParameter()
+    {
+        if (_editingTask is null)
+        {
+            return;
+        }
+
+        _editingTask.InputParameters.Add(new TaskParameterDefinition(
+            $"param{_editingTask.InputParameters.Count + 1}",
+            $"Parameter {_editingTask.InputParameters.Count + 1}"));
+    }
+
+    /// <summary>
+    /// Updates a <see cref="TaskParameterDefinition"/> at <paramref name="index"/>.
+    /// </summary>
+    private void UpdateTaskParam(int index, TaskParameterDefinition updated)
+    {
+        if (_editingTask is not null && index >= 0 && index < _editingTask.InputParameters.Count)
+        {
+            _editingTask.InputParameters[index] = updated;
+        }
+    }
+
+    /// <summary>
+    /// Removes a <see cref="TaskParameterDefinition"/> at <paramref name="index"/>.
+    /// </summary>
+    private void RemoveTaskInputParameter(int index)
+    {
+        if (_editingTask is not null && index >= 0 && index < _editingTask.InputParameters.Count)
+        {
+            _editingTask.InputParameters.RemoveAt(index);
+        }
+    }
+
+    /// <summary>
+    /// Populates missing <see cref="WorkspaceActionBlockTask.InputParameters"/> and <see cref="WorkspaceActionBlockProfile.ParameterMappings"/>
+    /// from the trigger's <see cref="ITriggerDescriptor.OutputParameters"/>.
+    /// </summary>
+    private void PopulateInputParametersFromTrigger(
+        WorkspaceActionBlockTask task,
+        WorkspaceActionBlockProfile? profile,
+        string triggerId)
+    {
+        ActionBlockBindingService? bindingService = ServiceProvider.GetService<ActionBlockBindingService>();
+        if (bindingService is not null)
+        {
+            bindingService.PopulateInputParametersFromTrigger(task, profile, triggerId);
+            return;
+        }
+
+        ITriggerDescriptor? descriptor = GetTriggerDescriptor(triggerId);
+        if (descriptor is null)
+        {
+            return;
+        }
+
+        HashSet<string> existingNames = new(
+            task.InputParameters.Select(static p => p.Name),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (TaskParameterDefinition outputParam in descriptor.OutputParameters)
+        {
+            if (existingNames.Add(outputParam.Name))
+            {
+                task.InputParameters.Add(outputParam with
+                {
+                    PopulatedFromTriggerKey = outputParam.PopulatedFromTriggerKey ?? outputParam.Name,
+                });
+            }
+
+            if (profile is not null && !profile.ParameterMappings.ContainsKey(outputParam.Name))
+            {
+                string sourceKey = outputParam.PopulatedFromTriggerKey ?? outputParam.Name;
+                profile.ParameterMappings[outputParam.Name] = $"{{var {sourceKey}}}";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Validates and applies schedule inputs (including cron validation and local-to-UTC one-shot conversion) onto <paramref name="profile"/>.
+    /// </summary>
+    private bool TryApplyScheduleInputsToProfile(WorkspaceActionBlockProfile profile, out string? error)
+    {
+        if (profile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.Cron)
+        {
+            string? cronError = CronScheduleExpression.Validate(profile.Trigger.CronExpression);
+            if (!string.IsNullOrWhiteSpace(cronError))
+            {
+                error = cronError;
+                return false;
+            }
+        }
+        else if (profile.Trigger.ScheduleMode == ProfileTriggerScheduleMode.OneShot)
+        {
+            if (string.IsNullOrWhiteSpace(_oneShotLocalInput)
+                || !DateTime.TryParse(_oneShotLocalInput, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsedLocal))
+            {
+                error = "Please enter a valid local date and time for the One-Shot schedule.";
+                return false;
+            }
+
+            TimeZoneInfo effectiveTz = ScheduleTimeZoneHelper.ResolveEffectiveTimeZone(
+                profile.Trigger.TimeZoneId,
+                _workspaceTimeZoneId);
+
+            if (!ScheduleTimeZoneHelper.TryConvertOneShotLocalTimeToUtc(parsedLocal, effectiveTz, out DateTimeOffset utcInstant, out string? tzError))
+            {
+                error = tzError ?? "Invalid One-Shot date/time for selected timezone.";
+                return false;
+            }
+
+            profile.Trigger.ScheduledAtUtc = utcInstant;
+        }
+
+        error = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Builds the live UTC conversion preview string for scheduled triggers.
+    /// </summary>
+    private string BuildSchedulePreviewText(TimeZoneInfo effectiveTz)
+    {
+        if (_editingProfile is null)
+        {
+            return string.Empty;
+        }
+
+        return _editingProfile.Trigger.ScheduleMode switch
+        {
+            ProfileTriggerScheduleMode.Interval =>
+                $"Effective Timezone: {effectiveTz.Id}. Fires every {Math.Max(1, _editingProfile.Trigger.IntervalSeconds)}s (evaluated in UTC).",
+            ProfileTriggerScheduleMode.Cron =>
+                CronScheduleExpression.TryParse(_editingProfile.Trigger.CronExpression, out CronScheduleExpression? parsedCron)
+                    && parsedCron.GetNextOccurrenceUtc(DateTimeOffset.UtcNow, effectiveTz) is DateTimeOffset nextUtc
+                    ? $"Effective Timezone: {effectiveTz.Id}. Next run: {TimeZoneInfo.ConvertTime(nextUtc, effectiveTz):yyyy-MM-dd HH:mm} ({effectiveTz.Id}) -> {nextUtc.UtcDateTime:yyyy-MM-dd HH:mm} UTC."
+                    : $"Effective Timezone: {effectiveTz.Id}. Enter a valid 5-field cron expression to preview the next UTC fire time.",
+            ProfileTriggerScheduleMode.OneShot =>
+                !string.IsNullOrWhiteSpace(_oneShotLocalInput)
+                && DateTime.TryParse(_oneShotLocalInput, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime localDt)
+                    ? ScheduleTimeZoneHelper.TryConvertOneShotLocalTimeToUtc(localDt, effectiveTz, out DateTimeOffset utcInstant, out string? tzErr)
+                        ? $"Effective Timezone: {effectiveTz.Id}. Converts to {utcInstant.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC."
+                        : tzErr ?? "Invalid local time."
+                    : $"Effective Timezone: {effectiveTz.Id}. Enter a local date/time to preview its UTC instant.",
+            _ => $"Effective Timezone: {effectiveTz.Id}. Schedule is disabled (None).",
+        };
+    }
+
+    /// <summary>
+    /// Filters system timezones by <see cref="_timeZoneSearchQuery"/>.
+    /// </summary>
+    private IReadOnlyList<TimeZoneInfo> GetFilteredTimeZones()
+    {
+        if (string.IsNullOrWhiteSpace(_timeZoneSearchQuery))
+        {
+            return _systemTimeZones;
+        }
+
+        string trimmed = _timeZoneSearchQuery.Trim();
+        return [.. _systemTimeZones.Where(tz =>
+            tz.Id.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || tz.DisplayName.Contains(trimmed, StringComparison.OrdinalIgnoreCase))];
+    }
+
+    /// <summary>
+    /// Resolves a trigger descriptor by identifier.
+    /// </summary>
+    private ITriggerDescriptor? GetTriggerDescriptor(string? triggerId) =>
+        string.IsNullOrWhiteSpace(triggerId)
+            ? null
+            : _triggers.FirstOrDefault(t => string.Equals(t.TriggerId, triggerId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Resolves a human-readable trigger display name.
+    /// </summary>
+    private string GetTriggerDisplayName(string? triggerId) =>
+        GetTriggerDescriptor(triggerId)?.DisplayName ?? (string.IsNullOrWhiteSpace(triggerId) ? "Unassigned" : triggerId);
+
+    /// <summary>
+    /// Resolves a human-readable attached task name.
+    /// </summary>
+    private string GetTaskDisplayName(Guid taskId) =>
+        taskId == Guid.Empty
+            ? "Unassigned"
+            : _tasks.FirstOrDefault(t => t.Id == taskId)?.Name ?? taskId.ToString();
+
+    /// <summary>
+    /// Filters profiles in the Profiles grid.
+    /// </summary>
+    private bool MatchesProfileSearch(WorkspaceActionBlockProfile profile, string query) =>
+        profile.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || profile.Trigger.TriggerId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || GetTriggerDisplayName(profile.Trigger.TriggerId).Contains(query, StringComparison.OrdinalIgnoreCase)
+        || GetTaskDisplayName(profile.AttachedTaskId).Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Filters tasks in the Tasks grid.
+    /// </summary>
+    private static bool MatchesTaskSearch(WorkspaceActionBlockTask task, string query) =>
+        task.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Creates an isolated editable clone of <paramref name="profile"/>.
+    /// </summary>
+    private static WorkspaceActionBlockProfile CloneProfile(WorkspaceActionBlockProfile profile) => new()
+    {
+        Id = profile.Id,
+        WorkspaceId = profile.WorkspaceId,
+        Name = profile.Name,
+        IsEnabled = profile.IsEnabled,
+        Trigger = new ProfileTriggerDefinition
+        {
+            TriggerId = profile.Trigger.TriggerId,
+            PlatformId = profile.Trigger.PlatformId,
+            CommandTrigger = profile.Trigger.CommandTrigger,
+            KeywordPattern = profile.Trigger.KeywordPattern,
+            ScheduleMode = profile.Trigger.ScheduleMode,
+            IntervalSeconds = profile.Trigger.IntervalSeconds,
+            CronExpression = profile.Trigger.CronExpression,
+            ScheduledAtUtc = profile.Trigger.ScheduledAtUtc,
+            OneShotFiredAtUtc = profile.Trigger.OneShotFiredAtUtc,
+            TimeZoneId = profile.Trigger.TimeZoneId,
+            Settings = new Dictionary<string, string>(profile.Trigger.Settings, StringComparer.OrdinalIgnoreCase),
+        },
+        Predicates = profile.Predicates is null
+            ? null
+            : new ActionBlockConditionGroup([.. profile.Predicates.Clauses], profile.Predicates.FreeformExpression, profile.Predicates.UseFreeform),
+        AttachedTaskId = profile.AttachedTaskId,
+        ParameterMappings = new Dictionary<string, string>(profile.ParameterMappings, StringComparer.OrdinalIgnoreCase),
+        UpdatedAtUtc = profile.UpdatedAtUtc,
+    };
+
+    /// <summary>
+    /// Creates an isolated editable clone of <paramref name="task"/>.
+    /// </summary>
+    private static WorkspaceActionBlockTask CloneTask(WorkspaceActionBlockTask task) => new()
+    {
+        Id = task.Id,
+        WorkspaceId = task.WorkspaceId,
+        Name = task.Name,
+        IsEnabled = task.IsEnabled,
+        InputParameters = [.. task.InputParameters],
+        Blocks = [.. task.Blocks],
+        UpdatedAtUtc = task.UpdatedAtUtc,
+    };
+
+    /// <summary>
+    /// Clears any active status or error banner messages.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+}

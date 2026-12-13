@@ -1,0 +1,563 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Actions
+@using StreamActions.Core.Templates
+
+@inject IServiceProvider ServiceProvider
+
+<div class="sa-condition-editor" data-condition-editor="@EffectiveEditorId">
+    <div class="sa-condition-header">
+        <span class="sa-form-help">@Title</span>
+        <div class="sa-condition-mode-tabs" role="tablist" aria-label="@($"{Title} mode")">
+            <button type="button"
+                    role="tab"
+                    class="sa-tab @(CurrentGroup.UseFreeform ? null : "sa-tab-active")"
+                    aria-selected="@(!CurrentGroup.UseFreeform ? "true" : "false")"
+                    data-condition-mode-structured="true"
+                    disabled="@Disabled"
+                    @onclick="() => SetModeAsync(useFreeform: false)">
+                Structured Builder
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="sa-tab @(CurrentGroup.UseFreeform ? "sa-tab-active" : null)"
+                    aria-selected="@(CurrentGroup.UseFreeform ? "true" : "false")"
+                    data-condition-mode-freeform="true"
+                    disabled="@Disabled"
+                    @onclick="() => SetModeAsync(useFreeform: true)">
+                Freeform Expression
+            </button>
+        </div>
+    </div>
+
+    @if (!CurrentGroup.UseFreeform)
+    {
+        string datalistId = $"{EffectiveEditorId}-predicates";
+        @if (Predicates is { Count: > 0 })
+        {
+            <datalist id="@datalistId">
+                @foreach (ActionBlockPredicateDescriptor predicate in Predicates)
+                {
+                    <option value="@predicate.Key">@predicate.Label</option>
+                }
+            </datalist>
+        }
+
+        <div class="sa-condition-clauses" data-condition-structured-list="true">
+            @if (CurrentGroup.Clauses.Count == 0)
+            {
+                <p class="sa-form-help" data-condition-empty="true">No condition clauses configured (evaluates to true).</p>
+            }
+            else
+            {
+                @for (int i = 0; i < CurrentGroup.Clauses.Count; i++)
+                {
+                    int clauseIndex = i;
+                    ActionBlockConditionClause clause = CurrentGroup.Clauses[clauseIndex];
+                    int clampedIndent = Math.Clamp(clause.IndentLevel, 0, 4);
+                    string indentClass = $"sa-condition-indent-{clampedIndent}";
+                    string leftId = $"{EffectiveEditorId}-left-{clauseIndex}";
+                    string presetId = $"{EffectiveEditorId}-preset-{clauseIndex}";
+                    string opId = $"{EffectiveEditorId}-op-{clauseIndex}";
+                    string rightId = $"{EffectiveEditorId}-right-{clauseIndex}";
+                    string combinatorId = $"{EffectiveEditorId}-comb-{clauseIndex}";
+                    string indentId = $"{EffectiveEditorId}-indent-{clauseIndex}";
+                    ActionBlockPredicateDescriptor? matchedPredicate = FindPredicate(clause.LeftExpression);
+
+                    <div @key="clauseIndex"
+                         class="sa-condition-card @indentClass"
+                         data-condition-clause-row="@clauseIndex">
+                        <div class="sa-condition-row-grid">
+                            @if (Predicates is { Count: > 0 })
+                            {
+                                <div class="sa-form-field">
+                                    <label for="@presetId">Predicate Suggestion</label>
+                                    <select id="@presetId"
+                                            class="sa-select"
+                                            data-condition-predicate-select="@clauseIndex"
+                                            disabled="@Disabled"
+                                            value=""
+                                            @onchange="(ChangeEventArgs args) => ApplyPredicateSuggestionAsync(clauseIndex, args.Value?.ToString())">
+                                        <option value="">Select predicate...</option>
+                                        @foreach (ActionBlockPredicateDescriptor predicate in Predicates)
+                                        {
+                                            <option value="@predicate.Key">@predicate.Label (@predicate.Key)</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+
+                            <div class="sa-form-field">
+                                <label for="@leftId">Left Expression</label>
+                                <input id="@leftId"
+                                       type="text"
+                                       class="sa-input"
+                                       list="@(Predicates is { Count: > 0 } ? datalistId : null)"
+                                       data-condition-left="@clauseIndex"
+                                       disabled="@Disabled"
+                                       value="@clause.LeftExpression"
+                                       placeholder="{var name} or Stream.IsOnline"
+                                       @oninput="(ChangeEventArgs args) => UpdateClauseLeftAsync(clauseIndex, args.Value?.ToString())" />
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="@opId">Operator</label>
+                                <select id="@opId"
+                                        class="sa-select"
+                                        data-condition-operator="@clauseIndex"
+                                        disabled="@Disabled"
+                                        value="@clause.Operator"
+                                        @onchange="(ChangeEventArgs args) => UpdateClauseOperatorAsync(clauseIndex, args.Value?.ToString())">
+                                    @foreach (ActionBlockComparisonOperator op in Enum.GetValues<ActionBlockComparisonOperator>())
+                                    {
+                                        <option value="@op">@FormatOperatorLabel(op)</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="@rightId">Right Expression</label>
+                                @if (matchedPredicate?.AllowedValues is { Count: > 0 })
+                                {
+                                    string rightListId = $"{EffectiveEditorId}-right-list-{clauseIndex}";
+                                    <datalist id="@rightListId">
+                                        @foreach (string allowedValue in matchedPredicate.AllowedValues)
+                                        {
+                                            <option value="@allowedValue"></option>
+                                        }
+                                    </datalist>
+                                    <input id="@rightId"
+                                           type="text"
+                                           class="sa-input"
+                                           list="@rightListId"
+                                           data-condition-right="@clauseIndex"
+                                           disabled="@Disabled"
+                                           value="@clause.RightExpression"
+                                           placeholder="Value or {tag}"
+                                           @oninput="(ChangeEventArgs args) => UpdateClauseRightAsync(clauseIndex, args.Value?.ToString())" />
+                                }
+                                else
+                                {
+                                    <input id="@rightId"
+                                           type="text"
+                                           class="sa-input"
+                                           data-condition-right="@clauseIndex"
+                                           disabled="@Disabled"
+                                           value="@clause.RightExpression"
+                                           placeholder="Value or {tag}"
+                                           @oninput="(ChangeEventArgs args) => UpdateClauseRightAsync(clauseIndex, args.Value?.ToString())" />
+                                }
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="@combinatorId">And / Or</label>
+                                <select id="@combinatorId"
+                                        class="sa-select"
+                                        data-condition-combinator="@clauseIndex"
+                                        disabled="@Disabled"
+                                        value="@clause.CombinatorWithNext"
+                                        @onchange="(ChangeEventArgs args) => UpdateClauseCombinatorAsync(clauseIndex, args.Value?.ToString())">
+                                    <option value="@ActionBlockLogicalCombinator.And">AND</option>
+                                    <option value="@ActionBlockLogicalCombinator.Or">OR</option>
+                                </select>
+                            </div>
+
+                            <div class="sa-form-field">
+                                <label for="@indentId">Indent Level (0-4)</label>
+                                <select id="@indentId"
+                                        class="sa-select"
+                                        data-condition-indent="@clauseIndex"
+                                        disabled="@Disabled"
+                                        value="@clampedIndent.ToString(CultureInfo.InvariantCulture)"
+                                        @onchange="(ChangeEventArgs args) => UpdateClauseIndentAsync(clauseIndex, args.Value?.ToString())">
+                                    <option value="0">0</option>
+                                    <option value="1">1</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="sa-condition-card-actions">
+                            @if (!string.IsNullOrWhiteSpace(matchedPredicate?.Description))
+                            {
+                                <span class="sa-form-help">@matchedPredicate.Description</span>
+                            }
+                            else
+                            {
+                                <span class="sa-form-help">Clause @(clauseIndex + 1)</span>
+                            }
+
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                    data-condition-remove-clause="@clauseIndex"
+                                    disabled="@Disabled"
+                                    @onclick="() => RemoveClauseAsync(clauseIndex)">
+                                Remove Clause
+                            </button>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="sa-form-actions">
+            <button type="button"
+                    class="sa-btn sa-btn-secondary sa-touch-target"
+                    data-condition-add-clause="true"
+                    disabled="@Disabled"
+                    @onclick="AddClauseAsync">
+                Add Clause
+            </button>
+        </div>
+    }
+    else
+    {
+        string freeformId = $"{EffectiveEditorId}-freeform";
+        <div class="sa-form-field">
+            <label for="@freeformId">Freeform Boolean Expression</label>
+            <textarea id="@freeformId"
+                      class="sa-input sa-code-wrap"
+                      rows="3"
+                      data-condition-freeform-input="true"
+                      disabled="@Disabled"
+                      value="@(CurrentGroup.FreeformExpression ?? string.Empty)"
+                      placeholder="(Stream.IsOnline == true AND {var bits} >= 100) OR Twitch.User.IsVip == true"
+                      @oninput="(ChangeEventArgs args) => UpdateFreeformExpressionAsync(args.Value?.ToString())"></textarea>
+            <p class="sa-form-help">Supports ==, !=, &gt;, &gt;=, &lt;, &lt;=, Contains, NotContains, In, NotIn, MatchesRegex, NotMatchesRegex, AND/&&, OR/||, NOT/!, parentheses, and {tag} expressions.</p>
+        </div>
+    }
+
+    @{
+        ConditionValidationResult validation = ValidateCurrentCondition();
+    }
+    @if (!validation.IsValid)
+    {
+        <div class="sa-banner sa-banner-danger" role="alert" data-condition-diagnostics="true">
+            <div class="sa-banner-content">
+                <ul class="sa-condition-diagnostics">
+                    @foreach (ConditionValidationDiagnostic diag in validation.Diagnostics)
+                    {
+                        <li>@diag.Message</li>
+                    }
+                </ul>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Fallback instance identifier used when <see cref="EditorId"/> is not specified.
+    /// </summary>
+    private readonly string _fallbackId = $"cond-{Guid.NewGuid():N}";
+
+    /// <summary>
+    /// Gets or sets the edited <see cref="ActionBlockConditionGroup"/>.
+    /// </summary>
+    [Parameter]
+    public ActionBlockConditionGroup? Value { get; set; }
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the condition group changes.
+    /// </summary>
+    [Parameter]
+    public EventCallback<ActionBlockConditionGroup?> ValueChanged { get; set; }
+
+    /// <summary>
+    /// Gets or sets optional predicate suggestions displayed in structured clause editors.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<ActionBlockPredicateDescriptor>? Predicates { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional <see cref="ITagRegistry"/> for template validation.
+    /// </summary>
+    [Parameter]
+    public ITagRegistry? TagRegistry { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional platform identifier for platform-scoped template validation.
+    /// </summary>
+    [Parameter]
+    public string? PlatformId { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether editing controls are disabled.
+    /// </summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional unique identifier prefix for form labels.
+    /// </summary>
+    [Parameter]
+    public string? EditorId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the header title displayed above the mode tabs.
+    /// </summary>
+    [Parameter]
+    public string Title { get; set; } = "Condition";
+
+    /// <summary>
+    /// Gets the effective unique identifier prefix for input controls.
+    /// </summary>
+    private string EffectiveEditorId => string.IsNullOrWhiteSpace(EditorId) ? _fallbackId : EditorId;
+
+    /// <summary>
+    /// Gets the non-null active <see cref="ActionBlockConditionGroup"/> view model.
+    /// </summary>
+    private ActionBlockConditionGroup CurrentGroup => Value ?? new ActionBlockConditionGroup([]);
+
+    /// <summary>
+    /// Gets the effective <see cref="ITagRegistry"/> resolved from parameter or DI.
+    /// </summary>
+    private ITagRegistry? EffectiveTagRegistry => TagRegistry ?? ServiceProvider.GetService<ITagRegistry>();
+
+    /// <summary>
+    /// Switches between Structured Builder mode and Freeform Expression mode.
+    /// </summary>
+    /// <param name="useFreeform">Whether freeform mode should be active.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task SetModeAsync(bool useFreeform)
+    {
+        ActionBlockConditionGroup updated = CurrentGroup with { UseFreeform = useFreeform };
+        return EmitChangeAsync(updated);
+    }
+
+    /// <summary>
+    /// Appends a new default structured clause.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task AddClauseAsync()
+    {
+        List<ActionBlockConditionClause> clauses = [.. CurrentGroup.Clauses];
+        clauses.Add(new ActionBlockConditionClause(string.Empty, ActionBlockComparisonOperator.Equals, string.Empty));
+        return EmitChangeAsync(CurrentGroup with { Clauses = clauses, UseFreeform = false });
+    }
+
+    /// <summary>
+    /// Removes the structured clause at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task RemoveClauseAsync(int index)
+    {
+        if (index < 0 || index >= CurrentGroup.Clauses.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        List<ActionBlockConditionClause> clauses = [.. CurrentGroup.Clauses];
+        clauses.RemoveAt(index);
+        return EmitChangeAsync(CurrentGroup with { Clauses = clauses });
+    }
+
+    /// <summary>
+    /// Applies a selected predicate suggestion to the clause at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <param name="predicateKey">Selected predicate key.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task ApplyPredicateSuggestionAsync(int index, string? predicateKey)
+    {
+        if (string.IsNullOrWhiteSpace(predicateKey))
+        {
+            return Task.CompletedTask;
+        }
+
+        return UpdateClauseAtAsync(index, clause =>
+        {
+            ActionBlockPredicateDescriptor? descriptor = FindPredicate(predicateKey);
+            string defaultRight = descriptor?.ValueKind == ActionInputKind.Boolean && string.IsNullOrWhiteSpace(clause.RightExpression)
+                ? "true"
+                : clause.RightExpression;
+            return clause with { LeftExpression = predicateKey, RightExpression = defaultRight };
+        });
+    }
+
+    /// <summary>
+    /// Updates <see cref="ActionBlockConditionClause.LeftExpression"/> at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <param name="value">New left expression value.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task UpdateClauseLeftAsync(int index, string? value) =>
+        UpdateClauseAtAsync(index, clause => clause with { LeftExpression = value ?? string.Empty });
+
+    /// <summary>
+    /// Updates <see cref="ActionBlockConditionClause.Operator"/> at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <param name="rawOperator">Selected operator string.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task UpdateClauseOperatorAsync(int index, string? rawOperator)
+    {
+        if (!Enum.TryParse(rawOperator, out ActionBlockComparisonOperator parsed))
+        {
+            return Task.CompletedTask;
+        }
+
+        return UpdateClauseAtAsync(index, clause => clause with { Operator = parsed });
+    }
+
+    /// <summary>
+    /// Updates <see cref="ActionBlockConditionClause.RightExpression"/> at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <param name="value">New right expression value.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task UpdateClauseRightAsync(int index, string? value) =>
+        UpdateClauseAtAsync(index, clause => clause with { RightExpression = value ?? string.Empty });
+
+    /// <summary>
+    /// Updates <see cref="ActionBlockConditionClause.CombinatorWithNext"/> at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <param name="rawCombinator">Selected combinator string.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task UpdateClauseCombinatorAsync(int index, string? rawCombinator)
+    {
+        if (!Enum.TryParse(rawCombinator, out ActionBlockLogicalCombinator parsed))
+        {
+            return Task.CompletedTask;
+        }
+
+        return UpdateClauseAtAsync(index, clause => clause with { CombinatorWithNext = parsed });
+    }
+
+    /// <summary>
+    /// Updates <see cref="ActionBlockConditionClause.IndentLevel"/> clamped to <c>0..4</c> at <paramref name="index"/>.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <param name="rawIndent">Selected indent level string.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task UpdateClauseIndentAsync(int index, string? rawIndent)
+    {
+        if (!int.TryParse(rawIndent, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+        {
+            return Task.CompletedTask;
+        }
+
+        int clamped = Math.Clamp(parsed, 0, 4);
+        return UpdateClauseAtAsync(index, clause => clause with { IndentLevel = clamped });
+    }
+
+    /// <summary>
+    /// Updates <see cref="ActionBlockConditionGroup.FreeformExpression"/>.
+    /// </summary>
+    /// <param name="expression">The updated freeform expression text.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task UpdateFreeformExpressionAsync(string? expression)
+    {
+        ActionBlockConditionGroup updated = CurrentGroup with
+        {
+            FreeformExpression = expression ?? string.Empty,
+            UseFreeform = true,
+        };
+        return EmitChangeAsync(updated);
+    }
+
+    /// <summary>
+    /// Replaces a clause at <paramref name="index"/> using <paramref name="transform"/> and emits the updated group.
+    /// </summary>
+    /// <param name="index">Zero-based clause index.</param>
+    /// <param name="transform">Transformation function producing the updated clause.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update.</returns>
+    private Task UpdateClauseAtAsync(int index, Func<ActionBlockConditionClause, ActionBlockConditionClause> transform)
+    {
+        if (index < 0 || index >= CurrentGroup.Clauses.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        List<ActionBlockConditionClause> clauses = [.. CurrentGroup.Clauses];
+        clauses[index] = transform(clauses[index]);
+        return EmitChangeAsync(CurrentGroup with { Clauses = clauses });
+    }
+
+    /// <summary>
+    /// Updates local value state and invokes <see cref="ValueChanged"/>.
+    /// </summary>
+    /// <param name="updated">The updated condition group.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous callback invocation.</returns>
+    private async Task EmitChangeAsync(ActionBlockConditionGroup updated)
+    {
+        Value = updated;
+        if (ValueChanged.HasDelegate)
+        {
+            await ValueChanged.InvokeAsync(updated);
+        }
+    }
+
+    /// <summary>
+    /// Validates the active condition group via <see cref="ActionBlockConditionEvaluator.Validate"/>.
+    /// </summary>
+    /// <returns>The validation result.</returns>
+    private ConditionValidationResult ValidateCurrentCondition() =>
+        ActionBlockConditionEvaluator.Validate(Value, EffectiveTagRegistry, PlatformId);
+
+    /// <summary>
+    /// Finds a matching predicate descriptor for <paramref name="key"/> (supporting colon arguments).
+    /// </summary>
+    /// <param name="key">The raw predicate key.</param>
+    /// <returns>The matching <see cref="ActionBlockPredicateDescriptor"/>, or <see langword="null"/>.</returns>
+    private ActionBlockPredicateDescriptor? FindPredicate(string? key)
+    {
+        if (Predicates is null || string.IsNullOrWhiteSpace(key))
+        {
+            return null;
+        }
+
+        string trimmed = key.Trim();
+        int colonIndex = trimmed.IndexOf(':', StringComparison.Ordinal);
+        string baseKey = colonIndex > 0 ? trimmed[..colonIndex].Trim() : trimmed;
+
+        return Predicates.FirstOrDefault(p =>
+            string.Equals(p.Key, trimmed, StringComparison.OrdinalIgnoreCase)
+            || (p.SupportsKeyArgument && string.Equals(p.Key, baseKey, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>
+    /// Formats the display label for an <see cref="ActionBlockComparisonOperator"/>.
+    /// </summary>
+    /// <param name="op">The comparison operator.</param>
+    /// <returns>The operator symbol or label.</returns>
+    private static string FormatOperatorLabel(ActionBlockComparisonOperator op) =>
+        op switch
+        {
+            ActionBlockComparisonOperator.Equals => "==",
+            ActionBlockComparisonOperator.NotEquals => "!=",
+            ActionBlockComparisonOperator.GreaterThan => ">",
+            ActionBlockComparisonOperator.GreaterThanOrEqual => ">=",
+            ActionBlockComparisonOperator.LessThan => "<",
+            ActionBlockComparisonOperator.LessThanOrEqual => "<=",
+            ActionBlockComparisonOperator.Contains => "Contains",
+            ActionBlockComparisonOperator.NotContains => "NotContains",
+            ActionBlockComparisonOperator.In => "In",
+            ActionBlockComparisonOperator.NotIn => "NotIn",
+            ActionBlockComparisonOperator.MatchesRegex => "MatchesRegex",
+            ActionBlockComparisonOperator.NotMatchesRegex => "NotMatchesRegex",
+            _ => op.ToString(),
+        };
+}

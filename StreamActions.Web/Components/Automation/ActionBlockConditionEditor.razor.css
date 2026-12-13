@@ -1,0 +1,97 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-condition-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    min-width: 0;
+}
+
+.sa-condition-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+}
+
+.sa-condition-mode-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-1);
+}
+
+.sa-condition-clauses {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-condition-row-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--sa-space-2);
+    align-items: end;
+    min-width: 0;
+}
+
+.sa-condition-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+}
+
+.sa-condition-indent-0 {
+    margin-inline-start: 0;
+}
+
+.sa-condition-indent-1 {
+    margin-inline-start: var(--sa-space-4);
+}
+
+.sa-condition-indent-2 {
+    margin-inline-start: calc(var(--sa-space-4) * 2);
+}
+
+.sa-condition-indent-3 {
+    margin-inline-start: calc(var(--sa-space-4) * 3);
+}
+
+.sa-condition-indent-4 {
+    margin-inline-start: calc(var(--sa-space-4) * 4);
+}
+
+@media (max-width: 767px) {
+    .sa-condition-indent-2,
+    .sa-condition-indent-3,
+    .sa-condition-indent-4 {
+        margin-inline-start: var(--sa-space-4);
+    }
+}
+
+.sa-condition-diagnostics {
+    margin: 0;
+    padding-inline-start: var(--sa-space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}

@@ -44,86 +44,100 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-songs-status="true">@_statusMessage</p>
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-songs-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-songs-error="true">@_errorMessage</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-songs-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
 }
 
 @if (!_loaded)
 {
-    <p>Loading song queue…</p>
+    <p class="sa-policy-notice">Loading song queue…</p>
 }
 else if (_workspaceId is null)
 {
-    <p data-songs-no-workspace="true">No accessible workspace is currently selected.</p>
+    <div class="sa-banner sa-banner-info sa-page-section" data-songs-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
 }
 else if (!_hasViewPermission && !_hasManagePermission)
 {
-    <div role="alert" data-songs-unauthorized="true">
-        <h2>Unauthorized</h2>
-        <p>You do not have permission to view song requests for this workspace (<code>@SongRequestsPlugin.UiSongsViewPermissionKey</code> or <code>@SongRequestsPlugin.UiSongsManagePermissionKey</code> is required).</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-songs-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view song requests for this workspace (<code class="sa-code-wrap">@SongRequestsPlugin.UiSongsViewPermissionKey</code> or <code class="sa-code-wrap">@SongRequestsPlugin.UiSongsManagePermissionKey</code> is required).</p>
+            </div>
+        </div>
     </div>
 }
 else
 {
-    <div class="sa-songs-workspace-summary" data-songs-workspace="@_workspaceId" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1rem;">
-        @if (_activeWorkspace is not null)
-        {
-            <p style="margin: 0;">Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
-        }
-        <a href="/ytplayer"
-           data-songs-ytplayer-link="true"
-           style="min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; padding: 0.5rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px;">
-            Open Desktop / OBS Player (/ytplayer)
-        </a>
+    <div class="sa-card sa-page-section sa-songs-workspace-summary" data-songs-workspace="@_workspaceId">
+        <div class="sa-mobile-card-header">
+            @if (_activeWorkspace is not null)
+            {
+                <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code class="sa-code-wrap">@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+            }
+            <a href="/ytplayer"
+               class="sa-btn sa-btn-secondary sa-touch-target"
+               data-songs-ytplayer-link="true">
+                Open Desktop / OBS Player (/ytplayer)
+            </a>
+        </div>
     </div>
 
-    <section aria-labelledby="songs-now-playing-heading" data-songs-now-playing="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="songs-now-playing-heading" data-songs-now-playing="true">
         <h2 id="songs-now-playing-heading">Now Playing</h2>
         @if (_currentSong is WorkspaceSongQueueItem current)
         {
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+            <div class="sa-mobile-card-header">
                 <div>
-                    <strong data-songs-current-title="true">@current.Title</strong>
-                    @if (current.IsBackupPlaylistItem)
-                    {
-                        <span data-songs-current-backup-badge="true"> [Backup Playlist]</span>
-                    }
                     <div>
-                        <code>@current.VideoId</code>
-                        — Duration: @FormatDuration(current.DurationSeconds)
-                        — Requested by <strong>@current.RequesterDisplayName</strong>
+                        <strong data-songs-current-title="true">@current.Title</strong>
+                        @if (current.IsBackupPlaylistItem)
+                        {
+                            <span class="sa-badge sa-badge-info" data-songs-current-backup-badge="true">Backup Playlist</span>
+                        }
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@current.VideoId</code>
+                        <span>Duration: @FormatDuration(current.DurationSeconds)</span>
+                        <span>Requested by <strong>@current.RequesterDisplayName</strong></span>
                     </div>
                 </div>
                 @if (_hasManagePermission)
                 {
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                    <div class="sa-form-actions">
                         <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
                                 data-songs-advance="true"
-                                style="min-width: 44px; min-height: 44px;"
                                 @onclick="AdvanceAsync">
                             Next Track
                         </button>
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-songs-skip-current="true"
-                                style="min-width: 44px; min-height: 44px;"
                                 @onclick="SkipCurrentAsync">
                             Skip Current
                         </button>
                         <button type="button"
+                                class="sa-btn sa-btn-danger sa-touch-target"
                                 data-songs-block-current-video="true"
-                                style="min-width: 44px; min-height: 44px;"
                                 @onclick="() => BlockVideoAndSkipIfPlayingAsync(current)">
                             Block Video
                         </button>
                         @if (!string.IsNullOrWhiteSpace(current.ChannelId))
                         {
                             <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
                                     data-songs-block-current-channel="true"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => BlockChannelAsync(current)">
                                 Block Channel
                             </button>
@@ -134,13 +148,13 @@ else
         }
         else
         {
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
-                <p style="margin: 0;" data-songs-idle="true">No song is currently playing.</p>
+            <div class="sa-mobile-card-header">
+                <p class="sa-policy-notice" data-songs-idle="true">No song is currently playing.</p>
                 @if (_hasManagePermission)
                 {
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-songs-advance="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="AdvanceAsync">
                         Start Playback / Play Next
                     </button>
@@ -151,19 +165,21 @@ else
 
     @if (_hasManagePermission)
     {
-        <section aria-labelledby="songs-add-heading" data-songs-add-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <section class="sa-card sa-page-section" aria-labelledby="songs-add-heading" data-songs-add-section="true">
             <h2 id="songs-add-heading">Add Song to Queue</h2>
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
-                <label for="song-request-input">YouTube URL, Video ID, or Search:</label>
-                <input id="song-request-input"
-                       data-song-request-input="true"
-                       type="text"
-                       @bind="_newSongInput"
-                       placeholder="https://youtu.be/dQw4w9WgXcQ"
-                       style="min-width: 18rem; min-height: 44px;" />
+            <div class="sa-form-row">
+                <div class="sa-form-field">
+                    <label for="song-request-input">YouTube URL, Video ID, or Search:</label>
+                    <input id="song-request-input"
+                           class="sa-input sa-touch-target"
+                           data-song-request-input="true"
+                           type="text"
+                           @bind="_newSongInput"
+                           placeholder="https://youtu.be/dQw4w9WgXcQ" />
+                </div>
                 <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
                         data-song-request-submit="true"
-                        style="min-width: 44px; min-height: 44px;"
                         @onclick="AddSongToQueueAsync">
                     Add Song
                 </button>
@@ -171,7 +187,7 @@ else
         </section>
     }
 
-    <section aria-labelledby="songs-queue-heading" data-songs-queue-section="true" style="margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="songs-queue-heading" data-songs-queue-section="true">
         <h2 id="songs-queue-heading">Up Next (@_queuedSongs.Count)</h2>
         <DataTableGrid TItem="WorkspaceSongQueueItem"
                        GridId="workspace-song-queue-grid"
@@ -197,42 +213,42 @@ else
                     <td>
                         <strong>@item.Title</strong>
                         <br />
-                        <code>@item.VideoId</code>
+                        <code class="sa-code-wrap">@item.VideoId</code>
                         @if (!string.IsNullOrWhiteSpace(item.ChannelTitle))
                         {
                             <span> — @item.ChannelTitle</span>
                         }
                     </td>
-                    <td>@item.RequesterDisplayName (<code>@item.RequesterPlatformId</code>)</td>
+                    <td>@item.RequesterDisplayName (<code class="sa-code-wrap">@item.RequesterPlatformId</code>)</td>
                     <td>@FormatDuration(item.DurationSeconds)</td>
                     <td data-song-priority="@item.Id">@item.PriorityTier</td>
                     <td>
                         @if (_hasManagePermission)
                         {
-                            <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                            <div class="sa-form-actions">
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-song-promote="@item.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => PromoteItemAsync(item.Id)">
                                     Promote
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-song-remove="@item.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => RemoveItemAsync(item.Id)">
                                     Remove
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-song-block-video="@item.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => BlockVideoAndRemoveAsync(item)">
                                     Block Video
                                 </button>
                                 @if (!string.IsNullOrWhiteSpace(item.ChannelId))
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                             data-song-block-channel="@item.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => BlockChannelAsync(item)">
                                         Block Channel
                                     </button>
@@ -243,40 +259,42 @@ else
                 </tr>
             </RowTemplate>
             <MobileCardTemplate Context="item">
-                <article data-mobile-song-card="@item.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
-                    <header>
+                <article data-mobile-song-card="@item.Id">
+                    <header class="sa-mobile-card-header">
                         <strong>@item.Title</strong>
-                        <div>
-                            <code>@item.VideoId</code> — @FormatDuration(item.DurationSeconds) — Priority @item.PriorityTier
-                        </div>
-                        <div>Requested by <strong>@item.RequesterDisplayName</strong></div>
+                        <span class="sa-badge sa-badge-neutral">Priority @item.PriorityTier</span>
                     </header>
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@item.VideoId</code>
+                        <span>@FormatDuration(item.DurationSeconds)</span>
+                        <span>Requested by <strong>@item.RequesterDisplayName</strong></span>
+                    </div>
                     @if (_hasManagePermission)
                     {
-                        <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                        <div class="sa-mobile-card-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-mobile-song-promote="@item.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => PromoteItemAsync(item.Id)">
                                 Promote
                             </button>
                             <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                     data-mobile-song-remove="@item.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => RemoveItemAsync(item.Id)">
                                 Remove
                             </button>
                             <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                     data-mobile-song-block-video="@item.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => BlockVideoAndRemoveAsync(item)">
                                 Block Video
                             </button>
                             @if (!string.IsNullOrWhiteSpace(item.ChannelId))
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-mobile-song-block-channel="@item.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => BlockChannelAsync(item)">
                                     Block Channel
                                 </button>
@@ -288,21 +306,23 @@ else
         </DataTableGrid>
     </section>
 
-    <section aria-labelledby="songs-backup-heading" data-songs-backup-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="songs-backup-heading" data-songs-backup-section="true">
         <h2 id="songs-backup-heading">Backup Playlist (@_backupItems.Count)</h2>
         @if (_hasManagePermission)
         {
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
-                <label for="backup-song-input">Add Backup Track:</label>
-                <input id="backup-song-input"
-                       data-song-backup-input="true"
-                       type="text"
-                       @bind="_newBackupInput"
-                       placeholder="https://youtu.be/..."
-                       style="min-width: 18rem; min-height: 44px;" />
+            <div class="sa-form-row">
+                <div class="sa-form-field">
+                    <label for="backup-song-input">Add Backup Track:</label>
+                    <input id="backup-song-input"
+                           class="sa-input sa-touch-target"
+                           data-song-backup-input="true"
+                           type="text"
+                           @bind="_newBackupInput"
+                           placeholder="https://youtu.be/..." />
+                </div>
                 <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
                         data-song-backup-add="true"
-                        style="min-width: 44px; min-height: 44px;"
                         @onclick="AddBackupItemAsync">
                     Add to Backup
                 </button>
@@ -329,14 +349,14 @@ else
                 <tr @key="backup.Id" data-backup-song-row="@backup.Id">
                     <td>@backup.SortOrder</td>
                     <td>@backup.Title</td>
-                    <td><code>@backup.VideoId</code></td>
+                    <td><code class="sa-code-wrap">@backup.VideoId</code></td>
                     <td>@FormatDuration(backup.DurationSeconds)</td>
                     <td>
                         @if (_hasManagePermission)
                         {
                             <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                     data-backup-song-remove="@backup.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => RemoveBackupItemAsync(backup.Id)">
                                 Remove
                             </button>
@@ -345,14 +365,20 @@ else
                 </tr>
             </RowTemplate>
             <MobileCardTemplate Context="backup">
-                <article data-mobile-backup-card="@backup.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
-                    <div><strong>#@backup.SortOrder @backup.Title</strong> (<code>@backup.VideoId</code>)</div>
+                <article data-mobile-backup-card="@backup.Id">
+                    <div class="sa-mobile-card-header">
+                        <strong>#@backup.SortOrder @backup.Title</strong>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@backup.VideoId</code>
+                        <span>@FormatDuration(backup.DurationSeconds)</span>
+                    </div>
                     @if (_hasManagePermission)
                     {
-                        <div style="margin-top: 0.4rem;">
+                        <div class="sa-mobile-card-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                     data-mobile-backup-remove="@backup.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => RemoveBackupItemAsync(backup.Id)">
                                 Remove
                             </button>
@@ -363,7 +389,7 @@ else
         </DataTableGrid>
     </section>
 
-    <section aria-labelledby="songs-blocklist-heading" data-songs-blocklist-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="songs-blocklist-heading" data-songs-blocklist-section="true">
         <h2 id="songs-blocklist-heading">Blocklist (@_blocklistEntries.Count)</h2>
         <DataTableGrid TItem="WorkspaceSongBlocklistEntry"
                        GridId="workspace-song-blocklist-grid"
@@ -384,14 +410,14 @@ else
             <RowTemplate Context="entry">
                 <tr @key="entry.Id" data-blocklist-row="@entry.Id">
                     <td>@entry.EntryType</td>
-                    <td><code>@entry.TargetId</code></td>
+                    <td><code class="sa-code-wrap">@entry.TargetId</code></td>
                     <td>@(entry.Reason ?? "—")</td>
                     <td>
                         @if (_hasManagePermission)
                         {
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-blocklist-remove="@entry.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => RemoveBlocklistEntryAsync(entry.Id)">
                                 Unblock
                             </button>
@@ -400,14 +426,23 @@ else
                 </tr>
             </RowTemplate>
             <MobileCardTemplate Context="entry">
-                <article data-mobile-blocklist-card="@entry.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.65rem; margin-bottom: 0.5rem;">
-                    <div><strong>@entry.EntryType</strong>: <code>@entry.TargetId</code></div>
+                <article data-mobile-blocklist-card="@entry.Id">
+                    <div class="sa-mobile-card-header">
+                        <strong>@entry.EntryType</strong>
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@entry.TargetId</code>
+                        @if (!string.IsNullOrWhiteSpace(entry.Reason))
+                        {
+                            <span>@entry.Reason</span>
+                        }
+                    </div>
                     @if (_hasManagePermission)
                     {
-                        <div style="margin-top: 0.4rem;">
+                        <div class="sa-mobile-card-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-mobile-blocklist-remove="@entry.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => RemoveBlocklistEntryAsync(entry.Id)">
                                 Unblock
                             </button>
@@ -420,81 +455,81 @@ else
 
     @if (_hasManagePermission && _settings is WorkspaceSongRequestSettings settings)
     {
-        <section aria-labelledby="songs-settings-heading" data-songs-settings-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
+        <section class="sa-card sa-page-section" aria-labelledby="songs-settings-heading" data-songs-settings-section="true">
             <h2 id="songs-settings-heading">Song Request Settings &amp; Guardrails</h2>
-            <div style="display: grid; gap: 0.75rem; max-width: 58rem;">
-                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
-                    <label for="songs-enabled">
+            <div class="sa-form-grid">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="songs-enabled">
                         <input id="songs-enabled" data-songs-setting-enabled="true" type="checkbox" @bind="settings.IsEnabled" />
-                        Requests Enabled
+                        <span>Requests Enabled</span>
                     </label>
-                    <label for="songs-require-embeddable">
+                    <label class="sa-toggle-switch" for="songs-require-embeddable">
                         <input id="songs-require-embeddable" data-songs-setting-embeddable="true" type="checkbox" @bind="settings.RequireEmbeddable" />
-                        Require Embeddable
+                        <span>Require Embeddable</span>
                     </label>
-                    <label for="songs-block-live">
+                    <label class="sa-toggle-switch" for="songs-block-live">
                         <input id="songs-block-live" data-songs-setting-block-live="true" type="checkbox" @bind="settings.BlockLiveStreams" />
-                        Block Live Streams
+                        <span>Block Live Streams</span>
                     </label>
-                    <label for="songs-block-age">
+                    <label class="sa-toggle-switch" for="songs-block-age">
                         <input id="songs-block-age" data-songs-setting-block-age="true" type="checkbox" @bind="settings.BlockAgeRestricted" />
-                        Block Age-Restricted
+                        <span>Block Age-Restricted</span>
                     </label>
-                    <label for="songs-refund-wrongsong">
+                    <label class="sa-toggle-switch" for="songs-refund-wrongsong">
                         <input id="songs-refund-wrongsong" data-songs-setting-refund="true" type="checkbox" @bind="settings.RefundOnWrongSong" />
-                        Refund Points on !wrongsong
+                        <span>Refund Points on !wrongsong</span>
                     </label>
-                    <label for="songs-priority-vip">
+                    <label class="sa-toggle-switch" for="songs-priority-vip">
                         <input id="songs-priority-vip" data-songs-setting-vip-priority="true" type="checkbox" @bind="settings.AllowPriorityPromotionForVips" />
-                        VIP Priority
+                        <span>VIP Priority</span>
                     </label>
-                    <label for="songs-priority-sub">
+                    <label class="sa-toggle-switch" for="songs-priority-sub">
                         <input id="songs-priority-sub" data-songs-setting-sub-priority="true" type="checkbox" @bind="settings.AllowPriorityPromotionForSubscribers" />
-                        Subscriber Priority
+                        <span>Subscriber Priority</span>
                     </label>
-                    <label for="songs-backup-enabled">
+                    <label class="sa-toggle-switch" for="songs-backup-enabled">
                         <input id="songs-backup-enabled" data-songs-setting-backup-enabled="true" type="checkbox" @bind="settings.BackupPlaylistEnabled" />
-                        Backup Playlist Enabled
+                        <span>Backup Playlist Enabled</span>
                     </label>
-                    <label for="songs-backup-shuffle">
+                    <label class="sa-toggle-switch" for="songs-backup-shuffle">
                         <input id="songs-backup-shuffle" data-songs-setting-backup-shuffle="true" type="checkbox" @bind="settings.BackupPlaylistShuffle" />
-                        Backup Playlist Shuffle
+                        <span>Backup Playlist Shuffle</span>
                     </label>
                 </div>
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="songs-max-duration">Max Duration (s):</label>
-                        <input id="songs-max-duration" data-songs-setting-max-duration="true" type="number" min="0" @bind="settings.MaxDurationSeconds" />
+                        <input id="songs-max-duration" class="sa-input" data-songs-setting-max-duration="true" type="number" min="0" @bind="settings.MaxDurationSeconds" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="songs-min-views">Min Views:</label>
-                        <input id="songs-min-views" data-songs-setting-min-views="true" type="number" min="0" @bind="settings.MinViewCount" />
+                        <input id="songs-min-views" class="sa-input" data-songs-setting-min-views="true" type="number" min="0" @bind="settings.MinViewCount" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="songs-min-like-ratio">Min Like/View Ratio:</label>
-                        <input id="songs-min-like-ratio" data-songs-setting-min-ratio="true" type="number" step="0.001" min="0" max="1" @bind="settings.MinLikeToViewRatio" />
+                        <input id="songs-min-like-ratio" class="sa-input" data-songs-setting-min-ratio="true" type="number" step="0.001" min="0" max="1" @bind="settings.MinLikeToViewRatio" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="songs-max-queue">Max Queue Size:</label>
-                        <input id="songs-max-queue" data-songs-setting-max-queue="true" type="number" min="1" @bind="settings.MaxQueueSize" />
+                        <input id="songs-max-queue" class="sa-input" data-songs-setting-max-queue="true" type="number" min="1" @bind="settings.MaxQueueSize" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="songs-max-viewer">Max Per Viewer:</label>
-                        <input id="songs-max-viewer" data-songs-setting-max-viewer="true" type="number" min="1" @bind="settings.MaxRequestsPerViewer" />
+                        <input id="songs-max-viewer" class="sa-input" data-songs-setting-max-viewer="true" type="number" min="1" @bind="settings.MaxRequestsPerViewer" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="songs-cost-points">Point Cost:</label>
-                        <input id="songs-cost-points" data-songs-setting-cost="true" type="number" min="0" @bind="settings.RequestCostPoints" />
+                        <input id="songs-cost-points" class="sa-input" data-songs-setting-cost="true" type="number" min="0" @bind="settings.RequestCostPoints" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="songs-voteskip-threshold">Vote-Skip Threshold:</label>
-                        <input id="songs-voteskip-threshold" data-songs-setting-voteskip="true" type="number" min="1" @bind="settings.VoteSkipThreshold" />
+                        <input id="songs-voteskip-threshold" class="sa-input" data-songs-setting-voteskip="true" type="number" min="1" @bind="settings.VoteSkipThreshold" />
                     </div>
                 </div>
-                <div>
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-songs-settings-save="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="SaveSettingsAsync">
                         Save Settings
                     </button>

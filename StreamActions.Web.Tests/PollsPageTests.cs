@@ -92,9 +92,15 @@ public sealed class PollsPageTests
         using TestPollsHarness harness = new(allowView: true, allowManage: true);
         IRenderedComponent<Polls> component = harness.Context.Render<Polls>();
 
-        // Touch-friendly 44x44 minimum size on Save Draft.
+        // Touch-friendly 44x44 minimum size via CSS design system and zero inline styles.
         AngleSharp.Dom.IElement saveButton = component.Find("[data-poll-create-save='true']");
-        _ = saveButton.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = saveButton.ClassList.Should().Contain("sa-touch-target");
+        _ = component.FindAll("[style]").Should().BeEmpty();
+
+        // Live draft preview embeds shared <PollChart> SVG and updates with DisplayType and options.
+        AngleSharp.Dom.IElement draftPreview = component.Find("[data-poll-draft-preview='true']");
+        _ = draftPreview.QuerySelector("[data-poll-chart='true']").Should().NotBeNull();
+        _ = draftPreview.QuerySelectorAll("svg").Should().NotBeEmpty();
 
         // Custom command collision feedback when typing built-in trigger "vote".
         await component.ChangeElementAsync("[data-poll-custom-command='true']", "!vote");
@@ -109,6 +115,20 @@ public sealed class PollsPageTests
         await component.ChangeElementAsync("[data-poll-display-type='true']", nameof(PollDisplayType.DonutChart));
         await component.ChangeElementAsync("[data-poll-show-vote-count='true']", true);
         await component.ChangeElementAsync("[data-poll-show-vote-percent='true']", true);
+
+        // Live draft preview reflects DonutChart SVG and updated option labels.
+        AngleSharp.Dom.IElement updatedPreview = component.Find("[data-poll-draft-preview='true']");
+        _ = updatedPreview.QuerySelector("[data-poll-chart-type='donut']").Should().NotBeNull();
+        _ = updatedPreview.QuerySelectorAll("svg.sa-poll-chart-svg path.sa-poll-chart-slice-path").Should().HaveCount(2);
+        _ = updatedPreview.TextContent.Should().Contain("Malenia").And.Contain("Radahn");
+
+        // Structured workspace platform checkbox & public portal toggle stay synced with allowed-platforms text.
+        await component.ChangeElementAsync("[data-poll-platform-checkbox='twitch']", true);
+        _ = component.Find("[data-poll-allowed-platforms='true']").GetAttribute("value").Should().Contain("twitch").And.Contain("portal");
+        await component.ChangeElementAsync("[data-poll-portal-participate='true']", false);
+        _ = component.Find("[data-poll-allowed-platforms='true']").GetAttribute("value").Should().Be("twitch");
+        await component.ChangeElementAsync("[data-poll-allowed-platforms='true']", string.Empty);
+
         await component.ClickElementAsync("[data-poll-create-save='true']");
 
         IReadOnlyList<WorkspacePoll> afterCreate = await harness.PollService.ListByWorkspaceAsync(harness.WorkspaceId, cancellationToken: ct);
@@ -133,6 +153,9 @@ public sealed class PollsPageTests
             () => component.FindAll("[data-poll-option-votes='1']") is [AngleSharp.Dom.IElement cell] && cell.TextContent == "1",
             BunitInteractionExtensions.DefaultWaitTimeout);
         _ = component.Find("[data-poll-option-percent='1']").TextContent.Should().Be("100%");
+        _ = component.Find("[data-poll-results-chart='true'] [data-poll-chart-type='donut']").Should().NotBeNull();
+        _ = component.Find("[data-poll-results-chart='true'] [data-poll-chart-total='true']").TextContent.Should().Be("1");
+        _ = component.FindAll("[style]").Should().BeEmpty();
 
         await component.ClickElementAsync($"[data-poll-lock='{created.Id}']");
         _ = component.Find($"[data-poll-status='{created.Id}']").TextContent.Should().Be("Locked");

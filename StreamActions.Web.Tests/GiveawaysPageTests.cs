@@ -91,9 +91,17 @@ public sealed class GiveawaysPageTests
         using TestGiveawaysHarness harness = new(allowView: true, allowManage: true);
         IRenderedComponent<Giveaways> component = harness.Context.Render<Giveaways>();
 
-        // Touch-friendly 44x44 minimum size on Save Draft.
+        // Touch-friendly 44x44 minimum size via CSS design system and zero inline styles.
         AngleSharp.Dom.IElement saveButton = component.Find("[data-raffle-create-save='true']");
-        _ = saveButton.GetAttribute("style").Should().Contain("min-width: 44px").And.Contain("min-height: 44px");
+        _ = saveButton.ClassList.Should().Contain("sa-touch-target");
+        _ = component.FindAll("[style]").Should().BeEmpty();
+
+        // Structured platform checkbox and public portal toggle stay synced with allowed-platforms text.
+        await component.ChangeElementAsync("[data-raffle-platform-checkbox='twitch']", true);
+        _ = component.Find("[data-raffle-allowed-platforms='true']").GetAttribute("value").Should().Contain("twitch").And.Contain("portal");
+        await component.ChangeElementAsync("[data-raffle-portal-participate='true']", false);
+        _ = component.Find("[data-raffle-allowed-platforms='true']").GetAttribute("value").Should().Be("twitch");
+        await component.ChangeElementAsync("[data-raffle-allowed-platforms='true']", string.Empty);
 
         // Create Draft with keyword, weight rule, and claim timeout.
         await component.ChangeElementAsync("[data-raffle-title='true']", "Mega Merch Giveaway");

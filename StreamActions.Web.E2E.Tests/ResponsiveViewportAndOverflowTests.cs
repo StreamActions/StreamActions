@@ -29,6 +29,27 @@ namespace StreamActions.Web.E2E.Tests;
 public sealed class ResponsiveViewportAndOverflowTests
 {
     /// <summary>
+    /// Management and automation routes audited across responsive viewports.
+    /// </summary>
+    private static readonly (string Path, string ReadySelector)[] _managementAutomationRoutes =
+    [
+        ("/commands", "[data-commands-filter-bar='true']"),
+        ("/action-blocks", "[data-action-blocks-tab='profiles']"),
+        ("/scripts", "[data-create-script='true']"),
+        ("/task-manager", "[data-task-manager-flows-section='true']"),
+        ("/timers", "[data-create-timer='true']"),
+        ("/countdown-timers", "[data-countdown-ready-guidance='true']"),
+        ("/loyalty", "[data-loyalty-enabled-badge='true']"),
+        ("/quotes", "[data-quotes-random='true']"),
+        ("/moderation", "[data-moderation-workspace]"),
+        ("/polls", "[data-polls-workspace]"),
+        ("/queues", "[data-queues-workspace]"),
+        ("/songs", "[data-songs-workspace]"),
+        ("/giveaways", "[data-raffles-workspace]"),
+        ("/betting", "[data-betting-workspace]"),
+    ];
+
+    /// <summary>
     /// Shared Kestrel server and Chromium browser fixture.
     /// </summary>
     private readonly PlaywrightWebAppFixture _fixture;
@@ -110,6 +131,52 @@ public sealed class ResponsiveViewportAndOverflowTests
                 readySelector);
 
             await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that all management and automation routes render with zero horizontal overflow across representative responsive viewports.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch">Whether touch emulation is enabled for the viewport.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "ManagementAutomationRoutes")]
+    [InlineData(360, 800, true)]
+    [InlineData(390, 844, true)]
+    [InlineData(768, 1024, true)]
+    [InlineData(1440, 900, false)]
+    public async Task ManagementAndAutomationPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(
+        int width,
+        int height,
+        bool hasTouch)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            foreach ((string path, string readySelector) in _managementAutomationRoutes)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(path),
+                        readySelector);
+
+                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
         }
     }
 
@@ -290,6 +357,213 @@ public sealed class ResponsiveViewportAndOverflowTests
 
             bool mobileCardsVisibleOnDesktop = await desktopPage.Locator(".sa-datatable-mobile-cards").First.IsVisibleAsync();
             _ = mobileCardsVisibleOnDesktop.Should().BeFalse();
+        }
+    }
+
+    /// <summary>
+    /// Verifies that management and automation pages render visible <c>.sa-datatable-mobile-cards</c> on phone viewports when seeded data is present.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Fact]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "DataTableGrid")]
+    public async Task ManagementAndAutomationDataTableGridsRenderMobileCardsVisiblyOnPhone()
+    {
+        (string Route, string ReadySelector, string? TabClickSelector)[] routes =
+        [
+            ("/action-blocks", "[data-action-blocks-tab='profiles']", null),
+            ("/task-manager", "[data-task-manager-flows-section='true']", null),
+            ("/loyalty", "[data-loyalty-enabled-badge='true']", "[data-loyalty-tab='store']"),
+            ("/quotes", "[data-quotes-random='true']", null),
+            ("/timers", "[data-create-timer='true']", null),
+            ("/moderation", "[data-moderation-workspace]", null),
+        ];
+
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            390,
+            844,
+            hasTouch: true,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            foreach ((string route, string readySelector, string? tabClickSelector) in routes)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(route),
+                        readySelector);
+
+                    if (!string.IsNullOrWhiteSpace(tabClickSelector))
+                    {
+                        await page.Locator(tabClickSelector).ClickAsync();
+                    }
+
+                    ILocator mobileCards = page.Locator(".sa-datatable-mobile-cards").First;
+                    await mobileCards.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                    _ = (await mobileCards.IsVisibleAsync()).Should().BeTrue($"'{route}' should show .sa-datatable-mobile-cards on 390x844");
+
+                    bool desktopTableVisible = await page.Locator(".sa-datatable-table-container").First.IsVisibleAsync();
+                    _ = desktopTableVisible.Should().BeFalse($"'{route}' should hide .sa-datatable-table-container on 390x844");
+
+                    ILocator mobileCardButton = page.Locator(".sa-datatable-mobile-cards .sa-mobile-card-actions .sa-btn").First;
+                    await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(mobileCardButton);
+
+                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
+        }
+    }
+
+    #endregion
+
+    #region InteractiveResponsiveBehaviors
+
+    /// <summary>
+    /// Verifies that the <c>/commands</c> slide-over editor opens as a full-screen sheet on <c>390x844</c> with zero horizontal overflow.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Fact]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "Commands")]
+    public async Task CommandsSlideOverEditorOnMobileOpensFullScreenSheetWithZeroOverflow()
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            390,
+            844,
+            hasTouch: true,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/commands"),
+                "[data-commands-filter-bar='true']");
+
+            ILocator createButton = page.Locator("[data-create-command='true']");
+            await createButton.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            await createButton.ClickAsync();
+
+            ILocator drawer = page.Locator("[data-command-editor-drawer='true']");
+            await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+            LocatorBoundingBoxResult? drawerBox = await drawer.BoundingBoxAsync();
+            _ = drawerBox.Should().NotBeNull();
+            _ = drawerBox.Width.Should().BeApproximately(390.0f, 2.0f);
+            _ = drawerBox.Height.Should().BeApproximately(844.0f, 2.0f);
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+            await page.Locator("[data-cmd-drawer-close='true']").ClickAsync();
+            await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached });
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>/scripts</c> renders and operates the <c>&lt;textarea&gt;</c> code editor baseline cleanly on mobile and desktop viewports.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch">Whether touch emulation is enabled.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "ScriptsEditor")]
+    [InlineData(390, 844, true)]
+    [InlineData(1440, 900, false)]
+    public async Task ScriptsEditorOnMobileAndDesktopUsesTextareaBaselineCleanly(int width, int height, bool hasTouch)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/scripts"),
+                "[data-create-script='true']");
+
+            await page.Locator("[data-create-script='true']").ClickAsync();
+
+            ILocator modal = page.Locator("[data-script-editor-modal='true']");
+            await modal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+            ILocator textarea = page.Locator("textarea.sa-code-textarea[data-script-code-editor='true']");
+            await textarea.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            await textarea.FillAsync("$.say('responsive baseline');");
+
+            LocatorBoundingBoxResult? box = await textarea.BoundingBoxAsync();
+            _ = box.Should().NotBeNull();
+            _ = box.Width.Should().BeGreaterThanOrEqualTo(200.0f);
+            _ = (box.X + box.Width).Should().BeLessThanOrEqualTo(width + 1.0f);
+            _ = box.Height.Should().BeGreaterThanOrEqualTo(100.0f);
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+            await page.Locator("[data-script-modal-close='true']").ClickAsync();
+            await modal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached });
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>/polls</c> renders <c>PollChart</c> SVG graphics and its wrapping legend with zero horizontal overflow at <c>360x800</c> and <c>1440x900</c>.
+    /// </summary>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <param name="hasTouch">Whether touch emulation is enabled.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "PollChart")]
+    [InlineData(360, 800, true)]
+    [InlineData(1440, 900, false)]
+    public async Task PollsOnMobileAndDesktopRendersPollChartSvgAndWrappingLegendWithZeroOverflow(int width, int height, bool hasTouch)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/polls"),
+                "[data-poll-results-chart='true']");
+
+            ILocator resultsChartSvg = page.Locator("[data-poll-results-chart='true'] svg.sa-poll-chart-svg");
+            await resultsChartSvg.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+            _ = (await page.Locator("[data-poll-results-chart='true'] [data-poll-chart-slice]").CountAsync())
+                .Should().BeGreaterThanOrEqualTo(2);
+
+            ILocator legend = page.Locator("[data-poll-results-chart='true'] ul.sa-poll-chart-legend");
+            await legend.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+            LocatorBoundingBoxResult? svgBox = await resultsChartSvg.BoundingBoxAsync();
+            LocatorBoundingBoxResult? legendBox = await legend.BoundingBoxAsync();
+            _ = svgBox.Should().NotBeNull();
+            _ = legendBox.Should().NotBeNull();
+            _ = (svgBox.X + svgBox.Width).Should().BeLessThanOrEqualTo(width + 1.0f);
+            _ = (legendBox.X + legendBox.Width).Should().BeLessThanOrEqualTo(width + 1.0f);
+
+            string flexWrap = await legend.EvaluateAsync<string>("el => getComputedStyle(el).flexWrap");
+            _ = flexWrap.Should().Be("wrap");
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 

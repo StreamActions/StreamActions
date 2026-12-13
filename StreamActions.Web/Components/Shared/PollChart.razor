@@ -1,0 +1,464 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@using System.Globalization
+@using StreamActions.Core.Polls
+
+@{
+    IReadOnlyList<PollChartSlice> safeOptions = Options ?? [];
+    int totalVotes = ComputeTotalVotes(safeOptions);
+    IReadOnlyList<ResolvedSlice> resolvedSlices = ResolveSlices(safeOptions, totalVotes);
+    string chartAriaLabel = BuildChartAriaLabel(resolvedSlices);
+}
+
+<section class="sa-poll-chart"
+         aria-label="@(string.IsNullOrWhiteSpace(Title) ? "Poll results" : Title)"
+         data-poll-chart="true">
+    @if (!string.IsNullOrWhiteSpace(Title))
+    {
+        <h3 class="sa-poll-chart-title" data-poll-chart-title="true">@Title</h3>
+    }
+
+    @if (HideResults)
+    {
+        <p class="sa-poll-chart-hidden" role="status" data-poll-chart-hidden="true">
+            @(string.IsNullOrWhiteSpace(HiddenResultsMessage) ? "Results are currently hidden." : HiddenResultsMessage)
+        </p>
+    }
+    else if (resolvedSlices.Count == 0)
+    {
+        <p class="sa-poll-chart-empty" data-poll-chart-empty="true">No options available.</p>
+    }
+    else if (DisplayType == PollDisplayType.BarChart)
+    {
+        <ul class="sa-poll-chart-bars"
+            role="list"
+            aria-label="@chartAriaLabel"
+            data-poll-chart-type="bar">
+            @foreach (ResolvedSlice slice in resolvedSlices)
+            {
+                string sliceAria = BuildSliceAriaLabel(slice);
+                <li class="sa-poll-chart-bar-item" data-poll-chart-item="@slice.Index">
+                    <div class="sa-poll-chart-bar-header">
+                        <span class="sa-poll-chart-bar-label">
+                            <svg class="sa-poll-chart-swatch" viewBox="0 0 12 12" aria-hidden="true">
+                                <rect width="12" height="12" rx="3" fill="@slice.Color" />
+                            </svg>
+                            <span>@slice.Label</span>
+                        </span>
+                        @if (ShowVoteCount || ShowVotePercent)
+                        {
+                            <span class="sa-poll-chart-bar-value" data-poll-chart-metrics="true">
+                                @FormatMetrics(slice.Votes, slice.Percent)
+                            </span>
+                        }
+                    </div>
+                    <svg class="sa-poll-chart-bar-svg"
+                         viewBox="0 0 100 8"
+                         preserveAspectRatio="none"
+                         role="img"
+                         aria-label="@sliceAria">
+                        <rect x="0" y="0" width="100" height="8" rx="4" class="sa-poll-chart-bar-track" />
+                        @if (slice.Percent > 0d)
+                        {
+                            <rect x="0" y="0" width="@FormatCoord(slice.Percent)" height="8" rx="4" fill="@slice.Color" />
+                        }
+                    </svg>
+                </li>
+            }
+        </ul>
+    }
+    else
+    {
+        bool isDonut = DisplayType == PollDisplayType.DonutChart;
+        IReadOnlyList<ResolvedSlice> nonZeroSlices = [.. resolvedSlices.Where(static s => s.Votes > 0)];
+        <div class="sa-poll-chart-circular" data-poll-chart-type="@(isDonut ? "donut" : "pie")">
+            <svg class="sa-poll-chart-svg"
+                 viewBox="0 0 200 200"
+                 role="img"
+                 aria-label="@chartAriaLabel">
+                @if (totalVotes == 0)
+                {
+                    @if (isDonut)
+                    {
+                        <circle cx="100"
+                                cy="100"
+                                r="70"
+                                fill="none"
+                                stroke-width="36"
+                                class="sa-poll-chart-empty-stroke"
+                                data-poll-chart-empty-circle="true" />
+                    }
+                    else
+                    {
+                        <circle cx="100"
+                                cy="100"
+                                r="88"
+                                class="sa-poll-chart-empty-ring"
+                                data-poll-chart-empty-circle="true" />
+                    }
+                }
+                else if (nonZeroSlices.Count == 1)
+                {
+                    ResolvedSlice singleSlice = nonZeroSlices[0];
+                    string singleAria = BuildSliceAriaLabel(singleSlice);
+                    @if (isDonut)
+                    {
+                        <circle cx="100"
+                                cy="100"
+                                r="70"
+                                fill="none"
+                                stroke="@singleSlice.Color"
+                                stroke-width="36"
+                                data-poll-chart-slice="@singleSlice.Index">
+                            <title>@singleAria</title>
+                        </circle>
+                    }
+                    else
+                    {
+                        <circle cx="100"
+                                cy="100"
+                                r="88"
+                                fill="@singleSlice.Color"
+                                data-poll-chart-slice="@singleSlice.Index">
+                            <title>@singleAria</title>
+                        </circle>
+                    }
+                }
+                else
+                {
+                    @foreach (CircularArc arc in BuildCircularArcs(nonZeroSlices, totalVotes, isDonut))
+                    {
+                        string sliceAria = BuildSliceAriaLabel(arc.Slice);
+                        <path d="@arc.PathData"
+                              fill="@arc.Slice.Color"
+                              class="sa-poll-chart-slice-path"
+                              data-poll-chart-slice="@arc.Slice.Index">
+                            <title>@sliceAria</title>
+                        </path>
+                    }
+                }
+
+                @if (isDonut && ShowVoteCount)
+                {
+                    @RenderDonutCenterTotal(totalVotes)
+                }
+            </svg>
+
+            <ul class="sa-poll-chart-legend" role="list">
+                @foreach (ResolvedSlice slice in resolvedSlices)
+                {
+                    <li class="sa-poll-chart-legend-item" data-poll-chart-legend-item="@slice.Index">
+                        <svg class="sa-poll-chart-swatch" viewBox="0 0 12 12" aria-hidden="true">
+                            <rect width="12" height="12" rx="3" fill="@slice.Color" />
+                        </svg>
+                        <span class="sa-poll-chart-legend-label">@slice.Label</span>
+                        @if (ShowVoteCount || ShowVotePercent)
+                        {
+                            <span class="sa-poll-chart-legend-meta" data-poll-chart-metrics="true">
+                                @FormatMetrics(slice.Votes, slice.Percent)
+                            </span>
+                        }
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+</section>
+
+@code {
+    /// <summary>
+    /// Default WCAG 2.2 AA contrast chart palette tokens defined in <c>components.css</c>.
+    /// </summary>
+    private static readonly string[] DefaultPalette =
+    [
+        "var(--sa-chart-1)",
+        "var(--sa-chart-2)",
+        "var(--sa-chart-3)",
+        "var(--sa-chart-4)",
+        "var(--sa-chart-5)",
+        "var(--sa-chart-6)",
+        "var(--sa-chart-7)",
+        "var(--sa-chart-8)",
+    ];
+
+    /// <summary>
+    /// Gets or sets the optional chart heading displayed above the visualization.
+    /// </summary>
+    [Parameter]
+    public string? Title { get; set; }
+
+    /// <summary>
+    /// Gets or sets the poll option slices rendered by the chart.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<PollChartSlice> Options { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the visual chart style (<see cref="PollDisplayType.BarChart"/>, <see cref="PollDisplayType.PieChart"/>, or <see cref="PollDisplayType.DonutChart"/>).
+    /// </summary>
+    [Parameter]
+    public PollDisplayType DisplayType { get; set; } = PollDisplayType.BarChart;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether raw vote counts are displayed in labels and the donut center total.
+    /// </summary>
+    [Parameter]
+    public bool ShowVoteCount { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether vote percentages are displayed in labels.
+    /// </summary>
+    [Parameter]
+    public bool ShowVotePercent { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether poll results should be hidden behind <see cref="HiddenResultsMessage"/>.
+    /// </summary>
+    [Parameter]
+    public bool HideResults { get; set; }
+
+    /// <summary>
+    /// Gets or sets the message displayed when <see cref="HideResults"/> is <see langword="true"/>.
+    /// </summary>
+    [Parameter]
+    public string? HiddenResultsMessage { get; set; }
+
+    /// <summary>
+    /// Computes the non-negative sum of votes across all slices.
+    /// </summary>
+    /// <param name="options">The option slices.</param>
+    /// <returns>The total non-negative vote count.</returns>
+    private static int ComputeTotalVotes(IReadOnlyList<PollChartSlice> options)
+    {
+        int total = 0;
+        foreach (PollChartSlice option in options)
+        {
+            total += Math.Max(0, option.Votes);
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Resolves option vote counts, percentages, and CSS color expressions.
+    /// </summary>
+    /// <param name="options">The input option slices.</param>
+    /// <param name="totalVotes">The total non-negative votes across all slices.</param>
+    /// <returns>The resolved slice list preserving option order.</returns>
+    private static IReadOnlyList<ResolvedSlice> ResolveSlices(IReadOnlyList<PollChartSlice> options, int totalVotes)
+    {
+        if (options.Count == 0)
+        {
+            return [];
+        }
+
+        List<ResolvedSlice> resolved = new(options.Count);
+        for (int i = 0; i < options.Count; i++)
+        {
+            PollChartSlice option = options[i];
+            int votes = Math.Max(0, option.Votes);
+            double percent = totalVotes > 0 ? (double)votes * 100d / totalVotes : 0d;
+            string color = ResolveColorToken(option.ColorToken, i);
+            resolved.Add(new ResolvedSlice(i, option.Label, votes, percent, color));
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// Resolves a slice's color token to a valid SVG/CSS fill value.
+    /// </summary>
+    /// <param name="colorToken">Optional caller-specified color or CSS variable name.</param>
+    /// <param name="index">Zero-based option index for default palette fallback.</param>
+    /// <returns>A CSS color string.</returns>
+    private static string ResolveColorToken(string? colorToken, int index)
+    {
+        if (string.IsNullOrWhiteSpace(colorToken))
+        {
+            return DefaultPalette[index % DefaultPalette.Length];
+        }
+
+        string trimmed = colorToken.Trim();
+        return trimmed.StartsWith("--", StringComparison.Ordinal)
+            ? $"var({trimmed})"
+            : trimmed;
+    }
+
+    /// <summary>
+    /// Builds invariant-culture SVG <c>&lt;path&gt;</c> geometry for multi-option pie and donut charts.
+    /// </summary>
+    /// <param name="nonZeroSlices">The slices with positive vote counts (at least two).</param>
+    /// <param name="totalVotes">The positive sum of votes.</param>
+    /// <param name="isDonut">Whether to generate annular donut sectors instead of full pie wedges.</param>
+    /// <returns>The computed SVG arc definitions.</returns>
+    private static IReadOnlyList<CircularArc> BuildCircularArcs(
+        IReadOnlyList<ResolvedSlice> nonZeroSlices,
+        int totalVotes,
+        bool isDonut)
+    {
+        const double centerX = 100d;
+        const double centerY = 100d;
+        const double outerRadius = 88d;
+        const double innerRadius = 52d;
+
+        List<CircularArc> arcs = new(nonZeroSlices.Count);
+        double currentAngle = -Math.PI / 2d;
+
+        foreach (ResolvedSlice slice in nonZeroSlices)
+        {
+            double fraction = (double)slice.Votes / totalVotes;
+            double sweepAngle = fraction * 2d * Math.PI;
+            double endAngle = currentAngle + sweepAngle;
+            int largeArc = sweepAngle > Math.PI ? 1 : 0;
+
+            double outerStartX = centerX + (outerRadius * Math.Cos(currentAngle));
+            double outerStartY = centerY + (outerRadius * Math.Sin(currentAngle));
+            double outerEndX = centerX + (outerRadius * Math.Cos(endAngle));
+            double outerEndY = centerY + (outerRadius * Math.Sin(endAngle));
+
+            string pathData;
+            if (isDonut)
+            {
+                double innerEndX = centerX + (innerRadius * Math.Cos(endAngle));
+                double innerEndY = centerY + (innerRadius * Math.Sin(endAngle));
+                double innerStartX = centerX + (innerRadius * Math.Cos(currentAngle));
+                double innerStartY = centerY + (innerRadius * Math.Sin(currentAngle));
+
+                pathData = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"M {outerStartX:0.###} {outerStartY:0.###} A {outerRadius:0.###} {outerRadius:0.###} 0 {largeArc} 1 {outerEndX:0.###} {outerEndY:0.###} L {innerEndX:0.###} {innerEndY:0.###} A {innerRadius:0.###} {innerRadius:0.###} 0 {largeArc} 0 {innerStartX:0.###} {innerStartY:0.###} Z");
+            }
+            else
+            {
+                pathData = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"M {centerX:0.###} {centerY:0.###} L {outerStartX:0.###} {outerStartY:0.###} A {outerRadius:0.###} {outerRadius:0.###} 0 {largeArc} 1 {outerEndX:0.###} {outerEndY:0.###} Z");
+            }
+
+            arcs.Add(new CircularArc(slice, pathData));
+            currentAngle = endAngle;
+        }
+
+        return arcs;
+    }
+
+    /// <summary>
+    /// Renders the SVG center total <c>&lt;text&gt;</c> elements for <see cref="PollDisplayType.DonutChart"/>
+    /// without colliding with Razor's reserved <c>&lt;text&gt;</c> syntax tag.
+    /// </summary>
+    /// <param name="totalVotes">The total non-negative vote count.</param>
+    /// <returns>A <see cref="RenderFragment"/> emitting the SVG center total labels.</returns>
+    private static RenderFragment RenderDonutCenterTotal(int totalVotes) => builder =>
+    {
+        builder.OpenElement(0, "text");
+        builder.AddAttribute(1, "x", "100");
+        builder.AddAttribute(2, "y", "96");
+        builder.AddAttribute(3, "text-anchor", "middle");
+        builder.AddAttribute(4, "class", "sa-poll-chart-center-value");
+        builder.AddAttribute(5, "data-poll-chart-total", "true");
+        builder.AddContent(6, totalVotes.ToString(CultureInfo.InvariantCulture));
+        builder.CloseElement();
+
+        builder.OpenElement(7, "text");
+        builder.AddAttribute(8, "x", "100");
+        builder.AddAttribute(9, "y", "114");
+        builder.AddAttribute(10, "text-anchor", "middle");
+        builder.AddAttribute(11, "class", "sa-poll-chart-center-label");
+        builder.AddContent(12, totalVotes == 1 ? "vote" : "votes");
+        builder.CloseElement();
+    };
+
+    /// <summary>
+    /// Formats a numeric coordinate or percentage width using <see cref="CultureInfo.InvariantCulture"/>.
+    /// </summary>
+    /// <param name="value">The numeric value.</param>
+    /// <returns>The invariant-culture string representation.</returns>
+    private static string FormatCoord(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Formats vote count and/or percentage text according to <see cref="ShowVoteCount"/> and <see cref="ShowVotePercent"/>.
+    /// </summary>
+    /// <param name="votes">The slice vote count.</param>
+    /// <param name="percent">The slice vote percentage.</param>
+    /// <returns>The formatted display text.</returns>
+    private string FormatMetrics(int votes, double percent)
+    {
+        if (ShowVoteCount && ShowVotePercent)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{votes} ({percent:0.#}%)");
+        }
+
+        if (ShowVoteCount)
+        {
+            return votes.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (ShowVotePercent)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{percent:0.#}%");
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// Builds an accessible label for a single poll option slice.
+    /// </summary>
+    /// <param name="slice">The resolved slice.</param>
+    /// <returns>A screen-reader-friendly summary string.</returns>
+    private string BuildSliceAriaLabel(ResolvedSlice slice)
+    {
+        string metrics = FormatMetrics(slice.Votes, slice.Percent);
+        return string.IsNullOrEmpty(metrics) ? slice.Label : $"{slice.Label}: {metrics}";
+    }
+
+    /// <summary>
+    /// Builds the full accessible summary label for the chart SVG or bar list.
+    /// </summary>
+    /// <param name="slices">The resolved poll slices.</param>
+    /// <returns>A descriptive <c>aria-label</c> value.</returns>
+    private string BuildChartAriaLabel(IReadOnlyList<ResolvedSlice> slices)
+    {
+        string heading = string.IsNullOrWhiteSpace(Title) ? "Poll results" : Title;
+        if (slices.Count == 0)
+        {
+            return heading;
+        }
+
+        IEnumerable<string> optionLabels = slices.Select(BuildSliceAriaLabel);
+        return $"{heading}: {string.Join(", ", optionLabels)}";
+    }
+
+    /// <summary>
+    /// Represents a resolved poll option with computed percentage and fill color.
+    /// </summary>
+    /// <param name="Index">Zero-based option index.</param>
+    /// <param name="Label">Option display label.</param>
+    /// <param name="Votes">Clamped non-negative vote count.</param>
+    /// <param name="Percent">Percentage of total votes (0–100).</param>
+    /// <param name="Color">Resolved CSS color value.</param>
+    private sealed record ResolvedSlice(int Index, string Label, int Votes, double Percent, string Color);
+
+    /// <summary>
+    /// Represents a computed SVG path arc for a circular chart slice.
+    /// </summary>
+    /// <param name="Slice">The resolved option slice.</param>
+    /// <param name="PathData">The SVG <c>d</c> path attribute in <see cref="CultureInfo.InvariantCulture"/>.</param>
+    private sealed record CircularArc(ResolvedSlice Slice, string PathData);
+}

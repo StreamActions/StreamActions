@@ -51,166 +51,191 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-moderation-status="true">@_statusMessage</p>
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-moderation-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-moderation-error="true">@_errorMessage</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-moderation-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
 }
 
 @if (!_loaded)
 {
-    <p>Loading moderation settings…</p>
+    <p class="sa-policy-notice">Loading moderation settings…</p>
 }
 else if (_workspaceId is null)
 {
-    <p data-moderation-no-workspace="true">No accessible workspace is currently selected.</p>
+    <div class="sa-banner sa-banner-info sa-page-section" data-moderation-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
 }
 else if (!_hasManagePermission)
 {
-    <div role="alert" data-moderation-unauthorized="true">
-        <h2>Unauthorized</h2>
-        <p>You do not have permission to manage moderation for this workspace (<code>@BuiltInPermissionKeys.UiModerationManage</code> is required).</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-moderation-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to manage moderation for this workspace (<code class="sa-code-wrap">@BuiltInPermissionKeys.UiModerationManage</code> is required).</p>
+            </div>
+        </div>
     </div>
 }
 else
 {
-    <div class="sa-moderation-workspace-summary" data-moderation-workspace="@_workspaceId">
+    <div class="sa-card sa-page-section sa-moderation-workspace-summary" data-moderation-workspace="@_workspaceId">
         @if (_activeWorkspace is not null)
         {
-            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code class="sa-code-wrap">@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
         }
         else
         {
-            <p>Active workspace ID: <code>@_workspaceId</code></p>
+            <p>Active workspace ID: <code class="sa-code-wrap">@_workspaceId</code></p>
         }
     </div>
 
-    <div class="sa-moderation-grid" style="display: grid; gap: 1.5rem;">
+    <div class="sa-moderation-grid">
         @* 1. Settings & Safeguards *@
-        <section aria-labelledby="mod-settings-heading" data-moderation-settings-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-settings-heading" data-moderation-settings-section="true">
             <h2 id="mod-settings-heading">Settings &amp; Safeguards</h2>
-            <div style="display: grid; gap: 0.75rem; max-width: 48rem;">
-                <div>
-                    <label for="mod-is-enabled">
+            <div class="sa-form-grid">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="mod-is-enabled">
                         <input id="mod-is-enabled"
                                data-mod-is-enabled="true"
                                type="checkbox"
                                @bind="_isEnabled" />
-                        Enable automated chat moderation
+                        <span>Enable automated chat moderation</span>
                     </label>
-                </div>
-                <div>
-                    <label for="mod-clear-strikes-unban">
+                    <label class="sa-toggle-switch" for="mod-clear-strikes-unban">
                         <input id="mod-clear-strikes-unban"
                                data-mod-clear-strikes-on-unban="true"
                                type="checkbox"
                                @bind="_clearStrikesOnManualUnbanOrUntimeout" />
-                        Clear user moderation strikes on manual unban or untimeout
+                        <span>Clear user moderation strikes on manual unban or untimeout</span>
                     </label>
-                </div>
-                <div>
-                    <label for="mod-default-warning-mode">Default Warning Delivery Mode:</label>
-                    <select id="mod-default-warning-mode"
-                            data-mod-default-warning-mode="true"
-                            @bind="_defaultWarningDeliveryMode">
-                        @foreach (WarningDeliveryMode mode in Enum.GetValues<WarningDeliveryMode>())
-                        {
-                            <option value="@mode">@mode</option>
-                        }
-                    </select>
-                </div>
-                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
-                    <label for="mod-link-filter-enabled">
+                    <label class="sa-toggle-switch" for="mod-link-filter-enabled">
                         <input id="mod-link-filter-enabled"
                                data-mod-link-filter-enabled="true"
                                type="checkbox"
                                @bind="_linkFilterEnabled" />
-                        Enable link filter
+                        <span>Enable link filter</span>
                     </label>
-                    <label for="mod-link-filter-mode">Link Filter Mode:</label>
-                    <select id="mod-link-filter-mode"
-                            data-mod-link-filter-mode="true"
-                            @bind="_linkFilterMode">
-                        <option value="@LinkFilterMode.Basic">Basic ([word].[word])</option>
-                        <option value="@LinkFilterMode.Moderate">Moderate (TLDs, no anti-workarounds)</option>
-                        <option value="@LinkFilterMode.Strict">Strict (TLDs + anti-workarounds)</option>
-                    </select>
+                    <label class="sa-toggle-switch" for="mod-screen-alert-caps-symbols">
+                        <input id="mod-screen-alert-caps-symbols"
+                               data-mod-screen-alert-caps-symbols="true"
+                               type="checkbox"
+                               @bind="_screenAlertPayloadsForCapsAndSymbols" />
+                        <span>Screen alert payloads for caps and symbols</span>
+                    </label>
                 </div>
-                <div>
+
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="mod-default-warning-mode">Default Warning Delivery Mode:</label>
+                        <select id="mod-default-warning-mode"
+                                class="sa-select"
+                                data-mod-default-warning-mode="true"
+                                @bind="_defaultWarningDeliveryMode">
+                            @foreach (WarningDeliveryMode mode in Enum.GetValues<WarningDeliveryMode>())
+                            {
+                                <option value="@mode">@mode</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="mod-link-filter-mode">Link Filter Mode:</label>
+                        <select id="mod-link-filter-mode"
+                                class="sa-select"
+                                data-mod-link-filter-mode="true"
+                                @bind="_linkFilterMode">
+                            <option value="@LinkFilterMode.Basic">Basic ([word].[word])</option>
+                            <option value="@LinkFilterMode.Moderate">Moderate (TLDs, no anti-workarounds)</option>
+                            <option value="@LinkFilterMode.Strict">Strict (TLDs + anti-workarounds)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="sa-form-field">
                     <label for="mod-allowed-domains">Allowed Domains (comma or newline separated):</label>
                     <textarea id="mod-allowed-domains"
+                              class="sa-textarea"
                               data-mod-allowed-domains="true"
                               rows="3"
                               @bind="_allowedDomainsText"
                               placeholder="twitch.tv, clips.twitch.tv"></textarea>
                 </div>
-                <fieldset>
+
+                <fieldset class="sa-fieldset">
                     <legend>Caps Filter</legend>
-                    <div>
-                        <label for="mod-caps-enabled">
-                            <input id="mod-caps-enabled"
-                                   data-mod-caps-enabled="true"
-                                   type="checkbox"
-                                   @bind="_capsFilterEnabled" />
-                            Enable excessive uppercase filtering
-                        </label>
-                    </div>
-                    <div>
-                        <label for="mod-caps-min-length">Minimum Letters:</label>
-                        <input id="mod-caps-min-length"
-                               data-mod-caps-min-length="true"
-                               type="number"
-                               min="1"
-                               @bind="_capsMinLength" />
-                        <label for="mod-caps-max-pct">Max Uppercase %:</label>
-                        <input id="mod-caps-max-pct"
-                               data-mod-caps-max-pct="true"
-                               type="number"
-                               min="1"
-                               max="100"
-                               @bind="_capsMaxPercentage" />
-                    </div>
-                </fieldset>
-                <fieldset>
-                    <legend>Symbols Filter</legend>
-                    <div>
-                        <label for="mod-symbols-enabled">
-                            <input id="mod-symbols-enabled"
-                                   data-mod-symbols-enabled="true"
-                                   type="checkbox"
-                                   @bind="_symbolsFilterEnabled" />
-                            Enable excessive symbol filtering
-                        </label>
-                    </div>
-                    <div>
-                        <label for="mod-symbols-min-length">Minimum Length:</label>
-                        <input id="mod-symbols-min-length"
-                               data-mod-symbols-min-length="true"
-                               type="number"
-                               min="1"
-                               @bind="_symbolsMinLength" />
-                        <label for="mod-symbols-max-pct">Max Symbol %:</label>
-                        <input id="mod-symbols-max-pct"
-                               data-mod-symbols-max-pct="true"
-                               type="number"
-                               min="1"
-                               max="100"
-                               @bind="_symbolsMaxPercentage" />
-                    </div>
-                </fieldset>
-                <div>
-                    <label for="mod-screen-alert-caps-symbols">
-                        <input id="mod-screen-alert-caps-symbols"
-                               data-mod-screen-alert-caps-symbols="true"
+                    <label class="sa-toggle-switch" for="mod-caps-enabled">
+                        <input id="mod-caps-enabled"
+                               data-mod-caps-enabled="true"
                                type="checkbox"
-                               @bind="_screenAlertPayloadsForCapsAndSymbols" />
-                        Screen alert payloads for caps and symbols
+                               @bind="_capsFilterEnabled" />
+                        <span>Enable excessive uppercase filtering</span>
                     </label>
-                </div>
-                <div>
+                    <div class="sa-form-row">
+                        <div class="sa-form-field">
+                            <label for="mod-caps-min-length">Minimum Letters:</label>
+                            <input id="mod-caps-min-length"
+                                   class="sa-input"
+                                   data-mod-caps-min-length="true"
+                                   type="number"
+                                   min="1"
+                                   @bind="_capsMinLength" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="mod-caps-max-pct">Max Uppercase %:</label>
+                            <input id="mod-caps-max-pct"
+                                   class="sa-input"
+                                   data-mod-caps-max-pct="true"
+                                   type="number"
+                                   min="1"
+                                   max="100"
+                                   @bind="_capsMaxPercentage" />
+                        </div>
+                    </div>
+                </fieldset>
+
+                <fieldset class="sa-fieldset">
+                    <legend>Symbols Filter</legend>
+                    <label class="sa-toggle-switch" for="mod-symbols-enabled">
+                        <input id="mod-symbols-enabled"
+                               data-mod-symbols-enabled="true"
+                               type="checkbox"
+                               @bind="_symbolsFilterEnabled" />
+                        <span>Enable excessive symbol filtering</span>
+                    </label>
+                    <div class="sa-form-row">
+                        <div class="sa-form-field">
+                            <label for="mod-symbols-min-length">Minimum Length:</label>
+                            <input id="mod-symbols-min-length"
+                                   class="sa-input"
+                                   data-mod-symbols-min-length="true"
+                                   type="number"
+                                   min="1"
+                                   @bind="_symbolsMinLength" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="mod-symbols-max-pct">Max Symbol %:</label>
+                            <input id="mod-symbols-max-pct"
+                                   class="sa-input"
+                                   data-mod-symbols-max-pct="true"
+                                   type="number"
+                                   min="1"
+                                   max="100"
+                                   @bind="_symbolsMaxPercentage" />
+                        </div>
+                    </div>
+                </fieldset>
+
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-save-moderation-settings="true"
                             @onclick="SaveSettingsAsync">
                         Save Settings
@@ -220,68 +245,76 @@ else
         </section>
 
         @* 2. Emergency Lockdown *@
-        <section aria-labelledby="mod-lockdown-heading" data-lockdown-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-lockdown-heading" data-lockdown-section="true">
             <h2 id="mod-lockdown-heading">Emergency Lockdown</h2>
-            <p>
-                Status:
-                <strong data-lockdown-status-badge="true">@(_lockdownStatus.IsActive ? "Active" : "Inactive")</strong>
+            <p class="sa-mobile-card-meta">
+                <span>Status:</span>
+                <strong class="sa-badge @(_lockdownStatus.IsActive ? "sa-badge-danger" : "sa-badge-neutral")" data-lockdown-status-badge="true">@(_lockdownStatus.IsActive ? "Active" : "Inactive")</strong>
                 @if (_lockdownStatus.IsActive)
                 {
-                    <span> — Policy: <code>@_lockdownStatus.Policy</code></span>
+                    <span>Policy: <code class="sa-code-wrap">@_lockdownStatus.Policy</code></span>
                     @if (_lockdownStatus.ExpiresAtUtc is DateTimeOffset expiresAt)
                     {
-                        <span> (Expires: @expiresAt.UtcDateTime.ToString("u", CultureInfo.InvariantCulture))</span>
+                        <span>Expires: @expiresAt.UtcDateTime.ToString("u", CultureInfo.InvariantCulture)</span>
                     }
                     @if (!string.IsNullOrWhiteSpace(_lockdownStatus.Reason))
                     {
-                        <span> — Reason: @_lockdownStatus.Reason</span>
+                        <span>Reason: @_lockdownStatus.Reason</span>
                     }
                 }
             </p>
-            <div style="display: grid; gap: 0.5rem; max-width: 48rem;">
-                <div>
-                    <label for="lockdown-policy">Lockdown Policy:</label>
-                    <select id="lockdown-policy"
-                            data-lockdown-policy="true"
-                            @bind="_lockdownPolicy">
-                        @foreach (LockdownPolicy policy in Enum.GetValues<LockdownPolicy>())
-                        {
-                            <option value="@policy">@policy</option>
-                        }
-                    </select>
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="lockdown-policy">Lockdown Policy:</label>
+                        <select id="lockdown-policy"
+                                class="sa-select"
+                                data-lockdown-policy="true"
+                                @bind="_lockdownPolicy">
+                            @foreach (LockdownPolicy policy in Enum.GetValues<LockdownPolicy>())
+                            {
+                                <option value="@policy">@policy</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="lockdown-duration-seconds">Duration (seconds, optional):</label>
+                        <input id="lockdown-duration-seconds"
+                               class="sa-input"
+                               data-lockdown-duration="true"
+                               type="number"
+                               min="1"
+                               @bind="_lockdownDurationSeconds"
+                               placeholder="Indefinite" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="lockdown-timeout-seconds">Timeout Duration (seconds):</label>
+                        <input id="lockdown-timeout-seconds"
+                               class="sa-input"
+                               data-lockdown-timeout="true"
+                               type="number"
+                               min="1"
+                               @bind="_lockdownTimeoutSeconds" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="lockdown-reason">Reason (optional):</label>
+                        <input id="lockdown-reason"
+                               class="sa-input"
+                               data-lockdown-reason="true"
+                               type="text"
+                               @bind="_lockdownReason"
+                               placeholder="Emergency chat lockdown" />
+                    </div>
                 </div>
-                <div>
-                    <label for="lockdown-duration-seconds">Duration (seconds, optional):</label>
-                    <input id="lockdown-duration-seconds"
-                           data-lockdown-duration="true"
-                           type="number"
-                           min="1"
-                           @bind="_lockdownDurationSeconds"
-                           placeholder="Indefinite" />
-                </div>
-                <div>
-                    <label for="lockdown-timeout-seconds">Timeout Duration (seconds):</label>
-                    <input id="lockdown-timeout-seconds"
-                           data-lockdown-timeout="true"
-                           type="number"
-                           min="1"
-                           @bind="_lockdownTimeoutSeconds" />
-                </div>
-                <div>
-                    <label for="lockdown-reason">Reason (optional):</label>
-                    <input id="lockdown-reason"
-                           data-lockdown-reason="true"
-                           type="text"
-                           @bind="_lockdownReason"
-                           placeholder="Emergency chat lockdown" />
-                </div>
-                <div>
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-danger sa-touch-target"
                             data-lockdown-enable="true"
                             @onclick="EnableLockdownAsync">
                         Enable Lockdown
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
                             data-lockdown-disable="true"
                             disabled="@(!_lockdownStatus.IsActive)"
                             @onclick="DisableLockdownAsync">
@@ -292,83 +325,94 @@ else
         </section>
 
         @* 3. Raid & Follow-Bot Burst Shield *@
-        <section aria-labelledby="mod-burst-shield-heading" data-burst-shield-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-burst-shield-heading" data-burst-shield-section="true">
             <h2 id="mod-burst-shield-heading">Raid &amp; Follow-Bot Burst Shield</h2>
-            <p>
-                Live Status:
-                <strong data-burst-shield-status="true">@(_burstShieldStatus.IsActive ? "Active" : "Inactive")</strong>
-                | Recent Follows: <span data-burst-recent-follows="true">@_burstShieldStatus.RecentFollowCount</span>
-                | Recent New-Account Chats: <span data-burst-recent-chats="true">@_burstShieldStatus.RecentNewAccountChatCount</span>
+            <p class="sa-mobile-card-meta">
+                <span>Live Status:</span>
+                <strong class="sa-badge @(_burstShieldStatus.IsActive ? "sa-badge-danger" : "sa-badge-neutral")" data-burst-shield-status="true">@(_burstShieldStatus.IsActive ? "Active" : "Inactive")</strong>
+                <span>Recent Follows: <span data-burst-recent-follows="true">@_burstShieldStatus.RecentFollowCount</span></span>
+                <span>Recent New-Account Chats: <span data-burst-recent-chats="true">@_burstShieldStatus.RecentNewAccountChatCount</span></span>
             </p>
             @if (_burstShieldStatus.IsActive)
             {
-                <div>
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-warning sa-touch-target"
                             data-clear-burst-shield="true"
                             @onclick="ClearBurstShieldAsync">
                         Clear Burst Shield
                     </button>
                 </div>
             }
-            <div style="display: grid; gap: 0.5rem; max-width: 48rem; margin-top: 0.5rem;">
-                <div>
-                    <label for="burst-enabled">
+            <div class="sa-form-grid">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="burst-enabled">
                         <input id="burst-enabled"
                                data-burst-enabled="true"
                                type="checkbox"
                                @bind="_burstShieldEnabled" />
-                        Enable automated raid &amp; burst shield
+                        <span>Enable automated raid &amp; burst shield</span>
                     </label>
-                </div>
-                <div>
-                    <label for="burst-follow-threshold">Follow Threshold:</label>
-                    <input id="burst-follow-threshold" type="number" min="1" @bind="_burstShieldFollowThreshold" />
-                    <label for="burst-follow-window">Follow Window (s):</label>
-                    <input id="burst-follow-window" type="number" min="1" @bind="_burstShieldFollowWindowSeconds" />
-                </div>
-                <div>
-                    <label for="burst-chat-threshold">New-Account Chat Threshold:</label>
-                    <input id="burst-chat-threshold" type="number" min="1" @bind="_burstShieldNewAccountChatThreshold" />
-                    <label for="burst-chat-window">Chat Window (s):</label>
-                    <input id="burst-chat-window" type="number" min="1" @bind="_burstShieldNewAccountChatWindowSeconds" />
-                    <label for="burst-max-age">New-Account Max Age (days):</label>
-                    <input id="burst-max-age" type="number" min="0" @bind="_burstShieldNewAccountMaxAgeDays" />
-                </div>
-                <div>
-                    <label for="burst-recovery-seconds">Quiet Recovery Window (s):</label>
-                    <input id="burst-recovery-seconds" type="number" min="5" @bind="_burstShieldQuietRecoverySeconds" />
-                </div>
-                <div>
-                    <label for="burst-activate-shield">
+                    <label class="sa-toggle-switch" for="burst-activate-shield">
                         <input id="burst-activate-shield" type="checkbox" @bind="_burstShieldActivateShieldMode" />
-                        Activate platform Shield Mode on trigger
+                        <span>Activate platform Shield Mode on trigger</span>
                     </label>
-                </div>
-                <div>
-                    <label for="burst-activate-lockdown">
+                    <label class="sa-toggle-switch" for="burst-activate-lockdown">
                         <input id="burst-activate-lockdown" type="checkbox" @bind="_burstShieldActivateLockdown" />
-                        Activate workspace lockdown on trigger
+                        <span>Activate workspace lockdown on trigger</span>
                     </label>
-                </div>
-                <div>
-                    <label for="burst-auto-punish">
+                    <label class="sa-toggle-switch" for="burst-auto-punish">
                         <input id="burst-auto-punish" type="checkbox" @bind="_burstShieldAutoPunishAccounts" />
-                        Auto-punish accounts participating in a detected burst
+                        <span>Auto-punish accounts participating in a detected burst</span>
                     </label>
                 </div>
-                <div>
-                    <label for="burst-auto-action">Auto-Punish Action:</label>
-                    <select id="burst-auto-action" @bind="_burstShieldAutoPunishAction">
-                        @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
-                        {
-                            <option value="@action">@action</option>
-                        }
-                    </select>
-                    <label for="burst-auto-timeout">Auto-Punish Timeout (s):</label>
-                    <input id="burst-auto-timeout" type="number" min="1" @bind="_burstShieldAutoPunishTimeoutSeconds" />
+
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="burst-follow-threshold">Follow Threshold:</label>
+                        <input id="burst-follow-threshold" class="sa-input" type="number" min="1" @bind="_burstShieldFollowThreshold" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="burst-follow-window">Follow Window (s):</label>
+                        <input id="burst-follow-window" class="sa-input" type="number" min="1" @bind="_burstShieldFollowWindowSeconds" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="burst-chat-threshold">New-Account Chat Threshold:</label>
+                        <input id="burst-chat-threshold" class="sa-input" type="number" min="1" @bind="_burstShieldNewAccountChatThreshold" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="burst-chat-window">Chat Window (s):</label>
+                        <input id="burst-chat-window" class="sa-input" type="number" min="1" @bind="_burstShieldNewAccountChatWindowSeconds" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="burst-max-age">New-Account Max Age (days):</label>
+                        <input id="burst-max-age" class="sa-input" type="number" min="0" @bind="_burstShieldNewAccountMaxAgeDays" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="burst-recovery-seconds">Quiet Recovery Window (s):</label>
+                        <input id="burst-recovery-seconds" class="sa-input" type="number" min="5" @bind="_burstShieldQuietRecoverySeconds" />
+                    </div>
                 </div>
-                <div>
+
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="burst-auto-action">Auto-Punish Action:</label>
+                        <select id="burst-auto-action" class="sa-select" @bind="_burstShieldAutoPunishAction">
+                            @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
+                            {
+                                <option value="@action">@action</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="burst-auto-timeout">Auto-Punish Timeout (s):</label>
+                        <input id="burst-auto-timeout" class="sa-input" type="number" min="1" @bind="_burstShieldAutoPunishTimeoutSeconds" />
+                    </div>
+                </div>
+
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-save-burst-settings="true"
                             @onclick="SaveSettingsAsync">
                         Save Burst Shield Settings
@@ -378,53 +422,64 @@ else
         </section>
 
         @* 4. Live "Test Filter" Dry-Run Sandbox *@
-        <section aria-labelledby="mod-test-filter-heading" data-test-filter-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-test-filter-heading" data-test-filter-section="true">
             <h2 id="mod-test-filter-heading">Test Filter (Dry-Run Sandbox)</h2>
-            <div style="display: grid; gap: 0.5rem; max-width: 48rem;">
-                <div>
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
                     <label for="sim-sample-text">Sample Message Text:</label>
                     <input id="sim-sample-text"
+                           class="sa-input"
                            data-sim-text="true"
                            type="text"
                            @bind="_simSampleText"
                            placeholder="Enter sample chat text to test..." />
                 </div>
-                <div>
-                    <label for="sim-current-game">Current Game / Category (optional):</label>
-                    <input id="sim-current-game"
-                           data-sim-game="true"
-                           type="text"
-                           @bind="_simCurrentGame" />
-                    <label for="sim-current-title">Current Stream Title (optional):</label>
-                    <input id="sim-current-title"
-                           data-sim-title="true"
-                           type="text"
-                           @bind="_simCurrentTitle" />
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="sim-current-game">Current Game / Category (optional):</label>
+                        <input id="sim-current-game"
+                               class="sa-input"
+                               data-sim-game="true"
+                               type="text"
+                               @bind="_simCurrentGame" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="sim-current-title">Current Stream Title (optional):</label>
+                        <input id="sim-current-title"
+                               class="sa-input"
+                               data-sim-title="true"
+                               type="text"
+                               @bind="_simCurrentTitle" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="sim-account-age">Account Age (days, optional):</label>
+                        <input id="sim-account-age"
+                               class="sa-input"
+                               data-sim-account-age="true"
+                               type="number"
+                               min="0"
+                               @bind="_simAccountAgeDays" />
+                    </div>
                 </div>
-                <div>
-                    <label for="sim-first-time">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="sim-first-time">
                         <input id="sim-first-time"
                                data-sim-first-time="true"
                                type="checkbox"
                                @bind="_simIsFirstMessage" />
-                        First-Time Chatter
+                        <span>First-Time Chatter</span>
                     </label>
-                    <label for="sim-account-age">Account Age (days, optional):</label>
-                    <input id="sim-account-age"
-                           data-sim-account-age="true"
-                           type="number"
-                           min="0"
-                           @bind="_simAccountAgeDays" />
-                    <label for="sim-suspicious-user">
+                    <label class="sa-toggle-switch" for="sim-suspicious-user">
                         <input id="sim-suspicious-user"
                                data-sim-suspicious="true"
                                type="checkbox"
                                @bind="_simIsSuspiciousUser" />
-                        Suspicious User
+                        <span>Suspicious User</span>
                     </label>
                 </div>
-                <div>
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-test-filter-btn="true"
                             @onclick="RunFilterSimulationAsync">
                         Test Filter
@@ -433,12 +488,12 @@ else
 
                 @if (_simResult is not null)
                 {
-                    <div class="sa-sim-result" data-sim-result="true" style="border: 1px solid #ccc; padding: 0.75rem;">
+                    <div class="sa-sim-result" data-sim-result="true">
                         <p>
                             Verdict:
-                            <strong data-sim-verdict="true">@(_simResult.IsAllowed ? "Allowed" : "Blocked")</strong>
+                            <strong class="sa-badge @(_simResult.IsAllowed ? "sa-badge-success" : "sa-badge-danger")" data-sim-verdict="true">@(_simResult.IsAllowed ? "Allowed" : "Blocked")</strong>
                         </p>
-                        <p>Normalized Text: <code data-sim-normalized-text="true">@_simResult.NormalizedText</code></p>
+                        <p>Normalized Text: <code class="sa-code-wrap" data-sim-normalized-text="true">@_simResult.NormalizedText</code></p>
                         @if (!_simResult.IsAllowed)
                         {
                             <p>
@@ -446,11 +501,11 @@ else
                                 <span data-sim-matched-rule="true">@(_simResult.MatchedRuleName ?? "Built-in Filter")</span>
                                 @if (_simResult.MatchedRuleId is Guid ruleId)
                                 {
-                                    <code> (@ruleId)</code>
+                                    <code class="sa-code-wrap"> (@ruleId)</code>
                                 }
                             </p>
                             <p>Category: <span data-sim-category="true">@_simResult.FilterCategory</span></p>
-                            <p>Matched Text: <code data-sim-matched-text="true">@_simResult.MatchedText</code></p>
+                            <p>Matched Text: <code class="sa-code-wrap" data-sim-matched-text="true">@_simResult.MatchedText</code></p>
                             <p>
                                 Projected Action:
                                 <strong data-sim-action="true">@_simResult.WouldApplyAction</strong>
@@ -472,71 +527,94 @@ else
         </section>
 
         @* 5. Filter Rules *@
-        <section aria-labelledby="mod-rules-heading" data-filter-rules-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-rules-heading" data-filter-rules-section="true">
             <h2 id="mod-rules-heading">Filter Rules</h2>
 
-            <div data-filter-rule-form="true" style="display: grid; gap: 0.5rem; max-width: 56rem; margin-bottom: 1rem;">
+            <div class="sa-form-grid" data-filter-rule-form="true">
                 <h3>@(_editingRuleId.HasValue ? "Edit Filter Rule" : "Add Filter Rule")</h3>
 
                 @if (!string.IsNullOrWhiteSpace(_ruleValidationError))
                 {
-                    <p role="alert" data-rule-validation-error="true">@_ruleValidationError</p>
+                    <div class="sa-banner sa-banner-danger" role="alert" data-rule-validation-error="true">
+                        <div class="sa-banner-content">@_ruleValidationError</div>
+                    </div>
                 }
 
-                <div>
-                    <label for="rule-name">Rule Name:</label>
-                    <input id="rule-name" data-rule-name="true" type="text" @bind="_ruleName" placeholder="Rule display name" />
-                    <label for="rule-category">Category:</label>
-                    <select id="rule-category" data-rule-category="true" @bind="_ruleCategory">
-                        @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
-                        {
-                            <option value="@category">@category</option>
-                        }
-                    </select>
-                    <label for="rule-type">Rule Type:</label>
-                    <select id="rule-type" data-rule-type="true" @bind="_ruleType">
-                        @foreach (ModerationFilterRuleType ruleType in Enum.GetValues<ModerationFilterRuleType>())
-                        {
-                            <option value="@ruleType">@ruleType</option>
-                        }
-                    </select>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="rule-name">Rule Name:</label>
+                        <input id="rule-name" class="sa-input" data-rule-name="true" type="text" @bind="_ruleName" placeholder="Rule display name" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="rule-category">Category:</label>
+                        <select id="rule-category" class="sa-select" data-rule-category="true" @bind="_ruleCategory">
+                            @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
+                            {
+                                <option value="@category">@category</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="rule-type">Rule Type:</label>
+                        <select id="rule-type" class="sa-select" data-rule-type="true" @bind="_ruleType">
+                            @foreach (ModerationFilterRuleType ruleType in Enum.GetValues<ModerationFilterRuleType>())
+                            {
+                                <option value="@ruleType">@ruleType</option>
+                            }
+                        </select>
+                    </div>
                 </div>
-                <div>
-                    <label for="rule-pattern">Pattern:</label>
-                    <input id="rule-pattern" data-rule-pattern="true" type="text" @bind="_rulePattern" placeholder="Phrase, domain, or non-backtracking regex" />
-                    <label for="rule-priority">Priority:</label>
-                    <input id="rule-priority" data-rule-priority="true" type="number" @bind="_rulePriority" />
-                    <label for="rule-enabled">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="rule-pattern">Pattern:</label>
+                        <input id="rule-pattern" class="sa-input" data-rule-pattern="true" type="text" @bind="_rulePattern" placeholder="Phrase, domain, or non-backtracking regex" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="rule-priority">Priority:</label>
+                        <input id="rule-priority" class="sa-input" data-rule-priority="true" type="number" @bind="_rulePriority" />
+                    </div>
+                    <label class="sa-toggle-switch" for="rule-enabled">
                         <input id="rule-enabled" data-rule-enabled="true" type="checkbox" @bind="_ruleIsEnabled" />
-                        Enabled
+                        <span>Enabled</span>
                     </label>
                 </div>
-                <div>
-                    <label for="rule-required-game">Required Game Pattern (optional):</label>
-                    <input id="rule-required-game" data-rule-required-game="true" type="text" @bind="_ruleRequiredGamePattern" />
-                    <label for="rule-required-title">Required Title Pattern (optional):</label>
-                    <input id="rule-required-title" data-rule-required-title="true" type="text" @bind="_ruleRequiredTitlePattern" />
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="rule-required-game">Required Game Pattern (optional):</label>
+                        <input id="rule-required-game" class="sa-input" data-rule-required-game="true" type="text" @bind="_ruleRequiredGamePattern" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="rule-required-title">Required Title Pattern (optional):</label>
+                        <input id="rule-required-title" class="sa-input" data-rule-required-title="true" type="text" @bind="_ruleRequiredTitlePattern" />
+                    </div>
                 </div>
-                <div>
-                    <label for="rule-exempt-game">Exempt Game Pattern (optional):</label>
-                    <input id="rule-exempt-game" data-rule-exempt-game="true" type="text" @bind="_ruleExemptGamePattern" />
-                    <label for="rule-exempt-title">Exempt Title Pattern (optional):</label>
-                    <input id="rule-exempt-title" data-rule-exempt-title="true" type="text" @bind="_ruleExemptTitlePattern" />
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="rule-exempt-game">Exempt Game Pattern (optional):</label>
+                        <input id="rule-exempt-game" class="sa-input" data-rule-exempt-game="true" type="text" @bind="_ruleExemptGamePattern" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="rule-exempt-title">Exempt Title Pattern (optional):</label>
+                        <input id="rule-exempt-title" class="sa-input" data-rule-exempt-title="true" type="text" @bind="_ruleExemptTitlePattern" />
+                    </div>
                 </div>
-                <div>
-                    <label for="rule-first-time-only">
+                <div class="sa-form-row">
+                    <label class="sa-toggle-switch" for="rule-first-time-only">
                         <input id="rule-first-time-only" data-rule-first-time-only="true" type="checkbox" @bind="_ruleApplyOnlyToFirstTimeChatters" />
-                        First-time chatters only
+                        <span>First-time chatters only</span>
                     </label>
-                    <label for="rule-min-account-age">Min Account Age (days, optional):</label>
-                    <input id="rule-min-account-age" data-rule-min-account-age="true" type="number" @bind="_ruleMinAccountAgeDays" />
-                    <label for="rule-suspicious-only">
+                    <div class="sa-form-field">
+                        <label for="rule-min-account-age">Min Account Age (days, optional):</label>
+                        <input id="rule-min-account-age" class="sa-input" data-rule-min-account-age="true" type="number" @bind="_ruleMinAccountAgeDays" />
+                    </div>
+                    <label class="sa-toggle-switch" for="rule-suspicious-only">
                         <input id="rule-suspicious-only" data-rule-suspicious-only="true" type="checkbox" @bind="_ruleApplyToSuspiciousUsersOnly" />
-                        Suspicious users only
+                        <span>Suspicious users only</span>
                     </label>
                 </div>
-                <div>
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-save-filter-rule="true"
                             @onclick="SaveFilterRuleAsync">
                         @(_editingRuleId.HasValue ? "Update Rule" : "Add Rule")
@@ -544,6 +622,7 @@ else
                     @if (_editingRuleId.HasValue)
                     {
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-cancel-filter-rule="true"
                                 @onclick="ResetRuleEditor">
                             Cancel Edit
@@ -577,109 +656,163 @@ else
                         <td><strong>@rule.Name</strong></td>
                         <td>@rule.Category</td>
                         <td>@rule.RuleType</td>
-                        <td><code>@rule.Pattern</code></td>
+                        <td><code class="sa-code-wrap">@rule.Pattern</code></td>
                         <td>@rule.Priority</td>
                         <td>@FormatRuleTargeting(rule)</td>
-                        <td>@(rule.IsEnabled ? "Enabled" : "Disabled")</td>
+                        <td><span class="sa-badge @(rule.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">@(rule.IsEnabled ? "Enabled" : "Disabled")</span></td>
                         <td>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-rule-toggle="@rule.Id"
+                                        @onclick="() => ToggleFilterRuleAsync(rule)">
+                                    @(rule.IsEnabled ? "Disable" : "Enable")
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-rule-edit="@rule.Id"
+                                        @onclick="() => BeginEditFilterRule(rule)">
+                                    Edit
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-rule-delete="@rule.Id"
+                                        @onclick="() => DeleteFilterRuleAsync(rule.Id)">
+                                    Delete
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="rule">
+                    <article data-mobile-filter-rule-card="@rule.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@rule.Name</strong>
+                            <span class="sa-badge @(rule.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">@(rule.IsEnabled ? "Enabled" : "Disabled")</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>@rule.Category</span>
+                            <span>@rule.RuleType</span>
+                            <code class="sa-code-wrap">@rule.Pattern</code>
+                            <span>Priority @rule.Priority</span>
+                            <span>@FormatRuleTargeting(rule)</span>
+                        </div>
+                        <div class="sa-mobile-card-actions">
                             <button type="button"
-                                    data-rule-toggle="@rule.Id"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-mobile-rule-toggle="@rule.Id"
                                     @onclick="() => ToggleFilterRuleAsync(rule)">
                                 @(rule.IsEnabled ? "Disable" : "Enable")
                             </button>
                             <button type="button"
-                                    data-rule-edit="@rule.Id"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-mobile-rule-edit="@rule.Id"
                                     @onclick="() => BeginEditFilterRule(rule)">
                                 Edit
                             </button>
                             <button type="button"
-                                    data-rule-delete="@rule.Id"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                    data-mobile-rule-delete="@rule.Id"
                                     @onclick="() => DeleteFilterRuleAsync(rule.Id)">
                                 Delete
                             </button>
-                        </td>
-                    </tr>
-                </RowTemplate>
+                        </div>
+                    </article>
+                </MobileCardTemplate>
             </DataTableGrid>
         </section>
 
         @* 6. Per-Category Punishment Policies *@
-        <section aria-labelledby="mod-policies-heading" data-category-policies-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-policies-heading" data-category-policies-section="true">
             <h2 id="mod-policies-heading">Per-Category Punishment Policies</h2>
-            <div style="display: grid; gap: 0.75rem; max-width: 56rem;">
-                <div>
-                    <label for="policy-category">Filter Category:</label>
-                    <select id="policy-category"
-                            data-policy-category="true"
-                            value="@_selectedPolicyCategory"
-                            @onchange="OnPolicyCategoryChanged">
-                        @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
-                        {
-                            <option value="@category">@category</option>
-                        }
-                    </select>
-                </div>
-                <div>
-                    <label for="policy-mode">Punishment Mode:</label>
-                    <select id="policy-mode"
-                            data-policy-mode="true"
-                            @bind="_policyMode">
-                        @foreach (PunishmentMode mode in Enum.GetValues<PunishmentMode>())
-                        {
-                            <option value="@mode">@mode</option>
-                        }
-                    </select>
-                    <label for="policy-decay-window">Strike Decay Window (seconds):</label>
-                    <input id="policy-decay-window"
-                           data-policy-decay="true"
-                           type="number"
-                           min="0"
-                           @bind="_policyDecayWindowSeconds" />
-                    <label for="policy-warning-mode">Warning Delivery Override:</label>
-                    <select id="policy-warning-mode"
-                            data-policy-warning-mode="true"
-                            value="@(_policyWarningDeliveryMode?.ToString() ?? string.Empty)"
-                            @onchange="OnPolicyWarningModeChanged">
-                        <option value="">Workspace Default</option>
-                        @foreach (WarningDeliveryMode mode in Enum.GetValues<WarningDeliveryMode>())
-                        {
-                            <option value="@mode">@mode</option>
-                        }
-                    </select>
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="policy-category">Filter Category:</label>
+                        <select id="policy-category"
+                                class="sa-select"
+                                data-policy-category="true"
+                                value="@_selectedPolicyCategory"
+                                @onchange="OnPolicyCategoryChanged">
+                            @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
+                            {
+                                <option value="@category">@category</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="policy-mode">Punishment Mode:</label>
+                        <select id="policy-mode"
+                                class="sa-select"
+                                data-policy-mode="true"
+                                @bind="_policyMode">
+                            @foreach (PunishmentMode mode in Enum.GetValues<PunishmentMode>())
+                            {
+                                <option value="@mode">@mode</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="policy-decay-window">Strike Decay Window (seconds):</label>
+                        <input id="policy-decay-window"
+                               class="sa-input"
+                               data-policy-decay="true"
+                               type="number"
+                               min="0"
+                               @bind="_policyDecayWindowSeconds" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="policy-warning-mode">Warning Delivery Override:</label>
+                        <select id="policy-warning-mode"
+                                class="sa-select"
+                                data-policy-warning-mode="true"
+                                value="@(_policyWarningDeliveryMode?.ToString() ?? string.Empty)"
+                                @onchange="OnPolicyWarningModeChanged">
+                            <option value="">Workspace Default</option>
+                            @foreach (WarningDeliveryMode mode in Enum.GetValues<WarningDeliveryMode>())
+                            {
+                                <option value="@mode">@mode</option>
+                            }
+                        </select>
+                    </div>
                 </div>
 
                 @if (_policyMode == PunishmentMode.Static)
                 {
-                    <fieldset data-policy-static-step="true">
+                    <fieldset class="sa-fieldset" data-policy-static-step="true">
                         <legend>Static Punishment Step</legend>
-                        <div>
-                            <label for="policy-static-action">Action:</label>
-                            <select id="policy-static-action" data-policy-static-action="true" @bind="_policyStaticActionType">
-                                @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
-                                {
-                                    <option value="@action">@action</option>
-                                }
-                            </select>
-                            <label for="policy-static-duration">Timeout Duration (s):</label>
-                            <input id="policy-static-duration" data-policy-static-duration="true" type="number" min="1" @bind="_policyStaticDurationSeconds" />
-                            <label for="policy-static-send-warning">
+                        <div class="sa-form-row">
+                            <div class="sa-form-field">
+                                <label for="policy-static-action">Action:</label>
+                                <select id="policy-static-action" class="sa-select" data-policy-static-action="true" @bind="_policyStaticActionType">
+                                    @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
+                                    {
+                                        <option value="@action">@action</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="sa-form-field">
+                                <label for="policy-static-duration">Timeout Duration (s):</label>
+                                <input id="policy-static-duration" class="sa-input" data-policy-static-duration="true" type="number" min="1" @bind="_policyStaticDurationSeconds" />
+                            </div>
+                            <label class="sa-toggle-switch" for="policy-static-send-warning">
                                 <input id="policy-static-send-warning" data-policy-static-send-warning="true" type="checkbox" @bind="_policyStaticSendWarning" />
-                                Send Warning
+                                <span>Send Warning</span>
                             </label>
                         </div>
-                        <div>
+                        <div class="sa-form-field">
                             <label for="policy-static-template">Warning Template (optional):</label>
-                            <input id="policy-static-template" data-policy-static-template="true" type="text" @bind="_policyStaticWarningTemplate" />
+                            <input id="policy-static-template" class="sa-input" data-policy-static-template="true" type="text" @bind="_policyStaticWarningTemplate" />
                         </div>
                     </fieldset>
                 }
                 else
                 {
-                    <fieldset data-policy-escalation-steps="true">
+                    <fieldset class="sa-fieldset" data-policy-escalation-steps="true">
                         <legend>Escalation Steps (Strike Ladder)</legend>
                         @if (_policyEscalationSteps.Count == 0)
                         {
-                            <p>No escalation steps configured yet. Add a strike step below.</p>
+                            <p class="sa-policy-notice">No escalation steps configured yet. Add a strike step below.</p>
                         }
                         else
                         {
@@ -687,47 +820,56 @@ else
                             {
                                 int stepIndex = index;
                                 EditablePolicyStep step = _policyEscalationSteps[stepIndex];
-                                <div @key="stepIndex" data-escalation-step="@stepIndex" style="border: 1px solid #ddd; padding: 0.5rem; margin-bottom: 0.5rem;">
-                                    <strong>Strike @(stepIndex + 1):</strong>
-                                    <label>
-                                        Action:
-                                        <select @bind="step.ActionType">
-                                            @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
-                                            {
-                                                <option value="@action">@action</option>
-                                            }
-                                        </select>
-                                    </label>
-                                    <label>
-                                        Duration (s):
-                                        <input type="number" min="1" @bind="step.DurationSeconds" />
-                                    </label>
-                                    <label>
-                                        <input type="checkbox" @bind="step.SendWarning" />
-                                        Send Warning
-                                    </label>
-                                    <label>
-                                        Warning Template:
-                                        <input type="text" @bind="step.WarningTemplate" />
-                                    </label>
-                                    <button type="button"
-                                            data-remove-escalation-step="@stepIndex"
-                                            @onclick="() => RemoveEscalationStep(stepIndex)">
-                                        Remove
-                                    </button>
+                                <div @key="stepIndex" class="sa-subcard" data-escalation-step="@stepIndex">
+                                    <div class="sa-mobile-card-header">
+                                        <strong>Strike @(stepIndex + 1)</strong>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-remove-escalation-step="@stepIndex"
+                                                @onclick="() => RemoveEscalationStep(stepIndex)">
+                                            Remove
+                                        </button>
+                                    </div>
+                                    <div class="sa-form-row">
+                                        <div class="sa-form-field">
+                                            <label for="@($"esc-action-{stepIndex}")">Action:</label>
+                                            <select id="@($"esc-action-{stepIndex}")" class="sa-select" @bind="step.ActionType">
+                                                @foreach (ModerationActionType action in Enum.GetValues<ModerationActionType>())
+                                                {
+                                                    <option value="@action">@action</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="@($"esc-duration-{stepIndex}")">Duration (s):</label>
+                                            <input id="@($"esc-duration-{stepIndex}")" class="sa-input" type="number" min="1" @bind="step.DurationSeconds" />
+                                        </div>
+                                        <label class="sa-toggle-switch" for="@($"esc-warn-{stepIndex}")">
+                                            <input id="@($"esc-warn-{stepIndex}")" type="checkbox" @bind="step.SendWarning" />
+                                            <span>Send Warning</span>
+                                        </label>
+                                        <div class="sa-form-field">
+                                            <label for="@($"esc-template-{stepIndex}")">Warning Template:</label>
+                                            <input id="@($"esc-template-{stepIndex}")" class="sa-input" type="text" @bind="step.WarningTemplate" />
+                                        </div>
+                                    </div>
                                 </div>
                             }
                         }
-                        <button type="button"
-                                data-add-escalation-step="true"
-                                @onclick="AddEscalationStep">
-                            Add Escalation Step
-                        </button>
+                        <div class="sa-form-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-add-escalation-step="true"
+                                    @onclick="AddEscalationStep">
+                                Add Escalation Step
+                            </button>
+                        </div>
                     </fieldset>
                 }
 
-                <div>
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-save-category-policy="true"
                             @onclick="SaveCategoryPolicyAsync">
                         Save Category Policy
@@ -737,85 +879,102 @@ else
         </section>
 
         @* 7. Active Permits & User Strikes *@
-        <section aria-labelledby="mod-permits-strikes-heading" data-permits-strikes-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-permits-strikes-heading" data-permits-strikes-section="true">
             <h2 id="mod-permits-strikes-heading">Active Permits &amp; User Strikes</h2>
 
             <h3>Active Permits</h3>
-            <div data-grant-permit-form="true" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin-bottom: 0.75rem;">
-                <div>
+            <div class="sa-form-row" data-grant-permit-form="true">
+                <div class="sa-form-field">
                     <label for="permit-platform">Platform:</label>
-                    <input id="permit-platform" data-permit-platform="true" type="text" @bind="_permitPlatformId" />
+                    <input id="permit-platform" class="sa-input" data-permit-platform="true" type="text" @bind="_permitPlatformId" />
                 </div>
-                <div>
+                <div class="sa-form-field">
                     <label for="permit-user-id">Platform User ID:</label>
-                    <input id="permit-user-id" data-permit-user-id="true" type="text" @bind="_permitPlatformUserId" placeholder="User ID" />
+                    <input id="permit-user-id" class="sa-input" data-permit-user-id="true" type="text" @bind="_permitPlatformUserId" placeholder="User ID" />
                 </div>
-                <div>
+                <div class="sa-form-field">
                     <label for="permit-username">Username (optional):</label>
-                    <input id="permit-username" data-permit-username="true" type="text" @bind="_permitUsername" placeholder="Username" />
+                    <input id="permit-username" class="sa-input" data-permit-username="true" type="text" @bind="_permitUsername" placeholder="Username" />
                 </div>
-                <div>
+                <div class="sa-form-field">
                     <label for="permit-category">Category:</label>
-                    <select id="permit-category" data-permit-category="true" @bind="_permitCategory">
+                    <select id="permit-category" class="sa-select" data-permit-category="true" @bind="_permitCategory">
                         @foreach (ModerationFilterCategory category in Enum.GetValues<ModerationFilterCategory>())
                         {
                             <option value="@category">@category</option>
                         }
                     </select>
                 </div>
-                <div>
+                <div class="sa-form-field">
                     <label for="permit-duration">Duration (s):</label>
-                    <input id="permit-duration" data-permit-duration="true" type="number" min="1" @bind="_permitDurationSeconds" />
+                    <input id="permit-duration" class="sa-input" data-permit-duration="true" type="number" min="1" @bind="_permitDurationSeconds" />
                 </div>
-                <div>
+                <div class="sa-form-field">
                     <label for="permit-uses">Uses:</label>
-                    <input id="permit-uses" data-permit-uses="true" type="number" min="1" @bind="_permitUses" />
+                    <input id="permit-uses" class="sa-input" data-permit-uses="true" type="number" min="1" @bind="_permitUses" />
                 </div>
-                <div>
-                    <button type="button" data-grant-permit="true" @onclick="GrantPermitAsync">Grant Permit</button>
-                </div>
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-grant-permit="true" @onclick="GrantPermitAsync">Grant Permit</button>
             </div>
 
-            @if (_activePermits.Count == 0)
-            {
-                <p>No active temporary permits.</p>
-            }
-            else
-            {
-                <table class="sa-datatable-table" data-active-permits-table="true">
-                    <thead>
-                        <tr>
-                            <th>User</th>
-                            <th>Platform</th>
-                            <th>Category</th>
-                            <th>Remaining Uses</th>
-                            <th>Expires (UTC)</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (ModerationPermit permit in _activePermits)
-                        {
-                            <tr @key="permit.Id" data-permit-row="@permit.Id">
-                                <td>@(string.IsNullOrWhiteSpace(permit.Username) ? permit.PlatformUserId : $"{permit.Username} ({permit.PlatformUserId})")</td>
-                                <td>@permit.PlatformId</td>
-                                <td>@permit.FilterCategory</td>
-                                <td>@permit.RemainingUses</td>
-                                <td>@permit.ExpiresAtUtc.UtcDateTime.ToString("u", CultureInfo.InvariantCulture)</td>
-                                <td>
-                                    <button type="button"
-                                            data-revoke-permit="@permit.Id"
-                                            @onclick="() => RevokePermitAsync(permit.Id)">
-                                        Revoke
-                                    </button>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            }
+            <DataTableGrid TItem="ModerationPermit"
+                           GridId="moderation-permits-grid"
+                           Items="@_activePermits"
+                           FilterPredicate="MatchesPermitSearch"
+                           SearchPlaceholder="Search active permits...">
+                <EmptyContent>
+                    <p>No active temporary permits.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>User</th>
+                        <th>Platform</th>
+                        <th>Category</th>
+                        <th>Remaining Uses</th>
+                        <th>Expires (UTC)</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="permit">
+                    <tr @key="permit.Id" data-permit-row="@permit.Id">
+                        <td>@(string.IsNullOrWhiteSpace(permit.Username) ? permit.PlatformUserId : $"{permit.Username} ({permit.PlatformUserId})")</td>
+                        <td>@permit.PlatformId</td>
+                        <td>@permit.FilterCategory</td>
+                        <td>@permit.RemainingUses</td>
+                        <td>@permit.ExpiresAtUtc.UtcDateTime.ToString("u", CultureInfo.InvariantCulture)</td>
+                        <td>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                    data-revoke-permit="@permit.Id"
+                                    @onclick="() => RevokePermitAsync(permit.Id)">
+                                Revoke
+                            </button>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="permit">
+                    <article data-mobile-permit-card="@permit.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@(string.IsNullOrWhiteSpace(permit.Username) ? permit.PlatformUserId : $"{permit.Username} ({permit.PlatformUserId})")</strong>
+                            <span class="sa-badge sa-badge-info">@permit.FilterCategory</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>@permit.PlatformId</span>
+                            <span>Uses left: @permit.RemainingUses</span>
+                            <span>Expires: @permit.ExpiresAtUtc.UtcDateTime.ToString("u", CultureInfo.InvariantCulture)</span>
+                        </div>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                    data-mobile-revoke-permit="@permit.Id"
+                                    @onclick="() => RevokePermitAsync(permit.Id)">
+                                Revoke
+                            </button>
+                        </div>
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
 
-            <h3 style="margin-top: 1rem;">User Strikes</h3>
+            <h3>User Strikes</h3>
             <DataTableGrid TItem="UserModerationRecord"
                            GridId="moderation-strikes-grid"
                            Items="@_strikeRecords"
@@ -845,6 +1004,7 @@ else
                         <td>@(record.LastOffenseAtUtc?.UtcDateTime.ToString("u", CultureInfo.InvariantCulture) ?? "—")</td>
                         <td>
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-clear-strikes="@record.Id"
                                     data-clear-strikes-user="@record.PlatformUserId"
                                     @onclick="() => ClearUserStrikesAsync(record)">
@@ -853,100 +1013,169 @@ else
                         </td>
                     </tr>
                 </RowTemplate>
+                <MobileCardTemplate Context="record">
+                    <article data-mobile-strike-card="@record.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@(string.IsNullOrWhiteSpace(record.Username) ? record.PlatformUserId : $"{record.Username} ({record.PlatformUserId})")</strong>
+                            <span class="sa-badge sa-badge-warning">Strikes: <span data-mobile-strike-count="@record.Id">@record.StrikeCount</span></span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>@record.PlatformId</span>
+                            <span>@record.FilterCategory</span>
+                            <span>Last Action: @record.LastActionType</span>
+                            <span>Last Offense: @(record.LastOffenseAtUtc?.UtcDateTime.ToString("u", CultureInfo.InvariantCulture) ?? "—")</span>
+                        </div>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-mobile-clear-strikes="@record.Id"
+                                    @onclick="() => ClearUserStrikesAsync(record)">
+                                Clear Strikes
+                            </button>
+                        </div>
+                    </article>
+                </MobileCardTemplate>
             </DataTableGrid>
         </section>
 
         @* 8. Blocklist Subscriptions *@
-        <section aria-labelledby="mod-blocklist-heading" data-blocklist-subscriptions-section="true">
+        <section class="sa-card sa-page-section" aria-labelledby="mod-blocklist-heading" data-blocklist-subscriptions-section="true">
             <h2 id="mod-blocklist-heading">Blocklist Subscriptions</h2>
-            <div data-add-subscription-form="true" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin-bottom: 0.75rem;">
-                <div>
+            <div class="sa-form-row" data-add-subscription-form="true">
+                <div class="sa-form-field">
                     <label for="sub-name">Name:</label>
-                    <input id="sub-name" data-sub-name="true" type="text" @bind="_newSubscriptionName" placeholder="Community Blocklist" />
+                    <input id="sub-name" class="sa-input" data-sub-name="true" type="text" @bind="_newSubscriptionName" placeholder="Community Blocklist" />
                 </div>
-                <div>
+                <div class="sa-form-field">
                     <label for="sub-url">Source URL (HTTPS):</label>
-                    <input id="sub-url" data-sub-url="true" type="url" @bind="_newSubscriptionUrl" placeholder="https://example.org/blocklist.txt" />
+                    <input id="sub-url" class="sa-input" data-sub-url="true" type="url" @bind="_newSubscriptionUrl" placeholder="https://example.org/blocklist.txt" />
                 </div>
-                <div>
+                <div class="sa-form-field">
                     <label for="sub-interval">Refresh Interval (min):</label>
-                    <input id="sub-interval" data-sub-interval="true" type="number" min="5" @bind="_newSubscriptionIntervalMinutes" />
+                    <input id="sub-interval" class="sa-input" data-sub-interval="true" type="number" min="5" @bind="_newSubscriptionIntervalMinutes" />
                 </div>
-                <div>
-                    <label for="sub-enabled">
-                        <input id="sub-enabled" data-sub-enabled="true" type="checkbox" @bind="_newSubscriptionEnabled" />
-                        Enabled
-                    </label>
-                </div>
-                <div>
-                    <button type="button" data-add-subscription="true" @onclick="AddBlocklistSubscriptionAsync">Add Subscription</button>
-                </div>
+                <label class="sa-toggle-switch" for="sub-enabled">
+                    <input id="sub-enabled" data-sub-enabled="true" type="checkbox" @bind="_newSubscriptionEnabled" />
+                    <span>Enabled</span>
+                </label>
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-add-subscription="true" @onclick="AddBlocklistSubscriptionAsync">Add Subscription</button>
             </div>
 
-            @if (_subscriptions.Count == 0)
-            {
-                <p>No blocklist subscriptions configured.</p>
-            }
-            else
-            {
-                <table class="sa-datatable-table" data-blocklist-subscriptions-table="true">
-                    <thead>
-                        <tr>
-                            <th>Name</th>
-                            <th>Source URL</th>
-                            <th>Entries</th>
-                            <th>ETag</th>
-                            <th>Last Fetched (UTC)</th>
-                            <th>Last Status</th>
-                            <th>Last Error</th>
-                            <th>Enabled</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (BlocklistSubscription sub in _subscriptions)
-                        {
-                            bool isWorkspaceOwned = sub.WorkspaceId == _workspaceId;
-                            <tr @key="sub.Id" data-subscription-row="@sub.Id">
-                                <td>
-                                    <strong>@sub.Name</strong>
-                                    @if (!isWorkspaceOwned)
-                                    {
-                                        <span> (Instance-wide)</span>
-                                    }
-                                </td>
-                                <td><code>@sub.SourceUrl</code></td>
-                                <td>@sub.EntryCount</td>
-                                <td>@(string.IsNullOrWhiteSpace(sub.ETag) ? "—" : sub.ETag)</td>
-                                <td>@(sub.LastFetchedAtUtc?.UtcDateTime.ToString("u", CultureInfo.InvariantCulture) ?? "Never")</td>
-                                <td>@(sub.LastStatusCode?.ToString(CultureInfo.InvariantCulture) ?? "—")</td>
-                                <td>@(string.IsNullOrWhiteSpace(sub.LastError) ? "—" : sub.LastError)</td>
-                                <td>@(sub.IsEnabled ? "Enabled" : "Disabled")</td>
-                                <td>
+            <DataTableGrid TItem="BlocklistSubscription"
+                           GridId="moderation-blocklist-subscriptions-grid"
+                           Items="@_subscriptions"
+                           FilterPredicate="MatchesSubscriptionSearch"
+                           SearchPlaceholder="Search blocklist subscriptions...">
+                <EmptyContent>
+                    <p>No blocklist subscriptions configured.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Name</th>
+                        <th>Source URL</th>
+                        <th>Entries</th>
+                        <th>ETag</th>
+                        <th>Last Fetched (UTC)</th>
+                        <th>Last Status</th>
+                        <th>Last Error</th>
+                        <th>Enabled</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="sub">
+                    @{
+                        bool isWorkspaceOwned = sub.WorkspaceId == _workspaceId;
+                    }
+                    <tr @key="sub.Id" data-subscription-row="@sub.Id">
+                        <td>
+                            <strong>@sub.Name</strong>
+                            @if (!isWorkspaceOwned)
+                            {
+                                <span class="sa-badge sa-badge-info">Instance-wide</span>
+                            }
+                        </td>
+                        <td><code class="sa-code-wrap">@sub.SourceUrl</code></td>
+                        <td>@sub.EntryCount</td>
+                        <td>@(string.IsNullOrWhiteSpace(sub.ETag) ? "—" : sub.ETag)</td>
+                        <td>@(sub.LastFetchedAtUtc?.UtcDateTime.ToString("u", CultureInfo.InvariantCulture) ?? "Never")</td>
+                        <td>@(sub.LastStatusCode?.ToString(CultureInfo.InvariantCulture) ?? "—")</td>
+                        <td>@(string.IsNullOrWhiteSpace(sub.LastError) ? "—" : sub.LastError)</td>
+                        <td><span class="sa-badge @(sub.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">@(sub.IsEnabled ? "Enabled" : "Disabled")</span></td>
+                        <td>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-sync-subscription="@sub.Id"
+                                        @onclick="() => SyncSubscriptionNowAsync(sub.Id)">
+                                    Sync Now
+                                </button>
+                                @if (isWorkspaceOwned)
+                                {
                                     <button type="button"
-                                            data-sync-subscription="@sub.Id"
-                                            @onclick="() => SyncSubscriptionNowAsync(sub.Id)">
-                                        Sync Now
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-toggle-subscription="@sub.Id"
+                                            @onclick="() => ToggleSubscriptionAsync(sub)">
+                                        @(sub.IsEnabled ? "Disable" : "Enable")
                                     </button>
-                                    @if (isWorkspaceOwned)
-                                    {
-                                        <button type="button"
-                                                data-toggle-subscription="@sub.Id"
-                                                @onclick="() => ToggleSubscriptionAsync(sub)">
-                                            @(sub.IsEnabled ? "Disable" : "Enable")
-                                        </button>
-                                        <button type="button"
-                                                data-delete-subscription="@sub.Id"
-                                                @onclick="() => DeleteSubscriptionAsync(sub.Id)">
-                                            Delete
-                                        </button>
-                                    }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            }
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-delete-subscription="@sub.Id"
+                                            @onclick="() => DeleteSubscriptionAsync(sub.Id)">
+                                        Delete
+                                    </button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="sub">
+                    @{
+                        bool mobileIsWorkspaceOwned = sub.WorkspaceId == _workspaceId;
+                    }
+                    <article data-mobile-subscription-card="@sub.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@sub.Name</strong>
+                            <span class="sa-badge @(sub.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">@(sub.IsEnabled ? "Enabled" : "Disabled")</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            @if (!mobileIsWorkspaceOwned)
+                            {
+                                <span class="sa-badge sa-badge-info">Instance-wide</span>
+                            }
+                            <code class="sa-code-wrap">@sub.SourceUrl</code>
+                            <span>Entries: @sub.EntryCount</span>
+                            <span>Last Fetched: @(sub.LastFetchedAtUtc?.UtcDateTime.ToString("u", CultureInfo.InvariantCulture) ?? "Never")</span>
+                            @if (!string.IsNullOrWhiteSpace(sub.LastError))
+                            {
+                                <span>Error: @sub.LastError</span>
+                            }
+                        </div>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-mobile-sync-subscription="@sub.Id"
+                                    @onclick="() => SyncSubscriptionNowAsync(sub.Id)">
+                                Sync Now
+                            </button>
+                            @if (mobileIsWorkspaceOwned)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-mobile-toggle-subscription="@sub.Id"
+                                        @onclick="() => ToggleSubscriptionAsync(sub)">
+                                    @(sub.IsEnabled ? "Disable" : "Enable")
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-mobile-delete-subscription="@sub.Id"
+                                        @onclick="() => DeleteSubscriptionAsync(sub.Id)">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
         </section>
     </div>
 }
@@ -2427,6 +2656,32 @@ else
         || record.PlatformUserId.Contains(query, StringComparison.OrdinalIgnoreCase)
         || record.PlatformId.Contains(query, StringComparison.OrdinalIgnoreCase)
         || record.FilterCategory.ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Search filter predicate for the active permits <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    /// <param name="permit">The moderation permit.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesPermitSearch(ModerationPermit permit, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || (!string.IsNullOrWhiteSpace(permit.Username) && permit.Username.Contains(query, StringComparison.OrdinalIgnoreCase))
+        || permit.PlatformUserId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || permit.PlatformId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || permit.FilterCategory.ToString().Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Search filter predicate for the blocklist subscriptions <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    /// <param name="subscription">The blocklist subscription.</param>
+    /// <param name="query">The search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesSubscriptionSearch(BlocklistSubscription subscription, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || subscription.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || subscription.SourceUrl.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrWhiteSpace(subscription.LastError)
+            && subscription.LastError.Contains(query, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Formats a compact targeting summary string for a <see cref="ModerationFilterRule"/> row.

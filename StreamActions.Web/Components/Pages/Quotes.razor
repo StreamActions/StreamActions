@@ -1,0 +1,817 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/quotes"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Quotes
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Quotes", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="quotes-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="quotes-page-heading">Quotes</h1>
+        @if (_loaded && _workspaceId.HasValue && _canView)
+        {
+            <button type="button"
+                    class="sa-btn sa-btn-secondary sa-touch-target"
+                    data-quotes-random="true"
+                    @onclick="PickRandomQuoteAsync">
+                Random Quote
+            </button>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-quotes-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-quotes-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading quotes...</p>
+}
+else if (!_workspaceId.HasValue)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-quotes-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-quotes-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view quotes for this workspace (<code>@BuiltInPermissionKeys.UiQuotesView</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    @if (_randomQuote is not null)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="random-quote-heading" data-random-quote-preview="true">
+            <div class="sa-mobile-card-header">
+                <h2 id="random-quote-heading">@($"Random Quote #{_randomQuote.QuoteNumber}")</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        aria-label="Dismiss random quote preview"
+                        data-random-quote-dismiss="true"
+                        @onclick="DismissRandomQuote">
+                    Dismiss
+                </button>
+            </div>
+            <blockquote class="sa-code-wrap">@_randomQuote.Text</blockquote>
+            <div class="sa-mobile-card-meta">
+                <span>Author: @_randomQuote.AuthorDisplayName</span>
+                @if (!string.IsNullOrWhiteSpace(_randomQuote.GameCategory))
+                {
+                    <span>Game: @_randomQuote.GameCategory</span>
+                }
+                <span>@_randomQuote.CreatedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+            </div>
+        </section>
+    }
+
+    @if (_canManage)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="add-quote-heading" data-quote-add-section="true">
+            <h2 id="add-quote-heading">Add Quote</h2>
+
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="quote-add-text">Quote Text</label>
+                    <input id="quote-add-text"
+                           type="text"
+                           class="sa-input"
+                           data-quote-add-text="true"
+                           @bind="_newQuoteText"
+                           placeholder="Never dig straight down." />
+                </div>
+
+                <div class="sa-form-actions">
+                    <div class="sa-form-field">
+                        <label for="quote-add-author">Author Display Name</label>
+                        <input id="quote-add-author"
+                               type="text"
+                               class="sa-input"
+                               data-quote-add-author="true"
+                               @bind="_newQuoteAuthor"
+                               placeholder="Streamer" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="quote-add-game">Game / Category (optional)</label>
+                        <input id="quote-add-game"
+                               type="text"
+                               class="sa-input"
+                               data-quote-add-game="true"
+                               @bind="_newQuoteGame"
+                               placeholder="Auto-captured from stream when empty" />
+                    </div>
+
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-quote-add-submit="true"
+                            @onclick="AddQuoteAsync">
+                        Add Quote
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section class="sa-card sa-page-section" aria-label="Quote Search" data-quotes-search-section="true">
+        <div class="sa-form-actions">
+            <div class="sa-form-field">
+                <label for="quotes-search-input">Search Quotes</label>
+                <input id="quotes-search-input"
+                       type="search"
+                       class="sa-input"
+                       data-quotes-search="true"
+                       value="@_searchQuery"
+                       @oninput="OnSearchInputAsync"
+                       placeholder="Search quote text, author, or game..." />
+            </div>
+        </div>
+    </section>
+
+    @if (_pendingDeleteQuote is not null)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section"
+             role="alertdialog"
+             aria-labelledby="confirm-delete-quote-heading"
+             data-confirm-delete-quote-dialog="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2 id="confirm-delete-quote-heading">Confirm Quote Deletion</h2>
+                    <p>Delete quote <strong>#@_pendingDeleteQuote.QuoteNumber</strong>? Deleted quote numbers are never reused.</p>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-confirm-delete-quote="@_pendingDeleteQuote.QuoteNumber"
+                        @onclick="ConfirmDeleteQuoteAsync">
+                    Confirm Delete
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-cancel-delete-quote="true"
+                        @onclick="CancelDeleteQuote">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="quotes-list-heading" data-quotes-list-section="true">
+        <h2 id="quotes-list-heading" class="sa-sr-only">Workspace Quotes</h2>
+
+        <DataTableGrid TItem="WorkspaceQuote"
+                       GridId="quotes-grid"
+                       Items="@_quotes"
+                       TotalUnfilteredCount="@_totalQuoteCount"
+                       ShowSearchInput="false">
+            <EmptyContent>
+                <p>No quotes found.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>#</th>
+                    <th>Quote</th>
+                    <th>Author</th>
+                    <th class="sa-col-hide-sm">Game / Category</th>
+                    <th class="sa-col-hide-md">Created</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="quote">
+                <tr @key="quote.Id" data-quote-row="@quote.QuoteNumber">
+                    <td data-quote-number="@quote.QuoteNumber"><strong>#@quote.QuoteNumber</strong></td>
+                    <td>
+                        @if (_editingQuoteNumber == quote.QuoteNumber)
+                        {
+                            <div class="sa-form-actions">
+                                <label for="@($"quote-edit-input-{quote.QuoteNumber}")" class="sa-sr-only">Edit quote #@quote.QuoteNumber text</label>
+                                <input id="@($"quote-edit-input-{quote.QuoteNumber}")"
+                                       type="text"
+                                       class="sa-input"
+                                       data-quote-edit-input="@quote.QuoteNumber"
+                                       @bind="_editingQuoteText" />
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                        data-quote-edit-save="@quote.QuoteNumber"
+                                        @onclick="SaveEditQuoteAsync">
+                                    Save
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-quote-edit-cancel="@quote.QuoteNumber"
+                                        @onclick="CancelEditQuote">
+                                    Cancel
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            <span class="sa-code-wrap" data-quote-text="@quote.QuoteNumber">@quote.Text</span>
+                        }
+                    </td>
+                    <td data-quote-author="@quote.QuoteNumber">@quote.AuthorDisplayName</td>
+                    <td class="sa-col-hide-sm" data-quote-game="@quote.QuoteNumber">
+                        @if (!string.IsNullOrWhiteSpace(quote.GameCategory))
+                        {
+                            <span class="sa-chip">@quote.GameCategory</span>
+                        }
+                        else
+                        {
+                            <span class="sa-policy-notice">Unspecified</span>
+                        }
+                    </td>
+                    <td class="sa-col-hide-md" data-quote-created="@quote.QuoteNumber">
+                        @quote.CreatedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
+                    </td>
+                    <td>
+                        <div class="sa-form-actions">
+                            @if (_canManage)
+                            {
+                                @if (_editingQuoteNumber != quote.QuoteNumber)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-edit-quote="@quote.QuoteNumber"
+                                            @onclick="() => BeginEditQuote(quote)">
+                                        Edit
+                                    </button>
+                                }
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-delete-quote="@quote.QuoteNumber"
+                                        @onclick="() => RequestDeleteQuote(quote)">
+                                    Delete
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="sa-policy-notice">Read-only</span>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="quote">
+                <article data-mobile-quote-card="@quote.QuoteNumber">
+                    <div class="sa-mobile-card-header">
+                        <strong>#@quote.QuoteNumber</strong>
+                        @if (!string.IsNullOrWhiteSpace(quote.GameCategory))
+                        {
+                            <span class="sa-chip">@quote.GameCategory</span>
+                        }
+                    </div>
+                    @if (_editingQuoteNumber == quote.QuoteNumber)
+                    {
+                        <div class="sa-form-grid">
+                            <label for="@($"mobile-quote-edit-input-{quote.QuoteNumber}")" class="sa-sr-only">Edit quote #@quote.QuoteNumber text</label>
+                            <input id="@($"mobile-quote-edit-input-{quote.QuoteNumber}")"
+                                   type="text"
+                                   class="sa-input"
+                                   data-mobile-quote-edit-input="@quote.QuoteNumber"
+                                   @bind="_editingQuoteText" />
+                            <div class="sa-mobile-card-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-primary sa-touch-target"
+                                        data-mobile-quote-edit-save="@quote.QuoteNumber"
+                                        @onclick="SaveEditQuoteAsync">
+                                    Save
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-mobile-quote-edit-cancel="@quote.QuoteNumber"
+                                        @onclick="CancelEditQuote">
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="sa-code-wrap">@quote.Text</p>
+                    }
+                    <div class="sa-mobile-card-meta">
+                        <span>Author: @quote.AuthorDisplayName</span>
+                        <span>@quote.CreatedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+                    </div>
+                    @if (_canManage && _editingQuoteNumber != quote.QuoteNumber)
+                    {
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-edit-quote="@quote.QuoteNumber"
+                                    @onclick="() => BeginEditQuote(quote)">
+                                Edit
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-mobile-delete-quote="@quote.QuoteNumber"
+                                    @onclick="() => RequestDeleteQuote(quote)">
+                                Delete
+                            </button>
+                        </div>
+                    }
+                </article>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace session context subscribed for workspace changes.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Operator-configured instance display name.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active workspace primary platform identifier.
+    /// </summary>
+    private string _activePlatformId = "twitch";
+
+    /// <summary>
+    /// Default author display name derived from the authenticated panel user.
+    /// </summary>
+    private string _actorDisplayName = "Panel User";
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the current actor can view quotes.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Indicates whether the current actor can manage quotes.
+    /// </summary>
+    private bool _canManage;
+
+    /// <summary>
+    /// Currently displayed quotes (full list or search results).
+    /// </summary>
+    private IReadOnlyList<WorkspaceQuote> _quotes = [];
+
+    /// <summary>
+    /// Total unfiltered count of quotes in the workspace.
+    /// </summary>
+    private int _totalQuoteCount;
+
+    /// <summary>
+    /// Page-level search query string.
+    /// </summary>
+    private string _searchQuery = string.Empty;
+
+    /// <summary>
+    /// Draft text for adding a new quote.
+    /// </summary>
+    private string _newQuoteText = string.Empty;
+
+    /// <summary>
+    /// Draft author display name for adding a new quote.
+    /// </summary>
+    private string _newQuoteAuthor = string.Empty;
+
+    /// <summary>
+    /// Draft game or category override for adding a new quote.
+    /// </summary>
+    private string _newQuoteGame = string.Empty;
+
+    /// <summary>
+    /// Quote number currently being edited inline, or <see langword="null"/> when none.
+    /// </summary>
+    private int? _editingQuoteNumber;
+
+    /// <summary>
+    /// Draft replacement text while editing a quote inline.
+    /// </summary>
+    private string _editingQuoteText = string.Empty;
+
+    /// <summary>
+    /// Quote awaiting delete confirmation.
+    /// </summary>
+    private WorkspaceQuote? _pendingDeleteQuote;
+
+    /// <summary>
+    /// Most recently previewed random quote.
+    /// </summary>
+    private WorkspaceQuote? _randomQuote;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceSession.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads quotes when the active workspace selection changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            _editingQuoteNumber = null;
+            _pendingDeleteQuote = null;
+            _randomQuote = null;
+            _statusMessage = null;
+            _errorMessage = null;
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads workspace permissions and quotes into local buffers before updating component state.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        string instanceName = settingsService is not null
+            ? AuthPolicyParser.ResolveInstanceName(await settingsService.GetAsync())
+            : AuthPolicyParser.DefaultInstanceName;
+
+        AccessibleWorkspace? activeWorkspace = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId ?? activeWorkspace?.Workspace.Id;
+
+        if (!workspaceId.HasValue || workspaceId.Value == Guid.Empty)
+        {
+            _instanceName = instanceName;
+            _workspaceId = null;
+            _canView = false;
+            _canManage = false;
+            _quotes = [];
+            _totalQuoteCount = 0;
+            _loaded = true;
+            return;
+        }
+
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            activeWorkspace,
+            panelUserStore);
+
+        string actorDisplayName = principal?.Identity?.Name ?? "Panel User";
+
+        bool canManage = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiQuotesManage);
+        bool canView = canManage || await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiQuotesView);
+
+        List<WorkspaceQuote> loadedAll = [];
+        List<WorkspaceQuote> loadedFiltered = [];
+
+        if (canView)
+        {
+            IQuoteService? quoteService = ServiceProvider.GetService<IQuoteService>();
+            if (quoteService is not null)
+            {
+                loadedAll = [.. await quoteService.ListAsync(workspaceId.Value)];
+                string query = _searchQuery.Trim();
+                loadedFiltered = string.IsNullOrWhiteSpace(query)
+                    ? loadedAll
+                    : [.. await quoteService.SearchAsync(workspaceId.Value, query)];
+            }
+        }
+
+        _instanceName = instanceName;
+        _workspaceId = workspaceId;
+        _activePlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        _actorDisplayName = actorDisplayName;
+        if (string.IsNullOrWhiteSpace(_newQuoteAuthor))
+        {
+            _newQuoteAuthor = actorDisplayName;
+        }
+
+        _canManage = canManage;
+        _canView = canView;
+        _totalQuoteCount = loadedAll.Count;
+        _quotes = loadedFiltered;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Searches workspace quotes via <see cref="IQuoteService.SearchAsync"/> as the search input changes.
+    /// </summary>
+    /// <param name="args">The input event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous search operation.</returns>
+    private async Task OnSearchInputAsync(ChangeEventArgs args)
+    {
+        _searchQuery = args.Value?.ToString() ?? string.Empty;
+        if (!_workspaceId.HasValue || !_canView)
+        {
+            return;
+        }
+
+        IQuoteService? quoteService = ServiceProvider.GetService<IQuoteService>();
+        if (quoteService is null)
+        {
+            return;
+        }
+
+        string query = _searchQuery.Trim();
+        _quotes = string.IsNullOrWhiteSpace(query)
+            ? await quoteService.ListAsync(_workspaceId.Value)
+            : await quoteService.SearchAsync(_workspaceId.Value, query);
+    }
+
+    /// <summary>
+    /// Adds a new workspace quote via <see cref="IQuoteService.AddQuoteAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous add operation.</returns>
+    private async Task AddQuoteAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IQuoteService? quoteService = ServiceProvider.GetService<IQuoteService>();
+        if (quoteService is null)
+        {
+            _errorMessage = "Quote service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_newQuoteText))
+        {
+            _errorMessage = "Quote text is required.";
+            return;
+        }
+
+        string author = string.IsNullOrWhiteSpace(_newQuoteAuthor) ? _actorDisplayName : _newQuoteAuthor.Trim();
+        string? gameOverride = string.IsNullOrWhiteSpace(_newQuoteGame) ? null : _newQuoteGame.Trim();
+
+        WorkspaceQuote created = await quoteService.AddQuoteAsync(
+            _workspaceId.Value,
+            _newQuoteText.Trim(),
+            author,
+            _activePlatformId,
+            gameOverride);
+
+        _newQuoteText = string.Empty;
+        _newQuoteGame = string.Empty;
+        _errorMessage = null;
+        _statusMessage = $"Added quote #{created.QuoteNumber}.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Starts inline editing for <paramref name="quote"/>.
+    /// </summary>
+    /// <param name="quote">The quote to edit.</param>
+    private void BeginEditQuote(WorkspaceQuote quote)
+    {
+        if (!_canManage)
+        {
+            return;
+        }
+
+        _editingQuoteNumber = quote.QuoteNumber;
+        _editingQuoteText = quote.Text;
+        _pendingDeleteQuote = null;
+    }
+
+    /// <summary>
+    /// Cancels inline quote editing.
+    /// </summary>
+    private void CancelEditQuote()
+    {
+        _editingQuoteNumber = null;
+        _editingQuoteText = string.Empty;
+    }
+
+    /// <summary>
+    /// Saves inline quote text edits via <see cref="IQuoteService.EditQuoteAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous edit operation.</returns>
+    private async Task SaveEditQuoteAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || !_editingQuoteNumber.HasValue)
+        {
+            return;
+        }
+
+        IQuoteService? quoteService = ServiceProvider.GetService<IQuoteService>();
+        if (quoteService is null)
+        {
+            _errorMessage = "Quote service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editingQuoteText))
+        {
+            _errorMessage = "Quote text cannot be empty.";
+            return;
+        }
+
+        int quoteNumber = _editingQuoteNumber.Value;
+        WorkspaceQuote? updated = await quoteService.EditQuoteAsync(_workspaceId.Value, quoteNumber, _editingQuoteText.Trim());
+        _editingQuoteNumber = null;
+        _editingQuoteText = string.Empty;
+
+        if (updated is null)
+        {
+            _errorMessage = $"Quote #{quoteNumber} was not found.";
+            await LoadAsync();
+            return;
+        }
+
+        _errorMessage = null;
+        _statusMessage = $"Updated quote #{updated.QuoteNumber}.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Prompts for delete confirmation for <paramref name="quote"/>.
+    /// </summary>
+    /// <param name="quote">The quote selected for deletion.</param>
+    private void RequestDeleteQuote(WorkspaceQuote quote)
+    {
+        if (!_canManage)
+        {
+            return;
+        }
+
+        _pendingDeleteQuote = quote;
+    }
+
+    /// <summary>
+    /// Cancels a pending quote deletion.
+    /// </summary>
+    private void CancelDeleteQuote() => _pendingDeleteQuote = null;
+
+    /// <summary>
+    /// Deletes <see cref="_pendingDeleteQuote"/> via <see cref="IQuoteService.DeleteQuoteAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task ConfirmDeleteQuoteAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _pendingDeleteQuote is null)
+        {
+            return;
+        }
+
+        IQuoteService? quoteService = ServiceProvider.GetService<IQuoteService>();
+        if (quoteService is null)
+        {
+            _errorMessage = "Quote service is unavailable.";
+            return;
+        }
+
+        int quoteNumber = _pendingDeleteQuote.QuoteNumber;
+        bool deleted = await quoteService.DeleteQuoteAsync(_workspaceId.Value, quoteNumber);
+        _pendingDeleteQuote = null;
+
+        if (!deleted)
+        {
+            _errorMessage = $"Quote #{quoteNumber} could not be deleted.";
+            await LoadAsync();
+            return;
+        }
+
+        if (_randomQuote?.QuoteNumber == quoteNumber)
+        {
+            _randomQuote = null;
+        }
+
+        _errorMessage = null;
+        _statusMessage = $"Deleted quote #{quoteNumber}.";
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Fetches a random quote via <see cref="IQuoteService.GetRandomAsync"/> for preview.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous random quote lookup.</returns>
+    private async Task PickRandomQuoteAsync()
+    {
+        if (!_canView || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IQuoteService? quoteService = ServiceProvider.GetService<IQuoteService>();
+        if (quoteService is null)
+        {
+            _errorMessage = "Quote service is unavailable.";
+            return;
+        }
+
+        WorkspaceQuote? random = await quoteService.GetRandomAsync(_workspaceId.Value);
+        if (random is null)
+        {
+            _randomQuote = null;
+            _errorMessage = null;
+            _statusMessage = "No quotes are available yet for a random preview.";
+            return;
+        }
+
+        _randomQuote = random;
+        _errorMessage = null;
+        _statusMessage = $"Selected random quote #{random.QuoteNumber}.";
+    }
+
+    /// <summary>
+    /// Dismisses the random quote preview card.
+    /// </summary>
+    private void DismissRandomQuote() => _randomQuote = null;
+}

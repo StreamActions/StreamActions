@@ -30,6 +30,7 @@
 @using StreamActions.Core.Entities.Auth
 @using StreamActions.Core.Entities.Configuration
 @using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Queues
 @using StreamActions.Core.Workspaces
 
@@ -45,41 +46,51 @@
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
-    <p role="status" data-queues-status="true">@_statusMessage</p>
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-queues-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
 }
 
 @if (!string.IsNullOrWhiteSpace(_errorMessage))
 {
-    <p role="alert" data-queues-error="true">@_errorMessage</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-queues-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
 }
 
 @if (!_loaded)
 {
-    <p>Loading viewer queues…</p>
+    <p class="sa-policy-notice">Loading viewer queues…</p>
 }
 else if (_workspaceId is null)
 {
-    <p data-queues-no-workspace="true">No accessible workspace is currently selected.</p>
+    <div class="sa-banner sa-banner-info sa-page-section" data-queues-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
 }
 else if (!_hasViewPermission && !_hasManagePermission)
 {
-    <div role="alert" data-queues-unauthorized="true">
-        <h2>Unauthorized</h2>
-        <p>You do not have permission to view queues for this workspace (<code>@QueuesPlugin.UiQueuesViewPermissionKey</code> or <code>@QueuesPlugin.UiQueuesManagePermissionKey</code> is required).</p>
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-queues-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to view queues for this workspace (<code class="sa-code-wrap">@QueuesPlugin.UiQueuesViewPermissionKey</code> or <code class="sa-code-wrap">@QueuesPlugin.UiQueuesManagePermissionKey</code> is required).</p>
+            </div>
+        </div>
     </div>
 }
 else
 {
-    <div class="sa-queues-workspace-summary" data-queues-workspace="@_workspaceId">
+    <div class="sa-card sa-page-section sa-queues-workspace-summary" data-queues-workspace="@_workspaceId">
         @if (_activeWorkspace is not null)
         {
-            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
+            <p>Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong> (<code class="sa-code-wrap">@_activeWorkspace.Workspace.PrimaryPlatformId</code>)</p>
         }
     </div>
 
     @if (_hasManagePermission)
     {
-        <section aria-labelledby="queue-draft-heading" data-queue-draft-section="true" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem;">
+        <section class="sa-card sa-page-section" aria-labelledby="queue-draft-heading" data-queue-draft-section="true">
             <h2 id="queue-draft-heading">
                 @(_editingQueueId.HasValue
                     ? "Edit Viewer Queue"
@@ -90,40 +101,46 @@ else
 
             @if (_isUnsavedCloneDraft)
             {
-                <p role="note" data-queue-unsaved-clone-banner="true">
-                    Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.
-                </p>
+                <div class="sa-banner sa-banner-warning" role="note" data-queue-unsaved-clone-banner="true">
+                    <div class="sa-banner-content">
+                        <span>Unsaved clone draft pre-populated. Review settings and click <strong>Save Draft</strong> to persist.</span>
+                    </div>
+                </div>
             }
 
-            <div style="display: grid; gap: 0.75rem; max-width: 54rem;">
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="queue-title">Title:</label>
                         <input id="queue-title"
+                               class="sa-input"
                                data-queue-title="true"
                                type="text"
                                @bind="_draftTitle"
                                placeholder="Viewer Games" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="queue-slug">Slug (optional):</label>
                         <input id="queue-slug"
+                               class="sa-input"
                                data-queue-slug="true"
                                type="text"
                                @bind="_draftSlug"
                                placeholder="viewer-games" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="queue-max-size">Max Size:</label>
                         <input id="queue-max-size"
+                               class="sa-input"
                                data-queue-max-size="true"
                                type="number"
                                min="1"
                                @bind="_draftMaxSize" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="queue-entry-cost">Entry Cost (Points):</label>
                         <input id="queue-entry-cost"
+                               class="sa-input"
                                data-queue-entry-cost="true"
                                type="number"
                                min="0"
@@ -131,93 +148,131 @@ else
                     </div>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
-                    <label for="queue-refund-leave">
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="queue-refund-leave">
                         <input id="queue-refund-leave" data-queue-refund-leave="true" type="checkbox" @bind="_draftRefundOnLeave" />
-                        Refund on Leave
+                        <span>Refund on Leave</span>
                     </label>
-                    <label for="queue-refund-cancel">
+                    <label class="sa-toggle-switch" for="queue-refund-cancel">
                         <input id="queue-refund-cancel" data-queue-refund-cancel="true" type="checkbox" @bind="_draftRefundOnCancel" />
-                        Refund on Cancel / Clear
+                        <span>Refund on Cancel / Clear</span>
                     </label>
-                    <label for="queue-allow-everyone">
+                    <label class="sa-toggle-switch" for="queue-allow-everyone">
                         <input id="queue-allow-everyone" data-queue-allow-everyone="true" type="checkbox" @bind="_draftAllowEveryone" />
-                        Allow Everyone
+                        <span>Allow Everyone</span>
                     </label>
-                    <label for="queue-require-follower">
+                    <label class="sa-toggle-switch" for="queue-require-follower">
                         <input id="queue-require-follower" data-queue-require-follower="true" type="checkbox" @bind="_draftRequireFollower" />
-                        Require Follower
+                        <span>Require Follower</span>
                     </label>
-                    <label for="queue-require-vip">
+                    <label class="sa-toggle-switch" for="queue-require-vip">
                         <input id="queue-require-vip" data-queue-require-vip="true" type="checkbox" @bind="_draftRequireVip" />
-                        Require VIP
+                        <span>Require VIP</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="queue-min-sub-tier">Min Sub Tier:</label>
-                        <select id="queue-min-sub-tier" data-queue-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
+                        <select id="queue-min-sub-tier" class="sa-select" data-queue-min-sub-tier="true" @bind="_draftMinimumSubscriptionTier">
                             <option value="">None</option>
                             <option value="1">Tier 1</option>
                             <option value="2">Tier 2</option>
                             <option value="3">Tier 3</option>
                         </select>
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="queue-min-points">Min Points Balance:</label>
-                        <input id="queue-min-points" data-queue-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
+                        <input id="queue-min-points" class="sa-input" data-queue-min-points="true" type="number" min="0" @bind="_draftMinimumPointsBalance" />
                     </div>
-                    <div>
+                </div>
+
+                <fieldset class="sa-fieldset" data-queue-platform-access="true">
+                    <legend>Platform &amp; Portal Access</legend>
+                    <label class="sa-toggle-switch" for="queue-portal-participate">
+                        <input id="queue-portal-participate"
+                               data-queue-portal-participate="true"
+                               type="checkbox"
+                               checked="@IsPortalParticipationAllowed"
+                               @onchange="OnPortalParticipationChanged" />
+                        <span>Allow Public Portal Join/Leave</span>
+                    </label>
+                    @{
+                        IReadOnlyList<string> availablePlatforms = GetAvailablePlatformIds();
+                    }
+                    @if (availablePlatforms.Count > 0)
+                    {
+                        <div class="sa-checkbox-grid" data-queue-platforms-grid="true">
+                            @foreach (string platformId in availablePlatforms)
+                            {
+                                string capturedPlatform = platformId;
+                                <label class="sa-toggle-switch" for="@($"queue-platform-{capturedPlatform}")">
+                                    <input id="@($"queue-platform-{capturedPlatform}")"
+                                           data-queue-platform-checkbox="@capturedPlatform"
+                                           type="checkbox"
+                                           checked="@IsPlatformSelected(capturedPlatform)"
+                                           @onchange="e => OnPlatformCheckboxChanged(capturedPlatform, e)" />
+                                    <span>@capturedPlatform</span>
+                                </label>
+                            }
+                        </div>
+                    }
+                    <div class="sa-form-field">
                         <label for="queue-allowed-platforms">Allowed Platforms (comma-separated):</label>
-                        <input id="queue-allowed-platforms" data-queue-allowed-platforms="true" type="text" @bind="_draftAllowedPlatformsText" placeholder="twitch, kick" />
+                        <input id="queue-allowed-platforms"
+                               class="sa-input"
+                               data-queue-allowed-platforms="true"
+                               type="text"
+                               value="@_draftAllowedPlatformsText"
+                               @onchange="OnAllowedPlatformsTextChanged"
+                               placeholder="twitch, kick" />
                     </div>
-                </div>
+                </fieldset>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="queue-bound-game">Bound Game / Category:</label>
-                        <input id="queue-bound-game" data-queue-bound-game="true" type="text" @bind="_draftBoundGameCategory" placeholder="Mario Kart 8 Deluxe" />
+                        <input id="queue-bound-game" class="sa-input" data-queue-bound-game="true" type="text" @bind="_draftBoundGameCategory" placeholder="Mario Kart 8 Deluxe" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="queue-bound-category-id">Platform Category ID:</label>
-                        <input id="queue-bound-category-id" data-queue-bound-category-id="true" type="text" @bind="_draftBoundPlatformCategoryId" placeholder="12345" />
+                        <input id="queue-bound-category-id" class="sa-input" data-queue-bound-category-id="true" type="text" @bind="_draftBoundPlatformCategoryId" placeholder="12345" />
                     </div>
-                    <label for="queue-auto-activate">
+                    <label class="sa-toggle-switch" for="queue-auto-activate">
                         <input id="queue-auto-activate" data-queue-auto-activate="true" type="checkbox" @bind="_draftAutoActivateOnCategoryMatch" />
-                        Auto-Activate on Category Match
+                        <span>Auto-Activate on Category Match</span>
                     </label>
-                    <label for="queue-promote-primary">
+                    <label class="sa-toggle-switch" for="queue-promote-primary">
                         <input id="queue-promote-primary" data-queue-promote-primary="true" type="checkbox" @bind="_draftPromoteToPrimaryOnAutoActivate" />
-                        Promote to Primary on Auto-Activate
+                        <span>Promote to Primary on Auto-Activate</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
-                    <div>
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
                         <label for="queue-autoclose-sec">Auto-Close Duration (s):</label>
-                        <input id="queue-autoclose-sec" data-queue-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
+                        <input id="queue-autoclose-sec" class="sa-input" data-queue-autoclose-sec="true" type="number" min="1" @bind="_draftAutoCloseDurationSeconds" />
                     </div>
-                    <div>
+                    <div class="sa-form-field">
                         <label for="queue-warning-sec">Warning Before Close (s):</label>
-                        <input id="queue-warning-sec" data-queue-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
+                        <input id="queue-warning-sec" class="sa-input" data-queue-warning-sec="true" type="number" min="0" @bind="_draftWarningBeforeCloseSeconds" />
                     </div>
-                    <label for="queue-announce-autoclose">
+                    <label class="sa-toggle-switch" for="queue-announce-autoclose">
                         <input id="queue-announce-autoclose" data-queue-announce-autoclose="true" type="checkbox" @bind="_draftAnnounceOnAutoClose" />
-                        Announce Auto-Close in Chat
+                        <span>Announce Auto-Close in Chat</span>
                     </label>
                 </div>
 
-                <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <div class="sa-form-actions">
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-queue-create-save="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="SaveDraftOrEditAsync">
                         @(_editingQueueId.HasValue ? "Save Changes" : "Save Draft")
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
                             data-queue-draft-reset="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="ResetDraftForm">
                         Reset
                     </button>
@@ -226,7 +281,7 @@ else
         </section>
     }
 
-    <section aria-labelledby="queues-list-heading" data-queues-list-section="true" style="margin-bottom: 1.5rem;">
+    <section class="sa-card sa-page-section" aria-labelledby="queues-list-heading" data-queues-list-section="true">
         <h2 id="queues-list-heading">Workspace Queues</h2>
         <DataTableGrid TItem="WorkspaceViewerQueue"
                        GridId="viewer-queues-grid"
@@ -255,12 +310,12 @@ else
                         <strong>@queue.Title</strong>
                         @if (queue.IsPrimary)
                         {
-                            <span data-queue-primary-badge="@queue.Id"> [Primary]</span>
+                            <span class="sa-badge sa-badge-info" data-queue-primary-badge="@queue.Id">Primary</span>
                         }
                         <br />
-                        <code>@queue.Slug</code>
+                        <code class="sa-code-wrap">@queue.Slug</code>
                     </td>
-                    <td data-queue-status="@queue.Id">@queue.Status</td>
+                    <td><span class="sa-badge sa-badge-neutral" data-queue-status="@queue.Id">@queue.Status</span></td>
                     <td>@waitingCount@(queue.MaxSize.HasValue ? $" / {queue.MaxSize.Value}" : string.Empty)</td>
                     <td>
                         @queue.EntryCostPoints pts
@@ -271,10 +326,10 @@ else
                     </td>
                     <td>@(string.IsNullOrWhiteSpace(queue.BoundGameCategory) ? "—" : queue.BoundGameCategory)</td>
                     <td>
-                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                        <div class="sa-form-actions">
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-queue-select="@queue.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => SelectQueue(queue.Id)">
                                 Entries
                             </button>
@@ -283,8 +338,8 @@ else
                                 @if (queue.Status == EngagementInstanceStatus.Draft)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                             data-queue-open="@queue.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => OpenQueueAsync(queue.Id)">
                                         Open
                                     </button>
@@ -292,8 +347,8 @@ else
                                 @if (queue.Status == EngagementInstanceStatus.Open)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-queue-lock="@queue.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => LockQueueAsync(queue.Id)">
                                         Lock
                                     </button>
@@ -301,8 +356,8 @@ else
                                 @if (queue.Status == EngagementInstanceStatus.Locked)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-queue-unlock="@queue.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => UnlockQueueAsync(queue.Id)">
                                         Unlock
                                     </button>
@@ -310,44 +365,44 @@ else
                                 @if (queue.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-queue-close="@queue.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => CloseQueueAsync(queue.Id)">
                                         Close
                                     </button>
                                     @if (!queue.IsPrimary)
                                     {
                                         <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                                 data-queue-set-primary="@queue.Id"
-                                                style="min-width: 44px; min-height: 44px;"
                                                 @onclick="() => SetPrimaryQueueAsync(queue.Id)">
                                             Set Primary
                                         </button>
                                     }
                                     <button type="button"
+                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                             data-queue-pick="@queue.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => PickNextAsync(queue.Id)">
                                         Pick Next
                                     </button>
                                     <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                             data-queue-clear="@queue.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => ClearQueueAsync(queue.Id)">
                                         Clear
                                     </button>
                                 }
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-queue-clone="@queue.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => CloneQueueToDraftAsync(queue.Id)">
                                     Clone
                                 </button>
                                 @if (queue.Status != EngagementInstanceStatus.Closed)
                                 {
                                     <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                             data-queue-edit="@queue.Id"
-                                            style="min-width: 44px; min-height: 44px;"
                                             @onclick="() => BeginEditQueue(queue)">
                                         Edit
                                     </button>
@@ -361,19 +416,25 @@ else
                 @{
                     int mobileWaiting = queue.Entries.Count(static e => e.Status == ViewerQueueEntryStatus.Waiting);
                 }
-                <article data-mobile-queue-card="@queue.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.75rem;">
-                    <header>
-                        <strong>@queue.Title</strong>
-                        @if (queue.IsPrimary)
-                        {
-                            <span> [Primary]</span>
-                        }
-                        <div><code>@queue.Slug</code> — <span>@queue.Status</span> (@mobileWaiting waiting)</div>
+                <article data-mobile-queue-card="@queue.Id">
+                    <header class="sa-mobile-card-header">
+                        <div>
+                            <strong>@queue.Title</strong>
+                            @if (queue.IsPrimary)
+                            {
+                                <span class="sa-badge sa-badge-info">Primary</span>
+                            }
+                        </div>
+                        <span class="sa-badge sa-badge-neutral">@queue.Status</span>
                     </header>
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem;">
+                    <div class="sa-mobile-card-meta">
+                        <code class="sa-code-wrap">@queue.Slug</code>
+                        <span>@mobileWaiting waiting</span>
+                    </div>
+                    <div class="sa-mobile-card-actions">
                         <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                 data-mobile-queue-select="@queue.Id"
-                                style="min-width: 44px; min-height: 44px;"
                                 @onclick="() => SelectQueue(queue.Id)">
                             Entries
                         </button>
@@ -382,8 +443,8 @@ else
                             @if (queue.Status == EngagementInstanceStatus.Draft)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                         data-mobile-queue-open="@queue.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => OpenQueueAsync(queue.Id)">
                                     Open
                                 </button>
@@ -391,8 +452,8 @@ else
                             @if (queue.Status == EngagementInstanceStatus.Open)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-queue-lock="@queue.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => LockQueueAsync(queue.Id)">
                                     Lock
                                 </button>
@@ -400,36 +461,45 @@ else
                             @if (queue.Status == EngagementInstanceStatus.Locked)
                             {
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-queue-unlock="@queue.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => UnlockQueueAsync(queue.Id)">
                                     Unlock
                                 </button>
                             }
                             @if (queue.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
                             {
+                                @if (!queue.IsPrimary)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-mobile-queue-set-primary="@queue.Id"
+                                            @onclick="() => SetPrimaryQueueAsync(queue.Id)">
+                                        Set Primary
+                                    </button>
+                                }
                                 <button type="button"
+                                        class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
                                         data-mobile-queue-pick="@queue.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => PickNextAsync(queue.Id)">
                                     Pick Next
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
                                         data-mobile-queue-clear="@queue.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => ClearQueueAsync(queue.Id)">
                                     Clear
                                 </button>
                                 <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                         data-mobile-queue-close="@queue.Id"
-                                        style="min-width: 44px; min-height: 44px;"
                                         @onclick="() => CloseQueueAsync(queue.Id)">
                                     Close
                                 </button>
                             }
                             <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                     data-mobile-queue-clone="@queue.Id"
-                                    style="min-width: 44px; min-height: 44px;"
                                     @onclick="() => CloneQueueToDraftAsync(queue.Id)">
                                 Clone
                             </button>
@@ -442,66 +512,81 @@ else
 
     @if (SelectedQueue is WorkspaceViewerQueue selected)
     {
-        <section aria-labelledby="queue-entries-heading" data-queue-entries-section="@selected.Id" style="border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem;">
-            <h2 id="queue-entries-heading">Queue Entries: @selected.Title (<code>@selected.Status</code>)</h2>
+        <section class="sa-card sa-page-section" aria-labelledby="queue-entries-heading" data-queue-entries-section="@selected.Id">
+            <h2 id="queue-entries-heading">Queue Entries: @selected.Title (<code class="sa-code-wrap">@selected.Status</code>)</h2>
 
             @if (_hasManagePermission && selected.Status is EngagementInstanceStatus.Open or EngagementInstanceStatus.Locked)
             {
-                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
-                    <label for="queue-pick-count">Pick Count:</label>
-                    <input id="queue-pick-count"
-                           data-queue-pick-count="true"
-                           type="number"
-                           min="1"
-                           style="width: 5rem; min-height: 44px;"
-                           @bind="_pickCount" />
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="queue-pick-count">Pick Count:</label>
+                        <input id="queue-pick-count"
+                               class="sa-input sa-input-compact sa-touch-target"
+                               data-queue-pick-count="true"
+                               type="number"
+                               min="1"
+                               @bind="_pickCount" />
+                    </div>
                     <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
                             data-queue-pick-selected="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="() => PickNextAsync(selected.Id)">
                         Pick Next @_pickCount Player(s)
                     </button>
                     <button type="button"
+                            class="sa-btn sa-btn-danger sa-touch-target"
                             data-queue-clear-selected="true"
-                            style="min-width: 44px; min-height: 44px;"
                             @onclick="() => ClearQueueAsync(selected.Id)">
                         Clear Waiting
                     </button>
                 </div>
             }
 
-            @if (selected.Entries.Count == 0)
-            {
-                <p data-queue-entries-empty="true">No viewers have joined this queue yet.</p>
-            }
-            else
-            {
-                <table class="sa-datatable-table" data-queue-entries-table="true">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Viewer</th>
-                            <th>Platform</th>
-                            <th>Note</th>
-                            <th>Status</th>
-                            <th>Points Paid</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (WorkspaceViewerQueueEntry entry in selected.Entries.OrderBy(static e => e.Position))
-                        {
-                            <tr @key="entry.Id" data-queue-entry-row="@entry.Id">
-                                <td>@entry.Position</td>
-                                <td>@entry.DisplayName</td>
-                                <td>@entry.PlatformId</td>
-                                <td>@(entry.Note ?? "—")</td>
-                                <td data-queue-entry-status="@entry.Id">@entry.Status</td>
-                                <td>@entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            }
+            <DataTableGrid TItem="WorkspaceViewerQueueEntry"
+                           GridId="queue-entries-grid"
+                           Items="@selected.Entries.OrderBy(static e => e.Position).ToList()"
+                           FilterPredicate="MatchesEntrySearch"
+                           SearchPlaceholder="Filter entries by viewer, platform, or note...">
+                <EmptyContent>
+                    <p data-queue-entries-empty="true">No viewers have joined this queue yet.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>#</th>
+                        <th>Viewer</th>
+                        <th>Platform</th>
+                        <th>Note</th>
+                        <th>Status</th>
+                        <th>Points Paid</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="entry">
+                    <tr @key="entry.Id" data-queue-entry-row="@entry.Id">
+                        <td>@entry.Position</td>
+                        <td>@entry.DisplayName</td>
+                        <td><code class="sa-code-wrap">@entry.PlatformId</code></td>
+                        <td>@(entry.Note ?? "—")</td>
+                        <td><span class="sa-badge sa-badge-neutral" data-queue-entry-status="@entry.Id">@entry.Status</span></td>
+                        <td>@entry.PointsPaid@(entry.PointsRefunded ? " (Refunded)" : string.Empty)</td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="entry">
+                    <article data-mobile-queue-entry-card="@entry.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>#@entry.Position @entry.DisplayName</strong>
+                            <span class="sa-badge sa-badge-neutral" data-mobile-queue-entry-status="@entry.Id">@entry.Status</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <code class="sa-code-wrap">@entry.PlatformId</code>
+                            @if (!string.IsNullOrWhiteSpace(entry.Note))
+                            {
+                                <span>Note: @entry.Note</span>
+                            }
+                            <span>@entry.PointsPaid pts@(entry.PointsRefunded ? " (Refunded)" : string.Empty)</span>
+                        </div>
+                    </article>
+                </MobileCardTemplate>
+            </DataTableGrid>
         </section>
     }
 }
@@ -567,6 +652,11 @@ else
     /// Loaded queues for the active workspace.
     /// </summary>
     private IReadOnlyList<WorkspaceViewerQueue> _queues = [];
+
+    /// <summary>
+    /// Attached non-portal platform identifiers for the active workspace.
+    /// </summary>
+    private IReadOnlyList<string> _workspacePlatformIds = [];
 
     /// <summary>
     /// Identifier of the queue selected in the entries panel.
@@ -795,12 +885,15 @@ else
             _hasViewPermission = false;
             _hasManagePermission = false;
             _queues = [];
+            _workspacePlatformIds = [];
             return;
         }
 
+        IReadOnlyList<string> platformIds = await ResolveWorkspacePlatformIdsAsync(workspaceId.Value, activeWorkspace);
         (bool canView, bool canManage) = await CheckQueuePermissionsAsync(workspaceId.Value, activeWorkspace);
         _activeWorkspace = activeWorkspace;
         _workspaceId = workspaceId;
+        _workspacePlatformIds = platformIds;
         _hasViewPermission = canView;
         _hasManagePermission = canManage;
 
@@ -1308,4 +1401,172 @@ else
     /// </summary>
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Search filter predicate for the queue entries <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    private static bool MatchesEntrySearch(WorkspaceViewerQueueEntry entry, string query) =>
+        string.IsNullOrWhiteSpace(query)
+        || entry.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || entry.PlatformId.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrWhiteSpace(entry.Note) && entry.Note.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Gets a value indicating whether public viewer portal join/leave participation is enabled for the draft queue.
+    /// </summary>
+    private bool IsPortalParticipationAllowed
+    {
+        get
+        {
+            List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+            return tokens.Count == 0 || tokens.Contains("portal", StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the distinct non-portal platform identifiers attached to the active workspace.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ResolveWorkspacePlatformIdsAsync(
+        Guid workspaceId,
+        AccessibleWorkspace? activeWorkspace)
+    {
+        IReadOnlyList<WorkspacePlatform> platforms = activeWorkspace?.Platforms ?? [];
+        if (platforms.Count == 0)
+        {
+            IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+            if (workspaceStore is not null)
+            {
+                platforms = await workspaceStore.GetPlatformsAsync(workspaceId);
+            }
+        }
+
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [];
+        if (!string.IsNullOrWhiteSpace(activeWorkspace?.Workspace.PrimaryPlatformId))
+        {
+            string primary = activeWorkspace.Workspace.PrimaryPlatformId.Trim();
+            if (!string.Equals(primary, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(primary))
+            {
+                result.Add(primary);
+            }
+        }
+
+        foreach (WorkspacePlatform wp in platforms)
+        {
+            if (string.IsNullOrWhiteSpace(wp.PlatformId))
+            {
+                continue;
+            }
+
+            string id = wp.PlatformId.Trim();
+            if (!string.Equals(id, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns the distinct non-portal platform identifiers displayed as checkboxes in the draft form.
+    /// </summary>
+    private IReadOnlyList<string> GetAvailablePlatformIds()
+    {
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<string> result = [];
+
+        foreach (string id in _workspacePlatformIds)
+        {
+            if (seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        foreach (string token in ParseAllowedPlatforms(_draftAllowedPlatformsText))
+        {
+            if (!string.Equals(token, "portal", StringComparison.OrdinalIgnoreCase) && seen.Add(token))
+            {
+                result.Add(token);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Returns whether <paramref name="platformId"/> is currently selected in the allowed platforms list.
+    /// </summary>
+    private bool IsPlatformSelected(string platformId) =>
+        ParseAllowedPlatforms(_draftAllowedPlatformsText).Contains(platformId, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Updates <see cref="_draftAllowedPlatformsText"/> when a structured platform checkbox changes.
+    /// </summary>
+    private void OnPlatformCheckboxChanged(string platformId, ChangeEventArgs args)
+    {
+        bool isChecked = args.Value is bool b && b;
+        bool wasPortalAllowed = IsPortalParticipationAllowed;
+        List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+
+        if (isChecked)
+        {
+            if (!tokens.Contains(platformId, StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add(platformId);
+            }
+
+            if (wasPortalAllowed && !tokens.Contains("portal", StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add("portal");
+            }
+        }
+        else
+        {
+            _ = tokens.RemoveAll(t => string.Equals(t, platformId, StringComparison.OrdinalIgnoreCase));
+            if (wasPortalAllowed && tokens.Count == 1 && string.Equals(tokens[0], "portal", StringComparison.OrdinalIgnoreCase))
+            {
+                tokens.Clear();
+            }
+        }
+
+        _draftAllowedPlatformsText = string.Join(", ", tokens);
+    }
+
+    /// <summary>
+    /// Updates <see cref="_draftAllowedPlatformsText"/> when the public portal participation toggle changes.
+    /// </summary>
+    private void OnPortalParticipationChanged(ChangeEventArgs args)
+    {
+        bool allowPortal = args.Value is bool b && b;
+        List<string> tokens = ParseAllowedPlatforms(_draftAllowedPlatformsText);
+
+        if (allowPortal)
+        {
+            if (tokens.Count > 0 && !tokens.Contains("portal", StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add("portal");
+            }
+        }
+        else
+        {
+            if (tokens.Count == 0)
+            {
+                tokens.AddRange(_workspacePlatformIds);
+            }
+            else
+            {
+                _ = tokens.RemoveAll(static t => string.Equals(t, "portal", StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        _draftAllowedPlatformsText = string.Join(", ", tokens);
+    }
+
+    /// <summary>
+    /// Synchronizes <see cref="_draftAllowedPlatformsText"/> when edited directly via the text input.
+    /// </summary>
+    private void OnAllowedPlatformsTextChanged(ChangeEventArgs args) =>
+        _draftAllowedPlatformsText = args.Value?.ToString() ?? string.Empty;
 }
