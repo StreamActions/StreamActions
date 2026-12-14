@@ -228,6 +228,9 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
         settings.DismissedUnsignedPluginFingerprint = string.IsNullOrWhiteSpace(settings.DismissedUnsignedPluginFingerprint)
             ? null
             : settings.DismissedUnsignedPluginFingerprint.Trim();
+        settings.DpapiRootKeyBackupFingerprint = string.IsNullOrWhiteSpace(settings.DpapiRootKeyBackupFingerprint)
+            ? null
+            : settings.DpapiRootKeyBackupFingerprint.Trim();
         settings.MaxGlobalClearScriptRamBytes = settings.MaxGlobalClearScriptRamBytes is > 0
             ? settings.MaxGlobalClearScriptRamBytes
             : null;

@@ -23,6 +23,7 @@ using StreamActions.Twitch.Api;
 using StreamActions.Twitch.OAuth;
 using StreamActions.Twitch.Tests.Infrastructure;
 using System.Net;
+using System.Security.Claims;
 using System.Security.Cryptography;
 
 namespace StreamActions.Twitch.Tests.OAuth;
@@ -700,6 +701,55 @@ public sealed class TokenTests : IDisposable
         _ = jwt.Should().NotBeNull();
     }
 
+    /// <summary>
+    /// Tests that <see cref="Token.GetJwtTokenAsync(string?, string?, string?, HttpClient?, CancellationToken)"/> validates an <c>ML-DSA-65</c> ID token using a public <c>AKP</c> JWKS key when native ML-DSA is supported.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "GetJwtTokenAsync")]
+    public async Task GetJwtTokenAsync_WhenIdTokenIsSignedWithMlDsa65_ValidatesAndReturnsJsonWebToken()
+    {
+        Assert.SkipWhen(!MLDsa.IsSupported, "Native ML-DSA is not supported on this OS runtime.");
+
+        string signedIdToken = this.CreateSignedMlDsaJwtToken(this._fixture.ClientId, "mldsa-test-kid", "mldsa_nonce_123");
+        Token token = new() { IdToken = signedIdToken };
+
+        JsonWebToken? jwt = await token.GetJwtTokenAsync(this._fixture.ClientId, "mldsa_nonce_123", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        _ = jwt.Should().NotBeNull();
+        _ = jwt.Alg.Should().Be(SecurityAlgorithms.MlDsa65);
+        _ = jwt.Subject.Should().Be("141981764");
+        _ = jwt.Audiences.Should().Contain(this._fixture.ClientId);
+        _ = jwt.Issuer.Should().Be(this._fixture.BaseUrl);
+        _ = jwt.TryGetClaim("preferred_username", out Claim? usernameClaim).Should().BeTrue();
+        _ = usernameClaim.Value.Should().Be("twitchdev");
+        _ = jwt.TryGetClaim("nonce", out Claim? nonceClaim).Should().BeTrue();
+        _ = nonceClaim.Value.Should().Be("mldsa_nonce_123");
+    }
+
+    /// <summary>
+    /// Tests that <see cref="Token.GetJwtTokenAsync(string?, string?, string?, HttpClient?, CancellationToken)"/> rejects a tampered <c>ML-DSA-65</c> ID token or mismatched <c>nonce</c> when native ML-DSA is supported.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "GetJwtTokenAsync")]
+    public async Task GetJwtTokenAsync_WhenMlDsa65IdTokenIsTamperedOrNonceMismatches_ReturnsNull()
+    {
+        Assert.SkipWhen(!MLDsa.IsSupported, "Native ML-DSA is not supported on this OS runtime.");
+
+        string signedIdToken = this.CreateSignedMlDsaJwtToken(this._fixture.ClientId, "mldsa-test-kid", "expected_mldsa_nonce");
+        string[] parts = signedIdToken.Split('.');
+        _ = parts.Should().HaveCount(3);
+        char replacement = parts[2][0] == 'A' ? 'B' : 'A';
+        string tamperedIdToken = $"{parts[0]}.{parts[1]}.{replacement}{parts[2][1..]}";
+
+        Token tamperedToken = new() { IdToken = tamperedIdToken };
+        JsonWebToken? tamperedJwt = await tamperedToken.GetJwtTokenAsync(this._fixture.ClientId, "expected_mldsa_nonce", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+        _ = tamperedJwt.Should().BeNull();
+
+        Token wrongNonceToken = new() { IdToken = signedIdToken };
+        JsonWebToken? wrongNonceJwt = await wrongNonceToken.GetJwtTokenAsync(this._fixture.ClientId, "wrong_mldsa_nonce", cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+        _ = wrongNonceJwt.Should().BeNull();
+    }
+
     #endregion GetJwtTokenAsync
 
     #region SetOpenIdConnectConfigurationUrl
@@ -821,6 +871,68 @@ public sealed class TokenTests : IDisposable
 
         RsaSecurityKey securityKey = new(rsa) { KeyId = keyId };
         SigningCredentials credentials = new(securityKey, SecurityAlgorithms.RsaSha256);
+        Dictionary<string, object> claims = new()
+        {
+            { "sub", "141981764" },
+            { "preferred_username", "twitchdev" }
+        };
+
+        if (nonce is not null)
+        {
+            claims["nonce"] = nonce;
+        }
+
+        SecurityTokenDescriptor descriptor = new()
+        {
+            Issuer = this._fixture.BaseUrl,
+            Audience = audience,
+            Expires = DateTime.UtcNow.AddHours(1),
+            IssuedAt = DateTime.UtcNow,
+            SigningCredentials = credentials,
+            Claims = claims
+        };
+
+        return new JsonWebTokenHandler().CreateToken(descriptor);
+    }
+
+    /// <summary>
+    /// Registers a temporary public-only <c>AKP</c> JWKS endpoint on the fixture and creates an <c>ML-DSA-65</c> signed OIDC ID token.
+    /// </summary>
+    /// <param name="audience">The expected JWT audience.</param>
+    /// <param name="keyId">The JWK key identifier (<c>kid</c>).</param>
+    /// <param name="nonce">Optional <c>nonce</c> claim value.</param>
+    /// <returns>A serialized, <c>ML-DSA-65</c>-signed JWT string.</returns>
+    private string CreateSignedMlDsaJwtToken(string audience, string keyId, string? nonce)
+    {
+        using MLDsa mlDsa = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+        using MlDsaSecurityKey signingKey = new(mlDsa);
+        signingKey.KeyId = keyId;
+        JsonWebKey jwk = JsonWebKeyConverter.ConvertFromMlDsaSecurityKey(signingKey);
+        jwk.Priv = null;
+
+        _ = jwk.Kty.Should().Be(JsonWebAlgorithmsKeyTypes.Akp);
+        _ = jwk.Alg.Should().Be(SecurityAlgorithms.MlDsa65);
+        _ = jwk.Kid.Should().Be(keyId);
+        _ = jwk.Pub.Should().NotBeNullOrWhiteSpace();
+        _ = jwk.Priv.Should().BeNull();
+
+        this._fixture.RegisterJsonResponse("GET", "/oauth2/keys", new
+        {
+            keys = new[]
+            {
+                new
+                {
+                    kty = jwk.Kty,
+                    use = jwk.Use ?? "sig",
+                    alg = jwk.Alg,
+                    kid = jwk.Kid,
+                    pub = jwk.Pub
+                }
+            }
+        });
+        Token.SetOpenIdConnectConfigurationUrl($"{this._fixture.BaseUrl}/oauth2/.well-known/openid-configuration");
+
+        SigningCredentials credentials = new(signingKey, SecurityAlgorithms.MlDsa65);
         Dictionary<string, object> claims = new()
         {
             { "sub", "141981764" },

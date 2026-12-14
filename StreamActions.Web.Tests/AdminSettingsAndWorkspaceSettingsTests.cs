@@ -21,6 +21,7 @@ using Bunit;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -36,6 +37,7 @@ using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Http;
 using StreamActions.Core.Permissions;
+using StreamActions.Core.Security;
 using StreamActions.Core.Workspaces;
 using StreamActions.Web.Components.Layout;
 using StreamActions.Web.Components.Pages;
@@ -45,6 +47,8 @@ using StreamActions.Web.Security;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Xunit;
 using XunitTestContext = Xunit.TestContext;
 
@@ -328,6 +332,298 @@ public sealed class AdminSettingsAndWorkspaceSettingsTests
 
         await component.ClickElementAsync($"[data-allowlist-delete='{created.Id:D}']");
         _ = allowlistService.Entries.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Verifies that Root operators see the read-only NIST IR 8547 Cryptographic Posture card with PQC badges,
+    /// key-ring protection mode, payload cipher, runtime/OS metadata, and active warnings, with zero inline styles.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "AdminSettings")]
+    public void AdminSettings_WhenRootAndCryptoPostureRegistered_RendersPostureCardBadgesAndWarnings()
+    {
+        PanelUser rootUser = new()
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = "RootOperator",
+            IsRoot = true,
+            IsGlobalAdmin = true,
+        };
+
+        CryptoPostureReport report = new(
+            MlKemSupported: true,
+            MlDsaSupported: false,
+            CompositeMlDsaSupported: false,
+            SlhDsaSupported: false,
+            KeyRingProtectionMode: DataProtectionKeyProtectionMode.LegacyX509Certificate,
+            DataProtectionPayloadAlgorithm: "AES-256-CBC + HMAC-SHA256",
+            RuntimeDescription: ".NET 10.0.0",
+            OsDescription: "Linux 6.8",
+            Warnings:
+            [
+                "Native OS post-quantum primitives unavailable; automatic classical fallback is active.",
+                "Legacy X.509 certificate wrapping is deprecated under NIST IR 8547.",
+            ]);
+
+        using BunitContext context = new();
+        _ = context.AddAuthorization().SetAuthorized("RootOperator").SetPolicies(AuthClaims.RootOrGlobalAdminPolicy);
+        _ = context.Services.AddSingleton<AuthenticationStateProvider>(
+            new StubAuthStateProvider(AuthClaims.BuildClaimsPrincipal(rootUser)));
+        _ = context.Services.AddSingleton<IMfaPolicyService>(
+            new StubMfaPolicyService(new EffectiveMfaPolicy(
+                MfaMethodAvailability.Allowed,
+                MfaMethodAvailability.Allowed,
+                PanelLoginMfaRequirement.Optional,
+                StepUpSudoPolicy.Optional)));
+        _ = context.Services.AddSingleton<IInstanceSettingsService>(new StubInstanceSettingsService(new InstanceSettings()));
+        _ = context.Services.AddSingleton<ICryptoPostureService>(new StubCryptoPostureService(report));
+        _ = context.Services.AddSingleton(TimeProvider.System);
+
+        IRenderedComponent<AdminSettings> component = context.Render<AdminSettings>();
+
+        component.WaitForAssertion(() =>
+        {
+            IElement postureCard = component.Find("[data-admin-crypto-posture='true']");
+            _ = postureCard.TextContent.Should().Contain("Cryptographic Posture (NIST IR 8547)");
+            _ = component.Find("[data-crypto-badge-mlkem='true']").TextContent.Should().Contain("Supported");
+            _ = component.Find("[data-crypto-badge-mldsa='true']").TextContent.Should().Contain("Classical Fallback");
+            _ = component.Find("[data-crypto-badge-composite-mldsa='true']").TextContent.Should().Contain("Unavailable");
+            _ = component.Find("[data-crypto-badge-slhdsa='true']").TextContent.Should().Contain("Unavailable");
+            _ = component.Find("[data-crypto-keyring-mode='true']").TextContent.Should().Contain("Legacy X.509 Certificate");
+            _ = component.Find("[data-crypto-payload-cipher='true']").TextContent.Should().Contain("AES-256-CBC + HMAC-SHA256");
+            _ = component.Find("[data-crypto-runtime-os='true']").TextContent.Should().Contain(".NET 10.0.0").And.Contain("Linux 6.8");
+            _ = component.Find("[data-crypto-posture-warnings='true']").TextContent
+                .Should().Contain("classical fallback")
+                .And.Contain("NIST IR 8547");
+            _ = component.FindAll("[style]").Should().BeEmpty();
+        }, BunitInteractionExtensions.DefaultWaitTimeout);
+    }
+
+    /// <summary>
+    /// Verifies that non-Root GlobalAdmin operators do not see the Root-only Cryptographic Posture card.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "AdminSettings")]
+    public void AdminSettings_WhenNonRootGlobalAdmin_HidesCryptoPostureCard()
+    {
+        PanelUser globalAdmin = new()
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = "GlobalAdminOperator",
+            IsRoot = false,
+            IsGlobalAdmin = true,
+        };
+
+        CryptoPostureReport report = new(
+            MlKemSupported: true,
+            MlDsaSupported: true,
+            CompositeMlDsaSupported: false,
+            SlhDsaSupported: false,
+            KeyRingProtectionMode: DataProtectionKeyProtectionMode.Aes256GcmRootKey,
+            DataProtectionPayloadAlgorithm: "AES-256-CBC + HMAC-SHA256",
+            RuntimeDescription: ".NET 10.0.0",
+            OsDescription: "Linux 6.8",
+            Warnings: []);
+
+        using BunitContext context = new();
+        _ = context.AddAuthorization().SetAuthorized("GlobalAdminOperator").SetPolicies(AuthClaims.RootOrGlobalAdminPolicy);
+        _ = context.Services.AddSingleton<AuthenticationStateProvider>(
+            new StubAuthStateProvider(AuthClaims.BuildClaimsPrincipal(globalAdmin)));
+        _ = context.Services.AddSingleton<IMfaPolicyService>(
+            new StubMfaPolicyService(new EffectiveMfaPolicy(
+                MfaMethodAvailability.Allowed,
+                MfaMethodAvailability.Allowed,
+                PanelLoginMfaRequirement.Optional,
+                StepUpSudoPolicy.Optional)));
+        _ = context.Services.AddSingleton<IInstanceSettingsService>(new StubInstanceSettingsService(new InstanceSettings()));
+        _ = context.Services.AddSingleton<ICryptoPostureService>(new StubCryptoPostureService(report));
+        _ = context.Services.AddSingleton(TimeProvider.System);
+
+        IRenderedComponent<AdminSettings> component = context.Render<AdminSettings>();
+
+        component.WaitForAssertion(() =>
+        {
+            _ = component.Find("[data-admin-appearance-section='true']").Should().NotBeNull();
+            _ = component.FindAll("[data-admin-crypto-posture='true']").Should().BeEmpty();
+        }, BunitInteractionExtensions.DefaultWaitTimeout);
+    }
+
+    /// <summary>
+    /// Verifies that Root operators see the Root Key Management UI matching the active protection mode:
+    /// Backup Root Key (<c>.sarootkey</c>) is rendered ONLY when <see cref="IRootKeyManagementService.CanBackupRootKey"/>
+    /// is <see langword="true"/> (DPAPI mode), Restore and Rotate work with accessible feedback and live posture refresh,
+    /// and non-Root GlobalAdmin operators never see Cryptographic Posture or Root Key controls.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "AdminSettings")]
+    public async Task AdminSettings_WhenRootAndRootKeyManagementRegistered_EnforcesDpapiOnlyBackupAndSupportsRestoreAndRotate()
+    {
+        PanelUser rootUser = new()
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = "RootOperator",
+            IsRoot = true,
+            IsGlobalAdmin = true,
+        };
+        PanelUser globalAdmin = new()
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = "GlobalAdminOperator",
+            IsRoot = false,
+            IsGlobalAdmin = true,
+        };
+
+        string currentFingerprint = new('a', 64);
+        StubRootKeyManagementService portableService = new(canBackup: false, () => currentFingerprint, v => currentFingerprint = v);
+        StubCryptoPostureService portablePosture = new(() => new CryptoPostureReport(
+            MlKemSupported: true,
+            MlDsaSupported: true,
+            CompositeMlDsaSupported: false,
+            SlhDsaSupported: false,
+            KeyRingProtectionMode: DataProtectionKeyProtectionMode.Aes256GcmRootKey,
+            DataProtectionPayloadAlgorithm: "AES-256-CBC + HMAC-SHA256",
+            RuntimeDescription: ".NET 10.0.0",
+            OsDescription: "Linux 6.8",
+            Warnings: [],
+            RootKeyFingerprint: currentFingerprint));
+
+        // 1. Portable mode: Backup form MUST be hidden, while Restore & Rotate render and function.
+        using (BunitContext portableContext = new())
+        {
+            _ = portableContext.AddAuthorization().SetAuthorized("RootOperator").SetPolicies(AuthClaims.RootOrGlobalAdminPolicy);
+            _ = portableContext.Services.AddSingleton<AuthenticationStateProvider>(
+                new StubAuthStateProvider(AuthClaims.BuildClaimsPrincipal(rootUser)));
+            _ = portableContext.Services.AddSingleton<IMfaPolicyService>(
+                new StubMfaPolicyService(new EffectiveMfaPolicy(
+                    MfaMethodAvailability.Allowed,
+                    MfaMethodAvailability.Allowed,
+                    PanelLoginMfaRequirement.Optional,
+                    StepUpSudoPolicy.Optional)));
+            _ = portableContext.Services.AddSingleton<IInstanceSettingsService>(new StubInstanceSettingsService(new InstanceSettings()));
+            _ = portableContext.Services.AddSingleton<ICryptoPostureService>(portablePosture);
+            _ = portableContext.Services.AddSingleton<IRootKeyManagementService>(portableService);
+            _ = portableContext.Services.AddSingleton<AntiforgeryStateProvider>(new StubAntiforgeryStateProvider());
+            _ = portableContext.Services.AddSingleton(TimeProvider.System);
+
+            IRenderedComponent<AdminSettings> portableComponent = portableContext.Render<AdminSettings>();
+
+            portableComponent.WaitForAssertion(() =>
+            {
+                _ = portableComponent.Find("[data-admin-rootkey-management='true']").Should().NotBeNull();
+                _ = portableComponent.FindAll("[data-rootkey-backup-form='true']").Should().BeEmpty();
+                _ = portableComponent.Find("[data-rootkey-restore-form='true']").Should().NotBeNull();
+                _ = portableComponent.Find("[data-rootkey-rotate-form='true']").Should().NotBeNull();
+                _ = portableComponent.Find("[data-crypto-rootkey-fingerprint='true']").TextContent.Should().Contain(currentFingerprint);
+                _ = portableComponent.FindAll("[style]").Should().BeEmpty();
+            }, BunitInteractionExtensions.DefaultWaitTimeout);
+
+            byte[] sampleBundle = Encoding.UTF8.GetBytes("{\"schemaVersion\":1}");
+            IRenderedComponent<InputFile> inputFile = portableComponent.FindComponent<InputFile>();
+            await portableComponent.InvokeAsync(() => inputFile.UploadFiles(
+                InputFileContent.CreateFromBinary(sampleBundle, "backup.sarootkey", contentType: "application/json")));
+
+            // Wrong passphrase triggers accessible alert feedback.
+            await portableComponent.ChangeElementAsync("[data-rootkey-restore-passphrase='true']", "wrong-passphrase");
+            await portableComponent.ClickElementAsync("[data-rootkey-restore-submit='true']");
+
+            portableComponent.WaitForAssertion(() =>
+            {
+                IElement errorBanner = portableComponent.Find("[data-rootkey-restore-error='true']");
+                _ = errorBanner.GetAttribute("role").Should().Be("alert");
+                _ = errorBanner.TextContent.Should().Contain("Invalid passphrase");
+            }, BunitInteractionExtensions.DefaultWaitTimeout);
+
+            // Valid passphrase restores bundle and renders accessible status banner with restart note.
+            await portableComponent.ChangeElementAsync("[data-rootkey-restore-passphrase='true']", "correct-horse-1234");
+            await portableComponent.ClickElementAsync("[data-rootkey-restore-submit='true']");
+
+            portableComponent.WaitForAssertion(() =>
+            {
+                IElement statusBanner = portableComponent.Find("[data-rootkey-restore-status='true']");
+                _ = statusBanner.GetAttribute("role").Should().Be("status");
+                _ = statusBanner.TextContent.Should().Contain("Restored Data Protection root key")
+                    .And.Contain("Restart the daemon");
+            }, BunitInteractionExtensions.DefaultWaitTimeout);
+
+            _ = portableService.RestoreCalls.Should().ContainSingle(static c => c.Passphrase == "correct-horse-1234");
+
+            // Rotate root key requires confirmation checkbox, invokes RotateRootKeyAsync, and updates posture fingerprint.
+            await portableComponent.ChangeElementAsync("[data-rootkey-rotate-confirm='true']", true);
+            await portableComponent.ClickElementAsync("[data-rootkey-rotate-submit='true']");
+
+            portableComponent.WaitForAssertion(() =>
+            {
+                IElement rotateBanner = portableComponent.Find("[data-rootkey-rotate-status='true']");
+                _ = rotateBanner.GetAttribute("role").Should().Be("status");
+                _ = rotateBanner.TextContent.Should().Contain("Rotated Data Protection root key")
+                    .And.Contain("re-encrypted 2 key(s)");
+                _ = portableComponent.Find("[data-crypto-rootkey-fingerprint='true']").TextContent.Should().Contain(new string('b', 64));
+            }, BunitInteractionExtensions.DefaultWaitTimeout);
+        }
+
+        // 2. DPAPI mode: Backup form IS rendered alongside DPAPI backup badge.
+        string dpapiFingerprint = new('c', 64);
+        StubRootKeyManagementService dpapiService = new(canBackup: true, () => dpapiFingerprint, v => dpapiFingerprint = v);
+        StubCryptoPostureService dpapiPosture = new(() => new CryptoPostureReport(
+            MlKemSupported: true,
+            MlDsaSupported: true,
+            CompositeMlDsaSupported: false,
+            SlhDsaSupported: false,
+            KeyRingProtectionMode: DataProtectionKeyProtectionMode.WindowsDpapi,
+            DataProtectionPayloadAlgorithm: "AES-256-CBC + HMAC-SHA256",
+            RuntimeDescription: ".NET 10.0.0",
+            OsDescription: "Windows 11",
+            Warnings: [],
+            RootKeyFingerprint: dpapiFingerprint));
+
+        using (BunitContext dpapiContext = new())
+        {
+            _ = dpapiContext.AddAuthorization().SetAuthorized("RootOperator").SetPolicies(AuthClaims.RootOrGlobalAdminPolicy);
+            _ = dpapiContext.Services.AddSingleton<AuthenticationStateProvider>(
+                new StubAuthStateProvider(AuthClaims.BuildClaimsPrincipal(rootUser)));
+            _ = dpapiContext.Services.AddSingleton<IMfaPolicyService>(
+                new StubMfaPolicyService(new EffectiveMfaPolicy(
+                    MfaMethodAvailability.Allowed,
+                    MfaMethodAvailability.Allowed,
+                    PanelLoginMfaRequirement.Optional,
+                    StepUpSudoPolicy.Optional)));
+            _ = dpapiContext.Services.AddSingleton<IInstanceSettingsService>(new StubInstanceSettingsService(new InstanceSettings()));
+            _ = dpapiContext.Services.AddSingleton<ICryptoPostureService>(dpapiPosture);
+            _ = dpapiContext.Services.AddSingleton<IRootKeyManagementService>(dpapiService);
+            _ = dpapiContext.Services.AddSingleton<AntiforgeryStateProvider>(new StubAntiforgeryStateProvider());
+            _ = dpapiContext.Services.AddSingleton(TimeProvider.System);
+
+            IRenderedComponent<AdminSettings> dpapiComponent = dpapiContext.Render<AdminSettings>();
+            dpapiComponent.WaitForAssertion(() =>
+            {
+                _ = dpapiComponent.Find("[data-rootkey-backup-form='true']").GetAttribute("action").Should().Be("/admin/rootkey/backup");
+                _ = dpapiComponent.Find("[data-rootkey-backup-passphrase='true']").GetAttribute("minlength").Should().Be("12");
+                _ = dpapiComponent.Find("[data-crypto-dpapi-backup-status='true']").TextContent.Should().Contain("Backup Needed");
+            }, BunitInteractionExtensions.DefaultWaitTimeout);
+        }
+
+        // 3. Non-Root GlobalAdmin must not see the root key management section.
+        using BunitContext adminContext = new();
+        _ = adminContext.AddAuthorization().SetAuthorized("GlobalAdminOperator").SetPolicies(AuthClaims.RootOrGlobalAdminPolicy);
+        _ = adminContext.Services.AddSingleton<AuthenticationStateProvider>(
+            new StubAuthStateProvider(AuthClaims.BuildClaimsPrincipal(globalAdmin)));
+        _ = adminContext.Services.AddSingleton<IMfaPolicyService>(
+            new StubMfaPolicyService(new EffectiveMfaPolicy(
+                MfaMethodAvailability.Allowed,
+                MfaMethodAvailability.Allowed,
+                PanelLoginMfaRequirement.Optional,
+                StepUpSudoPolicy.Optional)));
+        _ = adminContext.Services.AddSingleton<IInstanceSettingsService>(new StubInstanceSettingsService(new InstanceSettings()));
+        _ = adminContext.Services.AddSingleton<IRootKeyManagementService>(dpapiService);
+        _ = adminContext.Services.AddSingleton<AntiforgeryStateProvider>(new StubAntiforgeryStateProvider());
+        _ = adminContext.Services.AddSingleton(TimeProvider.System);
+
+        IRenderedComponent<AdminSettings> adminComponent = adminContext.Render<AdminSettings>();
+        adminComponent.WaitForAssertion(() =>
+        {
+            _ = adminComponent.Find("[data-admin-appearance-section='true']").Should().NotBeNull();
+            _ = adminComponent.FindAll("[data-admin-rootkey-management='true']").Should().BeEmpty();
+        }, BunitInteractionExtensions.DefaultWaitTimeout);
     }
 
     #endregion
@@ -1310,5 +1606,84 @@ public sealed class AdminSettingsAndWorkspaceSettingsTests
         }
 
         throw new DirectoryNotFoundException("Unable to locate StreamActions.sln from test base directory.");
+    }
+
+    /// <summary>
+    /// Stub <see cref="ICryptoPostureService"/> returning a <see cref="CryptoPostureReport"/>.
+    /// </summary>
+    private sealed class StubCryptoPostureService(Func<CryptoPostureReport> factory) : ICryptoPostureService
+    {
+        /// <summary>
+        /// Initializes a new instance returning a fixed <see cref="CryptoPostureReport"/>.
+        /// </summary>
+        /// <param name="report">The posture report to return.</param>
+        public StubCryptoPostureService(CryptoPostureReport report)
+            : this(() => report)
+        {
+        }
+
+        /// <inheritdoc />
+        public CryptoPostureReport GetPosture() => factory();
+    }
+
+    /// <summary>
+    /// Stub <see cref="AntiforgeryStateProvider"/> for bUnit tests rendering <c>&lt;AntiforgeryToken /&gt;</c>.
+    /// </summary>
+    private sealed class StubAntiforgeryStateProvider : AntiforgeryStateProvider
+    {
+        /// <inheritdoc />
+        public override AntiforgeryRequestToken? GetAntiforgeryToken() =>
+            new("test-antiforgery-token", "__RequestVerificationToken");
+    }
+
+    /// <summary>
+    /// Stub <see cref="IRootKeyManagementService"/> recording restore and rotation calls for bUnit assertions.
+    /// </summary>
+    private sealed class StubRootKeyManagementService(
+        bool canBackup,
+        Func<string> getFingerprint,
+        Action<string> setFingerprint) : IRootKeyManagementService
+    {
+        /// <summary>
+        /// Gets the recorded valid restore invocations.
+        /// </summary>
+        public List<(int ByteLength, string Passphrase)> RestoreCalls { get; } = [];
+
+        /// <inheritdoc />
+        public bool CanBackupRootKey => canBackup;
+
+        /// <inheritdoc />
+        public bool CanRestoreRootKey => true;
+
+        /// <inheritdoc />
+        public bool CanRotateRootKey => true;
+
+        /// <inheritdoc />
+        public Task<RootKeyBackupResult> BackupRootKeyAsync(string passphrase, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new RootKeyBackupResult([], getFingerprint(), DateTimeOffset.UtcNow));
+
+        /// <inheritdoc />
+        public Task<RootKeyRestoreResult> RestoreRootKeyAsync(
+            ReadOnlyMemory<byte> bundleBytes,
+            string passphrase,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.Equals(passphrase, "wrong-passphrase", StringComparison.Ordinal))
+            {
+                throw new CryptographicException("Invalid passphrase or corrupted root key backup.");
+            }
+
+            this.RestoreCalls.Add((bundleBytes.Length, passphrase));
+            return Task.FromResult(new RootKeyRestoreResult(getFingerprint(), RequiresRestart: true));
+        }
+
+        /// <inheritdoc />
+        public Task<RootKeyRotationResult> RotateRootKeyAsync(CancellationToken cancellationToken = default)
+        {
+            string prev = getFingerprint();
+            string next = new('b', 64);
+            setFingerprint(next);
+            return Task.FromResult(new RootKeyRotationResult(prev, next, 2, DateTimeOffset.UtcNow));
+        }
     }
 }

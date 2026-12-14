@@ -26,7 +26,7 @@ using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Auth;
-using StreamActions.Core.Plugins;
+using StreamActions.Core.Security;
 using StreamActions.Core.Workspaces;
 using StreamActions.Daemon.Services;
 using StreamActions.Database;
@@ -237,6 +237,105 @@ public sealed class DaemonCommandProcessorAndIpcTests
         _ = lifecycle.Phases.Should().Equal(["StoppingAsync", "StopAsync", "StoppedAsync"]);
     }
     #endregion
+
+    #region RootKeyCommands
+
+    /// <summary>
+    /// Verifies that <see cref="DaemonCommandProcessor"/> executes <c>backup-root-key</c>, <c>restore-root-key</c>,
+    /// and <c>rotate-root-key</c> commands, enforces the 64 KiB bundle cap, writes owner-only file permissions,
+    /// and resolves <see cref="DaemonCommandProcessor.RootKeyPassphraseEnvVar"/> via
+    /// <see cref="Program.ResolveExecCommandWithRootKeyEnvPassphrase"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ExecuteCommandAsync")]
+    public async Task DaemonCommandProcessor_RootKeyCommands_HandleBackupRestoreRotateAndEnvPassphrase()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteDaemonEnvironment env = await TestSqliteDaemonEnvironment.CreateAsync(ct);
+
+        string helpOutput = await env.Processor.ExecuteCommandAsync("help", ct);
+        _ = helpOutput.Should().Contain("backup-root-key")
+            .And.Contain("restore-root-key")
+            .And.Contain("rotate-root-key");
+
+        StubRootKeyManagementService rootKeyService = new();
+        DaemonCommandProcessor processor = new(
+            env.ContextFactory,
+            new FakeTrackingPluginManager(),
+            env.TokenService,
+            new TestFakeBackupService(env.BackupDir),
+            env.BootstrapOptions,
+            rootKeyService);
+
+        string bundlePath = Path.Combine(env.BackupDir, "test-rootkey.sarootkey");
+        string backupResult = await processor.ExecuteCommandAsync($"backup-root-key \"{bundlePath}\" \"strong-passphrase-1234\"", ct);
+        _ = backupResult.Should().Contain("Backed up DPAPI Data Protection root key").And.Contain("aaaaaaaaaaaa");
+        _ = File.Exists(bundlePath).Should().BeTrue();
+        if (!OperatingSystem.IsWindows())
+        {
+            _ = File.GetUnixFileMode(bundlePath).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        string restoreResult = await processor.ExecuteCommandAsync($"restore-root-key \"{bundlePath}\" \"strong-passphrase-1234\"", ct);
+        _ = restoreResult.Should().Contain("Restored Data Protection root key").And.Contain("Restart the daemon");
+
+        // Oversized (> 64 KiB) restore bundle is rejected before deserialization.
+        string oversizedPath = Path.Combine(env.BackupDir, "oversized.sarootkey");
+        await File.WriteAllBytesAsync(oversizedPath, new byte[65_537], ct);
+        string oversizedResult = await processor.ExecuteCommandAsync($"restore-root-key \"{oversizedPath}\" \"strong-passphrase-1234\"", ct);
+        _ = oversizedResult.Should().Contain("exceeds maximum allowed size");
+
+        string rotateResult = await processor.ExecuteCommandAsync("rotate-root-key", ct);
+        _ = rotateResult.Should().Contain("Rotated Data Protection root key")
+            .And.Contain("aaaaaaaaaaaa -> bbbbbbbbbbbb")
+            .And.Contain("re-encrypted 3 key(s)");
+
+        // Verify env var passphrase injection helper for exec commands.
+        string? priorEnv = Environment.GetEnvironmentVariable(DaemonCommandProcessor.RootKeyPassphraseEnvVar);
+        try
+        {
+            Environment.SetEnvironmentVariable(DaemonCommandProcessor.RootKeyPassphraseEnvVar, "env-passphrase-5678");
+            string resolved = Program.ResolveExecCommandWithRootKeyEnvPassphrase($"backup-root-key \"{bundlePath}\"");
+            _ = resolved.Should().Contain("env-passphrase-5678");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(DaemonCommandProcessor.RootKeyPassphraseEnvVar, priorEnv);
+        }
+    }
+
+    #endregion
+
+    private sealed class TestFakeBackupService(string backupDir) : IDatabaseBackupService
+    {
+        public async ValueTask<string> TriggerBackupAsync(CancellationToken cancellationToken = default)
+        {
+            string filePath = Path.Combine(backupDir, "streamactions-backup-test.db");
+            await File.WriteAllTextAsync(filePath, "sqlite-backup", cancellationToken).ConfigureAwait(false);
+            return filePath;
+        }
+    }
+
+    private sealed class StubRootKeyManagementService : IRootKeyManagementService
+    {
+        public bool CanBackupRootKey => true;
+
+        public bool CanRestoreRootKey => true;
+
+        public bool CanRotateRootKey => true;
+
+        public Task<RootKeyBackupResult> BackupRootKeyAsync(string passphrase, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new RootKeyBackupResult("{\"schemaVersion\":1}"u8.ToArray(), new string('a', 64), DateTimeOffset.UtcNow));
+
+        public Task<RootKeyRestoreResult> RestoreRootKeyAsync(
+            ReadOnlyMemory<byte> bundleBytes,
+            string passphrase,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new RootKeyRestoreResult(new string('a', 64), RequiresRestart: true));
+
+        public Task<RootKeyRotationResult> RotateRootKeyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new RootKeyRotationResult(new string('a', 64), new string('b', 64), 3, DateTimeOffset.UtcNow));
+    }
 
     private sealed class FakeTrackingPluginManager : IPluginManager
     {

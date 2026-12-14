@@ -164,6 +164,7 @@ public static class WebServiceCollectionExtensions
         _ = services.AddScoped<IPanelWorkspaceContext, PanelWorkspaceContext>();
         services.TryAddSingleton<IViewerPortalRateLimiter, ViewerPortalRateLimiter>();
         services.TryAddSingleton<ViewerSessionCookieHelper>();
+        services.TryAddSingleton<IDpapiBackupBannerDismissalStore, InMemoryDpapiBackupBannerDismissalStore>();
         services.TryAddScoped<IViewerPortalService, ViewerPortalService>();
         _ = services.AddRazorComponents()
             .AddInteractiveServerComponents(static options =>
@@ -248,6 +249,7 @@ public static class WebServiceCollectionExtensions
         _ = app.MapMfaEndpoints();
         _ = app.MapUiPreferenceEndpoints();
         _ = app.MapWorkspaceExportEndpoints();
+        _ = app.MapAdminRootKeyEndpoints();
         _ = app.MapHub<BotStatusHub>("/hubs/bot-status");
         _ = app.MapHub<ModerationHub>("/hubs/moderation");
         _ = app.MapHub<CommandHub>("/hubs/commands");

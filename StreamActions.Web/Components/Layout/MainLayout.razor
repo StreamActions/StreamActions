@@ -33,6 +33,7 @@
 @using StreamActions.Core.Entities.Platforms
 @using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Plugins
+@using StreamActions.Core.Security
 @using StreamActions.Core.Workspaces
 
 @inject IWorkspaceSessionContext WorkspaceSession
@@ -234,6 +235,29 @@
                     </div>
                 }
 
+                @if (ShouldShowDpapiRootKeyBackupBanner)
+                {
+                    <div class="sa-banner sa-banner-warning" role="alert" data-dpapi-rootkey-backup-banner="true">
+                        <div class="sa-banner-content">
+                            <strong>@_dpapiRootKeyBannerTitle:</strong>
+                            <span>@_dpapiRootKeyBannerMessage</span>
+                        </div>
+                        <div class="sa-banner-actions">
+                            <a class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                               href="/admin/settings#crypto-posture"
+                               data-dpapi-rootkey-backup-action="true">
+                                @_dpapiRootKeyBannerActionLabel
+                            </a>
+                            <button type="button"
+                                    class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                    data-dpapi-rootkey-backup-dismiss="true"
+                                    @onclick="DismissDpapiRootKeyBackupBanner">
+                                @_dpapiRootKeyBannerDismissLabel
+                            </button>
+                        </div>
+                    </div>
+                }
+
                 @if (_isRootOrGlobalAdmin && _availablePluginUpdates.Count > 0 && !_pluginUpdatesDismissed)
                 {
                     <div class="sa-banner sa-banner-info" role="status" data-plugin-updates-banner="true">
@@ -321,9 +345,34 @@
     private bool _hasAntiforgery;
 
     /// <summary>
+    /// Indicates whether the current authenticated user holds Root privileges.
+    /// </summary>
+    private bool _isRoot;
+
+    /// <summary>
     /// Indicates whether the current authenticated user holds Root or GlobalAdmin privileges.
     /// </summary>
     private bool _isRootOrGlobalAdmin;
+
+    /// <summary>
+    /// Active panel session identifier used to scope DPAPI root key backup banner dismissals.
+    /// </summary>
+    private string _dpapiSessionKey = string.Empty;
+
+    /// <summary>
+    /// Persisted SHA-256 fingerprint of the backed-up Windows DPAPI root key from <see cref="InstanceSettings"/>.
+    /// </summary>
+    private string? _dpapiRootKeyBackupFingerprint;
+
+    /// <summary>
+    /// Optional cryptographic posture service resolved from DI.
+    /// </summary>
+    private ICryptoPostureService? _cryptoPostureService;
+
+    /// <summary>
+    /// Optional DPAPI backup banner dismissal store resolved from DI.
+    /// </summary>
+    private IDpapiBackupBannerDismissalStore? _dpapiBannerDismissalStore;
 
     /// <summary>
     /// Tracks desktop icon-rail collapse state.
@@ -496,6 +545,26 @@
     private string _updateDetailsLabel = "View Updates";
 
     /// <summary>
+    /// Localized DPAPI root key backup warning banner heading.
+    /// </summary>
+    private string _dpapiRootKeyBannerTitle = "Windows DPAPI Root Key Backup Recommended";
+
+    /// <summary>
+    /// Localized DPAPI root key backup warning banner message.
+    /// </summary>
+    private string _dpapiRootKeyBannerMessage = "Your Data Protection root key is bound to this Windows user account via DPAPI. Back up your .sarootkey recovery file so encrypted tokens, secrets, and sessions can be recovered if this machine or user profile is lost.";
+
+    /// <summary>
+    /// Localized DPAPI root key backup warning banner action link label.
+    /// </summary>
+    private string _dpapiRootKeyBannerActionLabel = "Back Up Root Key";
+
+    /// <summary>
+    /// Localized DPAPI root key backup warning banner dismiss button label.
+    /// </summary>
+    private string _dpapiRootKeyBannerDismissLabel = "Dismiss";
+
+    /// <summary>
     /// Active subscription handle for <see cref="UserSessionsRevokedEvent"/> notifications on <see cref="IEventBus"/>.
     /// </summary>
     private IDisposable? _sessionRevocationSubscription;
@@ -535,11 +604,40 @@
         && !string.Equals(_activeUnsignedPluginFingerprint, _dismissedUnsignedPluginFingerprint, StringComparison.Ordinal);
 
     /// <summary>
+    /// Gets a value indicating whether the Root-only Windows DPAPI root key backup warning banner should be displayed.
+    /// </summary>
+    private bool ShouldShowDpapiRootKeyBackupBanner
+    {
+        get
+        {
+            if (!_isRoot || _cryptoPostureService is null || _dpapiBannerDismissalStore is null)
+            {
+                return false;
+            }
+
+            CryptoPostureReport posture = _cryptoPostureService.GetPosture();
+            if (posture.KeyRingProtectionMode != DataProtectionKeyProtectionMode.WindowsDpapi
+                || string.IsNullOrWhiteSpace(posture.RootKeyFingerprint))
+            {
+                return false;
+            }
+
+            if (string.Equals(_dpapiRootKeyBackupFingerprint, posture.RootKeyFingerprint, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            return !_dpapiBannerDismissalStore.IsDismissed(_dpapiSessionKey, posture.RootKeyFingerprint);
+        }
+    }
+
+    /// <summary>
     /// Gets a value indicating whether any shell banner is currently visible.
     /// </summary>
     private bool HasVisibleBanners =>
         ShouldShowBroadcastBanner
         || (_isRootOrGlobalAdmin && ShouldShowUnsignedPluginsBanner)
+        || ShouldShowDpapiRootKeyBackupBanner
         || (_isRootOrGlobalAdmin && _availablePluginUpdates.Count > 0 && !_pluginUpdatesDismissed)
         || _keyRingMismatchPlatforms.Count > 0
         || _missingScopeReports.Count > 0
@@ -579,9 +677,16 @@
 
         bool isAuthenticated = principal?.Identity?.IsAuthenticated == true
             && !AuthClaims.HasTrueClaim(principal, AuthClaims.MfaPendingClaimType);
-        bool isRootOrGlobalAdmin = isAuthenticated
-            && (AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType)
-                || AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType));
+        bool isRoot = isAuthenticated
+            && AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        bool isRootOrGlobalAdmin = isRoot
+            || (isAuthenticated && AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType));
+        string? rawSessionId = principal?.FindFirst(AuthClaims.SessionIdClaimType)?.Value;
+        string dpapiSessionKey = string.IsNullOrWhiteSpace(rawSessionId)
+            ? Guid.NewGuid().ToString("N")
+            : rawSessionId.Trim();
+        ICryptoPostureService? cryptoPostureService = ServiceProvider.GetService<ICryptoPostureService>();
+        IDpapiBackupBannerDismissalStore? dpapiBannerDismissalStore = ServiceProvider.GetService<IDpapiBackupBannerDismissalStore>();
 
         bool showMfaReset = false;
         Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
@@ -648,8 +753,16 @@
         string updateTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateAvailableTitle", "Plugin Updates Available");
         string updateMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateAvailableMessage", "{0} plugin update(s) available.");
         string updateDetails = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateDetails", "View Updates");
+        string dpapiTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyTitle", "Windows DPAPI Root Key Backup Recommended");
+        string dpapiMessage = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyMessage", "Your Data Protection root key is bound to this Windows user account via DPAPI. Back up your .sarootkey recovery file so encrypted tokens, secrets, and sessions can be recovered if this machine or user profile is lost.");
+        string dpapiAction = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyAction", "Back Up Root Key");
+        string dpapiDismiss = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyDismiss", "Dismiss");
 
+        _isRoot = isRoot;
         _isRootOrGlobalAdmin = isRootOrGlobalAdmin;
+        _dpapiSessionKey = dpapiSessionKey;
+        _cryptoPostureService = cryptoPostureService;
+        _dpapiBannerDismissalStore = dpapiBannerDismissalStore;
         _showMfaAdminResetNotice = showMfaReset;
         _currentTheme = ThemePreferenceResolver.ToAttributeValue(resolvedTheme);
         _currentCulture = currentCulture;
@@ -673,6 +786,10 @@
         _updateAvailableTitle = updateTitle;
         _updateAvailableMessageFormat = updateMsg;
         _updateDetailsLabel = updateDetails;
+        _dpapiRootKeyBannerTitle = dpapiTitle;
+        _dpapiRootKeyBannerMessage = dpapiMessage;
+        _dpapiRootKeyBannerActionLabel = dpapiAction;
+        _dpapiRootKeyBannerDismissLabel = dpapiDismiss;
     }
 
     /// <summary>
@@ -776,6 +893,7 @@
         _broadcastSeverity = settings.BroadcastSeverity;
         _broadcastExpiresAtUtc = settings.BroadcastExpiresAtUtc;
         _dismissedUnsignedPluginFingerprint = settings.DismissedUnsignedPluginFingerprint;
+        _dpapiRootKeyBackupFingerprint = settings.DpapiRootKeyBackupFingerprint;
     }
 
     /// <summary>
@@ -873,6 +991,18 @@
         current.DismissedUnsignedPluginFingerprint = _activeUnsignedPluginFingerprint;
         await InstanceSettingsService.UpdateAsync(current);
         _dismissedUnsignedPluginFingerprint = _activeUnsignedPluginFingerprint;
+    }
+
+    /// <summary>
+    /// Dismisses the Windows DPAPI root key backup warning banner for the current session or 24 hours, whichever comes first.
+    /// </summary>
+    private void DismissDpapiRootKeyBackupBanner()
+    {
+        CryptoPostureReport? posture = _cryptoPostureService?.GetPosture();
+        if (_dpapiBannerDismissalStore is not null && !string.IsNullOrWhiteSpace(posture?.RootKeyFingerprint))
+        {
+            _dpapiBannerDismissalStore.Dismiss(_dpapiSessionKey, posture.RootKeyFingerprint);
+        }
     }
 
     /// <summary>

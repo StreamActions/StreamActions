@@ -133,7 +133,11 @@
       "mfaResetAction": "Configure MFA",
       "updateAvailableTitle": "Plugin Updates Available",
       "updateAvailableMessage": "{0} plugin update(s) available.",
-      "updateDetails": "View Updates"
+      "updateDetails": "View Updates",
+      "dpapiRootKeyTitle": "Windows DPAPI Root Key Backup Recommended",
+      "dpapiRootKeyMessage": "Your Data Protection root key is bound to this Windows user account via DPAPI. Back up your .sarootkey recovery file so encrypted tokens, secrets, and sessions can be recovered if this machine or user profile is lost.",
+      "dpapiRootKeyAction": "Back Up Root Key",
+      "dpapiRootKeyDismiss": "Dismiss"
     },
     "grid": {
       "searchPlaceholder": "Filter rows...",

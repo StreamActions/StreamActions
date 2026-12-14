@@ -18,7 +18,6 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using StreamActions.Core.Auth;
 using StreamActions.Core.Entities.Configuration;
 
 namespace StreamActions.Database.Configurations.Configuration;
@@ -45,5 +44,6 @@ internal sealed class InstanceSettingsConfiguration : IEntityTypeConfiguration<I
         _ = builder.Property(static x => x.BroadcastSeverity);
         _ = builder.Property(static x => x.BroadcastExpiresAtUtc);
         _ = builder.Property(static x => x.DismissedUnsignedPluginFingerprint).HasMaxLength(128);
+        _ = builder.Property(static x => x.DpapiRootKeyBackupFingerprint).HasMaxLength(128);
     }
 }

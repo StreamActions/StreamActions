@@ -60,6 +60,7 @@ public sealed class InstanceSettingsServiceTests
         initial.MaxGlobalClearScriptRamBytes = 256L * 1024L * 1024L;
         initial.MaxGlobalClearScriptRamPercent = 40;
         initial.ClearScriptMemoryPressureHighWatermarkPercent = 80;
+        initial.DpapiRootKeyBackupFingerprint = "  abcdef0123456789  ";
         AuthPolicyParser.SetPlatformOAuthAppPolicy(initial, "twitch", InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth);
         await service.UpdateAsync(initial, ct);
 
@@ -71,18 +72,21 @@ public sealed class InstanceSettingsServiceTests
         _ = eventSettings.MaxGlobalClearScriptRamBytes.Should().Be(256L * 1024L * 1024L);
         _ = eventSettings.MaxGlobalClearScriptRamPercent.Should().Be(40);
         _ = eventSettings.ClearScriptMemoryPressureHighWatermarkPercent.Should().Be(80);
+        _ = eventSettings.DpapiRootKeyBackupFingerprint.Should().Be("abcdef0123456789");
         _ = AuthPolicyParser.ResolveOAuthAppPolicy(eventSettings, "twitch").Should().Be(InstanceOAuthAppPolicy.InstanceLoginWithStreamerApiOAuth);
 
         InstanceSettings cached = await service.GetAsync(ct);
         _ = cached.MaxBackupFiles.Should().Be(14);
         _ = cached.InstanceName.Should().Be("Custom Bot Panel");
         _ = cached.MaxGlobalClearScriptRamBytes.Should().Be(256L * 1024L * 1024L);
+        _ = cached.DpapiRootKeyBackupFingerprint.Should().Be("abcdef0123456789");
 
         cached.InstanceName = "   ";
         cached.TotpIssuerName = string.Empty;
         cached.MaxGlobalClearScriptRamBytes = -10;
         cached.MaxGlobalClearScriptRamPercent = 99;
         cached.ClearScriptMemoryPressureHighWatermarkPercent = 10;
+        cached.DpapiRootKeyBackupFingerprint = "   ";
         await service.UpdateAsync(cached, ct);
 
         InstanceSettings afterBlank = await service.GetAsync(ct);
@@ -91,6 +95,7 @@ public sealed class InstanceSettingsServiceTests
         _ = afterBlank.MaxGlobalClearScriptRamBytes.Should().BeNull();
         _ = afterBlank.MaxGlobalClearScriptRamPercent.Should().Be(90);
         _ = afterBlank.ClearScriptMemoryPressureHighWatermarkPercent.Should().Be(50);
+        _ = afterBlank.DpapiRootKeyBackupFingerprint.Should().BeNull();
     }
 
     [Fact]

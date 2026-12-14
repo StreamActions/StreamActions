@@ -196,6 +196,11 @@ public sealed class InstanceSettings
     public string? DismissedUnsignedPluginFingerprint { get; set; }
 
     /// <summary>
+    /// Gets or sets the SHA-256 fingerprint of the Windows DPAPI-protected Data Protection root key whose <c>.sarootkey</c> backup was exported.
+    /// </summary>
+    public string? DpapiRootKeyBackupFingerprint { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when settings were last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }

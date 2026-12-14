@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -28,6 +27,7 @@ using StreamActions.Core.Plugins;
 using StreamActions.Core.Security;
 using StreamActions.Daemon.Cli;
 using StreamActions.Daemon.Platforms;
+using StreamActions.Daemon.Security;
 using StreamActions.Daemon.Services;
 using StreamActions.Daemon.Telemetry;
 using StreamActions.Database;
@@ -60,16 +60,22 @@ public partial class Program
         DaemonCliOptions cliOptions = DaemonCliParser.Parse(args);
         if (cliOptions.IsExecMode)
         {
+            string execCommand = ResolveExecCommandWithRootKeyEnvPassphrase(cliOptions.ExecCommand ?? string.Empty);
             BootstrapOptions ipcBootstrap = DaemonBootstrapConfiguration.BuildPreDatabaseOptions(cliOptions);
             return await LocalIpcCommandClient.ExecuteAsync(
                 ipcBootstrap,
-                cliOptions.ExecCommand ?? string.Empty,
+                execCommand,
                 Console.Out,
                 Console.Error).ConfigureAwait(false);
         }
 
         BootstrapOptions preDbBootstrap = DaemonBootstrapConfiguration.BuildPreDatabaseOptions(cliOptions);
         SecretRedactor preDbRedactor = new();
+        if (!string.IsNullOrWhiteSpace(preDbBootstrap.DataProtection.CertificatePassword))
+        {
+            preDbRedactor.RegisterSecret(preDbBootstrap.DataProtection.CertificatePassword);
+        }
+
         using IDisposable? sentryHandle = SentryBootstrapInitializer.InitializePreDatabase(preDbBootstrap, preDbRedactor);
 
         try
@@ -122,19 +128,8 @@ public partial class Program
                 _ = services.AddStreamActionsScripting();
                 _ = services.AddHttpClient();
 
-                string keyRingDir = string.IsNullOrWhiteSpace(bootstrap.DataProtection.KeyRingDir)
-                    ? Path.Combine(bootstrap.Paths.DataDir, "keys")
-                    : bootstrap.DataProtection.KeyRingDir;
-                _ = Directory.CreateDirectory(keyRingDir);
-
-                IDataProtectionBuilder dataProtection = services.AddDataProtection()
-                    .SetApplicationName("StreamActions")
-                    .PersistKeysToFileSystem(new DirectoryInfo(keyRingDir));
-
-                if (OperatingSystem.IsWindows())
-                {
-                    _ = dataProtection.ProtectKeysWithDpapi();
-                }
+                _ = DataProtectionKeyRingConfigurator.Configure(services, bootstrap);
+                services.TryAddSingleton<IRootKeyManagementService, RootKeyManagementService>();
 
                 _ = services.AddHealthChecks()
                     .AddCheck<DatabaseReadinessHealthCheck>("database", tags: ["ready"]);
@@ -159,6 +154,14 @@ public partial class Program
             }
 
             WebApplication app = builder.Build();
+
+            BootstrapOptions resolvedBootstrap = app.Services.GetRequiredService<IOptions<BootstrapOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(resolvedBootstrap.DataProtection.CertificatePassword))
+            {
+                app.Services.GetRequiredService<ISecretRedactor>().RegisterSecret(resolvedBootstrap.DataProtection.CertificatePassword);
+            }
+
+            LogStartupCryptoPosture(app.Services);
 
             await InitializeDatabaseAsync(app.Services).ConfigureAwait(false);
             await ConfigureAndMigratePluginsAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
@@ -294,4 +297,86 @@ public partial class Program
                 cancellationToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Logs a startup summary of the host cryptographic posture and any active fallback or deprecation advisories.
+    /// </summary>
+    /// <param name="services">The built application service provider.</param>
+    private static void LogStartupCryptoPosture(IServiceProvider services)
+    {
+        CryptoPostureReport posture = services.GetRequiredService<ICryptoPostureService>().GetPosture();
+        ILogger<Program> logger = services.GetRequiredService<ILogger<Program>>();
+
+        LogCryptoPostureSummary(
+            logger,
+            posture.KeyRingProtectionMode,
+            posture.DataProtectionPayloadAlgorithm,
+            posture.MlKemSupported,
+            posture.MlDsaSupported,
+            posture.CompositeMlDsaSupported,
+            posture.SlhDsaSupported,
+            posture.IsNativePqcReady);
+
+        foreach (string warning in posture.Warnings)
+        {
+            LogCryptoPostureWarning(logger, warning);
+        }
+    }
+
+    /// <summary>
+    /// Logs the evaluated startup cryptographic posture summary.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    /// <param name="keyRingMode">The active Data Protection key-ring protection mode.</param>
+    /// <param name="payloadAlgorithm">The Data Protection payload cipher suite.</param>
+    /// <param name="mlKemSupported">Whether ML-KEM is supported natively.</param>
+    /// <param name="mlDsaSupported">Whether ML-DSA is supported natively.</param>
+    /// <param name="compositeMlDsaSupported">Whether Composite ML-DSA is supported natively.</param>
+    /// <param name="slhDsaSupported">Whether SLH-DSA is supported natively.</param>
+    /// <param name="isNativePqcReady">Whether both ML-KEM and ML-DSA are supported natively.</param>
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Cryptographic posture (NIST IR 8547): KeyRing={KeyRingMode}, Payload={PayloadAlgorithm}, ML-KEM={MlKemSupported}, ML-DSA={MlDsaSupported}, CompositeML-DSA={CompositeMlDsaSupported}, SLH-DSA={SlhDsaSupported}, PqcReady={IsNativePqcReady}.")]
+    private static partial void LogCryptoPostureSummary(
+        ILogger logger,
+        DataProtectionKeyProtectionMode keyRingMode,
+        string payloadAlgorithm,
+        bool mlKemSupported,
+        bool mlDsaSupported,
+        bool compositeMlDsaSupported,
+        bool slhDsaSupported,
+        bool isNativePqcReady);
+
+    /// <summary>
+    /// Appends the <c>STREAMACTIONS_ROOTKEY_PASSPHRASE</c> environment variable value to <c>backup-root-key</c>
+    /// or <c>restore-root-key</c> <c>exec</c> commands when only the file path argument was supplied.
+    /// </summary>
+    /// <param name="command">The raw <c>exec</c> command string.</param>
+    /// <returns>The resolved command string to send over local IPC.</returns>
+    internal static string ResolveExecCommandWithRootKeyEnvPassphrase(string command)
+    {
+        IReadOnlyList<string> tokens = DaemonCommandProcessor.TokenizeArguments(command);
+        if (tokens.Count == 2
+            && (string.Equals(tokens[0], "backup-root-key", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tokens[0], "restore-root-key", StringComparison.OrdinalIgnoreCase)))
+        {
+            string? envPassphrase = Environment.GetEnvironmentVariable(DaemonCommandProcessor.RootKeyPassphraseEnvVar);
+            if (!string.IsNullOrWhiteSpace(envPassphrase))
+            {
+                return $"{command.TrimEnd()} {DaemonCommandProcessor.QuoteArgument(envPassphrase)}";
+            }
+        }
+
+        return command;
+    }
+
+    /// <summary>
+    /// Logs a cryptographic posture advisory warning.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    /// <param name="warning">The advisory warning text.</param>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Cryptographic posture advisory: {Warning}")]
+    private static partial void LogCryptoPostureWarning(ILogger logger, string warning);
 }

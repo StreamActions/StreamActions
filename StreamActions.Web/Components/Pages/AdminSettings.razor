@@ -19,13 +19,16 @@
 @page "/admin/settings"
 @attribute [Authorize(Policy = AuthClaims.RootOrGlobalAdminPolicy)]
 @rendermode InteractiveServer
+@implements IDisposable
 
 @using System.Globalization
+@using System.Security.Cryptography
 @using Microsoft.Extensions.DependencyInjection
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
 @using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Http
+@using StreamActions.Core.Security
 @using StreamActions.Core.Workspaces
 
 @inject IInstanceSettingsService InstanceSettingsService
@@ -45,7 +48,7 @@
     <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-admin-settings-error="true">@_errorMessage</p>
 }
 
-<StepUpMfaGuard OperationDescription="Confirm MFA verification to modify instance appearance defaults, broadcast banners, ClearScript memory limits, or private-endpoint HTTP allowlist rules.">
+<StepUpMfaGuard OperationDescription="Confirm MFA verification to modify instance appearance defaults, broadcast banners, ClearScript memory limits, private-endpoint HTTP allowlist rules, or Data Protection root key backups and rotations.">
     <section class="sa-card sa-page-section" aria-labelledby="appearance-defaults-heading" data-admin-appearance-section="true">
         <h2 id="appearance-defaults-heading">Appearance &amp; Defaults</h2>
         <div class="sa-form-grid">
@@ -400,6 +403,224 @@
             </div>
         }
     </section>
+
+    @if (_isRoot && (_cryptoPosture is not null || _rootKeyManagementService is not null))
+    {
+        <section id="crypto-posture" class="sa-card sa-page-section" aria-labelledby="crypto-posture-heading" data-admin-crypto-posture="true">
+            <h2 id="crypto-posture-heading">Cryptographic Posture (NIST IR 8547)</h2>
+            @if (_cryptoPosture is not null)
+            {
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <span>Native OS Post-Quantum Primitives</span>
+                        <div class="sa-chip-list" data-crypto-posture-badges="true">
+                            <span class="sa-badge @(_cryptoPosture.MlKemSupported ? "sa-badge-success" : "sa-badge-warning")"
+                                  data-crypto-badge-mlkem="true">
+                                ML-KEM: @(_cryptoPosture.MlKemSupported ? "Supported" : "Classical Fallback")
+                            </span>
+                            <span class="sa-badge @(_cryptoPosture.MlDsaSupported ? "sa-badge-success" : "sa-badge-warning")"
+                                  data-crypto-badge-mldsa="true">
+                                ML-DSA: @(_cryptoPosture.MlDsaSupported ? "Supported" : "Classical Fallback")
+                            </span>
+                            <span class="sa-badge @(_cryptoPosture.CompositeMlDsaSupported ? "sa-badge-success" : "sa-badge-neutral")"
+                                  data-crypto-badge-composite-mldsa="true">
+                                Composite ML-DSA: @(_cryptoPosture.CompositeMlDsaSupported ? "Supported" : "Unavailable")
+                            </span>
+                            <span class="sa-badge @(_cryptoPosture.SlhDsaSupported ? "sa-badge-success" : "sa-badge-neutral")"
+                                  data-crypto-badge-slhdsa="true">
+                                SLH-DSA: @(_cryptoPosture.SlhDsaSupported ? "Supported" : "Unavailable")
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <span>Data Protection Key Ring</span>
+                        <div data-crypto-keyring-mode="true">
+                            <strong>@FormatKeyProtectionMode(_cryptoPosture.KeyRingProtectionMode)</strong>
+                        </div>
+                        <span class="sa-policy-notice" data-crypto-payload-cipher="true">
+                            Payload cipher: @_cryptoPosture.DataProtectionPayloadAlgorithm
+                        </span>
+                        @if (!string.IsNullOrWhiteSpace(_cryptoPosture.RootKeyFingerprint))
+                        {
+                            <div class="sa-policy-notice" data-crypto-rootkey-fingerprint="true">
+                                Root key fingerprint: <code>@FormatShortFingerprint(_cryptoPosture.RootKeyFingerprint)</code> (<code>@_cryptoPosture.RootKeyFingerprint</code>)
+                            </div>
+                        }
+                        @if (_cryptoPosture.KeyRingProtectionMode == DataProtectionKeyProtectionMode.WindowsDpapi)
+                        {
+                            bool isDpapiBackedUp = !string.IsNullOrWhiteSpace(_cryptoPosture.RootKeyFingerprint)
+                                && string.Equals(_dpapiRootKeyBackupFingerprint, _cryptoPosture.RootKeyFingerprint, StringComparison.Ordinal);
+                            <div class="sa-chip-list">
+                                <span class="sa-badge @(isDpapiBackedUp ? "sa-badge-success" : "sa-badge-warning")"
+                                      data-crypto-dpapi-backup-status="true">
+                                    @(isDpapiBackedUp ? "Backed Up" : "Backup Needed")
+                                </span>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="sa-form-field">
+                        <span>Runtime &amp; OS</span>
+                        <div data-crypto-runtime-os="true">
+                            @_cryptoPosture.RuntimeDescription — @_cryptoPosture.OsDescription
+                        </div>
+                    </div>
+
+                    @if (_cryptoPosture.Warnings.Count > 0)
+                    {
+                        <div class="sa-banner sa-banner-warning" role="note" data-crypto-posture-warnings="true">
+                            <div class="sa-banner-content">
+                                <strong>Active Advisories</strong>
+                                <ul>
+                                    @foreach (string warning in _cryptoPosture.Warnings)
+                                    {
+                                        <li>@warning</li>
+                                    }
+                                </ul>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (_rootKeyManagementService is not null)
+            {
+                <div class="sa-page-section" data-admin-rootkey-management="true">
+                    <h3>Root Key Management</h3>
+                    <p class="sa-policy-notice">
+                        Manage the 256-bit Data Protection root key protecting the instance key ring. Back up DPAPI-wrapped root keys
+                        as passphrase-protected <code>.sarootkey</code> files, restore across hosts, or rotate the root key with zero downtime.
+                    </p>
+
+                    <div class="sa-form-grid">
+                        @if (_rootKeyManagementService.CanBackupRootKey)
+                        {
+                            <form method="post" action="/admin/rootkey/backup" class="sa-form-grid" data-rootkey-backup-form="true">
+                                <AntiforgeryToken />
+                                <div class="sa-form-field">
+                                    <label for="rootkey-backup-passphrase">Backup Passphrase (minimum 12 characters)</label>
+                                    <input id="rootkey-backup-passphrase"
+                                           name="passphrase"
+                                           type="password"
+                                           class="sa-input"
+                                           minlength="12"
+                                           autocomplete="new-password"
+                                           required
+                                           data-rootkey-backup-passphrase="true" />
+                                </div>
+
+                                <div class="sa-form-field">
+                                    <label for="rootkey-backup-confirm">Confirm Backup Passphrase</label>
+                                    <input id="rootkey-backup-confirm"
+                                           name="confirmPassphrase"
+                                           type="password"
+                                           class="sa-input"
+                                           minlength="12"
+                                           autocomplete="new-password"
+                                           required
+                                           data-rootkey-backup-confirm="true" />
+                                </div>
+
+                                <div class="sa-form-actions">
+                                    <button type="submit"
+                                            class="sa-btn sa-btn-primary sa-touch-target"
+                                            data-rootkey-backup-submit="true">
+                                        Back Up Root Key (.sarootkey)
+                                    </button>
+                                </div>
+                            </form>
+                        }
+
+                        @if (_rootKeyManagementService.CanRestoreRootKey)
+                        {
+                            <div class="sa-form-grid" data-rootkey-restore-form="true">
+                                <div class="sa-form-field">
+                                    <label for="rootkey-restore-file">Restore <code>.sarootkey</code> Backup Bundle (max 64 KiB)</label>
+                                    <InputFile id="rootkey-restore-file"
+                                               class="sa-input"
+                                               accept=".sarootkey,application/json"
+                                               OnChange="HandleRootKeyFileSelectedAsync"
+                                               data-rootkey-restore-file="true" />
+                                    @if (!string.IsNullOrWhiteSpace(_selectedRootKeyFileName))
+                                    {
+                                        <span class="sa-policy-notice" data-rootkey-restore-filename="true">
+                                            Selected file: @_selectedRootKeyFileName
+                                        </span>
+                                    }
+                                </div>
+
+                                <div class="sa-form-field">
+                                    <label for="rootkey-restore-passphrase">Backup Passphrase</label>
+                                    <input id="rootkey-restore-passphrase"
+                                           type="password"
+                                           class="sa-input"
+                                           autocomplete="off"
+                                           data-rootkey-restore-passphrase="true"
+                                           @bind="_rootKeyRestorePassphrase" />
+                                </div>
+
+                                <div class="sa-form-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-touch-target"
+                                            disabled="@_isRestoringRootKey"
+                                            data-rootkey-restore-submit="true"
+                                            @onclick="RestoreRootKeyBundleAsync">
+                                        @(_isRestoringRootKey ? "Restoring Root Key…" : "Restore Root Key")
+                                    </button>
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(_rootKeyRestoreStatus))
+                                {
+                                    <p class="sa-banner sa-banner-info" role="status" data-rootkey-restore-status="true">@_rootKeyRestoreStatus</p>
+                                }
+
+                                @if (!string.IsNullOrWhiteSpace(_rootKeyRestoreError))
+                                {
+                                    <p class="sa-banner sa-banner-danger" role="alert" data-rootkey-restore-error="true">@_rootKeyRestoreError</p>
+                                }
+                            </div>
+                        }
+
+                        @if (_rootKeyManagementService.CanRotateRootKey)
+                        {
+                            <div class="sa-form-grid" data-rootkey-rotate-form="true">
+                                <div>
+                                    <label for="rootkey-rotate-confirm">
+                                        <input id="rootkey-rotate-confirm"
+                                               type="checkbox"
+                                               data-rootkey-rotate-confirm="true"
+                                               @bind="_confirmRootKeyRotation" />
+                                        Confirm explicit zero-downtime root key rotation (re-encrypts all persisted key-ring files)
+                                    </label>
+                                </div>
+
+                                <div class="sa-form-actions">
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-touch-target"
+                                            disabled="@(_isRotatingRootKey || !_confirmRootKeyRotation)"
+                                            data-rootkey-rotate-submit="true"
+                                            @onclick="RotateRootKeyAsync">
+                                        @(_isRotatingRootKey ? "Rotating Root Key…" : "Rotate Root Key")
+                                    </button>
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(_rootKeyRotateStatus))
+                                {
+                                    <p class="sa-banner sa-banner-info" role="status" data-rootkey-rotate-status="true">@_rootKeyRotateStatus</p>
+                                }
+
+                                @if (!string.IsNullOrWhiteSpace(_rootKeyRotateError))
+                                {
+                                    <p class="sa-banner sa-banner-danger" role="alert" data-rootkey-rotate-error="true">@_rootKeyRotateError</p>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </section>
+    }
 </StepUpMfaGuard>
 
 @code {
@@ -407,6 +628,11 @@
     /// Bytes per mebibyte conversion factor.
     /// </summary>
     private const long _bytesPerMib = 1024L * 1024L;
+
+    /// <summary>
+    /// Maximum permitted uploaded <c>.sarootkey</c> backup bundle size in bytes (64 KiB).
+    /// </summary>
+    private const int _maxRootKeyBundleBytes = 65_536;
 
     /// <summary>
     /// Instance display name rendered in the page title.
@@ -528,9 +754,85 @@
     /// </summary>
     private string? _errorMessage;
 
+    /// <summary>
+    /// Indicates whether the current operator holds the Root privilege claim.
+    /// </summary>
+    private bool _isRoot;
+
+    /// <summary>
+    /// Optional cryptographic posture service for Root operators, when registered.
+    /// </summary>
+    private ICryptoPostureService? _cryptoPostureService;
+
+    /// <summary>
+    /// Evaluated cryptographic posture report for Root operators, when registered.
+    /// </summary>
+    private CryptoPostureReport? _cryptoPosture;
+
+    /// <summary>
+    /// Persisted DPAPI root key backup fingerprint from <see cref="InstanceSettings"/>.
+    /// </summary>
+    private string? _dpapiRootKeyBackupFingerprint;
+
+    /// <summary>
+    /// Optional root key management service for Root operators, when registered.
+    /// </summary>
+    private IRootKeyManagementService? _rootKeyManagementService;
+
+    /// <summary>
+    /// Buffered <c>.sarootkey</c> backup bundle bytes selected via <see cref="InputFile"/>.
+    /// </summary>
+    private byte[]? _selectedRootKeyBundleBytes;
+
+    /// <summary>
+    /// Display name of the selected <c>.sarootkey</c> bundle file.
+    /// </summary>
+    private string? _selectedRootKeyFileName;
+
+    /// <summary>
+    /// Passphrase bound to the root key restore input.
+    /// </summary>
+    private string _rootKeyRestorePassphrase = string.Empty;
+
+    /// <summary>
+    /// Indicates whether a root key restore operation is currently executing.
+    /// </summary>
+    private bool _isRestoringRootKey;
+
+    /// <summary>
+    /// Status banner message displayed for root key restore operations.
+    /// </summary>
+    private string? _rootKeyRestoreStatus;
+
+    /// <summary>
+    /// Error banner message displayed for root key restore operations.
+    /// </summary>
+    private string? _rootKeyRestoreError;
+
+    /// <summary>
+    /// Explicit confirmation checkbox state for root key rotation.
+    /// </summary>
+    private bool _confirmRootKeyRotation;
+
+    /// <summary>
+    /// Indicates whether a root key rotation operation is currently executing.
+    /// </summary>
+    private bool _isRotatingRootKey;
+
+    /// <summary>
+    /// Status banner message displayed for root key rotation operations.
+    /// </summary>
+    private string? _rootKeyRotateStatus;
+
+    /// <summary>
+    /// Error banner message displayed for root key rotation operations.
+    /// </summary>
+    private string? _rootKeyRotateError;
+
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
+        InstanceSettingsService.SettingsChanged += OnInstanceSettingsChanged;
         InstanceSettings settings = await InstanceSettingsService.GetAsync();
         IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
         IReadOnlyList<string> cultures = localizer is not null
@@ -559,6 +861,23 @@
             ? await allowlistService.GetAllAsync()
             : [];
 
+        bool isRoot = false;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            isRoot = AuthClaims.HasTrueClaim(authState.User, AuthClaims.IsRootClaimType);
+        }
+
+        ICryptoPostureService? cryptoPostureService = isRoot
+            ? ServiceProvider.GetService<ICryptoPostureService>()
+            : null;
+        CryptoPostureReport? cryptoPosture = cryptoPostureService?.GetPosture();
+
+        IRootKeyManagementService? rootKeyManagementService = isRoot
+            ? ServiceProvider.GetService<IRootKeyManagementService>()
+            : null;
+
         _pageInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
         _defaultTheme = settings.DefaultTheme;
         _defaultUiCulture = resolvedDefaultCulture;
@@ -576,7 +895,30 @@
         _workspaces = workspaces;
         _hasAllowlistService = allowlistService is not null;
         _allowlistEntries = allowlistEntries;
+        _isRoot = isRoot;
+        _cryptoPostureService = cryptoPostureService;
+        _cryptoPosture = cryptoPosture;
+        _dpapiRootKeyBackupFingerprint = settings.DpapiRootKeyBackupFingerprint;
+        _rootKeyManagementService = rootKeyManagementService;
     }
+
+    /// <summary>
+    /// Unsubscribes from instance settings change notifications.
+    /// </summary>
+    public void Dispose() => InstanceSettingsService.SettingsChanged -= OnInstanceSettingsChanged;
+
+    /// <summary>
+    /// Refreshes the DPAPI backup fingerprint badge when <see cref="InstanceSettings"/> is updated externally.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The settings change event arguments.</param>
+    private void OnInstanceSettingsChanged(object? sender, InstanceSettingsChangedEventArgs args) =>
+        _ = InvokeAsync(() =>
+        {
+            _dpapiRootKeyBackupFingerprint = args.Settings.DpapiRootKeyBackupFingerprint;
+            _cryptoPosture = _cryptoPostureService?.GetPosture() ?? _cryptoPosture;
+            StateHasChanged();
+        });
 
     /// <summary>
     /// Persists <see cref="InstanceSettings.DefaultTheme"/> and <see cref="InstanceSettings.DefaultUiCulture"/>.
@@ -953,6 +1295,186 @@
         catch (CultureNotFoundException)
         {
             return cultureCode;
+        }
+    }
+
+    /// <summary>
+    /// Formats a <see cref="DataProtectionKeyProtectionMode"/> value into a human-readable operator label.
+    /// </summary>
+    /// <param name="mode">The active Data Protection key-ring protection mode.</param>
+    /// <returns>The human-readable protection mode description.</returns>
+    private static string FormatKeyProtectionMode(DataProtectionKeyProtectionMode mode) => mode switch
+    {
+        DataProtectionKeyProtectionMode.WindowsDpapi => "Windows DPAPI",
+        DataProtectionKeyProtectionMode.Aes256GcmRootKey => "AES-256-GCM Root Key (HKDF-SHA256)",
+        DataProtectionKeyProtectionMode.LegacyX509Certificate => "Legacy X.509 Certificate (RSA EncryptedXml)",
+        DataProtectionKeyProtectionMode.Unprotected => "Unprotected",
+        _ => mode.ToString(),
+    };
+
+    /// <summary>
+    /// Formats a 64-character SHA-256 fingerprint to a compact 12-character prefix for display.
+    /// </summary>
+    /// <param name="fingerprint">The full hexadecimal fingerprint string.</param>
+    /// <returns>The shortened fingerprint string.</returns>
+    private static string FormatShortFingerprint(string fingerprint) =>
+        fingerprint.Length > 12 ? fingerprint[..12] : fingerprint;
+
+    /// <summary>
+    /// Reads a selected <c>.sarootkey</c> backup bundle file up to <see cref="_maxRootKeyBundleBytes"/> into memory.
+    /// </summary>
+    /// <param name="args">The file input change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous read operation.</returns>
+    private async Task HandleRootKeyFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        _rootKeyRestoreStatus = null;
+        _rootKeyRestoreError = null;
+        _selectedRootKeyBundleBytes = null;
+        _selectedRootKeyFileName = args.File.Name;
+
+        if (args.File.Size <= 0)
+        {
+            _rootKeyRestoreError = "Selected root key backup file is empty.";
+            return;
+        }
+
+        if (args.File.Size > _maxRootKeyBundleBytes)
+        {
+            _rootKeyRestoreError = "Selected root key backup file exceeds the 64 KiB maximum size.";
+            return;
+        }
+
+        try
+        {
+            using MemoryStream buffer = new();
+            await using Stream source = args.File.OpenReadStream(_maxRootKeyBundleBytes);
+            byte[] chunk = new byte[16 * 1024];
+            long totalRead = 0;
+
+            while (true)
+            {
+                int bytesRead = await source.ReadAsync(chunk);
+                if (bytesRead == 0)
+                {
+                    break;
+                }
+
+                totalRead += bytesRead;
+                if (totalRead > _maxRootKeyBundleBytes)
+                {
+                    _rootKeyRestoreError = "Selected root key backup file exceeds the 64 KiB maximum size.";
+                    return;
+                }
+
+                await buffer.WriteAsync(chunk.AsMemory(0, bytesRead));
+            }
+
+            _selectedRootKeyBundleBytes = buffer.ToArray();
+        }
+        catch (IOException ex)
+        {
+            _rootKeyRestoreError = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Decrypts and restores the selected <c>.sarootkey</c> backup bundle via <see cref="IRootKeyManagementService"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous restore operation.</returns>
+    private async Task RestoreRootKeyBundleAsync()
+    {
+        _rootKeyRestoreStatus = null;
+        _rootKeyRestoreError = null;
+
+        if (_rootKeyManagementService is null)
+        {
+            _rootKeyRestoreError = "Root key management service is unavailable.";
+            return;
+        }
+
+        if (_selectedRootKeyBundleBytes is null || _selectedRootKeyBundleBytes.Length == 0)
+        {
+            _rootKeyRestoreError = "Select a .sarootkey backup file before restoring.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_rootKeyRestorePassphrase))
+        {
+            _rootKeyRestoreError = "Enter the passphrase used to protect the root key backup.";
+            return;
+        }
+
+        _isRestoringRootKey = true;
+        try
+        {
+            RootKeyRestoreResult result = await _rootKeyManagementService.RestoreRootKeyAsync(
+                _selectedRootKeyBundleBytes,
+                _rootKeyRestorePassphrase);
+
+            _rootKeyRestorePassphrase = string.Empty;
+            _selectedRootKeyBundleBytes = null;
+            _selectedRootKeyFileName = null;
+            _cryptoPosture = _cryptoPostureService?.GetPosture() ?? _cryptoPosture;
+
+            string restartNote = result.RequiresRestart
+                ? " Restart the daemon so active Data Protection key-ring caches load the restored root key."
+                : string.Empty;
+
+            _rootKeyRestoreStatus = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Restored Data Protection root key (fingerprint {FormatShortFingerprint(result.RootKeyFingerprint)}).{restartNote}");
+        }
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException or InvalidDataException or InvalidOperationException)
+        {
+            _rootKeyRestoreError = ex.Message;
+        }
+        finally
+        {
+            _isRestoringRootKey = false;
+        }
+    }
+
+    /// <summary>
+    /// Rotates the active Data Protection root key and re-encrypts persisted key-ring files via <see cref="IRootKeyManagementService"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rotation operation.</returns>
+    private async Task RotateRootKeyAsync()
+    {
+        _rootKeyRotateStatus = null;
+        _rootKeyRotateError = null;
+
+        if (_rootKeyManagementService is null)
+        {
+            _rootKeyRotateError = "Root key management service is unavailable.";
+            return;
+        }
+
+        if (!_confirmRootKeyRotation)
+        {
+            _rootKeyRotateError = "Confirm root key rotation before proceeding.";
+            return;
+        }
+
+        _isRotatingRootKey = true;
+        try
+        {
+            RootKeyRotationResult result = await _rootKeyManagementService.RotateRootKeyAsync();
+            _confirmRootKeyRotation = false;
+            _cryptoPosture = _cryptoPostureService?.GetPosture() ?? _cryptoPosture;
+            InstanceSettings settings = await InstanceSettingsService.GetAsync();
+            _dpapiRootKeyBackupFingerprint = settings.DpapiRootKeyBackupFingerprint;
+
+            _rootKeyRotateStatus = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Rotated Data Protection root key ({FormatShortFingerprint(result.PreviousFingerprint)} -> {FormatShortFingerprint(result.NewFingerprint)}), re-encrypted {result.ReEncryptedKeyCount} key(s).");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or CryptographicException or IOException)
+        {
+            _rootKeyRotateError = ex.Message;
+        }
+        finally
+        {
+            _isRotatingRootKey = false;
         }
     }
 

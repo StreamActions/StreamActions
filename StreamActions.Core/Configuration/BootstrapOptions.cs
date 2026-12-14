@@ -119,9 +119,34 @@ public sealed class DataProtectionBootstrapOptions
     public string? KeyRingDir { get; set; }
 
     /// <summary>
-    /// Gets or sets the optional X.509 certificate path used to protect the Data Protection key ring.
+    /// Gets or sets the optional path to the 256-bit (32-byte) Base64 root key file used to encrypt the Data Protection key ring with AES-256-GCM.
     /// </summary>
+    public string? RootKeyPath { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether opt-in Windows DPAPI key-ring protection should be used instead of the default portable AES-256-GCM root key.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Windows DPAPI binds the key ring to the local Windows machine and service user account. Leave <see langword="false"/> to use the default portable ACL-hardened <c>AES-256-GCM</c> root key across Windows, Linux, macOS, and Docker hosts. Ignored on non-Windows hosts.
+    /// </para>
+    /// </remarks>
+    public bool UseWindowsDpapi { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional legacy X.509 certificate path used to protect the Data Protection key ring via classical X.509 certificate wrapping.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This option is retained as a legacy fallback and uses classical RSA <c>EncryptedXml</c> key wrapping, which is deprecated under NIST IR 8547. Prefer <see cref="RootKeyPath"/> or platform DPAPI.
+    /// </para>
+    /// </remarks>
     public string? CertificatePath { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional password used to decrypt the X.509 certificate specified by <see cref="CertificatePath"/>.
+    /// </summary>
+    public string? CertificatePassword { get; set; }
 }
 
 /// <summary>

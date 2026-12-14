@@ -79,6 +79,9 @@ public static class ServiceCollectionExtensions
         _ = services.AddOptions<LocalizationOptions>()
             .Bind(configuration.GetSection(LocalizationOptions.SectionName));
         services.TryAddSingleton<ISecretRedactor, SecretRedactor>();
+        services.TryAddSingleton<IPqcRuntimeCapabilities, RuntimePqcCapabilities>();
+        services.TryAddSingleton<CryptoPostureOptions>();
+        services.TryAddSingleton<ICryptoPostureService, CryptoPostureService>();
         services.TryAddSingleton<IEventBus, InMemoryEventBus>();
         services.TryAddSingleton<IEventReplayDeduplicationService, EventReplayDeduplicationService>();
         services.TryAddSingleton<IGiftSubDebounceAggregator, GiftSubDebounceAggregator>();

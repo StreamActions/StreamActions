@@ -269,33 +269,165 @@ public sealed class ExternalOidcClientTests
         }
     }
 
+    [Fact]
+    [Trait("Member", "ExchangeCodeAsync")]
+    public async Task ExchangeCodeAsync_WithMlDsa65IdTokenAndAkpJwk_ValidatesSuccessfully()
+    {
+        Assert.SkipWhen(!MLDsa.IsSupported, "Native ML-DSA (FIPS 204) is not supported on this OS/OpenSSL runtime.");
+
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        MockOidcServer server = await MockOidcServer.StartMlDsa65Async(ct);
+        await using (server.ConfigureAwait(false))
+        {
+            _ = server.PublicJwkKty.Should().Be(JsonWebAlgorithmsKeyTypes.Akp);
+            _ = server.PublicJwkAlg.Should().Be(SecurityAlgorithms.MlDsa65);
+
+            using HttpClient httpClient = new();
+            ExternalOidcClient client = new(httpClient);
+            ExternalOidcProvider provider = new()
+            {
+                Id = Guid.NewGuid(),
+                Slug = "pqc-idp",
+                DisplayName = "PQC IdP",
+                AuthorityUrl = server.BaseUrl,
+                ClientId = "streamactions-web",
+                ScopesJson = "[\"openid\",\"profile\",\"groups\"]",
+                GroupClaimType = "groups",
+                IsEnabled = true,
+            };
+
+            Uri redirectUri = new("https://panel.example.com/auth/oidc/callback");
+            ExternalOidcAuthorizationRequest authReq = await client.BuildAuthorizationRequestAsync(provider, redirectUri, cancellationToken: ct);
+
+            server.IdTokenFactory = () => server.CreateSignedIdToken(
+                audience: "streamactions-web",
+                subject: "pqc-user-001",
+                preferredUsername: "pqc-alice",
+                name: "Alice PQC",
+                email: "alice.pqc@example.com",
+                nonce: authReq.Nonce,
+                groupsClaimValue: _groupsClaimValue);
+
+            ExternalOidcAuthenticationResult result = await client.ExchangeCodeAsync(
+                provider,
+                "oidc-client-secret",
+                "auth-code-pqc",
+                redirectUri,
+                authReq.CodeVerifier,
+                authReq.Nonce,
+                ct);
+
+            _ = result.Subject.Should().Be("pqc-user-001");
+            _ = result.Username.Should().Be("pqc-alice");
+            _ = result.DisplayName.Should().Be("Alice PQC");
+            _ = result.Email.Should().Be("alice.pqc@example.com");
+            _ = result.Groups.Should().BeEquivalentTo(["stream-admins", "moderators"]);
+        }
+    }
+
     #endregion
 
     private sealed class MockOidcServer : IAsyncDisposable
     {
         private readonly WebApplication _app;
-        private readonly RSA _rsa;
-        private readonly RsaSecurityKey _signingKey;
+        private readonly RSA? _rsa;
+        private readonly MLDsa? _mlDsa;
+        private readonly SecurityKey _signingKey;
+        private readonly string _signingAlgorithm;
 
-        private MockOidcServer(WebApplication app, string baseUrl, RSA rsa, RsaSecurityKey signingKey)
+        private MockOidcServer(
+            WebApplication app,
+            string baseUrl,
+            RSA? rsa,
+            MLDsa? mlDsa,
+            SecurityKey signingKey,
+            string signingAlgorithm,
+            string publicJwkKty,
+            string publicJwkAlg)
         {
             this._app = app;
             this.BaseUrl = baseUrl;
             this._rsa = rsa;
+            this._mlDsa = mlDsa;
             this._signingKey = signingKey;
+            this._signingAlgorithm = signingAlgorithm;
+            this.PublicJwkKty = publicJwkKty;
+            this.PublicJwkAlg = publicJwkAlg;
         }
 
         public string BaseUrl { get; }
+
+        public string PublicJwkKty { get; }
+
+        public string PublicJwkAlg { get; }
 
         public Func<string>? IdTokenFactory { get; set; }
 
         public Dictionary<string, string> LastTokenForm { get; } = new(StringComparer.Ordinal);
 
-        public static async Task<MockOidcServer> StartAsync(CancellationToken cancellationToken)
+        public static Task<MockOidcServer> StartAsync(CancellationToken cancellationToken)
         {
             RSA rsa = RSA.Create(2048);
             RsaSecurityKey signingKey = new(rsa) { KeyId = "mock-oidc-key" };
+            RSAParameters parameters = rsa.ExportParameters(false);
 
+            object jwkPayload = new
+            {
+                kty = "RSA",
+                use = "sig",
+                kid = signingKey.KeyId,
+                alg = SecurityAlgorithms.RsaSha256,
+                n = Base64UrlEncoder.Encode(parameters.Modulus),
+                e = Base64UrlEncoder.Encode(parameters.Exponent),
+            };
+
+            return StartCoreAsync(
+                rsa,
+                mlDsa: null,
+                signingKey,
+                SecurityAlgorithms.RsaSha256,
+                "RSA",
+                SecurityAlgorithms.RsaSha256,
+                jwkPayload,
+                cancellationToken);
+        }
+
+        public static Task<MockOidcServer> StartMlDsa65Async(CancellationToken cancellationToken)
+        {
+            MLDsa mlDsa = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+            MlDsaSecurityKey signingKey = new(mlDsa) { KeyId = "mock-mldsa-65-key" };
+            JsonWebKey jwk = JsonWebKeyConverter.ConvertFromMlDsaSecurityKey(signingKey);
+
+            object jwkPayload = new
+            {
+                kty = jwk.Kty,
+                use = "sig",
+                kid = signingKey.KeyId,
+                alg = SecurityAlgorithms.MlDsa65,
+                pub = jwk.Pub,
+            };
+
+            return StartCoreAsync(
+                rsa: null,
+                mlDsa,
+                signingKey,
+                SecurityAlgorithms.MlDsa65,
+                jwk.Kty,
+                SecurityAlgorithms.MlDsa65,
+                jwkPayload,
+                cancellationToken);
+        }
+
+        private static async Task<MockOidcServer> StartCoreAsync(
+            RSA? rsa,
+            MLDsa? mlDsa,
+            SecurityKey signingKey,
+            string signingAlgorithm,
+            string publicJwkKty,
+            string publicJwkAlg,
+            object jwkPayload,
+            CancellationToken cancellationToken)
+        {
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
             _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
             WebApplication app = builder.Build();
@@ -314,25 +446,13 @@ public sealed class ExternalOidcClientTests
                 });
             });
 
-            _ = app.MapGet("/.well-known/jwks.json", () =>
+            _ = app.MapGet("/.well-known/jwks.json", () => Results.Json(new
             {
-                RSAParameters parameters = rsa.ExportParameters(false);
-                return Results.Json(new
+                keys = new[]
                 {
-                    keys = new[]
-                    {
-                        new
-                        {
-                            kty = "RSA",
-                            use = "sig",
-                            kid = signingKey.KeyId,
-                            alg = "RS256",
-                            n = Base64UrlEncoder.Encode(parameters.Modulus!),
-                            e = Base64UrlEncoder.Encode(parameters.Exponent!),
-                        },
-                    },
-                });
-            });
+                    jwkPayload,
+                },
+            }));
 
             _ = app.MapPost("/token", async (HttpRequest request) =>
             {
@@ -360,7 +480,15 @@ public sealed class ExternalOidcClientTests
                 .First()
                 .TrimEnd('/');
 
-            holder = new MockOidcServer(app, baseUrl, rsa, signingKey);
+            holder = new MockOidcServer(
+                app,
+                baseUrl,
+                rsa,
+                mlDsa,
+                signingKey,
+                signingAlgorithm,
+                publicJwkKty,
+                publicJwkAlg);
             return holder;
         }
 
@@ -406,7 +534,7 @@ public sealed class ExternalOidcClientTests
                 Audience = audience,
                 Claims = claims,
                 Expires = DateTime.UtcNow.AddMinutes(10),
-                SigningCredentials = new SigningCredentials(this._signingKey, SecurityAlgorithms.RsaSha256),
+                SigningCredentials = new SigningCredentials(this._signingKey, this._signingAlgorithm),
             };
 
             return new JsonWebTokenHandler().CreateToken(descriptor);
@@ -416,7 +544,8 @@ public sealed class ExternalOidcClientTests
         {
             await this._app.StopAsync().ConfigureAwait(false);
             await this._app.DisposeAsync().ConfigureAwait(false);
-            this._rsa.Dispose();
+            this._rsa?.Dispose();
+            this._mlDsa?.Dispose();
         }
     }
 }
