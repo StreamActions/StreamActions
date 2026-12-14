@@ -2149,3 +2149,699 @@ StreamActions.Abstractions.Platforms.ShoutoutSendResult.RetryAfterSeconds.init -
 StreamActions.Abstractions.Platforms.ShoutoutSendResult.ShoutoutSendResult(bool Succeeded, bool IsRateLimited = false, int? RetryAfterSeconds = null, string? ErrorMessage = null) -> void
 StreamActions.Abstractions.Platforms.ShoutoutSendResult.Succeeded.get -> bool
 StreamActions.Abstractions.Platforms.ShoutoutSendResult.Succeeded.init -> void
+StreamActions.Abstractions.Actions.ActionBlock.ActionBlock() -> void
+StreamActions.Abstractions.Actions.ActionBlock.ActionBlock(StreamActions.Abstractions.Actions.ActionBlock! original) -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.<Clone>$() -> StreamActions.Abstractions.Actions.ActionBlockConditionClause!
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.Deconstruct(out string! LeftExpression, out StreamActions.Abstractions.Actions.ActionBlockComparisonOperator Operator, out string! RightExpression, out StreamActions.Abstractions.Actions.ActionBlockLogicalCombinator CombinatorWithNext, out int IndentLevel) -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionClause.Equals(StreamActions.Abstractions.Actions.ActionBlockConditionClause? other) -> bool
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.<Clone>$() -> StreamActions.Abstractions.Actions.ActionBlockConditionGroup!
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.Deconstruct(out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlockConditionClause!>! Clauses, out string? FreeformExpression, out bool UseFreeform) -> void
+StreamActions.Abstractions.Actions.ActionBlockConditionGroup.Equals(StreamActions.Abstractions.Actions.ActionBlockConditionGroup? other) -> bool
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.<Clone>$() -> StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor!
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Deconstruct(out string! Key, out string! Label, out System.Collections.Generic.IReadOnlyList<string!>! CategoryPath, out StreamActions.Abstractions.Actions.ActionInputKind ValueKind, out string? Description, out bool SupportsKeyArgument, out string? ArgumentPlaceholder, out System.Collections.Generic.IReadOnlyList<string!>? AllowedValues) -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Equals(StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor? other) -> bool
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Deconstruct(out bool Handled, out string? Value) -> void
+StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Equals(StreamActions.Abstractions.Actions.ActionBlockPredicateResolution other) -> bool
+StreamActions.Abstractions.Actions.ActionCategoryNode.<Clone>$() -> StreamActions.Abstractions.Actions.ActionCategoryNode!
+StreamActions.Abstractions.Actions.ActionCategoryNode.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionCategoryNode!>! Children, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>! Actions) -> void
+StreamActions.Abstractions.Actions.ActionCategoryNode.Equals(StreamActions.Abstractions.Actions.ActionCategoryNode? other) -> bool
+StreamActions.Abstractions.Actions.ActionExecutionTrace.<Clone>$() -> StreamActions.Abstractions.Actions.ActionExecutionTrace!
+StreamActions.Abstractions.Actions.ActionExecutionTrace.Deconstruct(out System.Guid ExecutionId, out bool Succeeded, out int TotalExecutedSteps, out System.TimeSpan TotalDuration, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionStepTraceEntry!>! Steps, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! FinalVariables, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>! DryRunOutboundMessages, out string? FailureReason) -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.Equals(StreamActions.Abstractions.Actions.ActionExecutionTrace? other) -> bool
+StreamActions.Abstractions.Actions.ActionParameterSchema.<Clone>$() -> StreamActions.Abstractions.Actions.ActionParameterSchema!
+StreamActions.Abstractions.Actions.ActionParameterSchema.Deconstruct(out string! Key, out string! Label, out StreamActions.Abstractions.Actions.ActionInputKind Kind, out bool IsRequired, out string? DefaultValue, out System.Collections.Generic.IReadOnlyList<string!>? AllowedValues) -> void
+StreamActions.Abstractions.Actions.ActionParameterSchema.Equals(StreamActions.Abstractions.Actions.ActionParameterSchema? other) -> bool
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.<Clone>$() -> StreamActions.Abstractions.Actions.ActionStepTraceEntry!
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Deconstruct(out int StepIndex, out System.Guid BlockId, out string! BlockType, out System.Guid TaskId, out int CallDepth, out StreamActions.Abstractions.Actions.ActionStepExecutionStatus Status, out System.TimeSpan Duration, out System.Collections.Generic.IReadOnlyDictionary<string!, string?>! VariableChanges, out string? Detail) -> void
+StreamActions.Abstractions.Actions.ActionStepTraceEntry.Equals(StreamActions.Abstractions.Actions.ActionStepTraceEntry? other) -> bool
+StreamActions.Abstractions.Actions.DelayActionBlock.Deconstruct(out int DurationMs, out string? DurationTemplate) -> void
+StreamActions.Abstractions.Actions.DelayActionBlock.Equals(StreamActions.Abstractions.Actions.DelayActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.DisableProfileActionBlock.Deconstruct(out System.Guid TargetProfileId) -> void
+StreamActions.Abstractions.Actions.DisableProfileActionBlock.Equals(StreamActions.Abstractions.Actions.DisableProfileActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.EnableProfileActionBlock.Deconstruct(out System.Guid TargetProfileId) -> void
+StreamActions.Abstractions.Actions.EnableProfileActionBlock.Equals(StreamActions.Abstractions.Actions.EnableProfileActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.IfActionBlock.Deconstruct(out StreamActions.Abstractions.Actions.ActionBlockConditionGroup! Condition, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>! ThenBlocks, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>? ElseBlocks) -> void
+StreamActions.Abstractions.Actions.IfActionBlock.Equals(StreamActions.Abstractions.Actions.IfActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.Deconstruct(out System.Guid TargetTaskId, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Arguments, out string? ResultVariablePrefix) -> void
+StreamActions.Abstractions.Actions.PerformTaskActionBlock.Equals(StreamActions.Abstractions.Actions.PerformTaskActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.PlatformActionBlock.Deconstruct(out string! ActionId, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Parameters, out string? OutputVariableName) -> void
+StreamActions.Abstractions.Actions.PlatformActionBlock.Equals(StreamActions.Abstractions.Actions.PlatformActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.RunJsActionBlock.Deconstruct(out System.Guid ScriptId, out string? EntryFunction, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Arguments, out string? OutputVariableName) -> void
+StreamActions.Abstractions.Actions.RunJsActionBlock.Equals(StreamActions.Abstractions.Actions.RunJsActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.SendMessageActionBlock.Deconstruct(out string! Message, out string? PlatformId, out string? ChannelId, out StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope, out StreamActions.Abstractions.Messaging.CommandDeliveryMode DeliveryMode, out string? ReplyToMessageId) -> void
+StreamActions.Abstractions.Actions.SendMessageActionBlock.Equals(StreamActions.Abstractions.Actions.SendMessageActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.SetVariableActionBlock.Deconstruct(out string! VariableName, out string! ValueTemplate) -> void
+StreamActions.Abstractions.Actions.SetVariableActionBlock.Equals(StreamActions.Abstractions.Actions.SetVariableActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.TaskParameterDefinition.<Clone>$() -> StreamActions.Abstractions.Actions.TaskParameterDefinition!
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Deconstruct(out string! Name, out string! Label, out StreamActions.Abstractions.Actions.ActionInputKind Kind, out bool IsRequired, out string? DefaultValue, out string? PopulatedFromTriggerKey) -> void
+StreamActions.Abstractions.Actions.TaskParameterDefinition.Equals(StreamActions.Abstractions.Actions.TaskParameterDefinition? other) -> bool
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.<Clone>$() -> StreamActions.Abstractions.Commands.BuiltInCommandRegistration!
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.Deconstruct(out StreamActions.Abstractions.Commands.IBuiltInCommandHandler! Handler, out string! CommandId, out string! DefaultSubCommandTrigger, out System.Collections.Generic.IReadOnlyList<string!>! SubCommandTriggers, out System.Collections.Generic.IReadOnlyList<string!>! OptionalTopLevelTriggers, out System.Collections.Generic.IReadOnlyList<string!>! AllTopLevelCandidateTriggers, out bool AllowCustomOverride, out string? RequiredPermissionKey, out int GlobalCooldownSeconds, out int UserCooldownSeconds, out string? Description) -> void
+StreamActions.Abstractions.Commands.BuiltInCommandRegistration.Equals(StreamActions.Abstractions.Commands.BuiltInCommandRegistration? other) -> bool
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.<Clone>$() -> StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult!
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.Deconstruct(out bool Accepted, out string? RejectionReason) -> void
+StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.Equals(StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult? other) -> bool
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.<Clone>$() -> StreamActions.Abstractions.Commands.ScriptCommandRegistration!
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.Deconstruct(out string! Trigger, out StreamActions.Abstractions.Platforms.PlatformUserDesignations DefaultAllowedDesignations, out int GlobalCooldownSeconds, out int UserCooldownSeconds) -> void
+StreamActions.Abstractions.Commands.ScriptCommandRegistration.Equals(StreamActions.Abstractions.Commands.ScriptCommandRegistration? other) -> bool
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.<Clone>$() -> StreamActions.Abstractions.Commands.ViewerLoyaltyProfile!
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Deconstruct(out System.Guid Id, out System.Guid WorkspaceId, out string! PlatformId, out string! PlatformUserId, out string! LastKnownLogin, out string! LastKnownDisplayName, out long Points, out long WatchTimeSeconds, out long ChatXp, out System.DateTimeOffset UpdatedAtUtc, out bool HasEverFollowed, out System.DateTimeOffset? FirstFollowedAtUtc, out System.DateTimeOffset? LastActivityAtUtc) -> void
+StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Equals(StreamActions.Abstractions.Commands.ViewerLoyaltyProfile? other) -> bool
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.<Clone>$() -> StreamActions.Abstractions.Commands.WorkspaceCounterInfo!
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.Deconstruct(out System.Guid Id, out System.Guid WorkspaceId, out string! CounterName, out StreamActions.Abstractions.Commands.CounterScopeMode ScopeMode, out string! GameCategory, out long CurrentValue, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Commands.WorkspaceCounterInfo.Equals(StreamActions.Abstractions.Commands.WorkspaceCounterInfo? other) -> bool
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.<Clone>$() -> StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent!
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.Deconstruct(out System.Guid WorkspaceId, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.Equals(StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent? other) -> bool
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.<Clone>$() -> StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent!
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! RedemptionId, out string! RewardId, out string! RewardTitle, out long RewardCost, out string? RewardPrompt, out string! UserId, out string! UserLogin, out string! UserDisplayName, out string? UserInput, out System.DateTimeOffset RedeemedAtUtc) -> void
+StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.Equals(StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent? other) -> bool
+StreamActions.Abstractions.Events.CommandsInvalidatedEvent.<Clone>$() -> StreamActions.Abstractions.Events.CommandsInvalidatedEvent!
+StreamActions.Abstractions.Events.CommandsInvalidatedEvent.Deconstruct(out System.Guid? WorkspaceId) -> void
+StreamActions.Abstractions.Events.CommandsInvalidatedEvent.Equals(StreamActions.Abstractions.Events.CommandsInvalidatedEvent? other) -> bool
+StreamActions.Abstractions.Events.CounterUpdatedEvent.<Clone>$() -> StreamActions.Abstractions.Events.CounterUpdatedEvent!
+StreamActions.Abstractions.Events.CounterUpdatedEvent.Deconstruct(out System.Guid WorkspaceId, out string! CounterName, out StreamActions.Abstractions.Commands.CounterScopeMode ScopeMode, out string! GameCategory, out long? PreviousValue, out long? CurrentValue, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Events.CounterUpdatedEvent.Equals(StreamActions.Abstractions.Events.CounterUpdatedEvent? other) -> bool
+StreamActions.Abstractions.Events.ModerationEvent.<Clone>$() -> StreamActions.Abstractions.Events.ModerationEvent!
+StreamActions.Abstractions.Events.ModerationEvent.Deconstruct(out System.Guid WorkspaceId, out string! EventType, out string? PlatformId, out string? ChannelId, out string? PlatformUserId, out string? Username, out string? FilterCategory, out string? MatchedRuleId, out string? ActionType, out string? WarningDeliveryMode, out string? Reason, out bool PermitConsumed, out System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.ModerationEvent.Equals(StreamActions.Abstractions.Events.ModerationEvent? other) -> bool
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.<Clone>$() -> StreamActions.Abstractions.Events.NormalizedPlatformEvent!
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out StreamActions.Abstractions.Events.PlatformEventOrigin PlatformOrigin, out string! ChannelId, out string! ChannelLogin, out string! MessageId, out string! EventType, out string? ActorUserId, out string? ActorLogin, out string? ActorDisplayName, out string? TargetUserId, out string? TargetLogin, out string? TargetDisplayName, out string? ViewerMessageText, out System.DateTimeOffset OccurredAtUtc, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
+StreamActions.Abstractions.Events.NormalizedPlatformEvent.Equals(StreamActions.Abstractions.Events.NormalizedPlatformEvent? other) -> bool
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.<Clone>$() -> StreamActions.Abstractions.Events.OverlayClipTriggerEvent!
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! TargetBroadcasterId, out string! TargetBroadcasterLogin, out string! TargetBroadcasterDisplayName, out string! ClipId, out System.Uri! ClipUrl, out System.Uri? ClipEmbedUrl, out string! ClipTitle, out double ClipDurationSeconds, out System.DateTimeOffset TriggeredAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayClipTriggerEvent.Equals(StreamActions.Abstractions.Events.OverlayClipTriggerEvent? other) -> bool
+StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.<Clone>$() -> StreamActions.Abstractions.Events.PermissionsInvalidatedEvent!
+StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.Deconstruct(out System.Guid? WorkspaceId) -> void
+StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.Equals(StreamActions.Abstractions.Events.PermissionsInvalidatedEvent? other) -> bool
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.<Clone>$() -> StreamActions.Abstractions.Events.PlatformEventProcessingResult!
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.Deconstruct(out bool Accepted, out bool IsDuplicateReplay, out bool WasBlockedByPermission, out bool WasHeldForModeration, out bool WasDropped, out bool WasDebounced, out System.Guid? AnnouncementItemId, out StreamActions.Abstractions.Overlays.AnnouncementItemStatus? AnnouncementStatus, out string? Reason) -> void
+StreamActions.Abstractions.Events.PlatformEventProcessingResult.Equals(StreamActions.Abstractions.Events.PlatformEventProcessingResult? other) -> bool
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.<Clone>$() -> StreamActions.Abstractions.Events.PlatformFollowReceivedEvent!
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! PlatformUserId, out string? Username, out System.DateTimeOffset FollowedAtUtc) -> void
+StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.Equals(StreamActions.Abstractions.Events.PlatformFollowReceivedEvent? other) -> bool
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.<Clone>$() -> StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent!
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! MessageId, out StreamActions.Abstractions.Messaging.IChatUser! Sender, out string! RawText, out string? LowTrustStatus, out string? BanEvasionEvaluation, out System.DateTimeOffset ReceivedAtUtc) -> void
+StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.Equals(StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent? other) -> bool
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.<Clone>$() -> StreamActions.Abstractions.Events.PlatformUserUnbannedEvent!
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! PlatformUserId, out string? ModeratorUserId, out bool IsManualUnbanOrUntimeout, out System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.Equals(StreamActions.Abstractions.Events.PlatformUserUnbannedEvent? other) -> bool
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.<Clone>$() -> StreamActions.Abstractions.Events.StreamLifecycleChangedEvent!
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out StreamActions.Abstractions.Events.PlatformEventOrigin PlatformOrigin, out string! ChannelId, out bool IsOnline, out string? StreamId, out string? Title, out string? CategoryId, out string? CategoryName, out System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.Equals(StreamActions.Abstractions.Events.StreamLifecycleChangedEvent? other) -> bool
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.<Clone>$() -> StreamActions.Abstractions.Events.ViewerLevelUpEvent!
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! PlatformUserId, out string! DisplayName, out int PreviousLevel, out int NewLevel, out long TotalChatXp, out string? NewRankTitle, out System.Guid? GrantedGroupId, out System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.ViewerLevelUpEvent.Equals(StreamActions.Abstractions.Events.ViewerLevelUpEvent? other) -> bool
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.<Clone>$() -> StreamActions.Abstractions.Localization.LocalizedCommandDefinition!
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Deconstruct(out string! CommandId, out System.Collections.Generic.IReadOnlyList<string!>! Triggers, out string? Description, out string? Module) -> void
+StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Equals(StreamActions.Abstractions.Localization.LocalizedCommandDefinition? other) -> bool
+StreamActions.Abstractions.Messaging.ChatChannel.<Clone>$() -> StreamActions.Abstractions.Messaging.ChatChannel!
+StreamActions.Abstractions.Messaging.ChatChannel.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! ChannelName) -> void
+StreamActions.Abstractions.Messaging.ChatChannel.Equals(StreamActions.Abstractions.Messaging.ChatChannel? other) -> bool
+StreamActions.Abstractions.Messaging.ChatCommand.<Clone>$() -> StreamActions.Abstractions.Messaging.ChatCommand!
+StreamActions.Abstractions.Messaging.ChatCommand.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! MessageId, out StreamActions.Abstractions.Messaging.IChatUser! Sender, out StreamActions.Abstractions.Messaging.IChatChannel! Channel, out string! RawText, out System.DateTimeOffset ReceivedAtUtc, out string! Prefix, out string! Trigger, out System.Collections.Generic.IReadOnlyList<string!>! Arguments, out string! RawArguments, out string? ReplyToMessageId, out bool IsAction, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
+StreamActions.Abstractions.Messaging.ChatCommand.Equals(StreamActions.Abstractions.Messaging.ChatCommand? other) -> bool
+StreamActions.Abstractions.Messaging.ChatMessage.<Clone>$() -> StreamActions.Abstractions.Messaging.ChatMessage!
+StreamActions.Abstractions.Messaging.ChatMessage.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! MessageId, out StreamActions.Abstractions.Messaging.IChatUser! Sender, out StreamActions.Abstractions.Messaging.IChatChannel! Channel, out string! RawText, out System.DateTimeOffset ReceivedAtUtc, out string? ReplyToMessageId, out bool IsAction, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
+StreamActions.Abstractions.Messaging.ChatMessage.Equals(StreamActions.Abstractions.Messaging.ChatMessage? other) -> bool
+StreamActions.Abstractions.Messaging.ChatUser.<Clone>$() -> StreamActions.Abstractions.Messaging.ChatUser!
+StreamActions.Abstractions.Messaging.ChatUser.Deconstruct(out string! PlatformId, out string! PlatformUserId, out string! Username, out string! DisplayName, out StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations) -> void
+StreamActions.Abstractions.Messaging.ChatUser.Equals(StreamActions.Abstractions.Messaging.ChatUser? other) -> bool
+StreamActions.Abstractions.Messaging.CommandDispatchResult.<Clone>$() -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Deconstruct(out StreamActions.Abstractions.Messaging.CommandDispatchStatus Status, out bool Matched, out bool Executed, out string? Trigger, out string? FailureReason) -> void
+StreamActions.Abstractions.Messaging.CommandDispatchResult.Equals(StreamActions.Abstractions.Messaging.CommandDispatchResult? other) -> bool
+StreamActions.Abstractions.Messaging.OutboundChatMessage.<Clone>$() -> StreamActions.Abstractions.Messaging.OutboundChatMessage!
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! Message, out StreamActions.Abstractions.Messaging.OutboundChatPriority Priority, out StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope, out StreamActions.Abstractions.Messaging.DuplicateMessagePolicy DuplicatePolicy, out string? ReplyToMessageId, out bool IsWhisper, out string? TargetPlatformUserId, out int? MaxChunks) -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Equals(StreamActions.Abstractions.Messaging.OutboundChatMessage? other) -> bool
+StreamActions.Abstractions.Messaging.WhisperCommand.<Clone>$() -> StreamActions.Abstractions.Messaging.WhisperCommand!
+StreamActions.Abstractions.Messaging.WhisperCommand.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! MessageId, out StreamActions.Abstractions.Messaging.IChatUser! Sender, out string! RawText, out System.DateTimeOffset ReceivedAtUtc, out string! Prefix, out string! Trigger, out System.Collections.Generic.IReadOnlyList<string!>! Arguments, out string! RawArguments, out string? TargetPlatformUserId) -> void
+StreamActions.Abstractions.Messaging.WhisperCommand.Equals(StreamActions.Abstractions.Messaging.WhisperCommand? other) -> bool
+StreamActions.Abstractions.Messaging.WhisperMessage.<Clone>$() -> StreamActions.Abstractions.Messaging.WhisperMessage!
+StreamActions.Abstractions.Messaging.WhisperMessage.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! MessageId, out StreamActions.Abstractions.Messaging.IChatUser! Sender, out string! RawText, out System.DateTimeOffset ReceivedAtUtc, out string? TargetPlatformUserId) -> void
+StreamActions.Abstractions.Messaging.WhisperMessage.Equals(StreamActions.Abstractions.Messaging.WhisperMessage? other) -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest!
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! EventCategory, out string? ChannelName, out string? ActorUserId, out string? ActorDisplayName, out string? ViewerMessageText, out string? OverlayMessage, out string? OverlayFile, out double OverlayDurationSeconds, out double OverlayVolume, out string? OverlayCss, out string? ChatMessageText, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode? ChatSyncMode, out string? IndependentChatChannelId, out bool IsModerationHeld, out string? ModerationHoldReason, out string? MatchedModerationRule, out bool KeepAcrossStreams, out System.DateTimeOffset? OccurredAtUtc, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Equals(StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest? other) -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult!
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Deconstruct(out System.Guid ItemId, out StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, out bool WasDropped, out bool DispatchedImmediately, out string? DropReason, out StreamActions.Abstractions.Overlays.AnnouncementQueueItem? Item) -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Equals(StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult? other) -> bool
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementQueueItem!
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Deconstruct(out System.Guid ItemId, out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string? ChannelName, out string! EventCategory, out StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode ChatSyncMode, out string? IndependentChatChannelId, out string? ActorUserId, out string? ActorDisplayName, out string? ViewerMessageText, out string? OverlayMessage, out string? OverlayFile, out double OverlayDurationSeconds, out double OverlayVolume, out string? OverlayCss, out string? ChatMessageText, out bool IsModerationHeld, out string? ModerationHoldReason, out string? MatchedModerationRule, out bool KeepAcrossStreams, out System.DateTimeOffset EnqueuedAtUtc, out System.DateTimeOffset? ReviewExpiresAtUtc, out System.DateTimeOffset? ModerationExpiresAtUtc, out System.DateTimeOffset? OfflineGraceExpiresAtUtc, out System.DateTimeOffset? DispatchedAtUtc, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Equals(StreamActions.Abstractions.Overlays.AnnouncementQueueItem? other) -> bool
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy!
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.Deconstruct(out System.Guid WorkspaceId, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode DefaultChatSyncMode, out StreamActions.Abstractions.Overlays.StreamOfflinePolicy StreamOfflinePolicy, out bool PreAirReviewEnabled, out int PreAirReviewDelaySeconds, out System.Collections.Generic.IReadOnlyList<string!>? PreAirReviewCategories, out int ModerationHoldTtlSeconds, out int MaxQueuedItemsPerWorkspace, out int MaxModerationHeldItemsPerWorkspace) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.Equals(StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy? other) -> bool
+StreamActions.Abstractions.Overlays.EmoteDescriptor.<Clone>$() -> StreamActions.Abstractions.Overlays.EmoteDescriptor!
+StreamActions.Abstractions.Overlays.EmoteDescriptor.Deconstruct(out string! EmoteId, out string! Code, out string! PlatformId, out System.Uri! ImageUrl, out bool IsAnimated, out string? SetId) -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.Equals(StreamActions.Abstractions.Overlays.EmoteDescriptor? other) -> bool
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.<Clone>$() -> StreamActions.Abstractions.Overlays.OverlayComponentDescriptor!
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Deconstruct(out string! ComponentId, out string! PlatformId, out string! DisplayName, out string! Description, out string? DefaultRoute, out string? RequiredPermissionKey) -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Equals(StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? other) -> bool
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.<Clone>$() -> StreamActions.Abstractions.Permissions.PermissionAuditBreakdown!
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Deconstruct(out StreamActions.Abstractions.Permissions.PermissionDescriptor! Descriptor, out bool IsAllowed, out StreamActions.Abstractions.Permissions.PermissionState EffectiveState, out StreamActions.Abstractions.Permissions.PermissionDeterminingTier DeterminedByTier, out string! DeterminedByDisplay, out string! SummaryReason, out StreamActions.Abstractions.Permissions.PermissionState DefaultState, out string! DefaultStateDisplay, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionContribution!>! Contributions) -> void
+StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Equals(StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? other) -> bool
+StreamActions.Abstractions.Permissions.PermissionContribution.<Clone>$() -> StreamActions.Abstractions.Permissions.PermissionContribution!
+StreamActions.Abstractions.Permissions.PermissionContribution.Deconstruct(out string! SourceName, out StreamActions.Abstractions.Permissions.PermissionState State, out string! DisplayState, out bool IsGlobalTier, out bool IsDefaultState, out System.Guid? GroupId) -> void
+StreamActions.Abstractions.Permissions.PermissionContribution.Equals(StreamActions.Abstractions.Permissions.PermissionContribution? other) -> bool
+StreamActions.Abstractions.Permissions.PermissionDescriptor.<Clone>$() -> StreamActions.Abstractions.Permissions.PermissionDescriptor!
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Deconstruct(out string! Key, out string! Category, out string! DisplayName, out string! Description, out bool IsGloballyGated, out bool IsDangerousGlobalFeature, out StreamActions.Abstractions.Platforms.PlatformUserDesignations DefaultAllowedDesignations, out StreamActions.Abstractions.Permissions.PermissionState DefaultState) -> void
+StreamActions.Abstractions.Permissions.PermissionDescriptor.Equals(StreamActions.Abstractions.Permissions.PermissionDescriptor? other) -> bool
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.<Clone>$() -> StreamActions.Abstractions.Permissions.PermissionEvaluationResult!
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Deconstruct(out bool IsAllowed, out StreamActions.Abstractions.Permissions.PermissionState EffectiveState, out string! Reason, out System.Guid? DenyingGroupId, out string? DenyingGroupName) -> void
+StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Equals(StreamActions.Abstractions.Permissions.PermissionEvaluationResult? other) -> bool
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.<Clone>$() -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Deconstruct(out long? MaxClearScriptTotalRamBytes, out int? MaxActionBlocksPerFlow, out int? MaxActionBlockFlowRuntimeSeconds, out long? MaxClearScriptBurstRamBytes) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Equals(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? other) -> bool
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.<Clone>$() -> StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext!
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Deconstruct(out string! RedemptionId, out string! RewardId, out string! RewardTitle, out long Cost, out string! RedeemerUserId, out string! RedeemerLogin, out string! RedeemerDisplayName, out string! Status, out string? RewardPrompt, out string? UserInput) -> void
+StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Equals(StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformChannelSummary!
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.Deconstruct(out string! BroadcasterId, out string! BroadcasterLogin, out string! BroadcasterDisplayName, out string? GameName, out string? Title) -> void
+StreamActions.Abstractions.Platforms.PlatformChannelSummary.Equals(StreamActions.Abstractions.Platforms.PlatformChannelSummary? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformClipInfo.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformClipInfo!
+StreamActions.Abstractions.Platforms.PlatformClipInfo.Deconstruct(out string! ClipId, out System.Uri! Url, out System.Uri? EmbedUrl, out string! Title, out double DurationSeconds, out System.DateTimeOffset CreatedAtUtc) -> void
+StreamActions.Abstractions.Platforms.PlatformClipInfo.Equals(StreamActions.Abstractions.Platforms.PlatformClipInfo? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials!
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.Deconstruct(out string! ClientId, out string? ClientSecret, out System.Uri? RedirectUri) -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.Equals(StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult!
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Deconstruct(out string! AccessToken, out string? RefreshToken, out System.DateTimeOffset? ExpiresAtUtc, out System.Collections.Generic.IReadOnlyList<string!>? Scopes, out string? TokenType, out string? IdToken, out string? PlatformUserId, out string? PlatformUsername, out string? DisplayName, out string? Email) -> void
+StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Equals(StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformTokenPayload!
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.Deconstruct(out string! AccessToken, out string? RefreshToken, out System.DateTimeOffset? ExpiresAtUtc, out System.Collections.Generic.IReadOnlyList<string!>? Scopes, out string? TokenType, out string? PlatformUserId, out string? PlatformUsername, out string? ClientId) -> void
+StreamActions.Abstractions.Platforms.PlatformTokenPayload.Equals(StreamActions.Abstractions.Platforms.PlatformTokenPayload? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformTokenValidationResult!
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.Deconstruct(out bool IsValid, out string? ClientId, out string? PlatformUserId, out string? PlatformUsername, out System.Collections.Generic.IReadOnlyList<string!>? Scopes, out System.DateTimeOffset? ExpiresAtUtc) -> void
+StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.Equals(StreamActions.Abstractions.Platforms.PlatformTokenValidationResult? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformUserIdentity!
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.Deconstruct(out string! PlatformId, out string! PlatformUserId, out string! Username, out StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations, out System.Guid? PanelUserId, out bool IsRoot, out bool IsGlobalAdmin, out System.Collections.Generic.IReadOnlyCollection<string!>? OidcGroupClaims) -> void
+StreamActions.Abstractions.Platforms.PlatformUserIdentity.Equals(StreamActions.Abstractions.Platforms.PlatformUserIdentity? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials!
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.Deconstruct(out string! BroadcasterId, out string! BroadcasterLogin, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! ExtraSettings, out System.Guid? ScopeWorkspaceId, out StreamActions.Abstractions.Platforms.TokenRole ResolvedRole, out StreamActions.Abstractions.Platforms.PlatformTokenPayload! Payload, out string? ClientId, out string? ClientSecret) -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.Equals(StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials? other) -> bool
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.<Clone>$() -> StreamActions.Abstractions.Platforms.ShoutoutSendResult!
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.Deconstruct(out bool Succeeded, out bool IsRateLimited, out int? RetryAfterSeconds, out string? ErrorMessage) -> void
+StreamActions.Abstractions.Platforms.ShoutoutSendResult.Equals(StreamActions.Abstractions.Platforms.ShoutoutSendResult? other) -> bool
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.<Clone>$() -> StreamActions.Abstractions.Plugins.AvailablePluginUpdate!
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.Deconstruct(out string! PluginId, out string! CurrentVersion, out string! LatestVersion, out string? ReleaseNotesUrl) -> void
+StreamActions.Abstractions.Plugins.AvailablePluginUpdate.Equals(StreamActions.Abstractions.Plugins.AvailablePluginUpdate? other) -> bool
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginManifestMetadata!
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Deconstruct(out string! Id, out string! Name, out System.Version! Version, out System.Version! PluginApiVersion, out string! EntryAssembly, out string? StartupType, out string? PublisherKeyId, out System.Version? MinHostVersion, out bool IsUnsigned) -> void
+StreamActions.Abstractions.Plugins.PluginManifestMetadata.Equals(StreamActions.Abstractions.Plugins.PluginManifestMetadata? other) -> bool
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot!
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.Deconstruct(out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.AvailablePluginUpdate!>! AvailableUpdates, out System.DateTimeOffset? LastCheckedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.Equals(StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot? other) -> bool
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.<Clone>$() -> StreamActions.Abstractions.Security.SafeExternalHttpRequest!
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Deconstruct(out string! Url, out System.Net.Http.HttpMethod? Method, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Headers, out string? Body, out string? ContentType, out System.Guid? WorkspaceId, out System.TimeSpan? Timeout) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Equals(StreamActions.Abstractions.Security.SafeExternalHttpRequest? other) -> bool
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.<Clone>$() -> StreamActions.Abstractions.Security.SafeExternalHttpResponse!
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.Deconstruct(out int StatusCode, out string! Body, out System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>! Headers, out System.Uri! FinalUri, out int RedirectCount) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpResponse.Equals(StreamActions.Abstractions.Security.SafeExternalHttpResponse? other) -> bool
+StreamActions.Abstractions.Security.SecretResolutionResult.<Clone>$() -> StreamActions.Abstractions.Security.SecretResolutionResult!
+StreamActions.Abstractions.Security.SecretResolutionResult.Deconstruct(out StreamActions.Abstractions.Security.SecretResolutionStatus Status, out string? PlaintextValue, out System.Collections.Generic.IReadOnlyList<string!>? AllowedHostPatterns) -> void
+StreamActions.Abstractions.Security.SecretResolutionResult.Equals(StreamActions.Abstractions.Security.SecretResolutionResult? other) -> bool
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.<Clone>$() -> StreamActions.Abstractions.Security.WorkspaceSecretMetadata!
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.Deconstruct(out System.Guid Id, out System.Guid WorkspaceId, out string! SecretName, out System.Collections.Generic.IReadOnlyList<string!>! AllowedHostPatterns, out StreamActions.Abstractions.Platforms.CredentialStatus Status, out System.DateTimeOffset? ExpiresAtUtc, out bool IsExpired, out System.DateTimeOffset UpdatedAtUtc, out bool HasSecretConfigured) -> void
+StreamActions.Abstractions.Security.WorkspaceSecretMetadata.Equals(StreamActions.Abstractions.Security.WorkspaceSecretMetadata? other) -> bool
+StreamActions.Abstractions.Storage.PagedRequest.<Clone>$() -> StreamActions.Abstractions.Storage.PagedRequest!
+StreamActions.Abstractions.Storage.PagedRequest.Deconstruct(out int PageNumber, out int PageSize, out string? SearchQuery, out string? SortColumn, out bool SortDescending) -> void
+StreamActions.Abstractions.Storage.PagedRequest.Equals(StreamActions.Abstractions.Storage.PagedRequest? other) -> bool
+StreamActions.Abstractions.Storage.PagedResult<T>.<Clone>$() -> StreamActions.Abstractions.Storage.PagedResult<T>!
+StreamActions.Abstractions.Storage.PagedResult<T>.Deconstruct(out System.Collections.Generic.IReadOnlyList<T>! Items, out int TotalUnfilteredCount, out int TotalFilteredCount, out int PageNumber, out int PageSize) -> void
+StreamActions.Abstractions.Storage.PagedResult<T>.Equals(StreamActions.Abstractions.Storage.PagedResult<T>? other) -> bool
+StreamActions.Abstractions.Templates.CompositeNode.Deconstruct(out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! Children) -> void
+StreamActions.Abstractions.Templates.CompositeNode.Equals(StreamActions.Abstractions.Templates.CompositeNode? other) -> bool
+StreamActions.Abstractions.Templates.CounterMutationResult.<Clone>$() -> StreamActions.Abstractions.Templates.CounterMutationResult!
+StreamActions.Abstractions.Templates.CounterMutationResult.Deconstruct(out string! CounterName, out StreamActions.Abstractions.Commands.CounterScopeMode ScopeMode, out string! GameCategory, out long? PreviousValue, out long NewValue, out StreamActions.Abstractions.Templates.CounterMutationKind Kind) -> void
+StreamActions.Abstractions.Templates.CounterMutationResult.Equals(StreamActions.Abstractions.Templates.CounterMutationResult? other) -> bool
+StreamActions.Abstractions.Templates.LiteralNode.Deconstruct(out string! Text) -> void
+StreamActions.Abstractions.Templates.LiteralNode.Equals(StreamActions.Abstractions.Templates.LiteralNode? other) -> bool
+StreamActions.Abstractions.Templates.TagNode.Deconstruct(out string! TagName, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! Arguments) -> void
+StreamActions.Abstractions.Templates.TagNode.Equals(StreamActions.Abstractions.Templates.TagNode? other) -> bool
+StreamActions.Abstractions.Templates.TagResult.Deconstruct(out string! Value, out bool IsComplete) -> void
+StreamActions.Abstractions.Templates.TagResult.Equals(StreamActions.Abstractions.Templates.TagResult other) -> bool
+StreamActions.Abstractions.Templates.TemplateDiagnostic.<Clone>$() -> StreamActions.Abstractions.Templates.TemplateDiagnostic!
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Deconstruct(out StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity Severity, out StreamActions.Abstractions.Templates.TemplateDiagnosticCode Code, out string! Message, out int Position, out int Length) -> void
+StreamActions.Abstractions.Templates.TemplateDiagnostic.Equals(StreamActions.Abstractions.Templates.TemplateDiagnostic? other) -> bool
+StreamActions.Abstractions.Templates.TemplateNode.TemplateNode() -> void
+StreamActions.Abstractions.Templates.TemplateNode.TemplateNode(StreamActions.Abstractions.Templates.TemplateNode! original) -> void
+StreamActions.Abstractions.Templates.TemplateParseResult.<Clone>$() -> StreamActions.Abstractions.Templates.TemplateParseResult!
+StreamActions.Abstractions.Templates.TemplateParseResult.Deconstruct(out StreamActions.Abstractions.Templates.TemplateNode! Root, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateDiagnostic!>! Diagnostics) -> void
+StreamActions.Abstractions.Templates.TemplateParseResult.Equals(StreamActions.Abstractions.Templates.TemplateParseResult? other) -> bool
+abstract StreamActions.Abstractions.Actions.ActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.ActionBlock!
+abstract StreamActions.Abstractions.Templates.TemplateNode.<Clone>$() -> StreamActions.Abstractions.Templates.TemplateNode!
+override StreamActions.Abstractions.Actions.ActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.ActionBlockConditionClause.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionBlockConditionClause.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionBlockConditionClause.ToString() -> string!
+override StreamActions.Abstractions.Actions.ActionBlockConditionGroup.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionBlockConditionGroup.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionBlockConditionGroup.ToString() -> string!
+override StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.ToString() -> string!
+override StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionCategoryNode.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionCategoryNode.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionCategoryNode.ToString() -> string!
+override StreamActions.Abstractions.Actions.ActionExecutionTrace.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionExecutionTrace.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionExecutionTrace.ToString() -> string!
+override StreamActions.Abstractions.Actions.ActionParameterSchema.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionParameterSchema.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionParameterSchema.ToString() -> string!
+override StreamActions.Abstractions.Actions.ActionStepTraceEntry.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.ActionStepTraceEntry.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.ActionStepTraceEntry.ToString() -> string!
+override StreamActions.Abstractions.Actions.DelayActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.DelayActionBlock!
+override StreamActions.Abstractions.Actions.DelayActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.DelayActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.DelayActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.DisableProfileActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.DisableProfileActionBlock!
+override StreamActions.Abstractions.Actions.DisableProfileActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.DisableProfileActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.DisableProfileActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.EnableProfileActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.EnableProfileActionBlock!
+override StreamActions.Abstractions.Actions.EnableProfileActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.EnableProfileActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.EnableProfileActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.IfActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.IfActionBlock!
+override StreamActions.Abstractions.Actions.IfActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.IfActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.IfActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.PerformTaskActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.PerformTaskActionBlock!
+override StreamActions.Abstractions.Actions.PerformTaskActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.PerformTaskActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.PerformTaskActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.PlatformActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.PlatformActionBlock!
+override StreamActions.Abstractions.Actions.PlatformActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.PlatformActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.PlatformActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.RunJsActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.RunJsActionBlock!
+override StreamActions.Abstractions.Actions.RunJsActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.RunJsActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.RunJsActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.SendMessageActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.SendMessageActionBlock!
+override StreamActions.Abstractions.Actions.SendMessageActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.SendMessageActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.SendMessageActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.SetVariableActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.SetVariableActionBlock!
+override StreamActions.Abstractions.Actions.SetVariableActionBlock.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.SetVariableActionBlock.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.SetVariableActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.TaskParameterDefinition.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.TaskParameterDefinition.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.TaskParameterDefinition.ToString() -> string!
+override StreamActions.Abstractions.Commands.BuiltInCommandRegistration.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Commands.BuiltInCommandRegistration.GetHashCode() -> int
+override StreamActions.Abstractions.Commands.BuiltInCommandRegistration.ToString() -> string!
+override StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.GetHashCode() -> int
+override StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.ToString() -> string!
+override StreamActions.Abstractions.Commands.ScriptCommandRegistration.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Commands.ScriptCommandRegistration.GetHashCode() -> int
+override StreamActions.Abstractions.Commands.ScriptCommandRegistration.ToString() -> string!
+override StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.GetHashCode() -> int
+override StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.ToString() -> string!
+override StreamActions.Abstractions.Commands.WorkspaceCounterInfo.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Commands.WorkspaceCounterInfo.GetHashCode() -> int
+override StreamActions.Abstractions.Commands.WorkspaceCounterInfo.ToString() -> string!
+override StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.CommandsInvalidatedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.CommandsInvalidatedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.CommandsInvalidatedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.CounterUpdatedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.CounterUpdatedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.CounterUpdatedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.ModerationEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ModerationEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ModerationEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.NormalizedPlatformEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.NormalizedPlatformEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.NormalizedPlatformEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.OverlayClipTriggerEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.OverlayClipTriggerEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.OverlayClipTriggerEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.PlatformEventProcessingResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.PlatformEventProcessingResult.GetHashCode() -> int
+override StreamActions.Abstractions.Events.PlatformEventProcessingResult.ToString() -> string!
+override StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.ViewerLevelUpEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ViewerLevelUpEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ViewerLevelUpEvent.ToString() -> string!
+override StreamActions.Abstractions.Localization.LocalizedCommandDefinition.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Localization.LocalizedCommandDefinition.GetHashCode() -> int
+override StreamActions.Abstractions.Localization.LocalizedCommandDefinition.ToString() -> string!
+override StreamActions.Abstractions.Messaging.ChatChannel.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.ChatChannel.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.ChatChannel.ToString() -> string!
+override StreamActions.Abstractions.Messaging.ChatCommand.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.ChatCommand.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.ChatCommand.ToString() -> string!
+override StreamActions.Abstractions.Messaging.ChatMessage.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.ChatMessage.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.ChatMessage.ToString() -> string!
+override StreamActions.Abstractions.Messaging.ChatUser.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.ChatUser.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.ChatUser.ToString() -> string!
+override StreamActions.Abstractions.Messaging.CommandDispatchResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.CommandDispatchResult.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.CommandDispatchResult.ToString() -> string!
+override StreamActions.Abstractions.Messaging.OutboundChatMessage.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.OutboundChatMessage.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.OutboundChatMessage.ToString() -> string!
+override StreamActions.Abstractions.Messaging.WhisperCommand.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.WhisperCommand.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.WhisperCommand.ToString() -> string!
+override StreamActions.Abstractions.Messaging.WhisperMessage.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.WhisperMessage.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.WhisperMessage.ToString() -> string!
+override StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ToString() -> string!
+override StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.ToString() -> string!
+override StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.AnnouncementQueueItem.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ToString() -> string!
+override StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.ToString() -> string!
+override StreamActions.Abstractions.Overlays.EmoteDescriptor.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.EmoteDescriptor.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.EmoteDescriptor.ToString() -> string!
+override StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.ToString() -> string!
+override StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.GetHashCode() -> int
+override StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.ToString() -> string!
+override StreamActions.Abstractions.Permissions.PermissionContribution.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Permissions.PermissionContribution.GetHashCode() -> int
+override StreamActions.Abstractions.Permissions.PermissionContribution.ToString() -> string!
+override StreamActions.Abstractions.Permissions.PermissionDescriptor.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Permissions.PermissionDescriptor.GetHashCode() -> int
+override StreamActions.Abstractions.Permissions.PermissionDescriptor.ToString() -> string!
+override StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Permissions.PermissionEvaluationResult.GetHashCode() -> int
+override StreamActions.Abstractions.Permissions.PermissionEvaluationResult.ToString() -> string!
+override StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.GetHashCode() -> int
+override StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.ToString() -> string!
+override StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformChannelSummary.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformChannelSummary.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformChannelSummary.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformClipInfo.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformClipInfo.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformClipInfo.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformTokenPayload.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformTokenPayload.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformTokenPayload.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformUserIdentity.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformUserIdentity.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformUserIdentity.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ToString() -> string!
+override StreamActions.Abstractions.Platforms.ShoutoutSendResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.ShoutoutSendResult.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.ShoutoutSendResult.ToString() -> string!
+override StreamActions.Abstractions.Plugins.AvailablePluginUpdate.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.AvailablePluginUpdate.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.AvailablePluginUpdate.ToString() -> string!
+override StreamActions.Abstractions.Plugins.PluginManifestMetadata.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginManifestMetadata.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginManifestMetadata.ToString() -> string!
+override StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.ToString() -> string!
+override StreamActions.Abstractions.Security.SafeExternalHttpRequest.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Security.SafeExternalHttpRequest.GetHashCode() -> int
+override StreamActions.Abstractions.Security.SafeExternalHttpRequest.ToString() -> string!
+override StreamActions.Abstractions.Security.SafeExternalHttpResponse.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Security.SafeExternalHttpResponse.GetHashCode() -> int
+override StreamActions.Abstractions.Security.SafeExternalHttpResponse.ToString() -> string!
+override StreamActions.Abstractions.Security.SecretResolutionResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Security.SecretResolutionResult.GetHashCode() -> int
+override StreamActions.Abstractions.Security.SecretResolutionResult.ToString() -> string!
+override StreamActions.Abstractions.Security.WorkspaceSecretMetadata.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Security.WorkspaceSecretMetadata.GetHashCode() -> int
+override StreamActions.Abstractions.Security.WorkspaceSecretMetadata.ToString() -> string!
+override StreamActions.Abstractions.Storage.PagedRequest.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Storage.PagedRequest.GetHashCode() -> int
+override StreamActions.Abstractions.Storage.PagedRequest.ToString() -> string!
+override StreamActions.Abstractions.Storage.PagedResult<T>.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Storage.PagedResult<T>.GetHashCode() -> int
+override StreamActions.Abstractions.Storage.PagedResult<T>.ToString() -> string!
+override StreamActions.Abstractions.Templates.CompositeNode.<Clone>$() -> StreamActions.Abstractions.Templates.CompositeNode!
+override StreamActions.Abstractions.Templates.CompositeNode.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.CompositeNode.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.CompositeNode.ToString() -> string!
+override StreamActions.Abstractions.Templates.CounterMutationResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.CounterMutationResult.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.CounterMutationResult.ToString() -> string!
+override StreamActions.Abstractions.Templates.LiteralNode.<Clone>$() -> StreamActions.Abstractions.Templates.LiteralNode!
+override StreamActions.Abstractions.Templates.LiteralNode.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.LiteralNode.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.LiteralNode.ToString() -> string!
+override StreamActions.Abstractions.Templates.TagNode.<Clone>$() -> StreamActions.Abstractions.Templates.TagNode!
+override StreamActions.Abstractions.Templates.TagNode.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.TagNode.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.TagNode.ToString() -> string!
+override StreamActions.Abstractions.Templates.TagResult.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.TemplateDiagnostic.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.TemplateDiagnostic.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.TemplateDiagnostic.ToString() -> string!
+override StreamActions.Abstractions.Templates.TemplateNode.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.TemplateNode.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.TemplateNode.ToString() -> string!
+override StreamActions.Abstractions.Templates.TemplateParseResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.TemplateParseResult.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.TemplateParseResult.ToString() -> string!
+override sealed StreamActions.Abstractions.Actions.DelayActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.DisableProfileActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.EnableProfileActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.IfActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.PerformTaskActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.PlatformActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.RunJsActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.SendMessageActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Actions.SetVariableActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+override sealed StreamActions.Abstractions.Templates.CompositeNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
+override sealed StreamActions.Abstractions.Templates.LiteralNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
+override sealed StreamActions.Abstractions.Templates.TagNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
+static StreamActions.Abstractions.Actions.ActionBlock.operator !=(StreamActions.Abstractions.Actions.ActionBlock? left, StreamActions.Abstractions.Actions.ActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlock.operator ==(StreamActions.Abstractions.Actions.ActionBlock? left, StreamActions.Abstractions.Actions.ActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockConditionClause.operator !=(StreamActions.Abstractions.Actions.ActionBlockConditionClause? left, StreamActions.Abstractions.Actions.ActionBlockConditionClause? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockConditionClause.operator ==(StreamActions.Abstractions.Actions.ActionBlockConditionClause? left, StreamActions.Abstractions.Actions.ActionBlockConditionClause? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockConditionGroup.operator !=(StreamActions.Abstractions.Actions.ActionBlockConditionGroup? left, StreamActions.Abstractions.Actions.ActionBlockConditionGroup? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockConditionGroup.operator ==(StreamActions.Abstractions.Actions.ActionBlockConditionGroup? left, StreamActions.Abstractions.Actions.ActionBlockConditionGroup? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.operator !=(StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor? left, StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor.operator ==(StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor? left, StreamActions.Abstractions.Actions.ActionBlockPredicateDescriptor? right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.operator !=(StreamActions.Abstractions.Actions.ActionBlockPredicateResolution left, StreamActions.Abstractions.Actions.ActionBlockPredicateResolution right) -> bool
+static StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.operator ==(StreamActions.Abstractions.Actions.ActionBlockPredicateResolution left, StreamActions.Abstractions.Actions.ActionBlockPredicateResolution right) -> bool
+static StreamActions.Abstractions.Actions.ActionCategoryNode.operator !=(StreamActions.Abstractions.Actions.ActionCategoryNode? left, StreamActions.Abstractions.Actions.ActionCategoryNode? right) -> bool
+static StreamActions.Abstractions.Actions.ActionCategoryNode.operator ==(StreamActions.Abstractions.Actions.ActionCategoryNode? left, StreamActions.Abstractions.Actions.ActionCategoryNode? right) -> bool
+static StreamActions.Abstractions.Actions.ActionExecutionTrace.operator !=(StreamActions.Abstractions.Actions.ActionExecutionTrace? left, StreamActions.Abstractions.Actions.ActionExecutionTrace? right) -> bool
+static StreamActions.Abstractions.Actions.ActionExecutionTrace.operator ==(StreamActions.Abstractions.Actions.ActionExecutionTrace? left, StreamActions.Abstractions.Actions.ActionExecutionTrace? right) -> bool
+static StreamActions.Abstractions.Actions.ActionParameterSchema.operator !=(StreamActions.Abstractions.Actions.ActionParameterSchema? left, StreamActions.Abstractions.Actions.ActionParameterSchema? right) -> bool
+static StreamActions.Abstractions.Actions.ActionParameterSchema.operator ==(StreamActions.Abstractions.Actions.ActionParameterSchema? left, StreamActions.Abstractions.Actions.ActionParameterSchema? right) -> bool
+static StreamActions.Abstractions.Actions.ActionStepTraceEntry.operator !=(StreamActions.Abstractions.Actions.ActionStepTraceEntry? left, StreamActions.Abstractions.Actions.ActionStepTraceEntry? right) -> bool
+static StreamActions.Abstractions.Actions.ActionStepTraceEntry.operator ==(StreamActions.Abstractions.Actions.ActionStepTraceEntry? left, StreamActions.Abstractions.Actions.ActionStepTraceEntry? right) -> bool
+static StreamActions.Abstractions.Actions.DelayActionBlock.operator !=(StreamActions.Abstractions.Actions.DelayActionBlock? left, StreamActions.Abstractions.Actions.DelayActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.DelayActionBlock.operator ==(StreamActions.Abstractions.Actions.DelayActionBlock? left, StreamActions.Abstractions.Actions.DelayActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.DisableProfileActionBlock.operator !=(StreamActions.Abstractions.Actions.DisableProfileActionBlock? left, StreamActions.Abstractions.Actions.DisableProfileActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.DisableProfileActionBlock.operator ==(StreamActions.Abstractions.Actions.DisableProfileActionBlock? left, StreamActions.Abstractions.Actions.DisableProfileActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.EnableProfileActionBlock.operator !=(StreamActions.Abstractions.Actions.EnableProfileActionBlock? left, StreamActions.Abstractions.Actions.EnableProfileActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.EnableProfileActionBlock.operator ==(StreamActions.Abstractions.Actions.EnableProfileActionBlock? left, StreamActions.Abstractions.Actions.EnableProfileActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.IfActionBlock.operator !=(StreamActions.Abstractions.Actions.IfActionBlock? left, StreamActions.Abstractions.Actions.IfActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.IfActionBlock.operator ==(StreamActions.Abstractions.Actions.IfActionBlock? left, StreamActions.Abstractions.Actions.IfActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.PerformTaskActionBlock.operator !=(StreamActions.Abstractions.Actions.PerformTaskActionBlock? left, StreamActions.Abstractions.Actions.PerformTaskActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.PerformTaskActionBlock.operator ==(StreamActions.Abstractions.Actions.PerformTaskActionBlock? left, StreamActions.Abstractions.Actions.PerformTaskActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.PlatformActionBlock.operator !=(StreamActions.Abstractions.Actions.PlatformActionBlock? left, StreamActions.Abstractions.Actions.PlatformActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.PlatformActionBlock.operator ==(StreamActions.Abstractions.Actions.PlatformActionBlock? left, StreamActions.Abstractions.Actions.PlatformActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.RunJsActionBlock.operator !=(StreamActions.Abstractions.Actions.RunJsActionBlock? left, StreamActions.Abstractions.Actions.RunJsActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.RunJsActionBlock.operator ==(StreamActions.Abstractions.Actions.RunJsActionBlock? left, StreamActions.Abstractions.Actions.RunJsActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.SendMessageActionBlock.operator !=(StreamActions.Abstractions.Actions.SendMessageActionBlock? left, StreamActions.Abstractions.Actions.SendMessageActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.SendMessageActionBlock.operator ==(StreamActions.Abstractions.Actions.SendMessageActionBlock? left, StreamActions.Abstractions.Actions.SendMessageActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.SetVariableActionBlock.operator !=(StreamActions.Abstractions.Actions.SetVariableActionBlock? left, StreamActions.Abstractions.Actions.SetVariableActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.SetVariableActionBlock.operator ==(StreamActions.Abstractions.Actions.SetVariableActionBlock? left, StreamActions.Abstractions.Actions.SetVariableActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.TaskParameterDefinition.operator !=(StreamActions.Abstractions.Actions.TaskParameterDefinition? left, StreamActions.Abstractions.Actions.TaskParameterDefinition? right) -> bool
+static StreamActions.Abstractions.Actions.TaskParameterDefinition.operator ==(StreamActions.Abstractions.Actions.TaskParameterDefinition? left, StreamActions.Abstractions.Actions.TaskParameterDefinition? right) -> bool
+static StreamActions.Abstractions.Commands.BuiltInCommandRegistration.operator !=(StreamActions.Abstractions.Commands.BuiltInCommandRegistration? left, StreamActions.Abstractions.Commands.BuiltInCommandRegistration? right) -> bool
+static StreamActions.Abstractions.Commands.BuiltInCommandRegistration.operator ==(StreamActions.Abstractions.Commands.BuiltInCommandRegistration? left, StreamActions.Abstractions.Commands.BuiltInCommandRegistration? right) -> bool
+static StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.operator !=(StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult? left, StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult? right) -> bool
+static StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult.operator ==(StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult? left, StreamActions.Abstractions.Commands.CountdownTimerIncreaseResult? right) -> bool
+static StreamActions.Abstractions.Commands.ScriptCommandRegistration.operator !=(StreamActions.Abstractions.Commands.ScriptCommandRegistration? left, StreamActions.Abstractions.Commands.ScriptCommandRegistration? right) -> bool
+static StreamActions.Abstractions.Commands.ScriptCommandRegistration.operator ==(StreamActions.Abstractions.Commands.ScriptCommandRegistration? left, StreamActions.Abstractions.Commands.ScriptCommandRegistration? right) -> bool
+static StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.operator !=(StreamActions.Abstractions.Commands.ViewerLoyaltyProfile? left, StreamActions.Abstractions.Commands.ViewerLoyaltyProfile? right) -> bool
+static StreamActions.Abstractions.Commands.ViewerLoyaltyProfile.operator ==(StreamActions.Abstractions.Commands.ViewerLoyaltyProfile? left, StreamActions.Abstractions.Commands.ViewerLoyaltyProfile? right) -> bool
+static StreamActions.Abstractions.Commands.WorkspaceCounterInfo.operator !=(StreamActions.Abstractions.Commands.WorkspaceCounterInfo? left, StreamActions.Abstractions.Commands.WorkspaceCounterInfo? right) -> bool
+static StreamActions.Abstractions.Commands.WorkspaceCounterInfo.operator ==(StreamActions.Abstractions.Commands.WorkspaceCounterInfo? left, StreamActions.Abstractions.Commands.WorkspaceCounterInfo? right) -> bool
+static StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.operator !=(StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent? left, StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent.operator ==(StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent? left, StreamActions.Abstractions.Events.AnnouncementQueueUpdatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.operator !=(StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent? left, StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent? right) -> bool
+static StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent.operator ==(StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent? left, StreamActions.Abstractions.Events.ChannelPointRedemptionRequestedEvent? right) -> bool
+static StreamActions.Abstractions.Events.CommandsInvalidatedEvent.operator !=(StreamActions.Abstractions.Events.CommandsInvalidatedEvent? left, StreamActions.Abstractions.Events.CommandsInvalidatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.CommandsInvalidatedEvent.operator ==(StreamActions.Abstractions.Events.CommandsInvalidatedEvent? left, StreamActions.Abstractions.Events.CommandsInvalidatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.CounterUpdatedEvent.operator !=(StreamActions.Abstractions.Events.CounterUpdatedEvent? left, StreamActions.Abstractions.Events.CounterUpdatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.CounterUpdatedEvent.operator ==(StreamActions.Abstractions.Events.CounterUpdatedEvent? left, StreamActions.Abstractions.Events.CounterUpdatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.ModerationEvent.operator !=(StreamActions.Abstractions.Events.ModerationEvent? left, StreamActions.Abstractions.Events.ModerationEvent? right) -> bool
+static StreamActions.Abstractions.Events.ModerationEvent.operator ==(StreamActions.Abstractions.Events.ModerationEvent? left, StreamActions.Abstractions.Events.ModerationEvent? right) -> bool
+static StreamActions.Abstractions.Events.NormalizedPlatformEvent.operator !=(StreamActions.Abstractions.Events.NormalizedPlatformEvent? left, StreamActions.Abstractions.Events.NormalizedPlatformEvent? right) -> bool
+static StreamActions.Abstractions.Events.NormalizedPlatformEvent.operator ==(StreamActions.Abstractions.Events.NormalizedPlatformEvent? left, StreamActions.Abstractions.Events.NormalizedPlatformEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayClipTriggerEvent.operator !=(StreamActions.Abstractions.Events.OverlayClipTriggerEvent? left, StreamActions.Abstractions.Events.OverlayClipTriggerEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayClipTriggerEvent.operator ==(StreamActions.Abstractions.Events.OverlayClipTriggerEvent? left, StreamActions.Abstractions.Events.OverlayClipTriggerEvent? right) -> bool
+static StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.operator !=(StreamActions.Abstractions.Events.PermissionsInvalidatedEvent? left, StreamActions.Abstractions.Events.PermissionsInvalidatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.PermissionsInvalidatedEvent.operator ==(StreamActions.Abstractions.Events.PermissionsInvalidatedEvent? left, StreamActions.Abstractions.Events.PermissionsInvalidatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.PlatformEventProcessingResult.operator !=(StreamActions.Abstractions.Events.PlatformEventProcessingResult? left, StreamActions.Abstractions.Events.PlatformEventProcessingResult? right) -> bool
+static StreamActions.Abstractions.Events.PlatformEventProcessingResult.operator ==(StreamActions.Abstractions.Events.PlatformEventProcessingResult? left, StreamActions.Abstractions.Events.PlatformEventProcessingResult? right) -> bool
+static StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.operator !=(StreamActions.Abstractions.Events.PlatformFollowReceivedEvent? left, StreamActions.Abstractions.Events.PlatformFollowReceivedEvent? right) -> bool
+static StreamActions.Abstractions.Events.PlatformFollowReceivedEvent.operator ==(StreamActions.Abstractions.Events.PlatformFollowReceivedEvent? left, StreamActions.Abstractions.Events.PlatformFollowReceivedEvent? right) -> bool
+static StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.operator !=(StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent? left, StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent? right) -> bool
+static StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent.operator ==(StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent? left, StreamActions.Abstractions.Events.PlatformSuspiciousUserMessageEvent? right) -> bool
+static StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.operator !=(StreamActions.Abstractions.Events.PlatformUserUnbannedEvent? left, StreamActions.Abstractions.Events.PlatformUserUnbannedEvent? right) -> bool
+static StreamActions.Abstractions.Events.PlatformUserUnbannedEvent.operator ==(StreamActions.Abstractions.Events.PlatformUserUnbannedEvent? left, StreamActions.Abstractions.Events.PlatformUserUnbannedEvent? right) -> bool
+static StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.operator !=(StreamActions.Abstractions.Events.StreamLifecycleChangedEvent? left, StreamActions.Abstractions.Events.StreamLifecycleChangedEvent? right) -> bool
+static StreamActions.Abstractions.Events.StreamLifecycleChangedEvent.operator ==(StreamActions.Abstractions.Events.StreamLifecycleChangedEvent? left, StreamActions.Abstractions.Events.StreamLifecycleChangedEvent? right) -> bool
+static StreamActions.Abstractions.Events.ViewerLevelUpEvent.operator !=(StreamActions.Abstractions.Events.ViewerLevelUpEvent? left, StreamActions.Abstractions.Events.ViewerLevelUpEvent? right) -> bool
+static StreamActions.Abstractions.Events.ViewerLevelUpEvent.operator ==(StreamActions.Abstractions.Events.ViewerLevelUpEvent? left, StreamActions.Abstractions.Events.ViewerLevelUpEvent? right) -> bool
+static StreamActions.Abstractions.Localization.LocalizedCommandDefinition.operator !=(StreamActions.Abstractions.Localization.LocalizedCommandDefinition? left, StreamActions.Abstractions.Localization.LocalizedCommandDefinition? right) -> bool
+static StreamActions.Abstractions.Localization.LocalizedCommandDefinition.operator ==(StreamActions.Abstractions.Localization.LocalizedCommandDefinition? left, StreamActions.Abstractions.Localization.LocalizedCommandDefinition? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatChannel.operator !=(StreamActions.Abstractions.Messaging.ChatChannel? left, StreamActions.Abstractions.Messaging.ChatChannel? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatChannel.operator ==(StreamActions.Abstractions.Messaging.ChatChannel? left, StreamActions.Abstractions.Messaging.ChatChannel? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatCommand.operator !=(StreamActions.Abstractions.Messaging.ChatCommand? left, StreamActions.Abstractions.Messaging.ChatCommand? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatCommand.operator ==(StreamActions.Abstractions.Messaging.ChatCommand? left, StreamActions.Abstractions.Messaging.ChatCommand? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatMessage.operator !=(StreamActions.Abstractions.Messaging.ChatMessage? left, StreamActions.Abstractions.Messaging.ChatMessage? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatMessage.operator ==(StreamActions.Abstractions.Messaging.ChatMessage? left, StreamActions.Abstractions.Messaging.ChatMessage? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatUser.operator !=(StreamActions.Abstractions.Messaging.ChatUser? left, StreamActions.Abstractions.Messaging.ChatUser? right) -> bool
+static StreamActions.Abstractions.Messaging.ChatUser.operator ==(StreamActions.Abstractions.Messaging.ChatUser? left, StreamActions.Abstractions.Messaging.ChatUser? right) -> bool
+static StreamActions.Abstractions.Messaging.CommandDispatchResult.operator !=(StreamActions.Abstractions.Messaging.CommandDispatchResult? left, StreamActions.Abstractions.Messaging.CommandDispatchResult? right) -> bool
+static StreamActions.Abstractions.Messaging.CommandDispatchResult.operator ==(StreamActions.Abstractions.Messaging.CommandDispatchResult? left, StreamActions.Abstractions.Messaging.CommandDispatchResult? right) -> bool
+static StreamActions.Abstractions.Messaging.OutboundChatMessage.operator !=(StreamActions.Abstractions.Messaging.OutboundChatMessage? left, StreamActions.Abstractions.Messaging.OutboundChatMessage? right) -> bool
+static StreamActions.Abstractions.Messaging.OutboundChatMessage.operator ==(StreamActions.Abstractions.Messaging.OutboundChatMessage? left, StreamActions.Abstractions.Messaging.OutboundChatMessage? right) -> bool
+static StreamActions.Abstractions.Messaging.WhisperCommand.operator !=(StreamActions.Abstractions.Messaging.WhisperCommand? left, StreamActions.Abstractions.Messaging.WhisperCommand? right) -> bool
+static StreamActions.Abstractions.Messaging.WhisperCommand.operator ==(StreamActions.Abstractions.Messaging.WhisperCommand? left, StreamActions.Abstractions.Messaging.WhisperCommand? right) -> bool
+static StreamActions.Abstractions.Messaging.WhisperMessage.operator !=(StreamActions.Abstractions.Messaging.WhisperMessage? left, StreamActions.Abstractions.Messaging.WhisperMessage? right) -> bool
+static StreamActions.Abstractions.Messaging.WhisperMessage.operator ==(StreamActions.Abstractions.Messaging.WhisperMessage? left, StreamActions.Abstractions.Messaging.WhisperMessage? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.operator !=(StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest? left, StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.operator ==(StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest? left, StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.operator !=(StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult? left, StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.operator ==(StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult? left, StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementQueueItem.operator !=(StreamActions.Abstractions.Overlays.AnnouncementQueueItem? left, StreamActions.Abstractions.Overlays.AnnouncementQueueItem? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementQueueItem.operator ==(StreamActions.Abstractions.Overlays.AnnouncementQueueItem? left, StreamActions.Abstractions.Overlays.AnnouncementQueueItem? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.operator !=(StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy? left, StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy? right) -> bool
+static StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.operator ==(StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy? left, StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy? right) -> bool
+static StreamActions.Abstractions.Overlays.EmoteDescriptor.operator !=(StreamActions.Abstractions.Overlays.EmoteDescriptor? left, StreamActions.Abstractions.Overlays.EmoteDescriptor? right) -> bool
+static StreamActions.Abstractions.Overlays.EmoteDescriptor.operator ==(StreamActions.Abstractions.Overlays.EmoteDescriptor? left, StreamActions.Abstractions.Overlays.EmoteDescriptor? right) -> bool
+static StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.operator !=(StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? left, StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? right) -> bool
+static StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.operator ==(StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? left, StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.operator !=(StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? left, StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.operator ==(StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? left, StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionContribution.operator !=(StreamActions.Abstractions.Permissions.PermissionContribution? left, StreamActions.Abstractions.Permissions.PermissionContribution? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionContribution.operator ==(StreamActions.Abstractions.Permissions.PermissionContribution? left, StreamActions.Abstractions.Permissions.PermissionContribution? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionDescriptor.operator !=(StreamActions.Abstractions.Permissions.PermissionDescriptor? left, StreamActions.Abstractions.Permissions.PermissionDescriptor? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionDescriptor.operator ==(StreamActions.Abstractions.Permissions.PermissionDescriptor? left, StreamActions.Abstractions.Permissions.PermissionDescriptor? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionEvaluationResult.operator !=(StreamActions.Abstractions.Permissions.PermissionEvaluationResult? left, StreamActions.Abstractions.Permissions.PermissionEvaluationResult? right) -> bool
+static StreamActions.Abstractions.Permissions.PermissionEvaluationResult.operator ==(StreamActions.Abstractions.Permissions.PermissionEvaluationResult? left, StreamActions.Abstractions.Permissions.PermissionEvaluationResult? right) -> bool
+static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.operator !=(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? left, StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? right) -> bool
+static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.operator ==(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? left, StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? right) -> bool
+static StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.operator !=(StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext? left, StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext? right) -> bool
+static StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.operator ==(StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext? left, StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformChannelSummary.operator !=(StreamActions.Abstractions.Platforms.PlatformChannelSummary? left, StreamActions.Abstractions.Platforms.PlatformChannelSummary? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformChannelSummary.operator ==(StreamActions.Abstractions.Platforms.PlatformChannelSummary? left, StreamActions.Abstractions.Platforms.PlatformChannelSummary? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformClipInfo.operator !=(StreamActions.Abstractions.Platforms.PlatformClipInfo? left, StreamActions.Abstractions.Platforms.PlatformClipInfo? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformClipInfo.operator ==(StreamActions.Abstractions.Platforms.PlatformClipInfo? left, StreamActions.Abstractions.Platforms.PlatformClipInfo? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.operator !=(StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? left, StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.operator ==(StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? left, StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.operator !=(StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? left, StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.operator ==(StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? left, StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformTokenPayload.operator !=(StreamActions.Abstractions.Platforms.PlatformTokenPayload? left, StreamActions.Abstractions.Platforms.PlatformTokenPayload? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformTokenPayload.operator ==(StreamActions.Abstractions.Platforms.PlatformTokenPayload? left, StreamActions.Abstractions.Platforms.PlatformTokenPayload? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.operator !=(StreamActions.Abstractions.Platforms.PlatformTokenValidationResult? left, StreamActions.Abstractions.Platforms.PlatformTokenValidationResult? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformTokenValidationResult.operator ==(StreamActions.Abstractions.Platforms.PlatformTokenValidationResult? left, StreamActions.Abstractions.Platforms.PlatformTokenValidationResult? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformUserIdentity.operator !=(StreamActions.Abstractions.Platforms.PlatformUserIdentity? left, StreamActions.Abstractions.Platforms.PlatformUserIdentity? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformUserIdentity.operator ==(StreamActions.Abstractions.Platforms.PlatformUserIdentity? left, StreamActions.Abstractions.Platforms.PlatformUserIdentity? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.operator !=(StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials? left, StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.operator ==(StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials? left, StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials? right) -> bool
+static StreamActions.Abstractions.Platforms.ShoutoutSendResult.operator !=(StreamActions.Abstractions.Platforms.ShoutoutSendResult? left, StreamActions.Abstractions.Platforms.ShoutoutSendResult? right) -> bool
+static StreamActions.Abstractions.Platforms.ShoutoutSendResult.operator ==(StreamActions.Abstractions.Platforms.ShoutoutSendResult? left, StreamActions.Abstractions.Platforms.ShoutoutSendResult? right) -> bool
+static StreamActions.Abstractions.Plugins.AvailablePluginUpdate.operator !=(StreamActions.Abstractions.Plugins.AvailablePluginUpdate? left, StreamActions.Abstractions.Plugins.AvailablePluginUpdate? right) -> bool
+static StreamActions.Abstractions.Plugins.AvailablePluginUpdate.operator ==(StreamActions.Abstractions.Plugins.AvailablePluginUpdate? left, StreamActions.Abstractions.Plugins.AvailablePluginUpdate? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginManifestMetadata.operator !=(StreamActions.Abstractions.Plugins.PluginManifestMetadata? left, StreamActions.Abstractions.Plugins.PluginManifestMetadata? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginManifestMetadata.operator ==(StreamActions.Abstractions.Plugins.PluginManifestMetadata? left, StreamActions.Abstractions.Plugins.PluginManifestMetadata? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.operator !=(StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot? left, StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.operator ==(StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot? left, StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot? right) -> bool
+static StreamActions.Abstractions.Security.SafeExternalHttpRequest.operator !=(StreamActions.Abstractions.Security.SafeExternalHttpRequest? left, StreamActions.Abstractions.Security.SafeExternalHttpRequest? right) -> bool
+static StreamActions.Abstractions.Security.SafeExternalHttpRequest.operator ==(StreamActions.Abstractions.Security.SafeExternalHttpRequest? left, StreamActions.Abstractions.Security.SafeExternalHttpRequest? right) -> bool
+static StreamActions.Abstractions.Security.SafeExternalHttpResponse.operator !=(StreamActions.Abstractions.Security.SafeExternalHttpResponse? left, StreamActions.Abstractions.Security.SafeExternalHttpResponse? right) -> bool
+static StreamActions.Abstractions.Security.SafeExternalHttpResponse.operator ==(StreamActions.Abstractions.Security.SafeExternalHttpResponse? left, StreamActions.Abstractions.Security.SafeExternalHttpResponse? right) -> bool
+static StreamActions.Abstractions.Security.SecretResolutionResult.operator !=(StreamActions.Abstractions.Security.SecretResolutionResult? left, StreamActions.Abstractions.Security.SecretResolutionResult? right) -> bool
+static StreamActions.Abstractions.Security.SecretResolutionResult.operator ==(StreamActions.Abstractions.Security.SecretResolutionResult? left, StreamActions.Abstractions.Security.SecretResolutionResult? right) -> bool
+static StreamActions.Abstractions.Security.WorkspaceSecretMetadata.operator !=(StreamActions.Abstractions.Security.WorkspaceSecretMetadata? left, StreamActions.Abstractions.Security.WorkspaceSecretMetadata? right) -> bool
+static StreamActions.Abstractions.Security.WorkspaceSecretMetadata.operator ==(StreamActions.Abstractions.Security.WorkspaceSecretMetadata? left, StreamActions.Abstractions.Security.WorkspaceSecretMetadata? right) -> bool
+static StreamActions.Abstractions.Storage.PagedRequest.operator !=(StreamActions.Abstractions.Storage.PagedRequest? left, StreamActions.Abstractions.Storage.PagedRequest? right) -> bool
+static StreamActions.Abstractions.Storage.PagedRequest.operator ==(StreamActions.Abstractions.Storage.PagedRequest? left, StreamActions.Abstractions.Storage.PagedRequest? right) -> bool
+static StreamActions.Abstractions.Storage.PagedResult<T>.operator !=(StreamActions.Abstractions.Storage.PagedResult<T>? left, StreamActions.Abstractions.Storage.PagedResult<T>? right) -> bool
+static StreamActions.Abstractions.Storage.PagedResult<T>.operator ==(StreamActions.Abstractions.Storage.PagedResult<T>? left, StreamActions.Abstractions.Storage.PagedResult<T>? right) -> bool
+static StreamActions.Abstractions.Templates.CompositeNode.operator !=(StreamActions.Abstractions.Templates.CompositeNode? left, StreamActions.Abstractions.Templates.CompositeNode? right) -> bool
+static StreamActions.Abstractions.Templates.CompositeNode.operator ==(StreamActions.Abstractions.Templates.CompositeNode? left, StreamActions.Abstractions.Templates.CompositeNode? right) -> bool
+static StreamActions.Abstractions.Templates.CounterMutationResult.operator !=(StreamActions.Abstractions.Templates.CounterMutationResult? left, StreamActions.Abstractions.Templates.CounterMutationResult? right) -> bool
+static StreamActions.Abstractions.Templates.CounterMutationResult.operator ==(StreamActions.Abstractions.Templates.CounterMutationResult? left, StreamActions.Abstractions.Templates.CounterMutationResult? right) -> bool
+static StreamActions.Abstractions.Templates.LiteralNode.operator !=(StreamActions.Abstractions.Templates.LiteralNode? left, StreamActions.Abstractions.Templates.LiteralNode? right) -> bool
+static StreamActions.Abstractions.Templates.LiteralNode.operator ==(StreamActions.Abstractions.Templates.LiteralNode? left, StreamActions.Abstractions.Templates.LiteralNode? right) -> bool
+static StreamActions.Abstractions.Templates.TagNode.operator !=(StreamActions.Abstractions.Templates.TagNode? left, StreamActions.Abstractions.Templates.TagNode? right) -> bool
+static StreamActions.Abstractions.Templates.TagNode.operator ==(StreamActions.Abstractions.Templates.TagNode? left, StreamActions.Abstractions.Templates.TagNode? right) -> bool
+static StreamActions.Abstractions.Templates.TagResult.operator !=(StreamActions.Abstractions.Templates.TagResult left, StreamActions.Abstractions.Templates.TagResult right) -> bool
+static StreamActions.Abstractions.Templates.TagResult.operator ==(StreamActions.Abstractions.Templates.TagResult left, StreamActions.Abstractions.Templates.TagResult right) -> bool
+static StreamActions.Abstractions.Templates.TemplateDiagnostic.operator !=(StreamActions.Abstractions.Templates.TemplateDiagnostic? left, StreamActions.Abstractions.Templates.TemplateDiagnostic? right) -> bool
+static StreamActions.Abstractions.Templates.TemplateDiagnostic.operator ==(StreamActions.Abstractions.Templates.TemplateDiagnostic? left, StreamActions.Abstractions.Templates.TemplateDiagnostic? right) -> bool
+static StreamActions.Abstractions.Templates.TemplateNode.operator !=(StreamActions.Abstractions.Templates.TemplateNode? left, StreamActions.Abstractions.Templates.TemplateNode? right) -> bool
+static StreamActions.Abstractions.Templates.TemplateNode.operator ==(StreamActions.Abstractions.Templates.TemplateNode? left, StreamActions.Abstractions.Templates.TemplateNode? right) -> bool
+static StreamActions.Abstractions.Templates.TemplateParseResult.operator !=(StreamActions.Abstractions.Templates.TemplateParseResult? left, StreamActions.Abstractions.Templates.TemplateParseResult? right) -> bool
+static StreamActions.Abstractions.Templates.TemplateParseResult.operator ==(StreamActions.Abstractions.Templates.TemplateParseResult? left, StreamActions.Abstractions.Templates.TemplateParseResult? right) -> bool
+virtual StreamActions.Abstractions.Actions.ActionBlock.EqualityContract.get -> System.Type!
+virtual StreamActions.Abstractions.Actions.ActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
+virtual StreamActions.Abstractions.Actions.ActionBlock.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual StreamActions.Abstractions.Templates.TemplateNode.EqualityContract.get -> System.Type!
+virtual StreamActions.Abstractions.Templates.TemplateNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
+virtual StreamActions.Abstractions.Templates.TemplateNode.PrintMembers(System.Text.StringBuilder! builder) -> bool
+~override StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.Equals(object obj) -> bool
+~override StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.ToString() -> string
+~override StreamActions.Abstractions.Templates.TagResult.Equals(object obj) -> bool
+~override StreamActions.Abstractions.Templates.TagResult.ToString() -> string

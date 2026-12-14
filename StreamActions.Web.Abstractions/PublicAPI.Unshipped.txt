@@ -105,3 +105,43 @@ StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Subtitle.init -> void
 StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Title.get -> string!
 StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Title.init -> void
 StreamActions.Web.Abstractions.WorkspaceSearchResultItem.WorkspaceSearchResultItem(string! ProviderId, string! Title, string? Subtitle = null, string? Route = null, string? Icon = null, string? Category = null, double RelevanceScore = 1, System.Collections.Generic.IReadOnlyList<string!>? BreadcrumbSegments = null, string? RequiredPermission = null, bool IsRootScope = false) -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.<Clone>$() -> StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor!
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.Deconstruct(out string! WidgetId, out string! Title, out System.Type! ComponentType, out string? RequiredPermission, out int SortOrder, out string? Description, out string? TitleKey) -> void
+StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.Equals(StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor? other) -> bool
+StreamActions.Web.Abstractions.UiNavCategory.<Clone>$() -> StreamActions.Web.Abstractions.UiNavCategory!
+StreamActions.Web.Abstractions.UiNavCategory.Deconstruct(out string! Id, out string! Title, out string? Icon, out int SortOrder, out System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.UiNavItem!>? Items, out bool DefaultExpanded, out string? CategoryNameKey) -> void
+StreamActions.Web.Abstractions.UiNavCategory.Equals(StreamActions.Web.Abstractions.UiNavCategory? other) -> bool
+StreamActions.Web.Abstractions.UiNavItem.<Clone>$() -> StreamActions.Web.Abstractions.UiNavItem!
+StreamActions.Web.Abstractions.UiNavItem.Deconstruct(out string! Title, out string! Route, out string? Icon, out string? RequiredPermission, out int SortOrder, out string? BadgeText, out string? TitleKey) -> void
+StreamActions.Web.Abstractions.UiNavItem.Equals(StreamActions.Web.Abstractions.UiNavItem? other) -> bool
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.<Clone>$() -> StreamActions.Web.Abstractions.WorkspaceSearchQuery!
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.Deconstruct(out System.Guid WorkspaceId, out string! QueryText, out int MaxResults, out string? CategoryFilter, out bool IncludeRootScope) -> void
+StreamActions.Web.Abstractions.WorkspaceSearchQuery.Equals(StreamActions.Web.Abstractions.WorkspaceSearchQuery? other) -> bool
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.<Clone>$() -> StreamActions.Web.Abstractions.WorkspaceSearchResultItem!
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Deconstruct(out string! ProviderId, out string! Title, out string? Subtitle, out string? Route, out string? Icon, out string? Category, out double RelevanceScore, out System.Collections.Generic.IReadOnlyList<string!>? BreadcrumbSegments, out string? RequiredPermission, out bool IsRootScope) -> void
+StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Equals(StreamActions.Web.Abstractions.WorkspaceSearchResultItem? other) -> bool
+override StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.Equals(object? obj) -> bool
+override StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.GetHashCode() -> int
+override StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.ToString() -> string!
+override StreamActions.Web.Abstractions.UiNavCategory.Equals(object? obj) -> bool
+override StreamActions.Web.Abstractions.UiNavCategory.GetHashCode() -> int
+override StreamActions.Web.Abstractions.UiNavCategory.ToString() -> string!
+override StreamActions.Web.Abstractions.UiNavItem.Equals(object? obj) -> bool
+override StreamActions.Web.Abstractions.UiNavItem.GetHashCode() -> int
+override StreamActions.Web.Abstractions.UiNavItem.ToString() -> string!
+override StreamActions.Web.Abstractions.WorkspaceSearchQuery.Equals(object? obj) -> bool
+override StreamActions.Web.Abstractions.WorkspaceSearchQuery.GetHashCode() -> int
+override StreamActions.Web.Abstractions.WorkspaceSearchQuery.ToString() -> string!
+override StreamActions.Web.Abstractions.WorkspaceSearchResultItem.Equals(object? obj) -> bool
+override StreamActions.Web.Abstractions.WorkspaceSearchResultItem.GetHashCode() -> int
+override StreamActions.Web.Abstractions.WorkspaceSearchResultItem.ToString() -> string!
+static StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.operator !=(StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor? left, StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor? right) -> bool
+static StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor.operator ==(StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor? left, StreamActions.Web.Abstractions.UiDashboardWidgetDescriptor? right) -> bool
+static StreamActions.Web.Abstractions.UiNavCategory.operator !=(StreamActions.Web.Abstractions.UiNavCategory? left, StreamActions.Web.Abstractions.UiNavCategory? right) -> bool
+static StreamActions.Web.Abstractions.UiNavCategory.operator ==(StreamActions.Web.Abstractions.UiNavCategory? left, StreamActions.Web.Abstractions.UiNavCategory? right) -> bool
+static StreamActions.Web.Abstractions.UiNavItem.operator !=(StreamActions.Web.Abstractions.UiNavItem? left, StreamActions.Web.Abstractions.UiNavItem? right) -> bool
+static StreamActions.Web.Abstractions.UiNavItem.operator ==(StreamActions.Web.Abstractions.UiNavItem? left, StreamActions.Web.Abstractions.UiNavItem? right) -> bool
+static StreamActions.Web.Abstractions.WorkspaceSearchQuery.operator !=(StreamActions.Web.Abstractions.WorkspaceSearchQuery? left, StreamActions.Web.Abstractions.WorkspaceSearchQuery? right) -> bool
+static StreamActions.Web.Abstractions.WorkspaceSearchQuery.operator ==(StreamActions.Web.Abstractions.WorkspaceSearchQuery? left, StreamActions.Web.Abstractions.WorkspaceSearchQuery? right) -> bool
+static StreamActions.Web.Abstractions.WorkspaceSearchResultItem.operator !=(StreamActions.Web.Abstractions.WorkspaceSearchResultItem? left, StreamActions.Web.Abstractions.WorkspaceSearchResultItem? right) -> bool
+static StreamActions.Web.Abstractions.WorkspaceSearchResultItem.operator ==(StreamActions.Web.Abstractions.WorkspaceSearchResultItem? left, StreamActions.Web.Abstractions.WorkspaceSearchResultItem? right) -> bool

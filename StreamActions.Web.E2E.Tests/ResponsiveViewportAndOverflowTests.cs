@@ -360,10 +360,16 @@ public sealed class ResponsiveViewportAndOverflowTests
             ILocator sidebar = page.Locator("#sa-sidebar.sa-sidebar-open");
             await sidebar.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
 
-            // Verify initial focus is placed inside #sa-sidebar and Tab cycles within #sa-sidebar.
-            bool focusInsideSidebar = await page.EvaluateAsync<bool>(
-                "() => { const sidebar = document.getElementById('sa-sidebar'); return sidebar !== null && sidebar.contains(document.activeElement); }");
-            _ = focusInsideSidebar.Should().BeTrue("opening the drawer should activate the focus trap inside #sa-sidebar");
+            // Wait for NavMenu.OnAfterRenderAsync JS interop (activateFocusTrap) to move focus inside #sa-sidebar.
+            IJSHandle focusTrapReady = await page.WaitForFunctionAsync(
+                "() => { const sidebar = document.getElementById('sa-sidebar'); return sidebar !== null && sidebar.contains(document.activeElement); }",
+                null,
+                new PageWaitForFunctionOptions { Timeout = 10000 });
+            await using (focusTrapReady.ConfigureAwait(false))
+            {
+                bool focusInsideSidebar = await focusTrapReady.JsonValueAsync<bool>();
+                _ = focusInsideSidebar.Should().BeTrue("opening the drawer should activate the focus trap inside #sa-sidebar");
+            }
 
             for (int step = 0; step < 5; step++)
             {

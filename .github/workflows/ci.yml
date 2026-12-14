@@ -7,6 +7,32 @@ on:
     branches:
       - '*'
   workflow_dispatch:
+    inputs:
+      run_all_tests:
+        description: 'Force all tests (including UI E2E) regardless of changed paths'
+        required: false
+        default: true
+        type: boolean
+      e2e_os:
+        description: 'UI E2E operating system selector'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+      e2e_browser:
+        description: 'UI E2E browser selector'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - chromium
+          - firefox
+          - webkit
 
 permissions:
   contents: read
@@ -16,6 +42,171 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changed paths for UI E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_e2e: ${{ steps.classify.outputs.run_e2e }}
+      e2e_mode: ${{ steps.classify.outputs.e2e_mode }}
+      e2e_matrix: ${{ steps.classify.outputs.e2e_matrix }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          INPUT_RUN_ALL_TESTS: ${{ inputs.run_all_tests }}
+          INPUT_E2E_OS: ${{ inputs.e2e_os }}
+          INPUT_E2E_BROWSER: ${{ inputs.e2e_browser }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          ALL_OSES = ["ubuntu-latest", "windows-latest", "macos-latest"]
+          ALL_BROWSERS = ["chromium", "firefox", "webkit"]
+          FULL_MATRIX = [{"os": o, "browser": b} for o in ALL_OSES for b in ALL_BROWSERS]
+          SMOKE_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
+          PLACEHOLDER_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
+          ZERO_SHA = "0" * 40
+
+          FULL_PREFIXES = (
+              "StreamActions.Web/",
+              "StreamActions.Twitch.UI/",
+              "StreamActions.Web.Abstractions/",
+              "StreamActions.Web.E2E.Tests/",
+              "StreamActions.Daemon/",
+          )
+          FULL_FILES = {
+              "Directory.Packages.props",
+              "Directory.Build.props",
+              ".editorconfig",
+              "test.runsettings",
+              ".github/workflows/ci.yml",
+              "StreamActions.sln",
+          }
+          BACKEND_PREFIXES = (
+              "StreamActions.Core/",
+              "StreamActions.Database/",
+              "StreamActions.Scripting/",
+              "StreamActions.Twitch/",
+              "StreamActions.Abstractions/",
+              "StreamActions.Common/",
+          )
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          github_ref = os.environ.get("GITHUB_REF", "")
+          base_ref = os.environ.get("BASE_REF", "")
+          before_sha = os.environ.get("BEFORE_SHA", "")
+          head_sha = os.environ.get("HEAD_SHA", "")
+          run_all_tests = os.environ.get("INPUT_RUN_ALL_TESTS", "false").lower() == "true"
+          e2e_os = os.environ.get("INPUT_E2E_OS", "all") or "all"
+          e2e_browser = os.environ.get("INPUT_E2E_BROWSER", "all") or "all"
+
+          def git_diff_names(diff_range: str) -> list[str] | None:
+              proc = subprocess.run(
+                  ["git", "-c", "core.quotepath=false", "diff", "--name-only", diff_range],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if proc.returncode != 0:
+                  return None
+              return [
+                  line.strip().removeprefix("./")
+                  for line in proc.stdout.splitlines()
+                  if line.strip()
+              ]
+
+          def classify_files(
+              files: list[str] | None, *, fallback_reason: str
+          ) -> tuple[bool, str, list[dict[str, str]], str]:
+              if files is None:
+                  return True, "full", FULL_MATRIX, fallback_reason
+              if any(path in FULL_FILES or path.startswith(FULL_PREFIXES) for path in files):
+                  return True, "full", FULL_MATRIX, "Matched UI, Web, Daemon, E2E, build, or dependency paths"
+              if any(path.startswith(BACKEND_PREFIXES) for path in files):
+                  if event_name == "push" and github_ref == "refs/heads/main":
+                      return True, "full", FULL_MATRIX, "Matched backend production C# paths on main push"
+                  return True, "smoke", SMOKE_MATRIX, "Matched backend production C# paths (Ubuntu + Chromium smoke)"
+              return False, "skip", PLACEHOLDER_MATRIX, "No UI, build, dependency, or backend production C# paths changed"
+
+          changed_files: list[str] | None = None
+          if event_name == "workflow_dispatch" and (
+              run_all_tests or e2e_os != "all" or e2e_browser != "all"
+          ):
+              oses = ALL_OSES if e2e_os == "all" else [e2e_os]
+              browsers = ALL_BROWSERS if e2e_browser == "all" else [e2e_browser]
+              run_e2e = True
+              e2e_mode = "full" if (e2e_os == "all" and e2e_browser == "all") else "custom"
+              matrix = [{"os": o, "browser": b} for o in oses for b in browsers]
+              reason = (
+                  f"workflow_dispatch selection (run_all_tests={str(run_all_tests).lower()}, "
+                  f"e2e_os={e2e_os}, e2e_browser={e2e_browser})"
+              )
+          elif event_name == "workflow_dispatch":
+              changed_files = git_diff_names("HEAD~1..HEAD")
+              run_e2e, e2e_mode, matrix, reason = classify_files(
+                  changed_files,
+                  fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to full",
+              )
+          elif event_name == "pull_request":
+              if base_ref:
+                  changed_files = git_diff_names(f"origin/{base_ref}...HEAD")
+              run_e2e, e2e_mode, matrix, reason = classify_files(
+                  changed_files,
+                  fallback_reason="Pull request diff unavailable; defaulting to full",
+              )
+          elif event_name == "push":
+              if before_sha and before_sha != ZERO_SHA and head_sha:
+                  changed_files = git_diff_names(f"{before_sha}..{head_sha}")
+              run_e2e, e2e_mode, matrix, reason = classify_files(
+                  changed_files,
+                  fallback_reason="Push diff unavailable or initial push; defaulting to full",
+              )
+          else:
+              run_e2e, e2e_mode, matrix, reason = (
+                  True,
+                  "full",
+                  FULL_MATRIX,
+                  f"Unhandled event '{event_name}'; defaulting to full",
+              )
+
+          matrix_json = json.dumps({"include": matrix}, separators=(",", ":"))
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+              fh.write(f"run_e2e={'true' if run_e2e else 'false'}\n")
+              fh.write(f"e2e_mode={e2e_mode}\n")
+              fh.write(f"e2e_matrix={matrix_json}\n")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              cells = (
+                  ", ".join(f"`{entry['os']} / {entry['browser']}`" for entry in matrix)
+                  if run_e2e
+                  else "none (skipped)"
+              )
+              lines = [
+                  "### UI E2E Path Gate",
+                  f"- **Mode**: `{e2e_mode}` (`run_e2e={'true' if run_e2e else 'false'}`)",
+                  f"- **Reason**: {reason}",
+                  f"- **Matrix cells**: {cells}",
+              ]
+              if changed_files is not None:
+                  lines.append(f"- **Changed files inspected**: {len(changed_files)}")
+              with Path(summary_path).open("a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          PY
   test:
     name: Run tests on ubuntu-latest
     runs-on: ubuntu-latest
@@ -106,12 +297,12 @@ jobs:
           if-no-files-found: ignore
   ui-e2e:
     name: Run UI E2E tests (${{ matrix.os }}, ${{ matrix.browser }})
+    needs: changes
+    if: needs.changes.outputs.run_e2e == 'true'
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        browser: [chromium, firefox, webkit]
+      matrix: ${{ fromJSON(needs.changes.outputs.e2e_matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
@@ -122,16 +313,49 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+      - name: Resolve Playwright version and cache path
+        id: playwright-version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content -Path 'Directory.Packages.props' -Raw
+          $ver = ($props.Project.ItemGroup.PackageVersion | Where-Object { $_.Include -eq 'Microsoft.Playwright' } | Select-Object -First 1).Version
+          if ([string]::IsNullOrWhiteSpace($ver)) {
+            throw 'Microsoft.Playwright version not found in Directory.Packages.props'
+          }
+          $cachePath = switch ($env:RUNNER_OS) {
+            'Linux' { '~/.cache/ms-playwright' }
+            'macOS' { '~/Library/Caches/ms-playwright' }
+            'Windows' { '~/AppData/Local/ms-playwright' }
+            default { throw "Unsupported runner OS: $env:RUNNER_OS" }
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "cache_path=$cachePath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.playwright-version.outputs.cache_path }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.playwright-version.outputs.version }}
       - name: Build E2E test project
         run: dotnet build StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release -v q -nologo
-      - name: Install Playwright browser with OS deps (Linux)
-        if: runner.os == 'Linux'
+      - name: Install Playwright OS deps (Linux, cache hit)
+        if: runner.os == 'Linux' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install-deps ${{ matrix.browser }}
+      - name: Install Playwright browser with OS deps (Linux, cache miss)
+        if: runner.os == 'Linux' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }} --with-deps
-      - name: Install Playwright browser (Windows / macOS)
-        if: runner.os != 'Linux'
+      - name: Install Playwright browser (Windows / macOS, cache miss)
+        if: runner.os != 'Linux' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }}
       - name: Run Playwright E2E tests
-        run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" -v q -nologo
+        run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" --logger "console;verbosity=normal" -nologo
       - name: Upload Blame Sequence Diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -139,3 +363,22 @@ jobs:
           name: blame-sequence-ui-e2e-${{ matrix.os }}-${{ matrix.browser }}
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore
+  ui-e2e-gate:
+    name: UI E2E Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, ui-e2e]
+    if: always()
+    steps:
+      - name: Verify UI E2E gate status
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          E2E_RESULT: ${{ needs.ui-e2e.result }}
+          E2E_MODE: ${{ needs.changes.outputs.e2e_mode }}
+        run: |
+          echo "changes=$CHANGES_RESULT, ui-e2e=$E2E_RESULT, mode=$E2E_MODE"
+          if [ "$CHANGES_RESULT" = "success" ] && { [ "$E2E_RESULT" = "success" ] || [ "$E2E_RESULT" = "skipped" ]; }; then
+            exit 0
+          fi
+          echo "::error::UI E2E gate failed (changes=$CHANGES_RESULT, ui-e2e=$E2E_RESULT, mode=$E2E_MODE)"
+          exit 1

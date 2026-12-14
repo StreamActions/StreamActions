@@ -566,35 +566,29 @@ public sealed class LoyaltyPointsServiceTests
 
         await profileService.ObserveChatMessageAsync(workspaceId, "twitch", "active", "active", "Active", ct);
 
+        TaskCompletionSource timerArmed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TimerArmedTimeProvider hostedTime = new(fakeTime, () => timerArmed.TrySetResult());
+
         using LoyaltyEconomyHostedService hosted = new(
             pointsService,
             profileService,
             settingsStore,
             statusProvider,
-            fakeTime,
+            hostedTime,
             NullLogger<LoyaltyEconomyHostedService>.Instance,
             TimeSpan.FromSeconds(60));
 
         await hosted.StartAsync(ct);
         try
         {
-            DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-            while (!tickSignaled.Task.IsCompleted && DateTimeOffset.UtcNow < deadline)
-            {
-                await Task.Delay(15, ct);
-                fakeTime.Advance(TimeSpan.FromSeconds(60));
-            }
+            await timerArmed.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            fakeTime.Advance(TimeSpan.FromSeconds(60));
 
             long awardedBalance = await tickSignaled.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
             _ = awardedBalance.Should().Be(25L);
 
             // Advance to 1 hour total elapsed to trigger scheduled inactivity decay.
-            deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-            for (int i = 0; i < 65 && !decaySignaled.Task.IsCompleted && DateTimeOffset.UtcNow < deadline; i++)
-            {
-                await Task.Delay(10, ct);
-                fakeTime.Advance(TimeSpan.FromSeconds(60));
-            }
+            fakeTime.Advance(TimeSpan.FromMinutes(59));
 
             long decayed = await decaySignaled.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
             _ = decayed.Should().Be(100L);
@@ -981,5 +975,59 @@ public sealed class LoyaltyPointsServiceTests
         /// <inheritdoc/>
         public ValueTask<IReadOnlyList<string>> GetActiveStreamPlatformIdsAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<string>>(isLive ? ["twitch"] : []);
+    }
+
+    /// <summary>
+    /// Delegating <see cref="TimeProvider"/> that signals when a scheduled timer has been armed.
+    /// </summary>
+    private sealed class TimerArmedTimeProvider(TimeProvider inner, Action onTimerArmed) : TimeProvider
+    {
+        /// <inheritdoc/>
+        public override TimeZoneInfo LocalTimeZone => inner.LocalTimeZone;
+
+        /// <inheritdoc/>
+        public override long TimestampFrequency => inner.TimestampFrequency;
+
+        /// <inheritdoc/>
+        public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+        /// <inheritdoc/>
+        public override long GetTimestamp() => inner.GetTimestamp();
+
+        /// <inheritdoc/>
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer innerTimer = inner.CreateTimer(callback, state, dueTime, period);
+            if (dueTime != Timeout.InfiniteTimeSpan)
+            {
+                onTimerArmed();
+            }
+
+            return new TrackingTimer(innerTimer, onTimerArmed);
+        }
+
+        /// <summary>
+        /// Delegating <see cref="ITimer"/> that signals when <see cref="Change"/> arms a finite due time.
+        /// </summary>
+        private sealed class TrackingTimer(ITimer innerTimer, Action onTimerArmed) : ITimer
+        {
+            /// <inheritdoc/>
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                bool changed = innerTimer.Change(dueTime, period);
+                if (dueTime != Timeout.InfiniteTimeSpan)
+                {
+                    onTimerArmed();
+                }
+
+                return changed;
+            }
+
+            /// <inheritdoc/>
+            public void Dispose() => innerTimer.Dispose();
+
+            /// <inheritdoc/>
+            public ValueTask DisposeAsync() => innerTimer.DisposeAsync();
+        }
     }
 }

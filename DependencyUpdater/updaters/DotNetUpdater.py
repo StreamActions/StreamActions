@@ -254,9 +254,9 @@ def _package_family_key(package_id: str) -> str:
     Compute a coupled package family key for grouping version-locked MSBuild packages during bisection.
 
     Groups tightly coupled families such as `Microsoft.EntityFrameworkCore.*`,
-    `Microsoft.IdentityModel.*`, `Microsoft.ClearScript.V8*`,
-    `Microsoft.AspNetCore.DataProtection*`, and `Microsoft.Extensions.Logging*` while keeping
-    independent `Microsoft.*` and `Microsoft.Extensions.*` packages separate.
+    `Microsoft.IdentityModel.*`, `Microsoft.Extensions.*`, `Microsoft.ClearScript.V8*`,
+    and `Microsoft.AspNetCore.DataProtection*` while keeping independent `Microsoft.*`
+    packages separate.
 
     Args:
         package_id (str): NuGet package identifier.
@@ -266,12 +266,16 @@ def _package_family_key(package_id: str) -> str:
     """
     lowered = package_id.strip().lower()
     parts = lowered.split(".")
-    if len(parts) >= 2 and parts[0] == "microsoft" and parts[1] in {"entityframeworkcore", "identitymodel"}:
+    if (
+        len(parts) >= 2
+        and parts[0] == "microsoft"
+        and parts[1] in {"entityframeworkcore", "identitymodel", "extensions"}
+    ):
         return f"microsoft.{parts[1]}"
     if (
         len(parts) >= 3
         and parts[0] == "microsoft"
-        and parts[1] in {"extensions", "aspnetcore", "codeanalysis", "clearscript"}
+        and parts[1] in {"aspnetcore", "codeanalysis", "clearscript"}
     ):
         return ".".join(parts[:3])
     return lowered

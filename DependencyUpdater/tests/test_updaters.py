@@ -873,8 +873,8 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
 
     def test_package_family_grouping_and_non_over_grouping(self) -> None:
         """
-        Verify coupled NuGet families share a family key while unrelated Microsoft and Extensions
-        packages remain distinct.
+        Verify coupled NuGet families (including Microsoft.Extensions.*) share a family key while
+        unrelated Microsoft packages and distinct version tracks remain separate.
         """
         cases = [
             ("Microsoft.ClearScript.V8", "Microsoft.ClearScript.V8.Native.win-x64", True),
@@ -882,8 +882,12 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
             ("Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Sqlite", True),
             ("Microsoft.AspNetCore.DataProtection", "Microsoft.AspNetCore.DataProtection.Abstractions", True),
             ("Microsoft.Extensions.Logging", "Microsoft.Extensions.Logging.Abstractions", True),
-            ("Microsoft.Extensions.Logging", "Microsoft.Extensions.Options", False),
-            ("Microsoft.Extensions.Hosting", "Microsoft.Extensions.Options", False),
+            ("Microsoft.Extensions.Logging", "Microsoft.Extensions.Options", True),
+            ("Microsoft.Extensions.Hosting", "Microsoft.Extensions.Options", True),
+            ("Microsoft.Extensions.Hosting.WindowsServices", "Microsoft.Extensions.Configuration.Binder", True),
+            ("Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Localization", True),
+            ("Microsoft.Extensions.Logging", "Microsoft.EntityFrameworkCore", False),
+            ("Microsoft.Extensions.Options", "Microsoft.AspNetCore.DataProtection", False),
             ("Microsoft.AspNetCore.DataProtection", "Microsoft.AspNetCore.OpenApi", False),
             ("Microsoft.Playwright", "Microsoft.NET.Test.Sdk", False),
             ("Npgsql.EntityFrameworkCore.PostgreSQL", "Microsoft.EntityFrameworkCore", False),
@@ -900,8 +904,10 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
         grouped = DotNetUpdater._group_msbuild_updates([
             (props_a, "Microsoft.EntityFrameworkCore", "10.0.1", "10.0.2"),
             (props_a, "Microsoft.EntityFrameworkCore.Sqlite", "10.0.1", "10.0.2"),
-            (props_a, "Microsoft.Extensions.Logging", "10.0.1", "10.0.2"),
+            (props_a, "Microsoft.Extensions.Hosting.WindowsServices", "10.0.1", "10.0.2"),
             (props_a, "Microsoft.Extensions.Options", "10.0.1", "10.0.2"),
+            (props_a, "Microsoft.Extensions.Logging.Console", "10.0.1", "10.0.2"),
+            (props_a, "Microsoft.Extensions.Caching.Hybrid", "10.11.0", "10.11.1"),
             (props_b, "Microsoft.EntityFrameworkCore.Design", "10.0.1", "10.0.2"),
             (props_a, "Microsoft.EntityFrameworkCore.Relational", "10.0.0", "10.0.2"),
         ])
@@ -909,6 +915,18 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
         self.assertEqual(
             [item[1] for item in grouped[0]],
             ["Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Sqlite"],
+        )
+        self.assertEqual(
+            [item[1] for item in grouped[1]],
+            [
+                "Microsoft.Extensions.Hosting.WindowsServices",
+                "Microsoft.Extensions.Options",
+                "Microsoft.Extensions.Logging.Console",
+            ],
+        )
+        self.assertEqual(
+            [item[1] for item in grouped[2]],
+            ["Microsoft.Extensions.Caching.Hybrid"],
         )
 
     def test_bisection_keeps_valid_updates_below_broken_top_package_and_groups_coupled_family(self) -> None:
