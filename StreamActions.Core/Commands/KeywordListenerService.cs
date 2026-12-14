@@ -37,7 +37,14 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
     /// <summary>
     /// Default match timeout applied to compiled keyword regular expressions.
     /// </summary>
-    internal static TimeSpan DefaultMatchTimeout { get; } = TimeSpan.FromMilliseconds(250);
+    /// <remarks>
+    /// <para>
+    /// Keyword regular expressions enforce <see cref="RegexOptions.NonBacktracking"/> for linear-time matching.
+    /// A 5-second wall-clock bound preserves defense-in-depth timeout protection while avoiding spurious
+    /// <see cref="RegexMatchTimeoutException"/> failures during cold JIT compilation, lazy DFA construction, or CPU contention.
+    /// </para>
+    /// </remarks>
+    internal static TimeSpan DefaultMatchTimeout { get; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Optional keyword repository.

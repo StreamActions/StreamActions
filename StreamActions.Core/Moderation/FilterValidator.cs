@@ -33,9 +33,21 @@ public static class FilterValidator
         RegexOptions.NonBacktracking | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
     /// <summary>
+    /// Default match timeout in milliseconds applied to compiled moderation regular expressions.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// All moderation regular expressions enforce <see cref="RegexOptions.NonBacktracking"/> for linear-time matching.
+    /// A 5-second wall-clock bound preserves defense-in-depth timeout protection while avoiding spurious
+    /// <see cref="RegexMatchTimeoutException"/> failures during cold JIT compilation, lazy DFA construction, or CPU contention.
+    /// </para>
+    /// </remarks>
+    internal const int _defaultMatchTimeoutMilliseconds = 5_000;
+
+    /// <summary>
     /// Default match timeout applied to compiled moderation regular expressions.
     /// </summary>
-    internal static TimeSpan DefaultMatchTimeout { get; } = TimeSpan.FromMilliseconds(250);
+    internal static TimeSpan DefaultMatchTimeout { get; } = TimeSpan.FromMilliseconds(_defaultMatchTimeoutMilliseconds);
 
     /// <summary>
     /// Validates a <see cref="ModerationFilterRule"/> before save, rejecting empty patterns, negative minimum account ages, invalid regex syntax, and unsupported backtracking constructs.

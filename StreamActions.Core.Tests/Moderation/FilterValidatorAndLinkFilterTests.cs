@@ -19,6 +19,7 @@
 using FluentAssertions;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Moderation;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Moderation;
@@ -58,7 +59,7 @@ public sealed class FilterValidatorAndLinkFilterTests
     }
 
     /// <summary>
-    /// Verifies that <see cref="FilterValidator.Validate"/> accepts valid <see cref="System.Text.RegularExpressions.RegexOptions.NonBacktracking"/> regex rules and contextual patterns.
+    /// Verifies that <see cref="FilterValidator.Validate"/> accepts valid <see cref="RegexOptions.NonBacktracking"/> regex rules and contextual patterns.
     /// </summary>
     [Fact]
     [Trait("Member", "Validate")]
@@ -116,7 +117,7 @@ public sealed class FilterValidatorAndLinkFilterTests
     }
 
     /// <summary>
-    /// Verifies that <see cref="FilterValidator.Validate"/> validates optional title/game context patterns with <see cref="System.Text.RegularExpressions.RegexOptions.NonBacktracking"/>.
+    /// Verifies that <see cref="FilterValidator.Validate"/> validates optional title/game context patterns with <see cref="RegexOptions.NonBacktracking"/>.
     /// </summary>
     [Fact]
     [Trait("Member", "Validate")]
@@ -297,6 +298,40 @@ public sealed class FilterValidatorAndLinkFilterTests
         _ = disallowed.Host.Should().Be("other.org");
     }
 
+    /// <summary>
+    /// Verifies that all built-in <see cref="TldLinkFilter"/> regular expressions retain <see cref="RegexOptions.NonBacktracking"/>
+    /// with a finite ReDoS-safe match timeout that resists spurious <see cref="RegexMatchTimeoutException"/> failures under parallel CPU contention.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "FindFirstDisallowedLink")]
+    public void FindFirstDisallowedLinkBuiltInRegexesUseBoundedNonBacktrackingTimeoutAndSucceedConcurrently()
+    {
+        _ = FilterValidator.DefaultMatchTimeout.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(2));
+        _ = FilterValidator.DefaultMatchTimeout.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(10));
+
+        _ = TldLinkFilter.BuiltInRegexes.Should().NotBeEmpty();
+        foreach (Regex regex in TldLinkFilter.BuiltInRegexes)
+        {
+            _ = regex.Options.HasFlag(RegexOptions.NonBacktracking).Should().BeTrue();
+            _ = regex.MatchTimeout.Should().NotBe(Regex.InfiniteMatchTimeout);
+            _ = regex.MatchTimeout.Should().Be(FilterValidator.DefaultMatchTimeout);
+        }
+
+        string[] allowed = ["example.com", "foo.notatld"];
+        LinkFilterMode[] modes = [LinkFilterMode.Basic, LinkFilterMode.Moderate, LinkFilterMode.Strict];
+
+        _ = Parallel.For(0, 64, i =>
+        {
+            LinkFilterMode mode = modes[i % modes.Length];
+            _ = TldLinkFilter.Default.FindFirstDisallowedLink("Visit example.com now", allowed, mode).Should().BeNull();
+            _ = TldLinkFilter.Default.FindFirstDisallowedLink("Visit https://example.com/path", allowed, mode).Should().BeNull();
+
+            LinkFilterMatch? disallowed = TldLinkFilter.Default.FindFirstDisallowedLink("Visit other.org", allowed, mode);
+            _ = disallowed.Should().NotBeNull();
+            _ = disallowed.Host.Should().Be("other.org");
+        });
+    }
+
     #endregion
 
     #region FindAllLinks
@@ -324,7 +359,7 @@ public sealed class FilterValidatorAndLinkFilterTests
     #region CreateFromTldPattern
 
     /// <summary>
-    /// Verifies that <see cref="TldLinkFilter.CreateFromTldPattern"/> compiles custom <c>TldRegexUpdater</c> patterns with <see cref="System.Text.RegularExpressions.RegexOptions.NonBacktracking"/>.
+    /// Verifies that <see cref="TldLinkFilter.CreateFromTldPattern"/> compiles custom <c>TldRegexUpdater</c> patterns with <see cref="RegexOptions.NonBacktracking"/>.
     /// </summary>
     [Fact]
     [Trait("Member", "CreateFromTldPattern")]

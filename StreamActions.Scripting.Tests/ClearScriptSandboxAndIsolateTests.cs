@@ -413,6 +413,7 @@ public sealed class ClearScriptSandboxAndIsolateTests
             includePersistent: true,
             ramQuotaBytes: 8L * 1024L * 1024L,
             burstRamQuotaBytes: 1024L * 1024L);
+        rig.InstanceSettingsService.Current.ClearScriptExecutionTimeoutSeconds = 15;
 
         WorkspaceScript offending = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
         {
@@ -420,13 +421,13 @@ public sealed class ClearScriptSandboxAndIsolateTests
             Path = "scripts/offending.js",
             IsPermanentlyLoaded = true,
             Code = """
+                const retained = [];
                 $.offendingExport = "still-here";
                 $.on("boomEvent", function() {
-                    const blocks = [];
-                    while (blocks.length < 2000000) {
-                        blocks.push("x".repeat(128) + blocks.length);
+                    while (retained.length < 256) {
+                        retained.push(new Array(65536).fill("x"));
                     }
-                    return blocks.length;
+                    return retained.length;
                 });
                 """,
         }, TestContext.Current.CancellationToken);
@@ -449,12 +450,15 @@ public sealed class ClearScriptSandboxAndIsolateTests
         using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
 
         // Preload offending first so its handler runs before sibling during DispatchEventAsync.
-        _ = await runtime.ExecuteScriptAsync(
+        ScriptExecutionResult preloadOffending = await runtime.ExecuteScriptAsync(
             new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = offending.Id },
             TestContext.Current.CancellationToken);
-        _ = await runtime.ExecuteScriptAsync(
+        _ = preloadOffending.Succeeded.Should().BeTrue(preloadOffending.ErrorMessage);
+
+        ScriptExecutionResult preloadSibling = await runtime.ExecuteScriptAsync(
             new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = sibling.Id },
             TestContext.Current.CancellationToken);
+        _ = preloadSibling.Succeeded.Should().BeTrue(preloadSibling.ErrorMessage);
 
         int invoked = await runtime.DispatchEventAsync(
             new ScriptEventDispatchRequest(
@@ -483,6 +487,83 @@ public sealed class ClearScriptSandboxAndIsolateTests
         _ = exportCheck.ReturnValue.Should().Be("undefined");
     }
 
+    /// <summary>
+    /// Verifies that an event handler that retains heap above the workspace base quota and then hits the CPU execution timeout
+    /// is audited and evicted immediately so subsequent healthy sibling handlers are not starved of heap headroom.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "DispatchEventAsync")]
+    public async Task DispatchEventAsync_WhenOneIsolateAllocatesOverQuotaAndHitsCpuTimeout_AuditsOffenderAndContinuesHealthySibling()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(
+            rig.WorkspaceId,
+            includePersistent: true,
+            ramQuotaBytes: 4L * 1024L * 1024L,
+            burstRamQuotaBytes: 1024L * 1024L);
+        rig.InstanceSettingsService.Current.ClearScriptExecutionTimeoutSeconds = 1;
+
+        WorkspaceScript offending = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/timeout_hog.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                const retained = [];
+                $.on("timeoutEvent", function() {
+                    for (let i = 0; i < 10; i++) {
+                        retained.push(new Array(100000).fill("t"));
+                    }
+                    while (true) {}
+                });
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        WorkspaceScript sibling = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/healthy_sibling.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                $.on("timeoutEvent", async function(evt) {
+                    await context.kv.set("events", "sibling", "timeoutMarker", evt.tag);
+                });
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        ScriptExecutionResult preloadOffending = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = offending.Id },
+            TestContext.Current.CancellationToken);
+        _ = preloadOffending.Succeeded.Should().BeTrue(preloadOffending.ErrorMessage);
+
+        ScriptExecutionResult preloadSibling = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = sibling.Id },
+            TestContext.Current.CancellationToken);
+        _ = preloadSibling.Succeeded.Should().BeTrue(preloadSibling.ErrorMessage);
+
+        int invoked = await runtime.DispatchEventAsync(
+            new ScriptEventDispatchRequest(
+                rig.WorkspaceId,
+                "timeoutEvent",
+                new Dictionary<string, object?> { ["tag"] = "isolated" }),
+            TestContext.Current.CancellationToken);
+
+        _ = invoked.Should().Be(1);
+        string? siblingMarker = await rig.KeyValueStore.GetStringAsync(
+            rig.WorkspaceId,
+            "events",
+            "sibling",
+            "timeoutMarker",
+            null,
+            TestContext.Current.CancellationToken);
+        _ = siblingMarker.Should().Be("isolated");
+
+        _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle()
+            .Which.ScriptId.Should().Be(sibling.Id);
+    }
+
     [Fact]
     [Trait("Member", "InvokeCrossIsolateExport")]
     public async Task ExecuteScriptAsync_WhenCrossIsolateExportHitsHeapQuota_UnloadsOnlyLibraryIsolate()
@@ -492,18 +573,19 @@ public sealed class ClearScriptSandboxAndIsolateTests
             rig.WorkspaceId,
             ramQuotaBytes: 8L * 1024L * 1024L,
             burstRamQuotaBytes: 1024L * 1024L);
+        rig.InstanceSettingsService.Current.ClearScriptExecutionTimeoutSeconds = 15;
 
         WorkspaceScript badLib = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
         {
             WorkspaceId = rig.WorkspaceId,
             Path = "lib/leaky.js",
             Code = """
+                const retained = [];
                 $.leakyOp = function() {
-                    const blocks = [];
-                    while (blocks.length < 2000000) {
-                        blocks.push("z".repeat(128) + blocks.length);
+                    while (retained.length < 256) {
+                        retained.push(new Array(65536).fill("z"));
                     }
-                    return blocks.length;
+                    return retained.length;
                 };
                 """,
         }, TestContext.Current.CancellationToken);
@@ -536,6 +618,71 @@ public sealed class ClearScriptSandboxAndIsolateTests
         _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle()
             .Which.ScriptId.Should().Be(caller.Id);
         _ = badLib.Id.Should().NotBe(caller.Id);
+    }
+
+    /// <summary>
+    /// Verifies that asynchronous cross-isolate exports resolve non-blockingly as Promises and that a library export
+    /// retaining heap beyond the active ceiling is evicted by post-call audit without unloading the calling isolate.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "InvokeCrossIsolateExport")]
+    public async Task ExecuteScriptAsync_WhenCrossIsolateExportIsAsyncOrRetainsOverQuota_AwaitsNonBlockingAndEvictsOnlyLeakyLibrary()
+    {
+        using ScriptingTestRig rig = new();
+        rig.GrantClearScriptFeature(
+            rig.WorkspaceId,
+            ramQuotaBytes: 4L * 1024L * 1024L,
+            burstRamQuotaBytes: 1024L * 1024L);
+        rig.InstanceSettingsService.Current.ClearScriptExecutionTimeoutSeconds = 15;
+
+        WorkspaceScript asyncLib = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "lib/async_and_leaky.js",
+            Code = """
+                const retained = [];
+                $.asyncEcho = async function(value) {
+                    await context.kv.set("cross", "async", "last", value);
+                    return "echo:" + await context.kv.getString("cross", "async", "last", "none");
+                };
+                $.retainOverActiveCeiling = function() {
+                    for (let i = 0; i < 10; i++) {
+                        retained.push(new Array(100000).fill("r"));
+                    }
+                    return retained.length;
+                };
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        WorkspaceScript caller = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/async_caller.js",
+            Code = """
+                require("lib/async_and_leaky.js");
+                async function runBoth() {
+                    const echoed = await $.asyncEcho("ok");
+                    try {
+                        $.retainOverActiveCeiling();
+                        return echoed + "|unexpected";
+                    } catch (e) {
+                        return echoed + "|evicted:" + typeof $.retainOverActiveCeiling;
+                    }
+                }
+                """,
+        }, TestContext.Current.CancellationToken);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        ScriptExecutionResult result = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = caller.Id, EntryFunction = "runBoth" },
+            TestContext.Current.CancellationToken);
+
+        _ = result.Succeeded.Should().BeTrue(result.ErrorMessage);
+        _ = result.ReturnValue.Should().Be("echo:ok|evicted:undefined");
+        _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().ContainSingle()
+            .Which.ScriptId.Should().Be(caller.Id);
+        _ = asyncLib.Id.Should().NotBe(caller.Id);
     }
 
     #endregion

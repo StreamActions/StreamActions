@@ -327,6 +327,7 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
             }
 
             this.UnloadScriptCore(activeTargetScriptId);
+            _ = this.AuditWorkspaceMemoryCore(offendingScriptId: null);
             string message = ex is ScriptMemoryQuotaExceededException
                 ? ex.Message
                 : $"Workspace ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this.BaseRamQuotaBytes} bytes): {ex.Message}";
@@ -334,6 +335,7 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
         }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or ScriptEngineException or InvalidOperationException or UnauthorizedAccessException)
         {
+            _ = this.AuditWorkspaceMemoryCore(offendingScriptId: activeTargetScriptId);
             return new ScriptExecutionResult(false, ErrorMessage: ex.Message);
         }
         finally
@@ -420,6 +422,7 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
                     }
 
                     this.UnloadScriptCore(binding.OwnerScriptId);
+                    _ = this.AuditWorkspaceMemoryCore(offendingScriptId: null);
                 }
                 catch (Exception ex) when (ex is TimeoutException or ScriptEngineException or InvalidOperationException or UnauthorizedAccessException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
                 {
@@ -427,6 +430,8 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
                     {
                         LogEventHandlerFailureWarning(this._logger, this._workspaceId, binding.OwnerScriptId, request.EventName, ex);
                     }
+
+                    _ = this.AuditWorkspaceMemoryCore(offendingScriptId: binding.OwnerScriptId);
                 }
             }
         }
@@ -519,11 +524,13 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
 
     /// <summary>
     /// Marshals a cross-isolate call to an exported <c>$</c> function on the owning script's <see cref="ScriptIsolateInstance"/>.
+    /// Synchronous exports return their value directly; pending asynchronous exports return a <see cref="Task{TResult}"/>
+    /// converted into a native JavaScript <c>Promise</c> without blocking a thread-pool thread.
     /// </summary>
     /// <param name="ownerScriptId">The owning script identifier.</param>
     /// <param name="function">The exported JavaScript function.</param>
     /// <param name="args">Arguments marshaled into the owning isolate.</param>
-    /// <returns>The invocation return value.</returns>
+    /// <returns>The invocation return value, or a <see cref="Task{TResult}"/> for pending asynchronous exports.</returns>
     internal object? InvokeCrossIsolateExport(Guid ownerScriptId, ScriptObject function, object?[] args)
     {
         if (!this._isolates.TryGetValue(ownerScriptId, out ScriptIsolateInstance? ownerIsolate) || ownerIsolate.IsDisposed)
@@ -537,37 +544,138 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
             marshaledArgs[i] = MarshalValueForIsolate(args[i], ownerIsolate);
         }
 
+        object? result;
+        _ = Interlocked.Increment(ref this._activeExecutionReservations);
+        bool reservationOwnedByCaller = true;
         try
         {
-            _ = Interlocked.Increment(ref this._activeExecutionReservations);
-            try
+            this.ApplyActiveExecutionCeiling();
+            Task<object?> task = ownerIsolate.InvokeScriptObjectAsync(function, marshaledArgs, this._executionTimeout, CancellationToken.None);
+            if (!task.IsCompleted)
             {
-                this.ApplyActiveExecutionCeiling();
-                Task<object?> task = ownerIsolate.InvokeScriptObjectAsync(function, marshaledArgs, this._executionTimeout, CancellationToken.None);
-                return task.GetAwaiter().GetResult();
+                reservationOwnedByCaller = false;
+                return this.CompleteCrossIsolateExportAsync(ownerScriptId, ownerIsolate, task);
             }
-            finally
+
+            result = task.GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (IsMemoryOrHeapException(ex))
+        {
+            if (reservationOwnedByCaller)
+            {
+                _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+                reservationOwnedByCaller = false;
+            }
+
+            throw this.HandleCrossIsolateMemoryFailure(ownerScriptId, ownerIsolate, ex);
+        }
+        catch
+        {
+            if (reservationOwnedByCaller)
+            {
+                _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+                reservationOwnedByCaller = false;
+            }
+
+            _ = this.AuditWorkspaceMemoryCore(offendingScriptId: ownerScriptId);
+            throw;
+        }
+        finally
+        {
+            if (reservationOwnedByCaller)
             {
                 _ = Interlocked.Decrement(ref this._activeExecutionReservations);
             }
         }
+
+        this.AuditCrossIsolateCompletion(ownerScriptId);
+        return result;
+    }
+
+    /// <summary>
+    /// Completes a pending asynchronous cross-isolate export call, releasing its active execution reservation,
+    /// enforcing memory quota eviction on failure or retained over-quota heap, and propagating the resolved value.
+    /// </summary>
+    /// <param name="ownerScriptId">The owning library script identifier.</param>
+    /// <param name="ownerIsolate">The owning library script isolate.</param>
+    /// <param name="invocationTask">The in-flight cross-isolate invocation task.</param>
+    /// <returns>The resolved JavaScript value once the cross-isolate Promise settles.</returns>
+    private async Task<object?> CompleteCrossIsolateExportAsync(
+        Guid ownerScriptId,
+        ScriptIsolateInstance ownerIsolate,
+        Task<object?> invocationTask)
+    {
+        object? result;
+        bool reservationReleased = false;
+        try
+        {
+            result = await invocationTask.ConfigureAwait(false);
+        }
         catch (Exception ex) when (IsMemoryOrHeapException(ex))
         {
-            if (this._logger is not null)
-            {
-                LogMemoryFailureWarning(this._logger, this._workspaceId, ownerScriptId, ownerIsolate.ScriptPath, ex);
-            }
-
-            this.UnloadScriptCore(ownerScriptId);
-            if (ex is ScriptMemoryQuotaExceededException)
-            {
-                throw;
-            }
-
-            throw new ScriptMemoryQuotaExceededException(
-                $"Cross-isolate ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this.BaseRamQuotaBytes} bytes): {ex.Message}",
-                ex);
+            _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+            reservationReleased = true;
+            throw this.HandleCrossIsolateMemoryFailure(ownerScriptId, ownerIsolate, ex);
         }
+        catch
+        {
+            _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+            reservationReleased = true;
+            _ = this.AuditWorkspaceMemoryCore(offendingScriptId: ownerScriptId);
+            throw;
+        }
+        finally
+        {
+            if (!reservationReleased)
+            {
+                _ = Interlocked.Decrement(ref this._activeExecutionReservations);
+            }
+        }
+
+        this.AuditCrossIsolateCompletion(ownerScriptId);
+        return result;
+    }
+
+    /// <summary>
+    /// Audits workspace memory after a cross-isolate call returns and throws <see cref="ScriptMemoryQuotaExceededException"/>
+    /// if the library isolate retained heap beyond the active ceiling and was evicted.
+    /// </summary>
+    /// <param name="ownerScriptId">The library script identifier prioritized for eviction if over quota.</param>
+    private void AuditCrossIsolateCompletion(Guid ownerScriptId)
+    {
+        (bool offendingEvicted, _) = this.AuditWorkspaceMemoryCore(offendingScriptId: ownerScriptId);
+        if (offendingEvicted)
+        {
+            throw new ScriptMemoryQuotaExceededException(
+                $"Cross-isolate ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this.BaseRamQuotaBytes} bytes) after garbage collection.");
+        }
+    }
+
+    /// <summary>
+    /// Logs and unloads a library isolate that failed due to a V8 heap or memory quota violation and returns the quota exception to throw.
+    /// </summary>
+    /// <param name="ownerScriptId">The offending library script identifier.</param>
+    /// <param name="ownerIsolate">The offending library script isolate.</param>
+    /// <param name="exception">The caught memory or V8 heap exception.</param>
+    /// <returns>The <see cref="ScriptMemoryQuotaExceededException"/> to throw to the caller.</returns>
+    private ScriptMemoryQuotaExceededException HandleCrossIsolateMemoryFailure(
+        Guid ownerScriptId,
+        ScriptIsolateInstance ownerIsolate,
+        Exception exception)
+    {
+        if (this._logger is not null)
+        {
+            LogMemoryFailureWarning(this._logger, this._workspaceId, ownerScriptId, ownerIsolate.ScriptPath, exception);
+        }
+
+        this.UnloadScriptCore(ownerScriptId);
+        _ = this.AuditWorkspaceMemoryCore(offendingScriptId: null);
+
+        return exception is ScriptMemoryQuotaExceededException quotaException
+            ? quotaException
+            : new ScriptMemoryQuotaExceededException(
+                $"Cross-isolate ClearScript RAM usage exceeded Tier 1 MaxClearScriptTotalRamBytes ({this.BaseRamQuotaBytes} bytes): {exception.Message}",
+                exception);
     }
 
     /// <summary>

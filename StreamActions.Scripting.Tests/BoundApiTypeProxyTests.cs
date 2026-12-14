@@ -58,6 +58,7 @@ public sealed class BoundApiTypeProxyTests
 
         using ScriptingTestRig rig = new(twitchSessionProvider: new ScriptingTestRig.StubTwitchSessionLeaseProvider(session));
         rig.GrantClearScriptFeature(rig.WorkspaceId);
+        rig.InstanceSettingsService.Current.ClearScriptExecutionTimeoutSeconds = 15;
 
         WorkspaceScript libScript = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
         {

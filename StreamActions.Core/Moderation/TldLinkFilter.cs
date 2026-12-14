@@ -693,50 +693,65 @@ public sealed partial class TldLinkFilter
     }
 
     /// <summary>
+    /// Gets the built-in link detection regular expressions used by <see cref="TldLinkFilter"/> for diagnostic and timeout verification.
+    /// </summary>
+    internal static IReadOnlyList<Regex> BuiltInRegexes =>
+    [
+        StandardUrlRegex(),
+        BasicDomainCandidateRegex(),
+        ModerateSchemeLessDomainCandidateRegex(),
+        SchemeLessDomainCandidateRegex(),
+        ObfuscatedDomainCandidateRegex(),
+        ObfuscatedSeparatorRegex(),
+        AntiWorkaroundTldRegex(),
+        WhitespaceRegex(),
+    ];
+
+    /// <summary>
     /// Source-generated linear-time regular expression matching standard <c>http://</c>, <c>https://</c>, <c>ftp://</c>, and <c>www.</c> URLs.
     /// </summary>
-    [GeneratedRegex(@"\b(?:(?:https?|ftp)://|www\.)[^\s<>""'`]+", _regexOptions, 250)]
+    [GeneratedRegex(@"\b(?:(?:https?|ftp)://|www\.)[^\s<>""'`]+", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex StandardUrlRegex();
 
     /// <summary>
     /// Source-generated linear-time regular expression matching basic <c>[word].[word]</c> host patterns without IANA TLD lookup.
     /// </summary>
-    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}_-]+\.)+(?<tld>[a-z0-9\p{L}_-]{2,})\b(?:/[^\s<>""']*)?", _regexOptions, 250)]
+    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}_-]+\.)+(?<tld>[a-z0-9\p{L}_-]{2,})\b(?:/[^\s<>""']*)?", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex BasicDomainCandidateRegex();
 
     /// <summary>
     /// Source-generated linear-time regular expression matching non-spaced candidate scheme-less domain names.
     /// </summary>
-    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}-]+\.)+(?<tld>[a-z0-9\p{L}-]{2,})\b(?:/[^\s<>""']*)?", _regexOptions, 250)]
+    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}-]+\.)+(?<tld>[a-z0-9\p{L}-]{2,})\b(?:/[^\s<>""']*)?", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex ModerateSchemeLessDomainCandidateRegex();
 
     /// <summary>
     /// Source-generated linear-time regular expression matching candidate scheme-less domain names (including spaced-letter TLDs like <c>example.c o m</c>).
     /// </summary>
-    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}-]+\.)+(?<tld>[a-z0-9\p{L}-]{2,}|(?:[a-z0-9]\s){1,5}[a-z0-9])\b(?:/[^\s<>""']*)?", _regexOptions, 250)]
+    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}-]+\.)+(?<tld>[a-z0-9\p{L}-]{2,}|(?:[a-z0-9]\s){1,5}[a-z0-9])\b(?:/[^\s<>""']*)?", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex SchemeLessDomainCandidateRegex();
 
     /// <summary>
     /// Source-generated linear-time regular expression matching candidate domains separated by obfuscated dots (<c>[.]</c>, <c>(dot)</c>, or whitespace before dot).
     /// </summary>
-    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}-]+(?:\s*(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\})\s*|\s+\.\s*|\.))*(?:[a-z0-9\p{L}-]+(?:\s*(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\})\s*|\s+\.\s*))(?<tld>[a-z0-9\p{L}-]{2,}|(?:[a-z0-9]\s){1,5}[a-z0-9])\b(?:/[^\s<>""']*)?", _regexOptions, 250)]
+    [GeneratedRegex(@"\b(?:[a-z0-9\p{L}-]+(?:\s*(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\})\s*|\s+\.\s*|\.))*(?:[a-z0-9\p{L}-]+(?:\s*(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\})\s*|\s+\.\s*))(?<tld>[a-z0-9\p{L}-]{2,}|(?:[a-z0-9]\s){1,5}[a-z0-9])\b(?:/[^\s<>""']*)?", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex ObfuscatedDomainCandidateRegex();
 
     /// <summary>
     /// Source-generated linear-time regular expression matching obfuscated dot separators.
     /// </summary>
-    [GeneratedRegex(@"\s*(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\})\s*|\s+\.\s*", _regexOptions, 250)]
+    [GeneratedRegex(@"\s*(?:\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\{dot\})\s*|\s+\.\s*", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex ObfuscatedSeparatorRegex();
 
     /// <summary>
     /// Source-generated linear-time regular expression matching anti-workaround leetspeak TLD variants.
     /// </summary>
-    [GeneratedRegex(@"^(?:c[o0]m|n[e3]t|[o0]rg|[i1l]nf[o0]|b[e3]|c[o0]|c0|0m|3t|nf0|nfo|1nf0)$", _regexOptions, 250)]
+    [GeneratedRegex(@"^(?:c[o0]m|n[e3]t|[o0]rg|[i1l]nf[o0]|b[e3]|c[o0]|c0|0m|3t|nf0|nfo|1nf0)$", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex AntiWorkaroundTldRegex();
 
     /// <summary>
     /// Source-generated regular expression matching whitespace characters when compacting spaced TLDs.
     /// </summary>
-    [GeneratedRegex(@"\s+", _regexOptions, 250)]
+    [GeneratedRegex(@"\s+", _regexOptions, FilterValidator._defaultMatchTimeoutMilliseconds)]
     private static partial Regex WhitespaceRegex();
 }

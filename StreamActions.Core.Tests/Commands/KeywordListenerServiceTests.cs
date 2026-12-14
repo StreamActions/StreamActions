@@ -21,6 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Commands;
@@ -31,6 +32,23 @@ namespace StreamActions.Core.Tests.Commands;
 /// </summary>
 public sealed class KeywordListenerServiceTests
 {
+    #region DefaultMatchTimeout
+
+    /// <summary>
+    /// Verifies that <see cref="KeywordListenerService.DefaultMatchTimeout"/> uses a bounded finite timeout
+    /// sufficient to prevent spurious <see cref="RegexMatchTimeoutException"/> failures under cold JIT and CPU contention.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "DefaultMatchTimeout")]
+    public void DefaultMatchTimeoutIsBoundedAndFiveSeconds()
+    {
+        _ = KeywordListenerService.DefaultMatchTimeout.Should().Be(TimeSpan.FromSeconds(5));
+        _ = KeywordListenerService.DefaultMatchTimeout.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(2));
+        _ = KeywordListenerService.DefaultMatchTimeout.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(10));
+    }
+
+    #endregion
+
     #region TryValidateRegexPattern
 
     [Theory]
