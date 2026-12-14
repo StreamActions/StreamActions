@@ -118,9 +118,15 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "rules", "rules", "{362E8EAC
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "skills", "skills", "{2321DE2B-1873-4A90-98BC-1E3DB3A4CDAA}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "sync-command-permissions", "sync-command-permissions", "{58CED736-9F6D-4678-B7AA-03EBE5FFF97D}"
+	ProjectSection(SolutionItems) = preProject
+		.agents\skills\sync-command-permissions\SKILL.md = .agents\skills\sync-command-permissions\SKILL.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "dotnet-build-verify", "dotnet-build-verify", "{58A4BBE7-219C-4024-B8A8-4C649389C3D5}"
 	ProjectSection(SolutionItems) = preProject
 		.agents\skills\dotnet-build-verify\SKILL.md = .agents\skills\dotnet-build-verify\SKILL.md
-		.agents\skills\sync-command-permissions\SKILL.md = .agents\skills\sync-command-permissions\SKILL.md
 	EndProjectSection
 EndProject
 Global
@@ -129,10 +135,10 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{B9EF8ABC-179D-430D-9497-AE6CA598FD7F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{B9EF8ABC-179D-430D-9497-AE6CA598FD7F}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D3E4F5A6-2B3C-4D5E-8F9A-1B2C3D4E5F60}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{D3E4F5A6-2B3C-4D5E-8F9A-1B2C3D4E5F60}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B9EF8ABC-179D-430D-9497-AE6CA598FD7F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B9EF8ABC-179D-430D-9497-AE6CA598FD7F}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{AC92B8A4-E836-4886-A151-BAF00E532B9C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{AC92B8A4-E836-4886-A151-BAF00E532B9C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{AC92B8A4-E836-4886-A151-BAF00E532B9C}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -183,6 +189,10 @@ Global
 		{A1B2C3D4-1111-4A11-8A11-100000000008}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000008}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000008}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000015}.Release|Any CPU.Build.0 = Release|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000009}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000009}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000009}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -207,10 +217,6 @@ Global
 		{A1B2C3D4-1111-4A11-8A11-100000000014}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000014}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000014}.Release|Any CPU.Build.0 = Release|Any CPU
-		{A1B2C3D4-1111-4A11-8A11-100000000015}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{A1B2C3D4-1111-4A11-8A11-100000000015}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{A1B2C3D4-1111-4A11-8A11-100000000015}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{A1B2C3D4-1111-4A11-8A11-100000000015}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -224,6 +230,8 @@ Global
 		{F18D305E-8320-42B4-9C5D-1A9A54EE02D2} = {4C41B3BD-4B7D-42C4-8BC6-51026DFEE4F5}
 		{362E8EAC-B1ED-4359-B4F9-9E08E06BC31A} = {4C41B3BD-4B7D-42C4-8BC6-51026DFEE4F5}
 		{2321DE2B-1873-4A90-98BC-1E3DB3A4CDAA} = {4C41B3BD-4B7D-42C4-8BC6-51026DFEE4F5}
+		{58CED736-9F6D-4678-B7AA-03EBE5FFF97D} = {2321DE2B-1873-4A90-98BC-1E3DB3A4CDAA}
+		{58A4BBE7-219C-4024-B8A8-4C649389C3D5} = {2321DE2B-1873-4A90-98BC-1E3DB3A4CDAA}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {D82579FF-6BEE-4F68-B17C-C4635780B6AF}
