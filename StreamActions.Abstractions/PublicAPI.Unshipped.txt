@@ -4,6 +4,12 @@ abstract StreamActions.Abstractions.Templates.TemplateNode.EvaluateAsync(StreamA
 const StreamActions.Abstractions.Actions.IActionFlowRunner.MaxTaskCallDepth = 5 -> int
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionManageCounters = "action.manage_counters" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionManageQuotes = "action.manage_quotes" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsSetTextGdi = "action.obs.set_text_gdi" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsSwitchScene = "action.obs.switch_scene" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsToggleSource = "action.obs.toggle_source" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsTriggerHotkey = "action.obs.trigger_hotkey" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayPauseQueue = "action.overlay.pause_queue" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayResumeQueue = "action.overlay.resume_queue" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionRunCommand = "action.run_command" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionTriggerAlert = "action.trigger_alert" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionTriggerSoundboard = "action.trigger_soundboard" -> string!
@@ -104,6 +110,7 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTaskManager
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTaskManagerView = "ui.task_manager.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTimersManage = "ui.timers.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTimersView = "ui.timers.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTokensManage = "ui.tokens.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiWorkspaceBackup = "ui.workspace.backup" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.Actions = "Actions" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.DefaultWorkspacePlanGroupName = "Default Workspace Plan" -> string!
@@ -114,6 +121,12 @@ const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxA
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow = 25 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes = 8388608 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes = 16777216 -> long
+const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiCommandsRead = "api:commands:read" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiOverlaysCupDrop = "api:overlays:cup:drop" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiQueuesWrite = "api:queues:write" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiTimersTrigger = "api:timers:trigger" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiTriggersInvoke = "api:triggers:invoke" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.OverlayView = "overlay:view" -> string!
 const StreamActions.Abstractions.Storage.PagedRequest.ShowAllPageSize = -1 -> int
 override StreamActions.Abstractions.Actions.DelayActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 override StreamActions.Abstractions.Actions.DisableProfileActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
@@ -140,6 +153,8 @@ static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Modif
 static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Reject(string? summary = null, string? interceptorId = null) -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult!
 static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultBaseline.get -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
 static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.ResolveEffective(System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!>! quotas) -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
+static StreamActions.Abstractions.Security.VerifierTokenScopes.All.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static StreamActions.Abstractions.Security.VerifierTokenScopes.IsValid(string? scope) -> bool
 static StreamActions.Abstractions.Storage.PagedResult.FromEnumerable<T>(System.Collections.Generic.IEnumerable<T>! source, StreamActions.Abstractions.Storage.PagedRequest! request, System.Func<T, string!, bool>? searchPredicate = null, int? totalUnfilteredCountOverride = null) -> StreamActions.Abstractions.Storage.PagedResult<T>!
 static StreamActions.Abstractions.Storage.PagedResult<T>.FromEnumerable(System.Collections.Generic.IEnumerable<T>! source, StreamActions.Abstractions.Storage.PagedRequest! request, System.Func<T, string!, bool>? searchPredicate = null, int? totalUnfilteredCountOverride = null) -> StreamActions.Abstractions.Storage.PagedResult<T>!
 static StreamActions.Abstractions.Templates.TagResult.Complete(string! value) -> StreamActions.Abstractions.Templates.TagResult
@@ -1168,6 +1183,7 @@ StreamActions.Abstractions.Messaging.WhisperMessage.WorkspaceId.get -> System.Gu
 StreamActions.Abstractions.Messaging.WhisperMessage.WorkspaceId.init -> void
 StreamActions.Abstractions.Overlays.AnnouncementHoldScope
 StreamActions.Abstractions.Overlays.AnnouncementHoldScope.All = 0 -> StreamActions.Abstractions.Overlays.AnnouncementHoldScope
+StreamActions.Abstractions.Overlays.AnnouncementHoldScope.Channel = 2 -> StreamActions.Abstractions.Overlays.AnnouncementHoldScope
 StreamActions.Abstractions.Overlays.AnnouncementHoldScope.FollowAlerts = 1 -> StreamActions.Abstractions.Overlays.AnnouncementHoldScope
 StreamActions.Abstractions.Overlays.EmoteDescriptor
 StreamActions.Abstractions.Overlays.EmoteDescriptor.Code.get -> string!
@@ -1672,6 +1688,7 @@ StreamActions.Abstractions.Security.SecretResolutionStatus.KeyRingMismatch = 4 -
 StreamActions.Abstractions.Security.SecretResolutionStatus.NotFound = 1 -> StreamActions.Abstractions.Security.SecretResolutionStatus
 StreamActions.Abstractions.Security.SecretResolutionStatus.Resolved = 0 -> StreamActions.Abstractions.Security.SecretResolutionStatus
 StreamActions.Abstractions.Security.SecretResolutionStatus.Revoked = 5 -> StreamActions.Abstractions.Security.SecretResolutionStatus
+StreamActions.Abstractions.Security.VerifierTokenScopes
 StreamActions.Abstractions.Security.WorkspaceSecretMetadata
 StreamActions.Abstractions.Security.WorkspaceSecretMetadata.AllowedHostPatterns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 StreamActions.Abstractions.Security.WorkspaceSecretMetadata.AllowedHostPatterns.init -> void

@@ -67,6 +67,7 @@ public sealed class AccessibilityAxeCoreTests
     [
         ("/admin/settings", "[data-admin-allowlist-section='true']"),
         ("/workspace/settings", "[data-ws-secrets-section='true']"),
+        ("/tokens", "[data-token-list-section='true']"),
         ("/localization", "[data-i18n-toolbar='true']"),
         ("/datastore", "[data-ds-files-section='true']"),
         ("/audit-log", "[data-audit-timeline-section='true']"),

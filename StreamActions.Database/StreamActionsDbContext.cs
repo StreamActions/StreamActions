@@ -91,6 +91,21 @@ public class StreamActionsDbContext : DbContext
     public DbSet<WorkspaceTimer> WorkspaceTimers => this.Set<WorkspaceTimer>();
 
     /// <summary>
+    /// Gets the multi-instance workspace countdown timers table.
+    /// </summary>
+    public DbSet<WorkspaceCountdownTimer> WorkspaceCountdownTimers => this.Set<WorkspaceCountdownTimer>();
+
+    /// <summary>
+    /// Gets the per-platform countdown timer trigger rules table.
+    /// </summary>
+    public DbSet<WorkspaceCountdownTimerPlatformTrigger> WorkspaceCountdownTimerPlatformTriggers => this.Set<WorkspaceCountdownTimerPlatformTrigger>();
+
+    /// <summary>
+    /// Gets the countdown timer trigger history log entries table.
+    /// </summary>
+    public DbSet<WorkspaceCountdownTimerHistoryEntry> WorkspaceCountdownTimerHistoryEntries => this.Set<WorkspaceCountdownTimerHistoryEntry>();
+
+    /// <summary>
     /// Gets the workspace event pipeline settings table.
     /// </summary>
     public DbSet<WorkspaceEventSettings> WorkspaceEventSettings => this.Set<WorkspaceEventSettings>();
@@ -306,6 +321,11 @@ public class StreamActionsDbContext : DbContext
     public DbSet<ExternalHttpAllowlistEntry> ExternalHttpAllowlistEntries => this.Set<ExternalHttpAllowlistEntry>();
 
     /// <summary>
+    /// Gets the cached foreign exchange rate fallback entries table.
+    /// </summary>
+    public DbSet<CurrencyExchangeRateCacheEntry> CurrencyExchangeRateCacheEntries => this.Set<CurrencyExchangeRateCacheEntry>();
+
+    /// <summary>
     /// Gets the Action Block tasks table.
     /// </summary>
     public DbSet<WorkspaceActionBlockTask> WorkspaceActionBlockTasks => this.Set<WorkspaceActionBlockTask>();
@@ -344,6 +364,16 @@ public class StreamActionsDbContext : DbContext
     /// Gets the moderation blocklist subscriptions table.
     /// </summary>
     public DbSet<BlocklistSubscription> BlocklistSubscriptions => this.Set<BlocklistSubscription>();
+
+    /// <summary>
+    /// Gets the workspace OBS WebSocket connection configurations table.
+    /// </summary>
+    public DbSet<WorkspaceObsConnection> WorkspaceObsConnections => this.Set<WorkspaceObsConnection>();
+
+    /// <summary>
+    /// Gets the workspace external HTTP triggers table.
+    /// </summary>
+    public DbSet<WorkspaceExternalTrigger> WorkspaceExternalTriggers => this.Set<WorkspaceExternalTrigger>();
 
     /// <summary>
     /// Applies the shared StreamActions EF Core defaults (<see cref="QueryTrackingBehavior.NoTracking"/> and snake_case naming)

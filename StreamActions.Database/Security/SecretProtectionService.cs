@@ -280,6 +280,45 @@ public sealed partial class SecretProtectionService
     }
 
     /// <summary>
+    /// Encrypts a workspace-scoped OBS WebSocket password bound to the workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="plaintext">The plaintext OBS WebSocket password.</param>
+    /// <returns>The Data Protection protected payload.</returns>
+    public string ProtectWorkspaceObsPassword(Guid workspaceId, string plaintext)
+    {
+        ArgumentNullException.ThrowIfNull(plaintext);
+
+        IDataProtector protector = this.CreateWorkspaceObsProtector(workspaceId);
+        return protector.Protect(plaintext);
+    }
+
+    /// <summary>
+    /// Attempts to decrypt a workspace-scoped OBS WebSocket password.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="protectedPayload">The protected payload.</param>
+    /// <returns>A tuple indicating success, the decrypted plaintext if successful, and the resulting <see cref="CredentialStatus"/>.</returns>
+    public (bool Success, string? Plaintext, CredentialStatus Status) TryUnprotectWorkspaceObsPassword(
+        Guid workspaceId,
+        string protectedPayload)
+    {
+        ArgumentNullException.ThrowIfNull(protectedPayload);
+
+        IDataProtector protector = this.CreateWorkspaceObsProtector(workspaceId);
+        try
+        {
+            string plaintext = protector.Unprotect(protectedPayload);
+            return (true, plaintext, CredentialStatus.Active);
+        }
+        catch (CryptographicException ex)
+        {
+            LogWorkspaceObsKeyRingMismatch(this._logger, workspaceId, ex);
+            return (false, null, CredentialStatus.KeyRingMismatchRequiresReauth);
+        }
+    }
+
+    /// <summary>
     /// Encrypts a user-scoped MFA credential payload bound to the panel user and MFA method.
     /// </summary>
     /// <param name="panelUserId">The panel user identifier.</param>
@@ -386,6 +425,17 @@ public sealed partial class SecretProtectionService
     }
 
     /// <summary>
+    /// Creates a purpose-bound <see cref="IDataProtector"/> for a workspace OBS WebSocket password.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <returns>A purpose-bound <see cref="IDataProtector"/>.</returns>
+    private IDataProtector CreateWorkspaceObsProtector(Guid workspaceId) =>
+        this._dataProtectionProvider.CreateProtector(
+            _rootPurpose,
+            $"Workspace:{workspaceId:N}",
+            "ObsWebSocketPassword");
+
+    /// <summary>
     /// Creates a purpose-bound <see cref="IDataProtector"/> for a panel user MFA credential.
     /// </summary>
     /// <param name="panelUserId">The panel user identifier.</param>
@@ -477,6 +527,20 @@ public sealed partial class SecretProtectionService
         ILogger logger,
         Guid workspaceId,
         string secretName,
+        Exception exception);
+
+    /// <summary>
+    /// Logs a warning when decrypting a workspace OBS WebSocket password fails due to a Data Protection key-ring mismatch.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="exception">The cryptographic exception thrown during unprotection.</param>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Failed to decrypt OBS WebSocket password for workspace {WorkspaceId}; marking as KeyRingMismatchRequiresReauth.")]
+    private static partial void LogWorkspaceObsKeyRingMismatch(
+        ILogger logger,
+        Guid workspaceId,
         Exception exception);
 
     /// <summary>

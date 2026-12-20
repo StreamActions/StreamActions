@@ -31,7 +31,7 @@ public static class CoreTagRegistryFactory
     /// <returns>An immutable read-only list of universal Core tag handlers.</returns>
     public static IReadOnlyList<ICommandTagHandler> CreateDefaultHandlers()
     {
-        List<ICommandTagHandler> handlers = new(69);
+        List<ICommandTagHandler> handlers = new(70);
 
         for (int index = 1; index <= 9; index++)
         {
@@ -78,6 +78,7 @@ public static class CoreTagRegistryFactory
         handlers.Add(new TimeTagHandler());
         handlers.Add(new CountdownTagHandler());
         handlers.Add(new CountupTagHandler());
+        handlers.Add(new TimerTagHandler());
 
         handlers.Add(new VarTagHandler());
         handlers.Add(new CancelTagHandler());

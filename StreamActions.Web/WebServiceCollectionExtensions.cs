@@ -250,6 +250,8 @@ public static class WebServiceCollectionExtensions
         _ = app.MapUiPreferenceEndpoints();
         _ = app.MapWorkspaceExportEndpoints();
         _ = app.MapAdminRootKeyEndpoints();
+        _ = app.MapExternalTimerTriggerEndpoints();
+        _ = app.MapExternalTriggerEndpoints();
         _ = app.MapHub<BotStatusHub>("/hubs/bot-status");
         _ = app.MapHub<ModerationHub>("/hubs/moderation");
         _ = app.MapHub<CommandHub>("/hubs/commands");

@@ -40,6 +40,8 @@ internal sealed class InstanceSettingsConfiguration : IEntityTypeConfiguration<I
         _ = builder.Property(static x => x.PlatformOAuthAppPoliciesJson).HasMaxLength(4096);
         _ = builder.Property(static x => x.DefaultTheme);
         _ = builder.Property(static x => x.DefaultUiCulture).HasMaxLength(32).IsRequired();
+        _ = builder.Property(static x => x.RequireVerifierTokenExpiry);
+        _ = builder.Property(static x => x.MaxVerifierTokenLifetimeDays);
         _ = builder.Property(static x => x.BroadcastMessage).HasMaxLength(2000);
         _ = builder.Property(static x => x.BroadcastSeverity);
         _ = builder.Property(static x => x.BroadcastExpiresAtUtc);

@@ -32,4 +32,9 @@ public enum AnnouncementHoldScope
     /// Applies specifically to follow alert announcements.
     /// </summary>
     FollowAlerts = 1,
+
+    /// <summary>
+    /// Applies specifically to a named channel within the workspace.
+    /// </summary>
+    Channel = 2,
 }

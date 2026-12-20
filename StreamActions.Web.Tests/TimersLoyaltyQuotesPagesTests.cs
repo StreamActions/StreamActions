@@ -418,6 +418,88 @@ public sealed class TimersLoyaltyQuotesPagesTests
         _ = component.Markup.Should().NotContain("style=");
     }
 
+    /// <summary>
+    /// Verifies live multi-instance <see cref="CountdownTimers"/> bUnit interactions backed by <see cref="CountdownTimerService"/>:
+    /// creating timers, Start/Pause/Reset/+1m/custom adjustments, settings updates, platform trigger matrix updates,
+    /// searchable trigger history, and explicit delete trigger history confirmation modal with zero inline styles.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "CountdownTimers")]
+    public async Task CountdownTimers_LiveMultiInstanceControlsSettingsMatrixAndDeleteHistoryModal_WorkCleanly()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        using TestManagementHarness harness = new(
+            [BuiltInPermissionKeys.UiCountdownTimersView, BuiltInPermissionKeys.UiCountdownTimersManage],
+            [BuiltInPermissionKeys.UiCountdownTimersView, BuiltInPermissionKeys.UiCountdownTimersManage]);
+
+        using CountdownTimerService timerService = new();
+        _ = harness.Context.Services.AddSingleton<ICountdownTimerService>(timerService);
+
+        WorkspaceCountdownTimer existing = await timerService.CreateTimerAsync(
+            new CreateCountdownTimerRequest(harness.WorkspaceId, "Subathon", "subathon", InitialDurationSeconds: 600),
+            ct);
+        _ = await timerService.UpsertPlatformTriggerAsync(
+            harness.WorkspaceId,
+            existing.Id,
+            "twitch",
+            isEnabled: true,
+            new CountdownTimerPlatformTriggerConfig { FollowIncreaseSeconds = 15 },
+            ct);
+        _ = await timerService.TriggerExternalAsync(
+            new ExternalCountdownTimerTriggerRequest(harness.WorkspaceId, "subathon", "Deck", "ViewerOne", "Bonus time", 30),
+            ct);
+
+        IRenderedComponent<CountdownTimers> component = harness.Context.Render<CountdownTimers>();
+        _ = component.Find("[data-countdown-summary-card='subathon']").Should().NotBeNull();
+        _ = component.Find("[data-countdown-live-readout='subathon']").TextContent.Should().Contain("00:10:30");
+        _ = component.Find("[data-countdown-smart-detection-note='true']").Should().NotBeNull();
+        _ = component.Find("[data-countdown-platform-card='twitch']").Should().NotBeNull();
+        _ = component.FindAll("[data-countdown-history-row]").Should().ContainSingle();
+
+        // Create a second timer via modal.
+        await component.ClickElementAsync("[data-countdown-create-open='true']");
+        _ = component.Find("[data-countdown-create-modal='true']").Should().NotBeNull();
+        await component.ChangeElementAsync("[data-countdown-create-name='true']", "Charity Run");
+        await component.ChangeElementAsync("[data-countdown-create-slug='true']", "charity");
+        await component.ClickElementAsync("[data-countdown-create-submit='true']");
+
+        _ = component.Find("[data-countdown-summary-card='charity']").Should().NotBeNull();
+        _ = component.Find("[data-countdown-timer-selector='true']").Should().NotBeNull();
+
+        // Switch back to Subathon, start, +1m, pause.
+        await component.ClickElementAsync("[data-countdown-select-timer='subathon']");
+        await component.ClickElementAsync("[data-countdown-control='start']");
+        _ = component.Find("[data-countdown-detail-runstatus='true']").TextContent.Should().Contain("Running");
+
+        await component.ClickElementAsync("[data-countdown-control='add-1m']");
+        _ = (await timerService.GetTimerByIdAsync(harness.WorkspaceId, existing.Id, ct))!.RemainingSeconds.Should().Be(690);
+
+        await component.ClickElementAsync("[data-countdown-control='pause']");
+        _ = component.Find("[data-countdown-detail-runstatus='true']").TextContent.Should().Contain("Paused");
+
+        // Update settings (AllowIncreaseWhilePaused).
+        await component.ChangeElementAsync("[data-countdown-edit-allow-paused='true']", true);
+        await component.ClickElementAsync("[data-countdown-save-settings='true']");
+        _ = (await timerService.GetTimerByIdAsync(harness.WorkspaceId, existing.Id, ct))!.Timer.AllowIncreaseWhilePaused.Should().BeTrue();
+
+        // Add a SimulcastPeer / 3rd-party platform rule and save.
+        await component.ChangeElementAsync("[data-countdown-add-platform-input='true']", "streamelements");
+        await component.ClickElementAsync("[data-countdown-add-platform-btn='true']");
+        await component.ChangeElementAsync("[data-countdown-platform-follow='streamelements']", "20");
+        await component.ClickElementAsync("[data-countdown-platform-save='streamelements']");
+
+        IReadOnlyList<CountdownTimerPlatformTriggerSummary> rules = await timerService.GetPlatformTriggersAsync(harness.WorkspaceId, existing.Id, ct);
+        _ = rules.Should().Contain(static r => r.Entity.PlatformId == "streamelements" && r.Config.FollowIncreaseSeconds == 20);
+
+        // Explicitly delete trigger history with confirmation modal.
+        await component.ClickElementAsync("[data-countdown-delete-history-open='true']");
+        _ = component.Find("[data-countdown-delete-history-modal='true']").Should().NotBeNull();
+        await component.ClickElementAsync("[data-countdown-delete-history-confirm='true']");
+
+        _ = component.FindAll("[data-countdown-history-row]").Should().BeEmpty();
+        _ = component.Markup.Should().NotContain("style=");
+    }
+
     #endregion
 
     #region Loyalty

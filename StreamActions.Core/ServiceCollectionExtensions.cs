@@ -38,6 +38,7 @@ using StreamActions.Core.Loyalty;
 using StreamActions.Core.Messaging;
 using StreamActions.Core.Minigames;
 using StreamActions.Core.Moderation;
+using StreamActions.Core.Obs;
 using StreamActions.Core.Overlays;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Platforms;
@@ -51,6 +52,7 @@ using StreamActions.Core.Security;
 using StreamActions.Core.SongRequests;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Timers;
+using StreamActions.Core.Triggers;
 using StreamActions.Core.Workspaces;
 
 namespace StreamActions.Core;
@@ -104,6 +106,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IWorkspaceAccessService, WorkspaceAccessService>();
         services.TryAddSingleton<ITotpService, TotpService>();
         services.TryAddScoped<IMfaPolicyService, MfaPolicyService>();
+        services.TryAddSingleton<IVerifierTokenService, VerifierTokenService>();
         services.TryAddSingleton<IStreamActionsLocalizer>(static sp => new StreamActionsLocalizer(
             sp.GetRequiredService<HybridCache>(),
             sp.GetRequiredService<IOptions<LocalizationOptions>>(),
@@ -154,6 +157,14 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAdditionalCommandTriggerProvider, TimerCustomCommandTriggerProvider>());
         services.TryAddSingleton<SmartTimerHostedService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SmartTimerHostedService>(static sp => sp.GetRequiredService<SmartTimerHostedService>()));
+        _ = services.AddOptions<CurrencyExchangeRateOptions>()
+            .Bind(configuration.GetSection(CurrencyExchangeRateOptions.SectionName));
+        services.TryAddSingleton<ICurrencyExchangeRateService, CurrencyExchangeRateService>();
+        services.TryAddSingleton<ICountdownTimerService, CountdownTimerService>();
+        services.TryAddSingleton<ILoyaltyStoreCountdownTimerHandler, CountdownTimerLoyaltyStoreHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelPointRedemptionHandler, CountdownTimerChannelPointHandler>());
+        services.TryAddSingleton<CountdownTimerHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, CountdownTimerHostedService>(static sp => sp.GetRequiredService<CountdownTimerHostedService>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, CommandsPlugin>());
 
         services.TryAddSingleton<IRuntimeExecutionTracker, RuntimeExecutionTracker>();
@@ -177,6 +188,11 @@ public static class ServiceCollectionExtensions
 
         services.TryAddSingleton<IModerationStore, InMemoryModerationStore>();
         services.TryAddSingleton<IAnnouncementQueueService, InMemoryAnnouncementQueueService>();
+        services.TryAddSingleton<ITimedAnnouncementQueueScheduler, TimedAnnouncementQueueScheduler>();
+        services.TryAddSingleton<ObsWebSocketConnectionManager>();
+        services.TryAddSingleton<IObsWebSocketService>(static sp => sp.GetRequiredService<ObsWebSocketConnectionManager>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ObsWebSocketConnectionManager>(static sp => sp.GetRequiredService<ObsWebSocketConnectionManager>()));
+        services.TryAddSingleton<IExternalTriggerService, ExternalTriggerService>();
         services.TryAddSingleton<IPermitService, PermitService>();
         services.TryAddSingleton<TldLinkFilter>(static _ => TldLinkFilter.Default);
         services.TryAddSingleton<ModerationPolicyEvaluator>();

@@ -36,6 +36,8 @@ internal sealed class WorkspaceVerifierTokenConfiguration : IEntityTypeConfigura
         _ = builder.Property(static x => x.Name).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.TokenHashSha256).HasMaxLength(64).IsRequired();
         _ = builder.Property(static x => x.ScopesJson).IsRequired();
+        _ = builder.Property(static x => x.OverlayId);
+        _ = builder.Property(static x => x.LastUsedAtUtc);
 
         _ = builder.HasOne<Workspace>()
             .WithMany()
@@ -44,5 +46,6 @@ internal sealed class WorkspaceVerifierTokenConfiguration : IEntityTypeConfigura
 
         _ = builder.HasIndex(static x => x.TokenHashSha256).IsUnique();
         _ = builder.HasIndex(static x => x.WorkspaceId);
+        _ = builder.HasIndex(static x => new { x.WorkspaceId, x.OverlayId });
     }
 }

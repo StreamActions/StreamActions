@@ -30,6 +30,7 @@ using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Platforms;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Scripting;
+using StreamActions.Core.Triggers;
 using StreamActions.Database.Providers;
 using Xunit;
 
@@ -55,7 +56,7 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
-        _ = designTimeModel.GetEntityTypes().Should().HaveCount(59);
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(65);
     }
 
     [Theory]
@@ -77,7 +78,7 @@ public sealed class StreamActionsDbContextTests
         _ = validate.Should().NotThrow();
 
         Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
-        _ = mappedClrTypes.Should().HaveCount(59);
+        _ = mappedClrTypes.Should().HaveCount(65);
 
         Type[] expectedEntityTypes =
         [
@@ -105,6 +106,9 @@ public sealed class StreamActionsDbContextTests
             typeof(WorkspaceKeyword),
             typeof(WorkspaceCounter),
             typeof(WorkspaceTimer),
+            typeof(WorkspaceCountdownTimer),
+            typeof(WorkspaceCountdownTimerPlatformTrigger),
+            typeof(WorkspaceCountdownTimerHistoryEntry),
             typeof(WorkspaceEventSettings),
             typeof(ProcessedPlatformEvent),
             typeof(WorkspaceViewerProfile),
@@ -132,6 +136,7 @@ public sealed class StreamActionsDbContextTests
             typeof(WorkspaceMinigameSettings),
             typeof(InstanceSettings),
             typeof(ExternalHttpAllowlistEntry),
+            typeof(CurrencyExchangeRateCacheEntry),
             typeof(WorkspaceActionBlockTask),
             typeof(WorkspaceActionBlockProfile),
             typeof(WorkspaceScript),
@@ -140,6 +145,8 @@ public sealed class StreamActionsDbContextTests
             typeof(UserModerationRecord),
             typeof(ModerationPermit),
             typeof(BlocklistSubscription),
+            typeof(WorkspaceObsConnection),
+            typeof(WorkspaceExternalTrigger),
         ];
 
         _ = mappedClrTypes.Should().BeEquivalentTo(expectedEntityTypes);
@@ -457,6 +464,71 @@ public sealed class StreamActionsDbContextTests
                 UpdatedAtUtc = DateTimeOffset.UtcNow,
             });
 
+            Guid countdownTimerId = Guid.CreateVersion7();
+            _ = writeContext.WorkspaceCountdownTimers.Add(new WorkspaceCountdownTimer
+            {
+                Id = countdownTimerId,
+                WorkspaceId = workspaceId,
+                Name = "Cascade Countdown",
+                TimerSlug = "cascade-countdown",
+                InitialDurationSeconds = 600,
+                RemainingSecondsAtAnchor = 600,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                PlatformTriggers =
+                {
+                    new WorkspaceCountdownTimerPlatformTrigger
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        TimerId = countdownTimerId,
+                        PlatformId = "twitch",
+                        IsEnabled = true,
+                        ConfigJson = "{}",
+                        UpdatedAtUtc = DateTimeOffset.UtcNow,
+                    },
+                },
+                HistoryEntries =
+                {
+                    new WorkspaceCountdownTimerHistoryEntry
+                    {
+                        Id = Guid.CreateVersion7(),
+                        WorkspaceId = workspaceId,
+                        TimerId = countdownTimerId,
+                        TimestampUtc = DateTimeOffset.UtcNow,
+                        Origin = "twitch",
+                        EventType = "subscribe",
+                        EventDescription = "Cascade sub",
+                        AppliedDeltaSeconds = 60,
+                    },
+                },
+            });
+
+            _ = writeContext.WorkspaceObsConnections.Add(new WorkspaceObsConnection
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                Host = "127.0.0.1",
+                Port = 4455,
+                IsEnabled = true,
+                AutoReconnect = true,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+
+            _ = writeContext.WorkspaceExternalTriggers.Add(new WorkspaceExternalTrigger
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                Name = "Cascade External Trigger",
+                TriggerSlug = "cascade-external-trigger",
+                ActionType = ExternalTriggerActionType.Counter,
+                ConfigJson = "{\"action\":\"increment\",\"counterName\":\"deaths\"}",
+                IsEnabled = true,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+
             _ = await writeContext.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
@@ -492,6 +564,11 @@ public sealed class StreamActionsDbContextTests
         _ = (await verifyContext.WorkspaceBettingOptions.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
         _ = (await verifyContext.WorkspaceBettingWagers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
         _ = (await verifyContext.WorkspaceMinigameSettings.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceCountdownTimers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceCountdownTimerPlatformTriggers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceCountdownTimerHistoryEntries.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceObsConnections.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceExternalTriggers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
     }
 
     private static StreamActionsDbContext CreateProviderContext(DatabaseProvider provider) => provider switch

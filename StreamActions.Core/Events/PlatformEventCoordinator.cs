@@ -22,6 +22,7 @@ using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Loyalty;
 using StreamActions.Core.Moderation;
+using StreamActions.Core.Timers;
 using StreamActions.Core.Workspaces;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -142,6 +143,11 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     private readonly ILoyaltyPointsService? _loyaltyPointsService;
 
     /// <summary>
+    /// Optional countdown timer service evaluated immediately on normalized platform events.
+    /// </summary>
+    private readonly ICountdownTimerService? _countdownTimerService;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="PlatformEventCoordinator"/> class for dependency injection.
     /// </summary>
     /// <param name="replayDeduplicationService">The replay deduplication service.</param>
@@ -159,6 +165,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     /// <param name="raidShoutoutService">Optional raid shoutout service.</param>
     /// <param name="viewerProfileService">Optional viewer profile service.</param>
     /// <param name="loyaltyPointsService">Optional loyalty points service.</param>
+    /// <param name="countdownTimerService">Optional countdown timer service.</param>
     [ActivatorUtilitiesConstructor]
     public PlatformEventCoordinator(
         IEventReplayDeduplicationService replayDeduplicationService,
@@ -175,7 +182,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         IStreamSessionTracker? streamSessionTracker = null,
         IRaidShoutoutService? raidShoutoutService = null,
         IViewerProfileService? viewerProfileService = null,
-        ILoyaltyPointsService? loyaltyPointsService = null)
+        ILoyaltyPointsService? loyaltyPointsService = null,
+        ICountdownTimerService? countdownTimerService = null)
         : this(
             replayDeduplicationService,
             announcementQueueService,
@@ -192,7 +200,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             streamSessionTracker,
             raidShoutoutService,
             viewerProfileService,
-            loyaltyPointsService)
+            loyaltyPointsService,
+            countdownTimerService)
     {
     }
 
@@ -215,6 +224,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     /// <param name="raidShoutoutService">Optional raid shoutout service.</param>
     /// <param name="viewerProfileService">Optional viewer profile service.</param>
     /// <param name="loyaltyPointsService">Optional loyalty points service.</param>
+    /// <param name="countdownTimerService">Optional countdown timer service.</param>
     internal PlatformEventCoordinator(
         IEventReplayDeduplicationService replayDeduplicationService,
         IAnnouncementQueueService announcementQueueService,
@@ -231,7 +241,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         IStreamSessionTracker? streamSessionTracker = null,
         IRaidShoutoutService? raidShoutoutService = null,
         IViewerProfileService? viewerProfileService = null,
-        ILoyaltyPointsService? loyaltyPointsService = null)
+        ILoyaltyPointsService? loyaltyPointsService = null,
+        ICountdownTimerService? countdownTimerService = null)
     {
         ArgumentNullException.ThrowIfNull(replayDeduplicationService);
         ArgumentNullException.ThrowIfNull(announcementQueueService);
@@ -253,6 +264,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         this._raidShoutoutService = raidShoutoutService;
         this._viewerProfileService = viewerProfileService;
         this._loyaltyPointsService = loyaltyPointsService;
+        this._countdownTimerService = countdownTimerService;
     }
 
     /// <inheritdoc />
@@ -323,10 +335,11 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                 ? platformEvent.ActorUserId
                 : platformEvent.ActorLogin ?? string.Empty;
             string? followerName = platformEvent.ActorDisplayName ?? platformEvent.ActorLogin;
+            bool? alreadyFollowedPreviously = null;
 
             if (this._viewerProfileService is not null && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
             {
-                _ = await this._viewerProfileService
+                FollowRecordResult followResult = await this._viewerProfileService
                     .RecordFollowAsync(
                         platformEvent.WorkspaceId,
                         platformEvent.PlatformId,
@@ -336,6 +349,21 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                         occurredAt,
                         cancellationToken)
                     .ConfigureAwait(false);
+                alreadyFollowedPreviously = !followResult.IsFirstEverFollow;
+            }
+
+            if (this._countdownTimerService is not null)
+            {
+                _ = await this._countdownTimerService.HandlePlatformEventAsync(
+                    new CountdownTimerPlatformEventRequest(
+                        WorkspaceId: platformEvent.WorkspaceId,
+                        PlatformId: platformEvent.PlatformId,
+                        EventType: "follow",
+                        ActorUserId: followerId,
+                        ActorDisplayName: followerName,
+                        AlreadyFollowedPreviously: alreadyFollowedPreviously,
+                        OccurredAtUtc: occurredAt),
+                    cancellationToken).ConfigureAwait(false);
             }
 
             if (this._burstShieldService is not null)
@@ -399,6 +427,17 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                     cancellationToken).ConfigureAwait(false);
             }
 
+            if (this._countdownTimerService is not null)
+            {
+                _ = await this._countdownTimerService.HandlePlatformEventAsync(
+                    new CountdownTimerPlatformEventRequest(
+                        WorkspaceId: platformEvent.WorkspaceId,
+                        PlatformId: platformEvent.PlatformId,
+                        EventType: isOnline ? "stream.online" : "stream.offline",
+                        OccurredAtUtc: occurredAt),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             if (this._eventBus is not null)
             {
                 await this._eventBus.PublishAsync(
@@ -439,33 +478,51 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
 
             return new PlatformEventProcessingResult(Accepted: true);
         }
-        else if ((string.Equals(category, "subscribe", StringComparison.OrdinalIgnoreCase)
+        else if (string.Equals(category, "subscribe", StringComparison.OrdinalIgnoreCase)
             || string.Equals(category, "resub", StringComparison.OrdinalIgnoreCase))
-            && this._loyaltyPointsService is not null
-            && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
         {
             string? rawTier = GetMetadata(platformEvent.Metadata, "tier")
                 ?? GetMetadata(platformEvent.Metadata, "sub_tier");
-            SubscriptionTier tier = this._loyaltyPointsService.ParseSubscriptionTier(rawTier);
-            bool isResub = string.Equals(category, "resub", StringComparison.OrdinalIgnoreCase);
 
-            _ = await this._loyaltyPointsService
-                .AwardSubscriptionBonusAsync(
-                    platformEvent.WorkspaceId,
-                    platformEvent.PlatformId,
-                    platformEvent.ActorUserId,
-                    tier,
-                    isResub,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            if (this._loyaltyPointsService is not null && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
+            {
+                SubscriptionTier tier = this._loyaltyPointsService.ParseSubscriptionTier(rawTier);
+                bool isResub = string.Equals(category, "resub", StringComparison.OrdinalIgnoreCase);
+
+                _ = await this._loyaltyPointsService
+                    .AwardSubscriptionBonusAsync(
+                        platformEvent.WorkspaceId,
+                        platformEvent.PlatformId,
+                        platformEvent.ActorUserId,
+                        tier,
+                        isResub,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            if (this._countdownTimerService is not null)
+            {
+                string? recipientUserId = !string.IsNullOrWhiteSpace(platformEvent.TargetUserId)
+                    ? platformEvent.TargetUserId
+                    : platformEvent.ActorUserId;
+                _ = await this._countdownTimerService.HandlePlatformEventAsync(
+                    new CountdownTimerPlatformEventRequest(
+                        WorkspaceId: platformEvent.WorkspaceId,
+                        PlatformId: platformEvent.PlatformId,
+                        EventType: category,
+                        ActorUserId: platformEvent.ActorUserId,
+                        ActorDisplayName: platformEvent.ActorDisplayName ?? platformEvent.ActorLogin,
+                        TargetUserId: recipientUserId,
+                        TargetDisplayName: platformEvent.TargetDisplayName ?? platformEvent.TargetLogin,
+                        Tier: rawTier,
+                        OccurredAtUtc: occurredAt),
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
-        else if (string.Equals(category, "gift_sub", StringComparison.OrdinalIgnoreCase)
-            && this._loyaltyPointsService is not null
-            && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
+        else if (string.Equals(category, "gift_sub", StringComparison.OrdinalIgnoreCase))
         {
             string? rawTier = GetMetadata(platformEvent.Metadata, "tier")
                 ?? GetMetadata(platformEvent.Metadata, "sub_tier");
-            SubscriptionTier tier = this._loyaltyPointsService.ParseSubscriptionTier(rawTier);
 
             int giftCount = 1;
             string? rawGiftCount = GetMetadata(platformEvent.Metadata, "total")
@@ -479,20 +536,86 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                 giftCount = parsedCount;
             }
 
-            IReadOnlyList<string>? recipients = !string.IsNullOrWhiteSpace(platformEvent.TargetUserId)
-                ? [platformEvent.TargetUserId]
-                : null;
+            if (this._loyaltyPointsService is not null && !string.IsNullOrWhiteSpace(platformEvent.ActorUserId))
+            {
+                SubscriptionTier tier = this._loyaltyPointsService.ParseSubscriptionTier(rawTier);
+                IReadOnlyList<string>? recipients = !string.IsNullOrWhiteSpace(platformEvent.TargetUserId)
+                    ? [platformEvent.TargetUserId]
+                    : null;
 
-            _ = await this._loyaltyPointsService
-                .AwardGiftSubBonusAsync(
-                    platformEvent.WorkspaceId,
-                    platformEvent.PlatformId,
-                    platformEvent.ActorUserId,
-                    giftCount,
-                    tier,
-                    recipients,
-                    cancellationToken)
-                .ConfigureAwait(false);
+                _ = await this._loyaltyPointsService
+                    .AwardGiftSubBonusAsync(
+                        platformEvent.WorkspaceId,
+                        platformEvent.PlatformId,
+                        platformEvent.ActorUserId,
+                        giftCount,
+                        tier,
+                        recipients,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            if (this._countdownTimerService is not null)
+            {
+                _ = await this._countdownTimerService.HandlePlatformEventAsync(
+                    new CountdownTimerPlatformEventRequest(
+                        WorkspaceId: platformEvent.WorkspaceId,
+                        PlatformId: platformEvent.PlatformId,
+                        EventType: "gift_sub",
+                        ActorUserId: platformEvent.ActorUserId,
+                        ActorDisplayName: platformEvent.ActorDisplayName ?? platformEvent.ActorLogin,
+                        TargetUserId: platformEvent.TargetUserId,
+                        TargetDisplayName: platformEvent.TargetDisplayName ?? platformEvent.TargetLogin,
+                        Tier: rawTier,
+                        GiftCount: giftCount,
+                        OccurredAtUtc: occurredAt),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else if (string.Equals(category, "cheer", StringComparison.OrdinalIgnoreCase) && this._countdownTimerService is not null)
+        {
+            string? rawBits = GetMetadata(platformEvent.Metadata, "bits")
+                ?? GetMetadata(platformEvent.Metadata, "amount");
+            decimal? bitsAmount = TryParseInvariantDecimal(rawBits);
+
+            if (bitsAmount.HasValue)
+            {
+                _ = await this._countdownTimerService.HandlePlatformEventAsync(
+                    new CountdownTimerPlatformEventRequest(
+                        WorkspaceId: platformEvent.WorkspaceId,
+                        PlatformId: platformEvent.PlatformId,
+                        EventType: "cheer",
+                        ActorUserId: platformEvent.ActorUserId,
+                        ActorDisplayName: platformEvent.ActorDisplayName ?? platformEvent.ActorLogin,
+                        Amount: bitsAmount.Value,
+                        OccurredAtUtc: occurredAt),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else if (string.Equals(category, "tip", StringComparison.OrdinalIgnoreCase) && this._countdownTimerService is not null)
+        {
+            string? rawAmount = GetMetadata(platformEvent.Metadata, "amount")
+                ?? GetMetadata(platformEvent.Metadata, "rawAmount");
+            decimal? tipAmount = TryParseInvariantDecimal(rawAmount);
+            string? currency = GetMetadata(platformEvent.Metadata, "currency") ?? "USD";
+            string? tipKind = GetMetadata(platformEvent.Metadata, "tipKind")
+                ?? GetMetadata(platformEvent.Metadata, "subType");
+
+            if (tipAmount.HasValue)
+            {
+                _ = await this._countdownTimerService.HandlePlatformEventAsync(
+                    new CountdownTimerPlatformEventRequest(
+                        WorkspaceId: platformEvent.WorkspaceId,
+                        PlatformId: platformEvent.PlatformId,
+                        EventType: "tip",
+                        SubEventType: tipKind,
+                        ActorUserId: platformEvent.ActorUserId,
+                        ActorDisplayName: platformEvent.ActorDisplayName ?? platformEvent.ActorLogin,
+                        Amount: tipAmount.Value,
+                        Currency: currency,
+                        OccurredAtUtc: occurredAt),
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
         else if (string.Equals(category, "redemption", StringComparison.OrdinalIgnoreCase) && this._eventBus is not null)
         {
@@ -1052,6 +1175,17 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             ? parsed
             : 0;
     }
+
+    /// <summary>
+    /// Parses a decimal value using <see cref="CultureInfo.InvariantCulture"/>.
+    /// </summary>
+    /// <param name="rawValue">The raw numeric string.</param>
+    /// <returns>The parsed decimal when valid; otherwise, <see langword="null"/>.</returns>
+    private static decimal? TryParseInvariantDecimal(string? rawValue) =>
+        !string.IsNullOrWhiteSpace(rawValue)
+        && decimal.TryParse(rawValue.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed)
+            ? parsed
+            : null;
 
     /// <summary>
     /// Retrieves a metadata value by key if present.

@@ -1067,6 +1067,7 @@ public sealed partial class InMemoryAnnouncementQueueService(
         if (normalizedChannel.Length > 0)
         {
             active |= this._holds.GetValueOrDefault(new(workspaceId, AnnouncementHoldScope.All, normalizedChannel));
+            active |= this._holds.GetValueOrDefault(new(workspaceId, AnnouncementHoldScope.Channel, normalizedChannel));
         }
 
         if (scope != AnnouncementHoldScope.All)

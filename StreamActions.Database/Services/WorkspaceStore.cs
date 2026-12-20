@@ -21,6 +21,7 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Platforms;
+using StreamActions.Core.Security;
 using StreamActions.Core.Workspaces;
 using StreamActions.Database.Security;
 using System.Text;
@@ -144,6 +145,7 @@ public sealed class WorkspaceStore : IWorkspaceStore
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace.PrimaryPlatformId);
+        ValidateVerifierTokenLifetimeDays(workspace.MaxVerifierTokenLifetimeDays);
 
         if (workspace.OwnerUserId == Guid.Empty)
         {
@@ -201,6 +203,8 @@ public sealed class WorkspaceStore : IWorkspaceStore
                 MfaTotpAvailability = workspace.MfaTotpAvailability,
                 LoginMfaRequirement = workspace.LoginMfaRequirement,
                 StepUpSudoPolicy = workspace.StepUpSudoPolicy,
+                RequireVerifierTokenExpiry = workspace.RequireVerifierTokenExpiry,
+                MaxVerifierTokenLifetimeDays = workspace.MaxVerifierTokenLifetimeDays,
                 BotCulture = NormalizeBotCulture(workspace.BotCulture),
                 TimeZoneId = normalizedTimeZoneId,
                 CreatedAtUtc = workspace.CreatedAtUtc == default ? this._timeProvider.GetUtcNow() : workspace.CreatedAtUtc,
@@ -238,6 +242,7 @@ public sealed class WorkspaceStore : IWorkspaceStore
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspace.PrimaryPlatformId);
+        ValidateVerifierTokenLifetimeDays(workspace.MaxVerifierTokenLifetimeDays);
 
         string normalizedTimeZoneId = NormalizeTimeZoneId(workspace.TimeZoneId);
 
@@ -264,6 +269,8 @@ public sealed class WorkspaceStore : IWorkspaceStore
             existing.MfaTotpAvailability = workspace.MfaTotpAvailability;
             existing.LoginMfaRequirement = workspace.LoginMfaRequirement;
             existing.StepUpSudoPolicy = workspace.StepUpSudoPolicy;
+            existing.RequireVerifierTokenExpiry = workspace.RequireVerifierTokenExpiry;
+            existing.MaxVerifierTokenLifetimeDays = workspace.MaxVerifierTokenLifetimeDays;
             existing.BotCulture = NormalizeBotCulture(workspace.BotCulture);
             existing.TimeZoneId = normalizedTimeZoneId;
 
@@ -521,6 +528,21 @@ public sealed class WorkspaceStore : IWorkspaceStore
     /// <exception cref="ArgumentException">Thrown when <paramref name="timeZoneId"/> is not a recognized IANA or Windows timezone identifier.</exception>
     private static string NormalizeTimeZoneId(string? timeZoneId) =>
         ScheduleTimeZoneHelper.NormalizeOrThrow(timeZoneId, allowNullForInherit: false) ?? "UTC";
+
+    /// <summary>
+    /// Validates that <paramref name="maxLifetimeDays"/>, when specified, falls within the allowed range (1 to 3650 days).
+    /// </summary>
+    /// <param name="maxLifetimeDays">The optional maximum verifier token lifetime in days.</param>
+    private static void ValidateVerifierTokenLifetimeDays(int? maxLifetimeDays)
+    {
+        if (maxLifetimeDays is < VerifierTokenService.MinMaxLifetimeDays or > VerifierTokenService.MaxAllowedLifetimeDays)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxLifetimeDays),
+                maxLifetimeDays,
+                $"MaxVerifierTokenLifetimeDays must be between {VerifierTokenService.MinMaxLifetimeDays} and {VerifierTokenService.MaxAllowedLifetimeDays} days.");
+        }
+    }
 
     /// <summary>
     /// Normalizes a platform identifier to trimmed lowercase invariant form.

@@ -16,6 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Core.Obs;
+using StreamActions.Core.Overlays;
 using System.Collections.Concurrent;
 using System.Globalization;
 
@@ -76,6 +78,15 @@ public static class BuiltInTriggerIds
 
     /// <summary>Fires once at or after a configured UTC date and time.</summary>
     public const string OneShotSchedule = "core.schedule.one_shot";
+
+    /// <summary>Fires when the active OBS Studio program scene changes.</summary>
+    public const string ObsSceneChanged = "obs.scene_changed";
+
+    /// <summary>Fires when an OBS Studio scene source visibility state changes.</summary>
+    public const string ObsSourceVisibilityChanged = "obs.source_visibility_changed";
+
+    /// <summary>Fires when an external HTTP trigger invokes an Action Block profile.</summary>
+    public const string ExternalTriggerInvoked = "external.trigger.invoked";
 }
 
 /// <summary>
@@ -578,6 +589,39 @@ public static class CoreActionBlockCatalogFactory
                 new("isStreamLive", "Is Stream Live", ActionInputKind.Boolean, PopulatedFromTriggerKey: "isStreamLive"),
             ],
             SupportsSchedule: true),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.ObsSceneChanged,
+            "obs",
+            ["OBS"],
+            "On OBS Scene Changed",
+            "Fires when the active OBS Studio program scene changes.",
+            [
+                new("scene_name", "Scene Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "scene_name"),
+                new("previous_scene_name", "Previous Scene Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "previous_scene_name"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.ObsSourceVisibilityChanged,
+            "obs",
+            ["OBS"],
+            "On OBS Source Visibility Changed",
+            "Fires when an OBS Studio scene item visibility state changes.",
+            [
+                new("scene_name", "Scene Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "scene_name"),
+                new("scene_item_id", "Scene Item ID", ActionInputKind.Integer, PopulatedFromTriggerKey: "scene_item_id"),
+                new("source_name", "Source Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "source_name"),
+                new("is_enabled", "Is Enabled", ActionInputKind.Boolean, PopulatedFromTriggerKey: "is_enabled"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.ExternalTriggerInvoked,
+            "core",
+            ["External Triggers"],
+            "On External Trigger Invoked",
+            "Fires when an external API trigger invokes Action Block profiles.",
+            [
+                new("trigger_slug", "Trigger Slug", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "trigger_slug"),
+                new("trigger_name", "Trigger Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "trigger_name"),
+                new("action_type", "Action Type", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "action_type"),
+            ]),
     ];
 
     /// <summary>
@@ -590,6 +634,12 @@ public static class CoreActionBlockCatalogFactory
         new KeyValueSetActionHandler(),
         new KeyValueIncrementActionHandler(),
         new CounterIncrementActionHandler(),
+        new ObsSwitchSceneActionHandler(),
+        new ObsToggleSourceActionHandler(),
+        new ObsTriggerHotkeyActionHandler(),
+        new ObsSetTextGdiActionHandler(),
+        new OverlayPauseQueueActionHandler(),
+        new OverlayResumeQueueActionHandler(),
     ];
 
     /// <summary>

@@ -1296,7 +1296,7 @@ public sealed partial class LoyaltyStoreService : ILoyaltyStoreService, IDisposa
             LoyaltyStoreItemType.SoundboardAlert => "soundboard_alert",
             LoyaltyStoreItemType.CustomRoutine => throw new NotImplementedException(),
             LoyaltyStoreItemType.ActionBlockTask => throw new NotImplementedException(),
-            LoyaltyStoreItemType.CountdownTimerIncrease => throw new NotImplementedException(),
+            LoyaltyStoreItemType.CountdownTimerIncrease => "redemption",
             _ => "loyalty_store",
         };
 

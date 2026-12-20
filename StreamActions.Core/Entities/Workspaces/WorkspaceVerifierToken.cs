@@ -49,6 +49,11 @@ public sealed class WorkspaceVerifierToken
     public string ScopesJson { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the optional overlay identifier restricting this token to a single browser-source overlay.
+    /// </summary>
+    public Guid? OverlayId { get; set; }
+
+    /// <summary>
     /// Gets or sets the optional UTC expiration timestamp.
     /// </summary>
     public DateTimeOffset? ExpiresAtUtc { get; set; }
@@ -57,4 +62,9 @@ public sealed class WorkspaceVerifierToken
     /// Gets or sets the UTC timestamp when the verifier token was created.
     /// </summary>
     public DateTimeOffset CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional UTC timestamp when the verifier token was last validated.
+    /// </summary>
+    public DateTimeOffset? LastUsedAtUtc { get; set; }
 }

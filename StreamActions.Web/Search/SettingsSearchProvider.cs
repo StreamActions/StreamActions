@@ -51,6 +51,7 @@ internal sealed class SettingsSearchProvider : IWorkspaceSearchProvider
         new("DataStore & Virtual Files", "Workspace key-value datastore entries and virtual file storage", "/datastore", "datastore files storage key value kv scripts", BuiltInPermissionKeys.UiDatastoreView, false),
         new("Workspace Audit Log", "Configuration change history, diff inspection, and rollback", "/audit-log", "audit log history diff rollback changes", BuiltInPermissionKeys.UiAuditLogView, false),
         new("Workspace Backup & Export", "Portable workspace backup archive export and import", "/workspace/backup", "backup export import archive restore sabackup", BuiltInPermissionKeys.UiWorkspaceBackup, false),
+        new("Verifier Tokens", "Scoped overlay and API verifier tokens and workspace expiration policy", "/tokens", "tokens verifier overlay api scopes expiry rotation", BuiltInPermissionKeys.UiTokensManage, false),
         new("Workspace Permissions & Groups", "Two-tier permission groups, grants, and user audit", "/permissions", "permissions roles groups grants audit", BuiltInPermissionKeys.UiPermissionsManage, false),
         new("Moderation Filters & Shields", "Automated link, caps, spam filters, and raid burst shield", "/moderation", "moderation filters caps links spam raid burst shield", BuiltInPermissionKeys.UiModerationManage, false),
         new("Song Request Queue Settings", "YouTube video playback limits, duration, and blocklist", "/songs", "songs music youtube requests blocklist", BuiltInPermissionKeys.UiSettingsManage, false),

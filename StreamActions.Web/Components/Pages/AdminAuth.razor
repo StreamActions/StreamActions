@@ -145,6 +145,23 @@
                 <option value="@StepUpSudoPolicy.Required">Required</option>
             </select>
         </div>
+        <div>
+            <label for="require-verifier-token-expiry">
+                <input id="require-verifier-token-expiry" type="checkbox" data-admin-require-token-expiry="true" @bind="_requireVerifierTokenExpiry" />
+                Require Verifier Token Expiration
+            </label>
+        </div>
+        <div class="sa-form-field">
+            <label for="max-verifier-token-lifetime-days">Max Verifier Token Lifetime (days)</label>
+            <input id="max-verifier-token-lifetime-days"
+                   class="sa-input"
+                   type="number"
+                   min="1"
+                   max="3650"
+                   placeholder="Optional (1–3650 days)"
+                   data-admin-max-token-lifetime-days="true"
+                   @bind="_maxVerifierTokenLifetimeDays" />
+        </div>
         <div class="sa-form-actions">
             <button type="button" class="sa-btn sa-btn-primary sa-touch-target" @onclick="SavePoliciesAsync">Save Policies</button>
         </div>
@@ -444,6 +461,16 @@
     private StepUpSudoPolicy _stepUpSudoPolicy = StepUpSudoPolicy.Required;
 
     /// <summary>
+    /// Current instance-wide requirement that workspace verifier tokens specify an expiration timestamp.
+    /// </summary>
+    private bool _requireVerifierTokenExpiry;
+
+    /// <summary>
+    /// Current instance-wide maximum allowed verifier token lifetime in days, if any.
+    /// </summary>
+    private int? _maxVerifierTokenLifetimeDays;
+
+    /// <summary>
     /// Platform OAuth client identifier input.
     /// </summary>
     private string _platformClientId = string.Empty;
@@ -587,6 +614,8 @@
         _mfaTotpAvailability = settings.MfaTotpAvailability;
         _loginMfaRequirement = settings.LoginMfaRequirement;
         _stepUpSudoPolicy = settings.StepUpSudoPolicy;
+        _requireVerifierTokenExpiry = settings.RequireVerifierTokenExpiry;
+        _maxVerifierTokenLifetimeDays = settings.MaxVerifierTokenLifetimeDays;
 
         await LoadSelectedPlatformOAuthAsync();
         await ReloadOidcProvidersAsync();
@@ -600,6 +629,12 @@
     private async Task SavePoliciesAsync()
     {
         ClearMessages();
+        if (_maxVerifierTokenLifetimeDays is < 1 or > 3650)
+        {
+            _errorMessage = "Max verifier token lifetime must be between 1 and 3650 days.";
+            return;
+        }
+
         InstanceSettings settings = await InstanceSettingsService.GetAsync();
         settings.InstanceName = string.IsNullOrWhiteSpace(_instanceName)
             ? AuthPolicyParser.DefaultInstanceName
@@ -621,6 +656,8 @@
         settings.MfaTotpAvailability = _mfaTotpAvailability;
         settings.LoginMfaRequirement = _loginMfaRequirement;
         settings.StepUpSudoPolicy = _stepUpSudoPolicy;
+        settings.RequireVerifierTokenExpiry = _requireVerifierTokenExpiry;
+        settings.MaxVerifierTokenLifetimeDays = _maxVerifierTokenLifetimeDays;
 
         await InstanceSettingsService.UpdateAsync(settings);
         _instanceName = AuthPolicyParser.ResolveInstanceName(settings);

@@ -39,6 +39,8 @@ internal sealed class WorkspaceConfiguration : IEntityTypeConfiguration<Workspac
         _ = builder.Property(static x => x.PrimaryPlatformId).HasMaxLength(64).IsRequired();
         _ = builder.Property(static x => x.AllowAnonymousPublicPages);
         _ = builder.Property(static x => x.AllowViewerLogin);
+        _ = builder.Property(static x => x.RequireVerifierTokenExpiry);
+        _ = builder.Property(static x => x.MaxVerifierTokenLifetimeDays);
         _ = builder.Property(static x => x.BotCulture).HasMaxLength(32).IsRequired();
         _ = builder.Property(static x => x.TimeZoneId).HasMaxLength(64).IsRequired();
 

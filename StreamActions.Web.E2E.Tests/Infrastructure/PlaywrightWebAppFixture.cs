@@ -48,7 +48,9 @@ using StreamActions.Core.Queues;
 using StreamActions.Core.Quotes;
 using StreamActions.Core.Raffles;
 using StreamActions.Core.Scripting;
+using StreamActions.Core.Security;
 using StreamActions.Core.SongRequests;
+using StreamActions.Core.Timers;
 using StreamActions.Core.Workspaces;
 using StreamActions.Twitch.Api.ChannelPoints;
 using StreamActions.Twitch.Api.Polls;
@@ -609,6 +611,36 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
             RoutineJson = CommandRoutine.FromPlainText("Remember to follow the channel!").ToJson(),
             IsEnabled = true,
         }).ConfigureAwait(false);
+
+        ICountdownTimerService countdownTimerService = this.Services.GetRequiredService<ICountdownTimerService>();
+        IReadOnlyList<CountdownTimerSnapshot> existingCountdownTimers = await countdownTimerService
+            .ListTimersAsync(workspaceId)
+            .ConfigureAwait(false);
+        if (existingCountdownTimers.Count == 0)
+        {
+            _ = await countdownTimerService.CreateTimerAsync(new CreateCountdownTimerRequest(
+                WorkspaceId: workspaceId,
+                Name: "E2E Subathon Timer",
+                TimerSlug: "e2e-subathon",
+                InitialDurationSeconds: 1800,
+                MaxTotalDurationSeconds: 7200,
+                DisplayTemplate: "Time Left: {timeleft}",
+                ZeroMode: CountdownTimerZeroMode.StopOnZero,
+                AllowIncreaseWhilePaused: true,
+                DefaultExternalAppIncreaseSeconds: 60)).ConfigureAwait(false);
+        }
+
+        IVerifierTokenService verifierTokenService = this.Services.GetRequiredService<IVerifierTokenService>();
+        IReadOnlyList<VerifierTokenSummary> existingTokens = await verifierTokenService
+            .ListTokensAsync(workspaceId)
+            .ConfigureAwait(false);
+        if (existingTokens.Count == 0)
+        {
+            _ = await verifierTokenService.CreateTokenAsync(new CreateVerifierTokenRequest(
+                WorkspaceId: workspaceId,
+                Name: "E2E External Trigger Token",
+                Scopes: [VerifierTokenScopes.ApiTriggersInvoke, VerifierTokenScopes.ApiTimersTrigger])).ConfigureAwait(false);
+        }
 
         IQuoteService quoteService = this.Services.GetRequiredService<IQuoteService>();
         _ = await quoteService.AddQuoteAsync(

@@ -1,0 +1,1070 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/tokens"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Security
+@using StreamActions.Core.Workspaces
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Verifier Tokens", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="tokens-page-heading">
+    <div class="sa-mobile-card-header">
+        <h1 id="tokens-page-heading">Verifier Tokens</h1>
+        @if (_activeWorkspace is not null)
+        {
+            <span class="sa-badge sa-badge-neutral">@_activeWorkspace.Workspace.Name</span>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-tokens-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-tokens-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading verifier tokens…</p>
+}
+else if (!_workspaceId.HasValue)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-tokens-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canManageTokens)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-tokens-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>You do not have permission to manage verifier tokens for this workspace (<code>@BuiltInPermissionKeys.UiTokensManage</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <StepUpMfaGuard WorkspaceId="@_workspaceId.Value"
+                    OperationDescription="Confirm MFA verification to create, rotate, revoke, or configure workspace verifier tokens.">
+
+        @if (!string.IsNullOrWhiteSpace(_revealedRawToken))
+        {
+            <section class="sa-banner sa-banner-warning sa-page-section" role="status" aria-labelledby="token-reveal-heading" data-token-reveal-banner="true">
+                <div class="sa-banner-content">
+                    <div class="sa-token-reveal-body">
+                        <h2 id="token-reveal-heading">New Verifier Token: @_revealedTokenName</h2>
+                        <p>Copy this verifier token now. For your security, it will never be shown again.</p>
+                        <code class="sa-code-wrap sa-token-reveal-code" data-token-reveal-value="true">@_revealedRawToken</code>
+                    </div>
+                </div>
+                <div class="sa-banner-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-token-reveal-dismiss="true"
+                            @onclick="DismissRevealedToken">
+                        Dismiss
+                    </button>
+                </div>
+            </section>
+        }
+
+        <section class="sa-card sa-page-section" aria-labelledby="token-policy-heading" data-token-policy-section="true">
+            <h2 id="token-policy-heading">Workspace Expiry Policy</h2>
+            <p class="sa-form-help">
+                Configure expiration rules for verifier tokens issued in this workspace. Stricter root instance policies always apply.
+            </p>
+
+            @if (_effectivePolicy is not null && (_effectivePolicy.RootRequireExpiry || _effectivePolicy.RootMaxLifetimeDays.HasValue))
+            {
+                <div class="sa-token-policy-notices">
+                    @if (_effectivePolicy.RootRequireExpiry)
+                    {
+                        <span class="sa-badge sa-badge-info" data-token-policy-root-require-expiry="true">
+                            Expiration required (enforced by root policy)
+                        </span>
+                    }
+                    @if (_effectivePolicy.RootMaxLifetimeDays.HasValue)
+                    {
+                        <span class="sa-badge sa-badge-info" data-token-policy-root-max-days="true">
+                            Root cap: @_effectivePolicy.RootMaxLifetimeDays days (enforced by root policy)
+                        </span>
+                    }
+                </div>
+            }
+
+            <div class="sa-form-grid">
+                <div>
+                    <label class="sa-toggle-switch" for="token-policy-require-expiry">
+                        <input id="token-policy-require-expiry"
+                               type="checkbox"
+                               data-token-policy-require-expiry="true"
+                               checked="@(_effectivePolicy?.RootRequireExpiry == true || _policyRequireExpiry)"
+                               disabled="@(_effectivePolicy?.RootRequireExpiry == true)"
+                               @onchange="OnPolicyRequireExpiryChanged" />
+                        <span>
+                            Require Verifier Token Expiration
+                            @if (_effectivePolicy?.RootRequireExpiry == true)
+                            {
+                                <span>(enforced by root policy)</span>
+                            }
+                        </span>
+                    </label>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="token-policy-max-days">Maximum Token Lifetime (days)</label>
+                    <input id="token-policy-max-days"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           max="3650"
+                           placeholder="Optional (1–3650 days)"
+                           data-token-policy-max-days="true"
+                           @bind="_policyMaxLifetimeDays" />
+                    @if (_effectivePolicy is not null && _effectivePolicy.EffectiveMaxLifetimeDays.HasValue)
+                    {
+                        <span class="sa-form-help">
+                            Effective maximum lifetime: @_effectivePolicy.EffectiveMaxLifetimeDays day(s)
+                            @if (_effectivePolicy.RootMaxLifetimeDays.HasValue && (!_policyMaxLifetimeDays.HasValue || _effectivePolicy.RootMaxLifetimeDays.Value <= _policyMaxLifetimeDays.Value))
+                            {
+                                <span>(enforced by root policy)</span>
+                            }
+                        </span>
+                    }
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-token-policy-save="true"
+                            disabled="@_isSavingPolicy"
+                            @onclick="SaveWorkspacePolicyAsync">
+                        @(_isSavingPolicy ? "Saving…" : "Save Token Policy")
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="token-create-heading" data-token-create-section="true">
+            <h2 id="token-create-heading">Create Verifier Token</h2>
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="token-name-input">Token Name</label>
+                    <input id="token-name-input"
+                           class="sa-input"
+                           type="text"
+                           maxlength="128"
+                           placeholder="Alert Overlay / External Trigger Webhook"
+                           data-token-name-input="true"
+                           @bind="_draftName" />
+                </div>
+
+                <fieldset class="sa-fieldset" data-token-scopes-fieldset="true">
+                    <legend>Granted Scopes</legend>
+                    <div class="sa-checkbox-grid">
+                        @foreach (string scope in VerifierTokenScopes.All)
+                        {
+                            <label class="sa-toggle-switch" for="token-scope-@scope">
+                                <input id="token-scope-@scope"
+                                       type="checkbox"
+                                       data-token-scope="@scope"
+                                       checked="@_selectedScopes.Contains(scope)"
+                                       @onchange="(ChangeEventArgs args) => OnScopeToggled(scope, args)" />
+                                <span><code>@scope</code></span>
+                            </label>
+                        }
+                    </div>
+                </fieldset>
+
+                @if (_selectedScopes.Contains(VerifierTokenScopes.OverlayView))
+                {
+                    <div class="sa-form-field" data-token-overlay-id-field="true">
+                        <label for="token-overlay-id-input">Optional Overlay ID Binding (GUID)</label>
+                        <input id="token-overlay-id-input"
+                               class="sa-input"
+                               type="text"
+                               placeholder="Leave blank for any workspace overlay, or enter Overlay GUID"
+                               data-token-overlay-id-input="true"
+                               @bind="_draftOverlayId" />
+                    </div>
+                }
+
+                <div class="sa-form-field">
+                    <label for="token-expiry-days-input">
+                        Expiration (days from now)
+                        @if (_effectivePolicy?.EffectiveRequireExpiry == true)
+                        {
+                            <span>(required)</span>
+                        }
+                        else
+                        {
+                            <span>(optional)</span>
+                        }
+                    </label>
+                    <input id="token-expiry-days-input"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           max="@(_effectivePolicy?.EffectiveMaxLifetimeDays ?? VerifierTokenService.MaxAllowedLifetimeDays)"
+                           placeholder="@(_effectivePolicy?.EffectiveRequireExpiry == true ? "Enter lifetime in days" : "Leave blank for non-expiring token")"
+                           data-token-expiry-days-input="true"
+                           @bind="_draftExpiresInDays" />
+                    @if (_effectivePolicy?.EffectiveMaxLifetimeDays is int maxDays)
+                    {
+                        <span class="sa-form-help">Maximum allowed lifetime under active policy: @maxDays day(s).</span>
+                    }
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-token-create-submit="true"
+                            disabled="@_isMutating"
+                            @onclick="CreateTokenAsync">
+                        Create Token
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="token-list-heading" data-token-list-section="true">
+            <h2 id="token-list-heading">Issued Verifier Tokens</h2>
+            <DataTableGrid TItem="VerifierTokenSummary"
+                           GridId="verifier-tokens-grid"
+                           Items="_tokens"
+                           FilterPredicate="MatchesSearch"
+                           SearchPlaceholder="Filter tokens by name, scope, or overlay ID…">
+                <HeaderContent>
+                    <tr>
+                        <th>Name</th>
+                        <th>Scopes</th>
+                        <th class="sa-col-hide-md">Overlay Binding</th>
+                        <th class="sa-col-hide-md">Last Used</th>
+                        <th>Expires</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="token">
+                    <tr data-token-row="@token.Id">
+                        <td>
+                            <strong>@token.Name</strong>
+                        </td>
+                        <td>
+                            <div class="sa-token-scopes-list">
+                                @foreach (string scope in token.Scopes)
+                                {
+                                    <span class="sa-badge sa-badge-neutral">@scope</span>
+                                }
+                            </div>
+                        </td>
+                        <td class="sa-col-hide-md">
+                            @if (token.OverlayId.HasValue)
+                            {
+                                <code class="sa-code-wrap">@token.OverlayId.Value</code>
+                            }
+                            else
+                            {
+                                <span>Unbound</span>
+                            }
+                        </td>
+                        <td class="sa-col-hide-md">
+                            @(token.LastUsedAtUtc.HasValue ? token.LastUsedAtUtc.Value.ToString("u", CultureInfo.InvariantCulture) : "Never")
+                        </td>
+                        <td>
+                            @if (token.IsExpired)
+                            {
+                                <span class="sa-badge sa-badge-danger" data-token-expired-badge="@token.Id">Expired</span>
+                            }
+                            else if (token.ExpiresAtUtc.HasValue)
+                            {
+                                <span>@token.ExpiresAtUtc.Value.ToString("u", CultureInfo.InvariantCulture)</span>
+                            }
+                            else
+                            {
+                                <span class="sa-badge sa-badge-success">Never</span>
+                            }
+                        </td>
+                        <td>
+                            <div class="sa-form-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-token-rotate="@token.Id"
+                                        disabled="@_isMutating"
+                                        @onclick="() => RotateTokenAsync(token)">
+                                    Rotate
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-token-revoke="@token.Id"
+                                        disabled="@_isMutating"
+                                        @onclick="() => RevokeTokenAsync(token)">
+                                    Revoke
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="token">
+                    <div data-mobile-token-card="@token.Id">
+                        <div class="sa-mobile-card-header">
+                            <strong>@token.Name</strong>
+                            @if (token.IsExpired)
+                            {
+                                <span class="sa-badge sa-badge-danger">Expired</span>
+                            }
+                            else if (token.ExpiresAtUtc.HasValue)
+                            {
+                                <span class="sa-badge sa-badge-info">Expires @token.ExpiresAtUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</span>
+                            }
+                            else
+                            {
+                                <span class="sa-badge sa-badge-success">Never expires</span>
+                            }
+                        </div>
+                        <div class="sa-token-scopes-list">
+                            @foreach (string scope in token.Scopes)
+                            {
+                                <span class="sa-badge sa-badge-neutral">@scope</span>
+                            }
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>Overlay: @(token.OverlayId.HasValue ? token.OverlayId.Value.ToString() : "Unbound")</span>
+                            <span>Last used: @(token.LastUsedAtUtc.HasValue ? token.LastUsedAtUtc.Value.ToString("u", CultureInfo.InvariantCulture) : "Never")</span>
+                        </div>
+                        <div class="sa-mobile-card-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-token-rotate="@token.Id"
+                                    disabled="@_isMutating"
+                                    @onclick="() => RotateTokenAsync(token)">
+                                Rotate
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-mobile-token-revoke="@token.Id"
+                                    disabled="@_isMutating"
+                                    @onclick="() => RevokeTokenAsync(token)">
+                                Revoke
+                            </button>
+                        </div>
+                    </div>
+                </MobileCardTemplate>
+                <EmptyContent>
+                    <p>No verifier tokens have been created for this workspace yet.</p>
+                </EmptyContent>
+            </DataTableGrid>
+        </section>
+    </StepUpMfaGuard>
+}
+
+@code {
+    /// <summary>
+    /// JSON serializer options used for redacted audit payloads.
+    /// </summary>
+    private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Optional workspace session context subscribed for active workspace changes.
+    /// </summary>
+    private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Indicates whether initial page data has finished loading.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Instance branding name formatted into the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Active workspace descriptor, if one is selected.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Active workspace identifier, if one is selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Indicates whether the current actor holds <see cref="BuiltInPermissionKeys.UiTokensManage"/>.
+    /// </summary>
+    private bool _canManageTokens;
+
+    /// <summary>
+    /// Authenticated panel user identifier recorded on audit log entries.
+    /// </summary>
+    private Guid? _actorUserId;
+
+    /// <summary>
+    /// Authenticated panel user display name recorded on audit log entries.
+    /// </summary>
+    private string _actorDisplayName = "panel-user";
+
+    /// <summary>
+    /// Computed effective verifier token policy for the active workspace.
+    /// </summary>
+    private EffectiveVerifierTokenPolicy? _effectivePolicy;
+
+    /// <summary>
+    /// Non-secret summaries of issued workspace verifier tokens.
+    /// </summary>
+    private IReadOnlyList<VerifierTokenSummary> _tokens = [];
+
+    /// <summary>
+    /// Workspace-level requirement flag bound to the policy form.
+    /// </summary>
+    private bool _policyRequireExpiry;
+
+    /// <summary>
+    /// Workspace-level maximum lifetime in days bound to the policy form.
+    /// </summary>
+    private int? _policyMaxLifetimeDays;
+
+    /// <summary>
+    /// Draft human-readable name for creating a new token.
+    /// </summary>
+    private string _draftName = string.Empty;
+
+    /// <summary>
+    /// Selected scope strings for creating a new token.
+    /// </summary>
+    private readonly HashSet<string> _selectedScopes = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Draft optional overlay GUID binding string when <see cref="VerifierTokenScopes.OverlayView"/> is selected.
+    /// </summary>
+    private string _draftOverlayId = string.Empty;
+
+    /// <summary>
+    /// Draft expiration duration in days from now for creating a new token.
+    /// </summary>
+    private int? _draftExpiresInDays;
+
+    /// <summary>
+    /// One-time raw token value shown immediately after creation or rotation.
+    /// </summary>
+    private string? _revealedRawToken;
+
+    /// <summary>
+    /// Name of the token associated with <see cref="_revealedRawToken"/>.
+    /// </summary>
+    private string? _revealedTokenName;
+
+    /// <summary>
+    /// Informational status message displayed at the top of the page.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error message displayed at the top of the page.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Indicates whether a workspace policy save operation is currently in progress.
+    /// </summary>
+    private bool _isSavingPolicy;
+
+    /// <summary>
+    /// Indicates whether a token create, rotate, or revoke operation is currently in progress.
+    /// </summary>
+    private bool _isMutating;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceSession.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_workspaceSession is not null)
+        {
+            _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads token state when the active workspace selection changes.
+    /// </summary>
+    /// <param name="sender">The workspace session context.</param>
+    /// <param name="args">Event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            _revealedRawToken = null;
+            _revealedTokenName = null;
+            _statusMessage = null;
+            _errorMessage = null;
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads permissions, effective expiry policy, and issued token summaries into local buffers before updating state.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadAsync()
+    {
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        InstanceSettings instanceSettings = settingsService is not null
+            ? await settingsService.GetAsync()
+            : new InstanceSettings();
+        string instanceName = AuthPolicyParser.ResolveInstanceName(instanceSettings);
+
+        AccessibleWorkspace? accessible = _workspaceSession?.ActiveWorkspace;
+        Guid? workspaceId = _workspaceSession?.ActiveWorkspaceId ?? accessible?.Workspace.Id;
+
+        if (!workspaceId.HasValue || workspaceId.Value == Guid.Empty)
+        {
+            _instanceName = instanceName;
+            _activeWorkspace = null;
+            _workspaceId = null;
+            _canManageTokens = false;
+            _effectivePolicy = null;
+            _tokens = [];
+            _loaded = true;
+            return;
+        }
+
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        Workspace workspace = workspaceStore is not null
+            ? (await workspaceStore.GetByIdAsync(workspaceId.Value)) ?? accessible?.Workspace ?? new Workspace { Id = workspaceId.Value }
+            : accessible?.Workspace ?? new Workspace { Id = workspaceId.Value };
+
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+        Guid? actorUserId = principal is null ? null : AuthClaims.GetPanelUserId(principal);
+        string actorDisplayName = principal?.Identity?.Name ?? "panel-user";
+
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            accessible,
+            panelUserStore);
+
+        bool canManage = await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId.Value,
+            actors,
+            BuiltInPermissionKeys.UiTokensManage);
+
+        EffectiveVerifierTokenPolicy? policy = null;
+        IReadOnlyList<VerifierTokenSummary> loadedTokens = [];
+
+        if (canManage)
+        {
+            policy = VerifierTokenService.ComputeEffectivePolicy(instanceSettings, workspace);
+
+            IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+            if (tokenService is not null)
+            {
+                loadedTokens = await tokenService.ListTokensAsync(workspaceId.Value);
+            }
+        }
+
+        _instanceName = instanceName;
+        _activeWorkspace = accessible is not null
+            ? accessible with { Workspace = workspace }
+            : new AccessibleWorkspace(workspace, IsOwner: false, []);
+        _workspaceId = workspaceId.Value;
+        _actorUserId = actorUserId;
+        _actorDisplayName = actorDisplayName;
+        _canManageTokens = canManage;
+        _effectivePolicy = policy;
+        _policyRequireExpiry = workspace.RequireVerifierTokenExpiry;
+        _policyMaxLifetimeDays = workspace.MaxVerifierTokenLifetimeDays;
+        _tokens = loadedTokens;
+        if (policy?.EffectiveRequireExpiry == true && !_draftExpiresInDays.HasValue)
+        {
+            _draftExpiresInDays = policy.EffectiveMaxLifetimeDays ?? 30;
+        }
+
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Updates the workspace-level requirement flag when toggled in the policy form.
+    /// </summary>
+    /// <param name="args">The checkbox change event arguments.</param>
+    private void OnPolicyRequireExpiryChanged(ChangeEventArgs args)
+    {
+        if (_effectivePolicy?.RootRequireExpiry == true)
+        {
+            return;
+        }
+
+        _policyRequireExpiry = args.Value is bool b && b;
+    }
+
+    /// <summary>
+    /// Toggles selection of a verifier token scope checkbox.
+    /// </summary>
+    /// <param name="scope">The scope string being toggled.</param>
+    /// <param name="args">The checkbox change event arguments.</param>
+    private void OnScopeToggled(string scope, ChangeEventArgs args)
+    {
+        bool isSelected = args.Value is bool b && b;
+        if (isSelected)
+        {
+            _ = _selectedScopes.Add(scope);
+        }
+        else
+        {
+            _ = _selectedScopes.Remove(scope);
+            if (string.Equals(scope, VerifierTokenScopes.OverlayView, StringComparison.Ordinal))
+            {
+                _draftOverlayId = string.Empty;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Persists workspace verifier token expiration policy settings and records an audit entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveWorkspacePolicyAsync()
+    {
+        ClearMessages();
+        if (!_workspaceId.HasValue || _activeWorkspace is null)
+        {
+            return;
+        }
+
+        if (_policyMaxLifetimeDays is < VerifierTokenService.MinMaxLifetimeDays or > VerifierTokenService.MaxAllowedLifetimeDays)
+        {
+            _errorMessage = $"Maximum token lifetime must be between {VerifierTokenService.MinMaxLifetimeDays} and {VerifierTokenService.MaxAllowedLifetimeDays} days.";
+            return;
+        }
+
+        IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        if (workspaceStore is null)
+        {
+            _errorMessage = "Workspace store is unavailable.";
+            return;
+        }
+
+        _isSavingPolicy = true;
+        try
+        {
+            Workspace current = await workspaceStore.GetByIdAsync(_workspaceId.Value) ?? _activeWorkspace.Workspace;
+            var beforeAudit = new
+            {
+                current.RequireVerifierTokenExpiry,
+                current.MaxVerifierTokenLifetimeDays,
+            };
+
+            Workspace updated = new()
+            {
+                Id = current.Id,
+                OwnerUserId = current.OwnerUserId,
+                Name = current.Name,
+                Slug = current.Slug,
+                PrimaryPlatformId = current.PrimaryPlatformId,
+                RequireExternalOidcLogin = current.RequireExternalOidcLogin,
+                AllowCustomBotAccountOverride = current.AllowCustomBotAccountOverride,
+                AllowAnonymousPublicPages = current.AllowAnonymousPublicPages,
+                AllowViewerLogin = current.AllowViewerLogin,
+                MfaPasskeyAvailability = current.MfaPasskeyAvailability,
+                MfaTotpAvailability = current.MfaTotpAvailability,
+                LoginMfaRequirement = current.LoginMfaRequirement,
+                StepUpSudoPolicy = current.StepUpSudoPolicy,
+                RequireVerifierTokenExpiry = _policyRequireExpiry,
+                MaxVerifierTokenLifetimeDays = _policyMaxLifetimeDays,
+                BotCulture = current.BotCulture,
+                TimeZoneId = current.TimeZoneId,
+                CreatedAtUtc = current.CreatedAtUtc,
+            };
+
+            Workspace persisted = await workspaceStore.UpdateWorkspaceAsync(updated);
+            var afterAudit = new
+            {
+                persisted.RequireVerifierTokenExpiry,
+                persisted.MaxVerifierTokenLifetimeDays,
+            };
+
+            await RecordAuditAsync(
+                "WorkspaceVerifierTokenPolicyUpdated",
+                _workspaceId.Value.ToString(),
+                beforeAudit,
+                afterAudit);
+
+            await LoadAsync();
+            _statusMessage = "Workspace verifier token policy updated.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isSavingPolicy = false;
+        }
+    }
+
+    /// <summary>
+    /// Creates a new scoped verifier token, displays the one-time raw token banner, and records a redacted audit entry.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous create operation.</returns>
+    private async Task CreateTokenAsync()
+    {
+        ClearMessages();
+        if (!_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_draftName))
+        {
+            _errorMessage = "Token name is required.";
+            return;
+        }
+
+        if (_selectedScopes.Count == 0)
+        {
+            _errorMessage = "Select at least one scope.";
+            return;
+        }
+
+        Guid? overlayId = null;
+        if (_selectedScopes.Contains(VerifierTokenScopes.OverlayView) && !string.IsNullOrWhiteSpace(_draftOverlayId))
+        {
+            if (!Guid.TryParse(_draftOverlayId.Trim(), out Guid parsedOverlayId) || parsedOverlayId == Guid.Empty)
+            {
+                _errorMessage = "Overlay ID must be a valid non-empty GUID.";
+                return;
+            }
+
+            overlayId = parsedOverlayId;
+        }
+
+        if (_draftExpiresInDays.HasValue && _draftExpiresInDays.Value < 1)
+        {
+            _errorMessage = "Expiration lifetime must be at least 1 day.";
+            return;
+        }
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null)
+        {
+            _errorMessage = "Verifier token service is unavailable.";
+            return;
+        }
+
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        DateTimeOffset? expiresAtUtc = _draftExpiresInDays.HasValue
+            ? timeProvider.GetUtcNow().AddDays(_draftExpiresInDays.Value)
+            : null;
+
+        _isMutating = true;
+        try
+        {
+            VerifierTokenCreationResult created = await tokenService.CreateTokenAsync(new CreateVerifierTokenRequest(
+                WorkspaceId: _workspaceId.Value,
+                Name: _draftName.Trim(),
+                Scopes: [.. _selectedScopes],
+                OverlayId: overlayId,
+                ExpiresAtUtc: expiresAtUtc));
+
+            await RecordAuditAsync(
+                "WorkspaceVerifierTokenCreated",
+                created.Token.Id.ToString(),
+                beforeObj: null,
+                afterObj: new
+                {
+                    created.Token.Id,
+                    created.Token.Name,
+                    created.Token.Scopes,
+                    created.Token.OverlayId,
+                    created.Token.ExpiresAtUtc,
+                });
+
+            _revealedRawToken = created.RawToken;
+            _revealedTokenName = created.Token.Name;
+            _draftName = string.Empty;
+            _draftOverlayId = string.Empty;
+            _selectedScopes.Clear();
+            _draftExpiresInDays = _effectivePolicy?.EffectiveRequireExpiry == true
+                ? (_effectivePolicy.EffectiveMaxLifetimeDays ?? 30)
+                : null;
+
+            await LoadAsync();
+            _statusMessage = $"Created verifier token '{created.Token.Name}'.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>
+    /// Rotates an existing verifier token secret, reveals the new raw token once, and records a redacted audit entry.
+    /// </summary>
+    /// <param name="token">The token summary to rotate.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rotation operation.</returns>
+    private async Task RotateTokenAsync(VerifierTokenSummary token)
+    {
+        ClearMessages();
+        if (!_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null)
+        {
+            _errorMessage = "Verifier token service is unavailable.";
+            return;
+        }
+
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        DateTimeOffset? replacementExpiry = null;
+
+        if ((_effectivePolicy?.EffectiveRequireExpiry == true && !token.ExpiresAtUtc.HasValue)
+            || (token.ExpiresAtUtc.HasValue && token.ExpiresAtUtc.Value <= now))
+        {
+            int fallbackDays = _effectivePolicy?.EffectiveMaxLifetimeDays ?? 30;
+            replacementExpiry = now.AddDays(fallbackDays);
+        }
+        else if (token.ExpiresAtUtc.HasValue && _effectivePolicy?.EffectiveMaxLifetimeDays is int maxDays)
+        {
+            DateTimeOffset maxAllowed = now.AddDays(maxDays);
+            if (token.ExpiresAtUtc.Value > maxAllowed)
+            {
+                replacementExpiry = maxAllowed;
+            }
+        }
+
+        _isMutating = true;
+        try
+        {
+            VerifierTokenCreationResult rotated = await tokenService.RotateTokenAsync(new RotateVerifierTokenRequest(
+                WorkspaceId: _workspaceId.Value,
+                TokenId: token.Id,
+                ExpiresAtUtc: replacementExpiry));
+
+            await RecordAuditAsync(
+                "WorkspaceVerifierTokenRotated",
+                token.Id.ToString(),
+                beforeObj: new
+                {
+                    token.Id,
+                    token.Name,
+                    token.ExpiresAtUtc,
+                },
+                afterObj: new
+                {
+                    rotated.Token.Id,
+                    rotated.Token.Name,
+                    rotated.Token.ExpiresAtUtc,
+                });
+
+            _revealedRawToken = rotated.RawToken;
+            _revealedTokenName = rotated.Token.Name;
+            await LoadAsync();
+            _statusMessage = $"Rotated verifier token '{rotated.Token.Name}'.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>
+    /// Revokes an issued verifier token and records a redacted audit entry.
+    /// </summary>
+    /// <param name="token">The token summary to revoke.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous revocation operation.</returns>
+    private async Task RevokeTokenAsync(VerifierTokenSummary token)
+    {
+        ClearMessages();
+        if (!_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null)
+        {
+            _errorMessage = "Verifier token service is unavailable.";
+            return;
+        }
+
+        _isMutating = true;
+        try
+        {
+            bool revoked = await tokenService.RevokeTokenAsync(_workspaceId.Value, token.Id);
+            if (!revoked)
+            {
+                _errorMessage = $"Verifier token '{token.Name}' was not found.";
+                return;
+            }
+
+            await RecordAuditAsync(
+                "WorkspaceVerifierTokenRevoked",
+                token.Id.ToString(),
+                beforeObj: new
+                {
+                    token.Id,
+                    token.Name,
+                    token.Scopes,
+                    token.OverlayId,
+                    token.ExpiresAtUtc,
+                },
+                afterObj: null);
+
+            await LoadAsync();
+            _statusMessage = $"Revoked verifier token '{token.Name}'.";
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>
+    /// Dismisses the one-time raw verifier token reveal banner.
+    /// </summary>
+    private void DismissRevealedToken()
+    {
+        _revealedRawToken = null;
+        _revealedTokenName = null;
+    }
+
+    /// <summary>
+    /// Clears status and error banners prior to a new action.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+
+    /// <summary>
+    /// Filters token summaries in <see cref="DataTableGrid{TItem}"/> by name, scopes, or overlay identifier.
+    /// </summary>
+    /// <param name="token">The candidate token summary.</param>
+    /// <param name="query">The search query text.</param>
+    /// <returns><see langword="true"/> if the token matches; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesSearch(VerifierTokenSummary token, string query)
+    {
+        if (token.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (token.OverlayId.HasValue && token.OverlayId.Value.ToString().Contains(query, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        foreach (string scope in token.Scopes)
+        {
+            if (scope.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Records an audit log entry via optional <see cref="IAuditLogService"/> with redacted non-secret metadata.
+    /// </summary>
+    /// <param name="actionType">The audit action type identifier.</param>
+    /// <param name="entityId">The affected entity identifier.</param>
+    /// <param name="beforeObj">Optional prior state snapshot without secret token material.</param>
+    /// <param name="afterObj">Optional new state snapshot without secret token material.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous write operation.</returns>
+    private async ValueTask RecordAuditAsync(string actionType, string entityId, object? beforeObj, object? afterObj)
+    {
+        IAuditLogService? auditService = ServiceProvider.GetService<IAuditLogService>();
+        if (auditService is null || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        string? beforeJson = beforeObj is null ? null : JsonSerializer.Serialize(beforeObj, _jsonOptions);
+        string? afterJson = afterObj is null ? null : JsonSerializer.Serialize(afterObj, _jsonOptions);
+
+        await auditService.RecordAsync(new WorkspaceAuditLog
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = _workspaceId.Value,
+            ActorUserId = _actorUserId,
+            ActorDisplayName = _actorDisplayName,
+            Source = AuditSource.WebUI,
+            ActionType = actionType,
+            EntityId = entityId,
+            BeforeJsonRedacted = beforeJson,
+            AfterJsonRedacted = afterJson,
+            TimestampUtc = timeProvider.GetUtcNow(),
+        });
+    }
+}

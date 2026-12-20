@@ -27,7 +27,10 @@
 @using Microsoft.Extensions.DependencyInjection
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Permissions
+@using StreamActions.Core.Timers
 @using StreamActions.Core.Workspaces
 
 @inject IServiceProvider ServiceProvider
@@ -39,9 +42,20 @@
         <h1 id="countdown-timers-page-heading">Countdown Timers</h1>
         @if (_loaded && _workspaceId.HasValue && _canView)
         {
-            <span class="sa-badge sa-badge-info" data-countdown-runtime-status="true">
-                @(_summaryCards.Count > 0 ? $"{_summaryCards.Count} Configured" : "Ready")
-            </span>
+            <div class="sa-countdown-badge-row">
+                <span class="sa-badge sa-badge-info" data-countdown-runtime-status="true">
+                    @(_timers.Count > 0 ? $"{_timers.Count} Configured" : "Ready")
+                </span>
+                @if (_canManage && _timerService is not null)
+                {
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-countdown-create-open="true"
+                            @onclick="OpenCreateModal">
+                        + Create Timer
+                    </button>
+                }
+            </div>
         }
     </div>
 </section>
@@ -50,6 +64,13 @@
 {
     <div class="sa-banner sa-banner-info sa-page-section" role="status" data-countdown-status="true">
         <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-countdown-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
     </div>
 }
 
@@ -81,9 +102,9 @@ else
             <div>
                 <strong>Stream Countdown Timer Workspace View</strong>
                 <p class="sa-form-help">
-                    @(_summaryCards.Count == 0
-                        ? "No active stream countdown timers are configured yet. Summary metrics, live timer controls, and trigger history activate automatically as timers are configured."
-                        : "Select a countdown timer card to inspect its zero-crossing rules, cap configuration, and trigger history.")
+                    @(_timers.Count == 0
+                        ? "No active stream countdown timers are configured yet. Create a timer or connect platform triggers to track live countdowns."
+                        : "Monitor live countdown timers, switch between timers, configure zero-crossing and cumulative cap policies, and inspect trigger history.")
                 </p>
             </div>
         </div>
@@ -123,7 +144,7 @@ else
 
             <div class="sa-widget-grid-container" data-countdown-widget-grid="true">
                 <div class="sa-widget-grid">
-                    @if (_summaryCards.Count == 0)
+                    @if (_timers.Count == 0)
                     {
                         <article class="sa-card sa-widget-card" data-countdown-summary-card="configured">
                             <header class="sa-widget-card-header">
@@ -169,21 +190,60 @@ else
                     }
                     else
                     {
-                        @foreach (CountdownTimerSummaryCard card in _summaryCards)
+                        @foreach (CountdownTimerSnapshot snap in _timers)
                         {
-                            <article class="sa-card sa-widget-card" data-countdown-summary-card="@card.Slug" @key="card.Slug">
+                            long liveRemaining = ComputeLiveRemaining(snap.Timer);
+                            string liveDisplay = CountdownTimerService.FormatDisplayFromRemaining(snap.Timer, liveRemaining);
+                            string liveFormatted = CountdownTimerService.FormatHhMmSs(liveRemaining);
+
+                            <article class="sa-card sa-widget-card sa-countdown-summary-card"
+                                     data-countdown-summary-card="@snap.Timer.TimerSlug"
+                                     @key="snap.Timer.Id">
                                 <header class="sa-widget-card-header">
-                                    <h3 class="sa-widget-card-title">@card.Title</h3>
-                                    <p class="sa-widget-card-description">@($"Slug: {card.Slug}")</p>
-                                </header>
-                                <div class="sa-widget-card-body">
                                     <div class="sa-mobile-card-header">
-                                        <strong>@card.RemainingFormatted</strong>
-                                        <span class="sa-badge @(card.IsRunning ? "sa-badge-success" : "sa-badge-neutral")">
-                                            @(card.IsRunning ? "Running" : "Paused")
+                                        <h3 class="sa-widget-card-title">@snap.Timer.Name</h3>
+                                        <span class="sa-badge @GetRunStatusBadgeClass(snap.Timer.RunStatus)">
+                                            @GetRunStatusLabel(snap.Timer.RunStatus)
                                         </span>
                                     </div>
-                                    <p class="sa-form-help">Zero-Crossing: @card.ZeroCrossingMode &bull; Cap: @card.CapSummary</p>
+                                    <p class="sa-widget-card-description">Slug: <code>@snap.Timer.TimerSlug</code> &bull; Session: @GetSessionStateLabel(snap.Timer.SessionState)</p>
+                                </header>
+                                <div class="sa-widget-card-body">
+                                    <div class="sa-countdown-readout" data-countdown-live-readout="@snap.Timer.TimerSlug">
+                                        @(string.IsNullOrEmpty(liveDisplay) ? "(Blank at zero)" : liveDisplay)
+                                    </div>
+                                    <div class="sa-countdown-readout-sub">
+                                        Raw: @liveFormatted &bull; Zero: @GetZeroModeLabel(snap.Timer.ZeroMode) &bull; Cap: @FormatCapSummary(snap)
+                                    </div>
+                                    <div class="sa-form-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-primary sa-touch-target"
+                                                data-countdown-card-start="@snap.Timer.TimerSlug"
+                                                disabled="@(!_canManage || snap.Timer.RunStatus == CountdownTimerRunStatus.Running)"
+                                                @onclick="() => StartTimerAsync(snap.Timer.Id)">
+                                            Start
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-countdown-card-pause="@snap.Timer.TimerSlug"
+                                                disabled="@(!_canManage || snap.Timer.RunStatus != CountdownTimerRunStatus.Running)"
+                                                @onclick="() => PauseTimerAsync(snap.Timer.Id)">
+                                            Pause
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-countdown-card-reset="@snap.Timer.TimerSlug"
+                                                disabled="@(!_canManage)"
+                                                @onclick="() => ResetTimerAsync(snap.Timer.Id)">
+                                            Reset
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-ghost sa-touch-target"
+                                                data-countdown-card-detail="@snap.Timer.TimerSlug"
+                                                @onclick="() => OpenDetailForTimerAsync(snap.Timer.Id)">
+                                            Detail View
+                                        </button>
+                                    </div>
                                 </div>
                             </article>
                         }
@@ -203,51 +263,140 @@ else
                 </span>
             </div>
 
+            @if (_timers.Count > 1)
+            {
+                <div class="sa-countdown-selector-bar" data-countdown-timer-selector="true">
+                    <div class="sa-countdown-selector-pills">
+                        @foreach (CountdownTimerSnapshot snap in _timers)
+                        {
+                            bool isSelected = _selectedSnapshot?.Timer.Id == snap.Timer.Id;
+                            <button type="button"
+                                    class="sa-btn @(isSelected ? "sa-btn-primary" : "sa-btn-secondary") sa-touch-target"
+                                    data-countdown-select-timer="@snap.Timer.TimerSlug"
+                                    @onclick="() => SelectTimerAsync(snap.Timer.Id)">
+                                @snap.Timer.Name
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (_selectedSnapshot is not null)
+            {
+                WorkspaceCountdownTimer selected = _selectedSnapshot.Timer;
+                long selectedRemaining = ComputeLiveRemaining(selected);
+                string selectedDisplay = CountdownTimerService.FormatDisplayFromRemaining(selected, selectedRemaining);
+                string selectedFormatted = CountdownTimerService.FormatHhMmSs(selectedRemaining);
+
+                <div class="sa-countdown-companion-header" data-countdown-companion-header="true">
+                    <div class="sa-countdown-companion-top">
+                        <div>
+                            <h3>@selected.Name (<code>@selected.TimerSlug</code>)</h3>
+                            <div class="sa-countdown-readout" data-countdown-detail-readout="true">
+                                @(string.IsNullOrEmpty(selectedDisplay) ? "(Blank at zero)" : selectedDisplay)
+                            </div>
+                            <p class="sa-countdown-readout-sub">
+                                Remaining: @selectedFormatted &bull; Cumulative Total: @CountdownTimerService.FormatHhMmSs(_selectedSnapshot.CumulativeTotalDurationSeconds)
+                                @if (_selectedSnapshot.BufferedTriggerCount > 0)
+                                {
+                                    <span> &bull; Buffered: @_selectedSnapshot.BufferedTriggerCount</span>
+                                }
+                            </p>
+                        </div>
+                        <div class="sa-countdown-badge-row">
+                            <span class="sa-badge @GetRunStatusBadgeClass(selected.RunStatus)" data-countdown-detail-runstatus="true">
+                                @GetRunStatusLabel(selected.RunStatus)
+                            </span>
+                            <span class="sa-badge sa-badge-info" data-countdown-detail-sessionstate="true">
+                                @GetSessionStateLabel(selected.SessionState)
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            }
+
             <div class="sa-metric-grid">
                 <article class="sa-metric-card" data-countdown-controls-card="true">
                     <h3>Timer Controls</h3>
                     <p class="sa-form-help">
-                        @(_summaryCards.Count == 0
+                        @(_selectedSnapshot is null
                             ? "Timer playback and duration adjustment controls become active when a countdown timer is configured."
-                            : "Control the selected workspace countdown timer.")
+                            : "Control playback and apply live time adjustments to the selected countdown timer.")
                     </p>
                     <div class="sa-form-actions">
                         <button type="button"
                                 class="sa-btn sa-btn-primary sa-touch-target"
                                 data-countdown-control="start"
-                                disabled="@(!_canManage || _summaryCards.Count == 0)"
-                                @onclick="() => NotifyControlUnavailable()">
+                                disabled="@(!_canManage || _selectedSnapshot is null || _selectedSnapshot.Timer.RunStatus == CountdownTimerRunStatus.Running)"
+                                @onclick="() => StartSelectedAsync()">
                             Start
                         </button>
                         <button type="button"
                                 class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-countdown-control="pause"
-                                disabled="@(!_canManage || _summaryCards.Count == 0)"
-                                @onclick="() => NotifyControlUnavailable()">
+                                disabled="@(!_canManage || _selectedSnapshot is null || _selectedSnapshot.Timer.RunStatus != CountdownTimerRunStatus.Running)"
+                                @onclick="() => PauseSelectedAsync()">
                             Pause
                         </button>
                         <button type="button"
                                 class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-countdown-control="reset"
-                                disabled="@(!_canManage || _summaryCards.Count == 0)"
-                                @onclick="() => NotifyControlUnavailable()">
+                                disabled="@(!_canManage || _selectedSnapshot is null)"
+                                @onclick="() => ResetSelectedAsync()">
                             Reset
                         </button>
                         <button type="button"
                                 class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-countdown-control="add-1m"
-                                disabled="@(!_canManage || _summaryCards.Count == 0)"
-                                @onclick="() => NotifyControlUnavailable()">
+                                disabled="@(!_canManage || _selectedSnapshot is null)"
+                                @onclick="() => AdjustSelectedAsync(60)">
                             +1m
                         </button>
                         <button type="button"
                                 class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-countdown-control="sub-1m"
+                                disabled="@(!_canManage || _selectedSnapshot is null)"
+                                @onclick="() => AdjustSelectedAsync(-60)">
+                            -1m
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
                                 data-countdown-control="add-5m"
-                                disabled="@(!_canManage || _summaryCards.Count == 0)"
-                                @onclick="() => NotifyControlUnavailable()">
+                                disabled="@(!_canManage || _selectedSnapshot is null)"
+                                @onclick="() => AdjustSelectedAsync(300)">
                             +5m
                         </button>
                     </div>
+
+                    @if (_selectedSnapshot is not null)
+                    {
+                        <div class="sa-countdown-custom-adjust">
+                            <div class="sa-form-field sa-countdown-custom-adjust-input">
+                                <label for="countdown-custom-seconds">Custom Adjustment (seconds)</label>
+                                <input id="countdown-custom-seconds"
+                                       class="sa-input"
+                                       type="number"
+                                       min="1"
+                                       data-countdown-custom-seconds="true"
+                                       disabled="@(!_canManage)"
+                                       @bind="_customAdjustSeconds" />
+                            </div>
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-countdown-custom-increase="true"
+                                    disabled="@(!_canManage || _customAdjustSeconds <= 0)"
+                                    @onclick="() => AdjustSelectedAsync(_customAdjustSeconds)">
+                                + Increase
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-countdown-custom-decrease="true"
+                                    disabled="@(!_canManage || _customAdjustSeconds <= 0)"
+                                    @onclick="() => AdjustSelectedAsync(-_customAdjustSeconds)">
+                                - Decrease
+                            </button>
+                        </div>
+                    }
                 </article>
 
                 <article class="sa-metric-card" data-countdown-cap-summary="true">
@@ -255,24 +404,402 @@ else
                     <dl class="sa-form-grid">
                         <div class="sa-mobile-card-header">
                             <dt>Zero-Crossing Mode</dt>
-                            <dd>Stop at 00:00:00</dd>
+                            <dd>@(_selectedSnapshot is null ? "Stop at 00:00:00" : GetZeroModeLabel(_selectedSnapshot.Timer.ZeroMode))</dd>
                         </div>
                         <div class="sa-mobile-card-header">
                             <dt>Maximum Duration Cap</dt>
-                            <dd>Unbounded (configurable per timer)</dd>
+                            <dd>@(_selectedSnapshot is null ? "Unbounded (configurable per timer)" : FormatCapSummary(_selectedSnapshot))</dd>
                         </div>
                         <div class="sa-mobile-card-header">
-                            <dt>Active Trigger Rules</dt>
+                            <dt>Recorded Trigger Events</dt>
                             <dd>@_triggerHistory.Count.ToString(CultureInfo.InvariantCulture) recorded</dd>
                         </div>
                     </dl>
                 </article>
             </div>
 
-            <div class="sa-page-section" data-countdown-history-section="true">
-                <h3>Trigger History Log</h3>
+            <div class="sa-banner sa-banner-info sa-page-section" role="note" data-countdown-smart-detection-note="true">
+                <div class="sa-banner-content">
+                    <div>
+                        <strong>Smart Stream In-Use Detection</strong>
+                        <p class="sa-form-help">
+                            When your stream goes live, triggers arriving within the first 30 minutes are buffered automatically until you click <strong>Start</strong>.
+                            If you <strong>Reset</strong> and <strong>Start</strong> again within that first 30 minutes, buffered triggers from the current stream session are re-applied unless you explicitly delete trigger history.
+                            If the timer is not started within 30 minutes, it becomes dormant for that stream. Once active, temporary stream disconnects preserve session state and deduplication for a 30-minute offline grace window.
+                        </p>
+                    </div>
+                </div>
+            </div>
 
-                <DataTableGrid TItem="CountdownTriggerLogEntry"
+            @if (_selectedSnapshot is not null)
+            {
+                <section class="sa-page-section" aria-labelledby="countdown-settings-heading" data-countdown-settings-section="true">
+                    <h3 id="countdown-settings-heading">Timer Settings</h3>
+                    <div class="sa-form-grid">
+                        <div class="sa-form-field">
+                            <label for="countdown-edit-name">Timer Name</label>
+                            <input id="countdown-edit-name"
+                                   class="sa-input"
+                                   type="text"
+                                   maxlength="128"
+                                   data-countdown-edit-name="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editName" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="countdown-edit-slug">Timer Slug</label>
+                            <input id="countdown-edit-slug"
+                                   class="sa-input"
+                                   type="text"
+                                   maxlength="128"
+                                   data-countdown-edit-slug="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editSlug" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="countdown-edit-initial">Initial Duration (seconds)</label>
+                            <input id="countdown-edit-initial"
+                                   class="sa-input"
+                                   type="number"
+                                   min="0"
+                                   data-countdown-edit-initial="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editInitialSeconds" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="countdown-edit-max">Max Total Duration Cap (seconds, optional)</label>
+                            <input id="countdown-edit-max"
+                                   class="sa-input"
+                                   type="number"
+                                   min="0"
+                                   placeholder="Unbounded"
+                                   data-countdown-edit-max="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editMaxTotalSeconds" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="countdown-edit-template">Display Template (<code>{timeleft}</code> / <code>{countdown}</code>)</label>
+                            <input id="countdown-edit-template"
+                                   class="sa-input"
+                                   type="text"
+                                   maxlength="512"
+                                   data-countdown-edit-template="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editDisplayTemplate" />
+                        </div>
+                        <div class="sa-form-field">
+                            <label for="countdown-edit-zeromode">Zero-Crossing Mode</label>
+                            <select id="countdown-edit-zeromode"
+                                    class="sa-select"
+                                    data-countdown-edit-zeromode="true"
+                                    disabled="@(!_canManage)"
+                                    @bind="_editZeroMode">
+                                <option value="@CountdownTimerZeroMode.StopOnZero">Stop on Zero (Latch at 00:00:00)</option>
+                                <option value="@CountdownTimerZeroMode.BlankOnZero">Blank on Zero</option>
+                                <option value="@CountdownTimerZeroMode.CustomTextOnZero">Custom Text on Zero</option>
+                                <option value="@CountdownTimerZeroMode.StopOnZeroAllowTriggeredResume">Stop on Zero &amp; Resume on Trigger</option>
+                                <option value="@CountdownTimerZeroMode.AllowNegative">Allow Negative (-HH:MM:SS)</option>
+                            </select>
+                        </div>
+                        @if (_editZeroMode == CountdownTimerZeroMode.CustomTextOnZero)
+                        {
+                            <div class="sa-form-field">
+                                <label for="countdown-edit-zerotext">Custom Text at Zero</label>
+                                <input id="countdown-edit-zerotext"
+                                       class="sa-input"
+                                       type="text"
+                                       maxlength="512"
+                                       data-countdown-edit-zerotext="true"
+                                       disabled="@(!_canManage)"
+                                       @bind="_editZeroCustomText" />
+                            </div>
+                        }
+                        <div class="sa-form-field">
+                            <label for="countdown-edit-external-default">Default External App Increase (seconds)</label>
+                            <input id="countdown-edit-external-default"
+                                   class="sa-input"
+                                   type="number"
+                                   min="0"
+                                   data-countdown-edit-external-default="true"
+                                   disabled="@(!_canManage)"
+                                   @bind="_editDefaultExternalIncreaseSeconds" />
+                        </div>
+                        <div>
+                            <label class="sa-toggle-switch" for="countdown-edit-allow-paused">
+                                <input id="countdown-edit-allow-paused"
+                                       type="checkbox"
+                                       data-countdown-edit-allow-paused="true"
+                                       disabled="@(!_canManage)"
+                                       @bind="_editAllowIncreaseWhilePaused" />
+                                <span>Allow incoming triggers while timer is paused</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    @if (_canManage)
+                    {
+                        <div class="sa-form-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                    data-countdown-save-settings="true"
+                                    @onclick="SaveSelectedSettingsAsync">
+                                Save Timer Settings
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-countdown-delete-timer="true"
+                                    @onclick="DeleteSelectedTimerAsync">
+                                Delete Timer
+                            </button>
+                        </div>
+                    }
+                </section>
+
+                <section class="sa-page-section" aria-labelledby="countdown-matrix-heading" data-countdown-trigger-matrix="true">
+                    <div class="sa-mobile-card-header">
+                        <h3 id="countdown-matrix-heading">Platform, SimulcastPeer &amp; Third-Party Trigger Matrix</h3>
+                        @if (_canManage)
+                        {
+                            <div class="sa-countdown-badge-row">
+                                <input class="sa-input"
+                                       type="text"
+                                       maxlength="64"
+                                       placeholder="Platform / integration (e.g. kick, streamelements)"
+                                       aria-label="New trigger platform identifier"
+                                       data-countdown-add-platform-input="true"
+                                       @bind="_newTriggerPlatformId" />
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-touch-target"
+                                        data-countdown-add-platform-btn="true"
+                                        @onclick="AddPlatformTriggerDraft">
+                                    Add Platform Rule
+                                </button>
+                            </div>
+                        }
+                    </div>
+
+                    @if (_platformDrafts.Count == 0)
+                    {
+                        <p class="sa-form-help">No platform or third-party trigger rules configured for this timer yet.</p>
+                    }
+                    else
+                    {
+                        <div class="sa-countdown-trigger-desktop">
+                            @foreach (PlatformTriggerDraft draft in _platformDrafts)
+                            {
+                                <article class="sa-card sa-page-section" data-countdown-platform-card="@draft.PlatformId" @key="draft.PlatformId">
+                                    <div class="sa-mobile-card-header">
+                                        <div>
+                                            <strong>@draft.PlatformId</strong>
+                                            @if (!string.IsNullOrWhiteSpace(draft.RoleLabel))
+                                            {
+                                                <span class="sa-badge sa-badge-info">@draft.RoleLabel</span>
+                                            }
+                                        </div>
+                                        <label class="sa-toggle-switch" for="matrix-enabled-@draft.PlatformId">
+                                            <input id="matrix-enabled-@draft.PlatformId"
+                                                   type="checkbox"
+                                                   data-countdown-platform-enabled="@draft.PlatformId"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.IsEnabled" />
+                                            <span>Enabled</span>
+                                        </label>
+                                    </div>
+
+                                    <div class="sa-countdown-matrix-grid">
+                                        <div class="sa-form-field">
+                                            <label for="matrix-follow-@draft.PlatformId">Follow Increase (s)</label>
+                                            <input id="matrix-follow-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   min="0"
+                                                   data-countdown-platform-follow="@draft.PlatformId"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.FollowSeconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-t1-@draft.PlatformId">Tier 1 / 1000 Sub (s)</label>
+                                            <input id="matrix-t1-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   min="0"
+                                                   data-countdown-platform-sub1="@draft.PlatformId"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.DirectSubTier1Seconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-t2-@draft.PlatformId">Tier 2 / 2000 Sub (s)</label>
+                                            <input id="matrix-t2-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   min="0"
+                                                   data-countdown-platform-sub2="@draft.PlatformId"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.DirectSubTier2Seconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-t3-@draft.PlatformId">Tier 3 / 3000 Sub (s)</label>
+                                            <input id="matrix-t3-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   min="0"
+                                                   data-countdown-platform-sub3="@draft.PlatformId"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.DirectSubTier3Seconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-prime-@draft.PlatformId">Prime Sub (s)</label>
+                                            <input id="matrix-prime-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   min="0"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.DirectSubPrimeSeconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-tip-unit-@draft.PlatformId">Tip Unit Amount</label>
+                                            <input id="matrix-tip-unit-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   step="0.01"
+                                                   min="0.01"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.TipUnitQuantity" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-tip-sec-@draft.PlatformId">Tip Seconds / Unit</label>
+                                            <input id="matrix-tip-sec-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   min="0"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.TipIncreaseSeconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-tip-min-@draft.PlatformId">Tip Minimum</label>
+                                            <input id="matrix-tip-min-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="number"
+                                                   step="0.01"
+                                                   min="0"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.TipMinimumAmount" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="matrix-tip-currency-@draft.PlatformId">Tip Target Currency</label>
+                                            <input id="matrix-tip-currency-@draft.PlatformId"
+                                                   class="sa-input"
+                                                   type="text"
+                                                   maxlength="16"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.TipTargetCurrency" />
+                                        </div>
+                                    </div>
+
+                                    <div class="sa-countdown-badge-row">
+                                        <label class="sa-toggle-switch" for="matrix-sep-gift-@draft.PlatformId">
+                                            <input id="matrix-sep-gift-@draft.PlatformId"
+                                                   type="checkbox"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.UseSeparateGiftedSubAmounts" />
+                                            <span>Separate Gifted Sub Tier Seconds</span>
+                                        </label>
+                                        <label class="sa-toggle-switch" for="matrix-tip-enabled-@draft.PlatformId">
+                                            <input id="matrix-tip-enabled-@draft.PlatformId"
+                                                   type="checkbox"
+                                                   disabled="@(!_canManage)"
+                                                   @bind="draft.TipEnabled" />
+                                            <span>Enable Tip/Super Chat Rule</span>
+                                        </label>
+                                    </div>
+
+                                    @if (draft.UseSeparateGiftedSubAmounts)
+                                    {
+                                        <div class="sa-countdown-matrix-grid">
+                                            <div class="sa-form-field">
+                                                <label for="matrix-gt1-@draft.PlatformId">Gifted T1 (s)</label>
+                                                <input id="matrix-gt1-@draft.PlatformId" class="sa-input" type="number" min="0" disabled="@(!_canManage)" @bind="draft.GiftedSubTier1Seconds" />
+                                            </div>
+                                            <div class="sa-form-field">
+                                                <label for="matrix-gt2-@draft.PlatformId">Gifted T2 (s)</label>
+                                                <input id="matrix-gt2-@draft.PlatformId" class="sa-input" type="number" min="0" disabled="@(!_canManage)" @bind="draft.GiftedSubTier2Seconds" />
+                                            </div>
+                                            <div class="sa-form-field">
+                                                <label for="matrix-gt3-@draft.PlatformId">Gifted T3 (s)</label>
+                                                <input id="matrix-gt3-@draft.PlatformId" class="sa-input" type="number" min="0" disabled="@(!_canManage)" @bind="draft.GiftedSubTier3Seconds" />
+                                            </div>
+                                        </div>
+                                    }
+
+                                    @if (_canManage)
+                                    {
+                                        <div class="sa-form-actions">
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                                    data-countdown-platform-save="@draft.PlatformId"
+                                                    @onclick="() => SavePlatformTriggerAsync(draft)">
+                                                Save @draft.PlatformId Rule
+                                            </button>
+                                        </div>
+                                    }
+                                </article>
+                            }
+                        </div>
+
+                        <div class="sa-countdown-trigger-mobile" data-countdown-trigger-mobile="true">
+                            @foreach (PlatformTriggerDraft draft in _platformDrafts)
+                            {
+                                <details class="sa-countdown-trigger-accordion" data-countdown-mobile-accordion="@draft.PlatformId" @key="draft.PlatformId">
+                                    <summary>
+                                        <span>@draft.PlatformId @(!string.IsNullOrWhiteSpace(draft.RoleLabel) ? $"({draft.RoleLabel})" : string.Empty)</span>
+                                        <span class="sa-badge @(draft.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                            @(draft.IsEnabled ? "Enabled" : "Disabled")
+                                        </span>
+                                    </summary>
+                                    <div class="sa-countdown-trigger-accordion-body">
+                                        <div class="sa-form-field">
+                                            <label>Follow Increase (s)</label>
+                                            <input class="sa-input" type="number" min="0" disabled="@(!_canManage)" @bind="draft.FollowSeconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label>Tier 1 Sub (s)</label>
+                                            <input class="sa-input" type="number" min="0" disabled="@(!_canManage)" @bind="draft.DirectSubTier1Seconds" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label>Tip Seconds / Unit</label>
+                                            <input class="sa-input" type="number" min="0" disabled="@(!_canManage)" @bind="draft.TipIncreaseSeconds" />
+                                        </div>
+                                        @if (_canManage)
+                                        {
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                                    @onclick="() => SavePlatformTriggerAsync(draft)">
+                                                Save @draft.PlatformId Rule
+                                            </button>
+                                        }
+                                    </div>
+                                </details>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+
+            <div class="sa-page-section" data-countdown-history-section="true">
+                <div class="sa-mobile-card-header">
+                    <h3>Trigger History Log</h3>
+                    @if (_canManage && _selectedSnapshot is not null)
+                    {
+                        <button type="button"
+                                class="sa-btn sa-btn-danger sa-touch-target"
+                                data-countdown-delete-history-open="true"
+                                @onclick="OpenDeleteHistoryModal">
+                            Explicitly Delete Trigger History
+                        </button>
+                    }
+                </div>
+
+                <DataTableGrid TItem="WorkspaceCountdownTimerHistoryEntry"
                                GridId="countdown-history-grid"
                                Items="@_triggerHistory"
                                FilterPredicate="@MatchesHistorySearch"
@@ -283,31 +810,42 @@ else
                     <HeaderContent>
                         <tr>
                             <th>Timestamp</th>
-                            <th>Timer</th>
-                            <th>Event / Source</th>
+                            <th>Origin / App</th>
+                            <th>Viewer</th>
+                            <th>Event</th>
                             <th>Delta</th>
-                            <th>Resulting Remaining</th>
+                            <th>Flags</th>
                         </tr>
                     </HeaderContent>
                     <RowTemplate Context="entry">
                         <tr @key="entry.Id" data-countdown-history-row="@entry.Id">
-                            <td>@entry.OccurredAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</td>
-                            <td><strong>@entry.TimerSlug</strong></td>
-                            <td>@entry.SourceSummary</td>
-                            <td>@entry.DeltaSummary</td>
-                            <td>@entry.ResultingRemaining</td>
+                            <td>@entry.TimestampUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</td>
+                            <td>
+                                <strong>@entry.Origin</strong>
+                                @if (!string.IsNullOrWhiteSpace(entry.ExternalAppName))
+                                {
+                                    <span> (@entry.ExternalAppName)</span>
+                                }
+                            </td>
+                            <td>@(entry.ViewerName ?? "-")</td>
+                            <td>@entry.EventDescription</td>
+                            <td>@FormatDeltaSeconds(entry.AppliedDeltaSeconds)</td>
+                            <td>@FormatHistoryFlags(entry)</td>
                         </tr>
                     </RowTemplate>
                     <MobileCardTemplate Context="entry">
                         <article data-mobile-countdown-history-card="@entry.Id">
                             <div class="sa-mobile-card-header">
-                                <strong>@entry.TimerSlug</strong>
-                                <span class="sa-badge sa-badge-info">@entry.DeltaSummary</span>
+                                <strong>@entry.Origin</strong>
+                                <span class="sa-badge sa-badge-info">@FormatDeltaSeconds(entry.AppliedDeltaSeconds)</span>
                             </div>
                             <div class="sa-mobile-card-meta">
-                                <span>@entry.SourceSummary</span>
-                                <span>Remaining: @entry.ResultingRemaining</span>
-                                <span>@entry.OccurredAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
+                                <span>@entry.EventDescription</span>
+                                @if (!string.IsNullOrWhiteSpace(entry.ViewerName))
+                                {
+                                    <span>Viewer: @entry.ViewerName</span>
+                                }
+                                <span>@entry.TimestampUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
                             </div>
                         </article>
                     </MobileCardTemplate>
@@ -317,11 +855,153 @@ else
     }
 }
 
+@if (_showCreateModal)
+{
+    <div class="sa-modal-backdrop" role="presentation" data-countdown-create-modal="true">
+        <div class="sa-modal-sheet" role="dialog" aria-modal="true" aria-labelledby="countdown-create-modal-title">
+            <header class="sa-modal-header">
+                <h2 id="countdown-create-modal-title">Create Countdown Timer</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-touch-target"
+                        aria-label="Close Create Timer Dialog"
+                        @onclick="CloseCreateModal">
+                    Close
+                </button>
+            </header>
+            <div class="sa-modal-body">
+                <div class="sa-form-field">
+                    <label for="countdown-create-name">Timer Name</label>
+                    <input id="countdown-create-name"
+                           class="sa-input"
+                           type="text"
+                           maxlength="128"
+                           placeholder="Subathon Timer"
+                           data-countdown-create-name="true"
+                           @bind="_createName" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="countdown-create-slug">Timer Slug (optional)</label>
+                    <input id="countdown-create-slug"
+                           class="sa-input"
+                           type="text"
+                           maxlength="128"
+                           placeholder="subathon"
+                           data-countdown-create-slug="true"
+                           @bind="_createSlug" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="countdown-create-initial">Initial Duration (seconds)</label>
+                    <input id="countdown-create-initial"
+                           class="sa-input"
+                           type="number"
+                           min="0"
+                           data-countdown-create-initial="true"
+                           @bind="_createInitialSeconds" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="countdown-create-max">Max Total Duration Cap (seconds, optional)</label>
+                    <input id="countdown-create-max"
+                           class="sa-input"
+                           type="number"
+                           min="0"
+                           placeholder="Unbounded"
+                           data-countdown-create-max="true"
+                           @bind="_createMaxTotalSeconds" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="countdown-create-zeromode">Zero-Crossing Mode</label>
+                    <select id="countdown-create-zeromode"
+                            class="sa-select"
+                            data-countdown-create-zeromode="true"
+                            @bind="_createZeroMode">
+                        <option value="@CountdownTimerZeroMode.StopOnZero">Stop on Zero</option>
+                        <option value="@CountdownTimerZeroMode.BlankOnZero">Blank on Zero</option>
+                        <option value="@CountdownTimerZeroMode.CustomTextOnZero">Custom Text on Zero</option>
+                        <option value="@CountdownTimerZeroMode.StopOnZeroAllowTriggeredResume">Stop on Zero &amp; Resume on Trigger</option>
+                        <option value="@CountdownTimerZeroMode.AllowNegative">Allow Negative</option>
+                    </select>
+                </div>
+            </div>
+            <footer class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-countdown-create-cancel="true"
+                        @onclick="CloseCreateModal">
+                    Cancel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-countdown-create-submit="true"
+                        @onclick="CreateTimerAsync">
+                    Create Timer
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_showDeleteHistoryModal && _selectedSnapshot is not null)
+{
+    <div class="sa-modal-backdrop" role="presentation" data-countdown-delete-history-modal="true">
+        <div class="sa-modal-sheet" role="dialog" aria-modal="true" aria-labelledby="countdown-delete-history-title">
+            <header class="sa-modal-header">
+                <h2 id="countdown-delete-history-title">Delete Trigger History</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-touch-target"
+                        aria-label="Close Delete History Confirmation"
+                        @onclick="CloseDeleteHistoryModal">
+                    Close
+                </button>
+            </header>
+            <div class="sa-modal-body">
+                <p>
+                    Explicitly delete all recorded trigger history for <strong>@_selectedSnapshot.Timer.Name</strong>?
+                    This also clears any un-applied pre-stream buffered triggers for the current session so a Reset + Start will not re-apply them.
+                </p>
+            </div>
+            <footer class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-countdown-delete-history-cancel="true"
+                        @onclick="CloseDeleteHistoryModal">
+                    Cancel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-countdown-delete-history-confirm="true"
+                        @onclick="ConfirmDeleteHistoryAsync">
+                    Delete History
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
 @code {
     /// <summary>
-    /// Optional workspace session context subscribed for workspace changes.
+    /// Optional workspace session context subscribed for workspace switches.
     /// </summary>
     private IWorkspaceSessionContext? _workspaceSession;
+
+    /// <summary>
+    /// Optional countdown timer runtime service.
+    /// </summary>
+    private ICountdownTimerService? _timerService;
+
+    /// <summary>
+    /// Optional workspace store used to enumerate attached platforms including <see cref="PlatformRole.SimulcastPeer"/>.
+    /// </summary>
+    private IWorkspaceStore? _workspaceStore;
+
+    /// <summary>
+    /// Time provider driving live UI readout ticks.
+    /// </summary>
+    private TimeProvider _timeProvider = TimeProvider.System;
+
+    /// <summary>
+    /// Periodic 1-second UI ticker keeping running countdown readouts synchronized.
+    /// </summary>
+    private ITimer? _liveTickTimer;
 
     /// <summary>
     /// Operator-configured instance display name.
@@ -359,54 +1039,205 @@ else
     private string? _statusMessage;
 
     /// <summary>
-    /// Configured countdown timer summary cards.
+    /// Error banner message.
     /// </summary>
-    private IReadOnlyList<CountdownTimerSummaryCard> _summaryCards = [];
+    private string? _errorMessage;
 
     /// <summary>
-    /// Recorded countdown trigger history log entries.
+    /// Loaded live timer snapshots for the active workspace.
     /// </summary>
-    private IReadOnlyList<CountdownTriggerLogEntry> _triggerHistory = [];
+    private IReadOnlyList<CountdownTimerSnapshot> _timers = [];
+
+    /// <summary>
+    /// Currently selected timer snapshot in Detail View.
+    /// </summary>
+    private CountdownTimerSnapshot? _selectedSnapshot;
+
+    /// <summary>
+    /// Trigger history entries for the selected timer.
+    /// </summary>
+    private IReadOnlyList<WorkspaceCountdownTimerHistoryEntry> _triggerHistory = [];
+
+    /// <summary>
+    /// Editable per-platform trigger rule drafts for the selected timer.
+    /// </summary>
+    private List<PlatformTriggerDraft> _platformDrafts = [];
+
+    /// <summary>
+    /// Custom duration adjustment input in seconds.
+    /// </summary>
+    private long _customAdjustSeconds = 120;
+
+    /// <summary>
+    /// Controls visibility of the Create Timer modal.
+    /// </summary>
+    private bool _showCreateModal;
+
+    /// <summary>
+    /// Controls visibility of the Delete Trigger History confirmation modal.
+    /// </summary>
+    private bool _showDeleteHistoryModal;
+
+    /// <summary>
+    /// Create modal name draft.
+    /// </summary>
+    private string _createName = string.Empty;
+
+    /// <summary>
+    /// Create modal slug draft.
+    /// </summary>
+    private string _createSlug = string.Empty;
+
+    /// <summary>
+    /// Create modal initial duration draft in seconds.
+    /// </summary>
+    private long _createInitialSeconds = 3600;
+
+    /// <summary>
+    /// Create modal optional cumulative duration cap draft in seconds.
+    /// </summary>
+    private long? _createMaxTotalSeconds;
+
+    /// <summary>
+    /// Create modal zero-crossing mode draft.
+    /// </summary>
+    private CountdownTimerZeroMode _createZeroMode = CountdownTimerZeroMode.StopOnZero;
+
+    /// <summary>
+    /// Settings editor name draft.
+    /// </summary>
+    private string _editName = string.Empty;
+
+    /// <summary>
+    /// Settings editor slug draft.
+    /// </summary>
+    private string _editSlug = string.Empty;
+
+    /// <summary>
+    /// Settings editor initial duration draft.
+    /// </summary>
+    private long _editInitialSeconds = 3600;
+
+    /// <summary>
+    /// Settings editor optional maximum total duration cap draft.
+    /// </summary>
+    private long? _editMaxTotalSeconds;
+
+    /// <summary>
+    /// Settings editor display template draft.
+    /// </summary>
+    private string _editDisplayTemplate = "{timeleft}";
+
+    /// <summary>
+    /// Settings editor zero-crossing mode draft.
+    /// </summary>
+    private CountdownTimerZeroMode _editZeroMode = CountdownTimerZeroMode.StopOnZero;
+
+    /// <summary>
+    /// Settings editor custom text at zero draft.
+    /// </summary>
+    private string? _editZeroCustomText;
+
+    /// <summary>
+    /// Settings editor paused-increase allowance draft.
+    /// </summary>
+    private bool _editAllowIncreaseWhilePaused;
+
+    /// <summary>
+    /// Settings editor default external trigger increase seconds draft.
+    /// </summary>
+    private long _editDefaultExternalIncreaseSeconds = 60;
+
+    /// <summary>
+    /// New platform or third-party integration identifier input.
+    /// </summary>
+    private string _newTriggerPlatformId = string.Empty;
+
+    /// <summary>
+    /// Tracks whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
 
     /// <inheritdoc/>
     protected override async Task OnInitializedAsync()
     {
         _workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        _timerService = ServiceProvider.GetService<ICountdownTimerService>();
+        _workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+        _timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+
         if (_workspaceSession is not null)
         {
             _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
             await _workspaceSession.InitializeAsync();
         }
 
+        if (_timerService is not null)
+        {
+            _timerService.TimerChanged += OnTimerChanged;
+        }
+
         await LoadAsync();
+
+        _liveTickTimer = _timeProvider.CreateTimer(
+            _ =>
+            {
+                if (!_disposed && _timers.Any(static t => t.Timer.RunStatus == CountdownTimerRunStatus.Running))
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            },
+            state: null,
+            dueTime: TimeSpan.FromSeconds(1),
+            period: TimeSpan.FromSeconds(1));
     }
 
     /// <inheritdoc/>
     public void Dispose()
     {
+        _disposed = true;
+        _liveTickTimer?.Dispose();
         if (_workspaceSession is not null)
         {
             _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
         }
+
+        if (_timerService is not null)
+        {
+            _timerService.TimerChanged -= OnTimerChanged;
+        }
     }
 
     /// <summary>
-    /// Reloads workspace permissions and state when the active workspace changes.
+    /// Reloads workspace permissions and timer snapshots when the active workspace changes.
     /// </summary>
-    /// <param name="sender">The workspace session context.</param>
-    /// <param name="args">The event arguments.</param>
     private void OnWorkspaceChanged(object? sender, EventArgs args) =>
         _ = InvokeAsync(async () =>
         {
             _statusMessage = null;
+            _errorMessage = null;
             await LoadAsync();
             StateHasChanged();
         });
 
     /// <summary>
-    /// Loads workspace permissions into local buffers before updating component state.
+    /// Refreshes timer snapshots and history when <see cref="ICountdownTimerService"/> notifies a workspace change.
     /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private void OnTimerChanged(object? sender, CountdownTimerChangedEventArgs args)
+    {
+        if (!_disposed && _workspaceId.HasValue && args.WorkspaceId == _workspaceId.Value)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await RefreshWorkspaceTimersAsync(_selectedSnapshot?.Timer.Id);
+                StateHasChanged();
+            });
+        }
+    }
+
+    /// <summary>
+    /// Loads workspace permissions, timers, platform rules, and history into local buffers before mutating component fields.
+    /// </summary>
     private async Task LoadAsync()
     {
         IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
@@ -423,8 +1254,10 @@ else
             _workspaceId = null;
             _canView = false;
             _canManage = false;
-            _summaryCards = [];
+            _timers = [];
+            _selectedSnapshot = null;
             _triggerHistory = [];
+            _platformDrafts = [];
             _loaded = true;
             return;
         }
@@ -456,33 +1289,510 @@ else
         _workspaceId = workspaceId;
         _canManage = canManage;
         _canView = canView;
-        _summaryCards = [];
-        _triggerHistory = [];
+
+        if (canView)
+        {
+            await RefreshWorkspaceTimersAsync(_selectedSnapshot?.Timer.Id);
+        }
+        else
+        {
+            _timers = [];
+            _selectedSnapshot = null;
+            _triggerHistory = [];
+            _platformDrafts = [];
+        }
+
         _loaded = true;
+    }
+
+    /// <summary>
+    /// Refreshes all timers, selected timer details, platform trigger drafts, and trigger history from <see cref="_timerService"/>.
+    /// </summary>
+    private async Task RefreshWorkspaceTimersAsync(Guid? preferredTimerId)
+    {
+        if (!_workspaceId.HasValue || _timerService is null)
+        {
+            _timers = [];
+            _selectedSnapshot = null;
+            _triggerHistory = [];
+            _platformDrafts = [];
+            return;
+        }
+
+        IReadOnlyList<CountdownTimerSnapshot> loadedTimers = await _timerService.ListTimersAsync(_workspaceId.Value);
+        CountdownTimerSnapshot? selected = preferredTimerId.HasValue
+            ? loadedTimers.FirstOrDefault(t => t.Timer.Id == preferredTimerId.Value) ?? loadedTimers.FirstOrDefault()
+            : loadedTimers.FirstOrDefault();
+
+        IReadOnlyList<WorkspaceCountdownTimerHistoryEntry> history = [];
+        List<PlatformTriggerDraft> drafts = [];
+
+        if (selected is not null)
+        {
+            history = await _timerService.GetTriggerHistoryAsync(_workspaceId.Value, selected.Timer.Id);
+            IReadOnlyList<CountdownTimerPlatformTriggerSummary> existingRules =
+                await _timerService.GetPlatformTriggersAsync(_workspaceId.Value, selected.Timer.Id);
+            IReadOnlyList<WorkspacePlatform> attachedPlatforms = _workspaceStore is not null
+                ? await _workspaceStore.GetPlatformsAsync(_workspaceId.Value)
+                : [];
+            drafts = BuildPlatformDrafts(existingRules, attachedPlatforms);
+        }
+
+        _timers = loadedTimers;
+        _selectedSnapshot = selected;
+        _triggerHistory = history;
+        _platformDrafts = drafts;
+
+        if (selected is not null)
+        {
+            SyncEditFieldsFromTimer(selected.Timer);
+        }
+    }
+
+    /// <summary>
+    /// Synchronizes the settings editor form fields from <paramref name="timer"/>.
+    /// </summary>
+    private void SyncEditFieldsFromTimer(WorkspaceCountdownTimer timer)
+    {
+        _editName = timer.Name;
+        _editSlug = timer.TimerSlug;
+        _editInitialSeconds = timer.InitialDurationSeconds;
+        _editMaxTotalSeconds = timer.MaxTotalDurationSeconds;
+        _editDisplayTemplate = timer.DisplayTemplate;
+        _editZeroMode = timer.ZeroMode;
+        _editZeroCustomText = timer.ZeroCustomText;
+        _editAllowIncreaseWhilePaused = timer.AllowIncreaseWhilePaused;
+        _editDefaultExternalIncreaseSeconds = timer.DefaultExternalAppIncreaseSeconds;
     }
 
     /// <summary>
     /// Switches the active display mode between Summary, Detail, or both views.
     /// </summary>
-    /// <param name="mode">The selected view mode.</param>
     private void SetViewMode(CountdownViewMode mode) => _viewMode = mode;
 
     /// <summary>
-    /// Reports status when timer controls are clicked without an active timer runtime service.
+    /// Selects a timer and switches to Detail View.
     /// </summary>
-    private void NotifyControlUnavailable() =>
-        _statusMessage = "No active countdown timer runtime service is currently attached.";
+    private async Task OpenDetailForTimerAsync(Guid timerId)
+    {
+        _viewMode = CountdownViewMode.Detail;
+        await SelectTimerAsync(timerId);
+    }
+
+    /// <summary>
+    /// Selects a timer by identifier and loads its history and platform matrix.
+    /// </summary>
+    private async Task SelectTimerAsync(Guid timerId)
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+        await RefreshWorkspaceTimersAsync(timerId);
+    }
+
+    /// <summary>
+    /// Opens the Create Timer modal dialog.
+    /// </summary>
+    private void OpenCreateModal()
+    {
+        _createName = string.Empty;
+        _createSlug = string.Empty;
+        _createInitialSeconds = 3600;
+        _createMaxTotalSeconds = null;
+        _createZeroMode = CountdownTimerZeroMode.StopOnZero;
+        _errorMessage = null;
+        _showCreateModal = true;
+    }
+
+    /// <summary>
+    /// Closes the Create Timer modal dialog.
+    /// </summary>
+    private void CloseCreateModal() => _showCreateModal = false;
+
+    /// <summary>
+    /// Creates a new workspace countdown timer from modal drafts.
+    /// </summary>
+    private async Task CreateTimerAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_createName))
+        {
+            _errorMessage = "Timer name is required.";
+            return;
+        }
+
+        try
+        {
+            WorkspaceCountdownTimer created = await _timerService.CreateTimerAsync(
+                new CreateCountdownTimerRequest(
+                    WorkspaceId: _workspaceId.Value,
+                    Name: _createName.Trim(),
+                    TimerSlug: string.IsNullOrWhiteSpace(_createSlug) ? null : _createSlug.Trim(),
+                    InitialDurationSeconds: Math.Max(0, _createInitialSeconds),
+                    MaxTotalDurationSeconds: _createMaxTotalSeconds,
+                    ZeroMode: _createZeroMode));
+            _showCreateModal = false;
+            _errorMessage = null;
+            _statusMessage = $"Created countdown timer '{created.Name}'.";
+            await RefreshWorkspaceTimersAsync(created.Id);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Starts the specified timer.
+    /// </summary>
+    private async Task StartTimerAsync(Guid timerId)
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null)
+        {
+            return;
+        }
+
+        _ = await _timerService.StartAsync(_workspaceId.Value, timerId);
+        _errorMessage = null;
+        _statusMessage = "Countdown timer started.";
+        await RefreshWorkspaceTimersAsync(_selectedSnapshot?.Timer.Id ?? timerId);
+    }
+
+    /// <summary>
+    /// Pauses the specified timer.
+    /// </summary>
+    private async Task PauseTimerAsync(Guid timerId)
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null)
+        {
+            return;
+        }
+
+        _ = await _timerService.PauseAsync(_workspaceId.Value, timerId);
+        _errorMessage = null;
+        _statusMessage = "Countdown timer paused.";
+        await RefreshWorkspaceTimersAsync(_selectedSnapshot?.Timer.Id ?? timerId);
+    }
+
+    /// <summary>
+    /// Resets the specified timer.
+    /// </summary>
+    private async Task ResetTimerAsync(Guid timerId)
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null)
+        {
+            return;
+        }
+
+        _ = await _timerService.ResetAsync(_workspaceId.Value, timerId);
+        _errorMessage = null;
+        _statusMessage = "Countdown timer reset to initial duration.";
+        await RefreshWorkspaceTimersAsync(_selectedSnapshot?.Timer.Id ?? timerId);
+    }
+
+    /// <summary>
+    /// Starts the currently selected timer.
+    /// </summary>
+    private Task StartSelectedAsync() =>
+        _selectedSnapshot is null ? Task.CompletedTask : StartTimerAsync(_selectedSnapshot.Timer.Id);
+
+    /// <summary>
+    /// Pauses the currently selected timer.
+    /// </summary>
+    private Task PauseSelectedAsync() =>
+        _selectedSnapshot is null ? Task.CompletedTask : PauseTimerAsync(_selectedSnapshot.Timer.Id);
+
+    /// <summary>
+    /// Resets the currently selected timer.
+    /// </summary>
+    private Task ResetSelectedAsync() =>
+        _selectedSnapshot is null ? Task.CompletedTask : ResetTimerAsync(_selectedSnapshot.Timer.Id);
+
+    /// <summary>
+    /// Applies a manual duration adjustment to the selected timer.
+    /// </summary>
+    private async Task AdjustSelectedAsync(long deltaSeconds)
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null || _selectedSnapshot is null)
+        {
+            return;
+        }
+
+        CountdownTimerTriggerOutcome outcome = await _timerService.AdjustManualDurationAsync(
+            _workspaceId.Value,
+            _selectedSnapshot.Timer.Id,
+            deltaSeconds,
+            actorName: "Panel Operator");
+
+        if (!outcome.Accepted)
+        {
+            _errorMessage = outcome.Reason ?? "Unable to adjust timer duration.";
+            _statusMessage = null;
+        }
+        else
+        {
+            _errorMessage = null;
+            _statusMessage = $"Adjusted timer by {FormatDeltaSeconds(outcome.AppliedDeltaSeconds)}.";
+        }
+
+        await RefreshWorkspaceTimersAsync(_selectedSnapshot.Timer.Id);
+    }
+
+    /// <summary>
+    /// Persists edited settings for the selected countdown timer.
+    /// </summary>
+    private async Task SaveSelectedSettingsAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null || _selectedSnapshot is null)
+        {
+            return;
+        }
+
+        try
+        {
+            WorkspaceCountdownTimer updated = await _timerService.UpdateTimerAsync(
+                new UpdateCountdownTimerRequest(
+                    WorkspaceId: _workspaceId.Value,
+                    TimerId: _selectedSnapshot.Timer.Id,
+                    Name: _editName,
+                    TimerSlug: _editSlug,
+                    InitialDurationSeconds: Math.Max(0, _editInitialSeconds),
+                    MaxTotalDurationSeconds: _editMaxTotalSeconds,
+                    DisplayTemplate: _editDisplayTemplate,
+                    ZeroMode: _editZeroMode,
+                    ZeroCustomText: _editZeroCustomText,
+                    AllowIncreaseWhilePaused: _editAllowIncreaseWhilePaused,
+                    DefaultExternalAppIncreaseSeconds: Math.Max(0, _editDefaultExternalIncreaseSeconds)));
+            _errorMessage = null;
+            _statusMessage = $"Saved settings for '{updated.Name}'.";
+            await RefreshWorkspaceTimersAsync(updated.Id);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Deletes the currently selected countdown timer.
+    /// </summary>
+    private async Task DeleteSelectedTimerAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null || _selectedSnapshot is null)
+        {
+            return;
+        }
+
+        string name = _selectedSnapshot.Timer.Name;
+        bool deleted = await _timerService.DeleteTimerAsync(_workspaceId.Value, _selectedSnapshot.Timer.Id);
+        if (deleted)
+        {
+            _errorMessage = null;
+            _statusMessage = $"Deleted countdown timer '{name}'.";
+            await RefreshWorkspaceTimersAsync(null);
+        }
+    }
+
+    /// <summary>
+    /// Adds a new draft platform or third-party integration row to the trigger matrix.
+    /// </summary>
+    private void AddPlatformTriggerDraft()
+    {
+        if (string.IsNullOrWhiteSpace(_newTriggerPlatformId))
+        {
+            return;
+        }
+
+        string normalized = _newTriggerPlatformId.Trim().ToLowerInvariant();
+        if (_platformDrafts.All(d => !string.Equals(d.PlatformId, normalized, StringComparison.OrdinalIgnoreCase)))
+        {
+            _platformDrafts.Add(new PlatformTriggerDraft { PlatformId = normalized, IsEnabled = true });
+        }
+
+        _newTriggerPlatformId = string.Empty;
+    }
+
+    /// <summary>
+    /// Saves the edited platform trigger matrix rule for the selected timer.
+    /// </summary>
+    private async Task SavePlatformTriggerAsync(PlatformTriggerDraft draft)
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null || _selectedSnapshot is null)
+        {
+            return;
+        }
+
+        CountdownTimerPlatformTriggerConfig config = draft.ToConfig();
+        _ = await _timerService.UpsertPlatformTriggerAsync(
+            _workspaceId.Value,
+            _selectedSnapshot.Timer.Id,
+            draft.PlatformId,
+            draft.IsEnabled,
+            config);
+
+        _errorMessage = null;
+        _statusMessage = $"Saved trigger rules for '{draft.PlatformId}'.";
+        await RefreshWorkspaceTimersAsync(_selectedSnapshot.Timer.Id);
+    }
+
+    /// <summary>
+    /// Opens the Delete Trigger History confirmation modal.
+    /// </summary>
+    private void OpenDeleteHistoryModal() => _showDeleteHistoryModal = true;
+
+    /// <summary>
+    /// Closes the Delete Trigger History confirmation modal.
+    /// </summary>
+    private void CloseDeleteHistoryModal() => _showDeleteHistoryModal = false;
+
+    /// <summary>
+    /// Confirms and deletes all persisted trigger history for the selected timer.
+    /// </summary>
+    private async Task ConfirmDeleteHistoryAsync()
+    {
+        if (!_canManage || !_workspaceId.HasValue || _timerService is null || _selectedSnapshot is null)
+        {
+            return;
+        }
+
+        int deleted = await _timerService.DeleteTriggerHistoryAsync(_workspaceId.Value, _selectedSnapshot.Timer.Id);
+        _showDeleteHistoryModal = false;
+        _errorMessage = null;
+        _statusMessage = $"Deleted {deleted.ToString(CultureInfo.InvariantCulture)} trigger history entry(s).";
+        await RefreshWorkspaceTimersAsync(_selectedSnapshot.Timer.Id);
+    }
+
+    /// <summary>
+    /// Computes the live remaining seconds using <see cref="_timeProvider"/>.
+    /// </summary>
+    private long ComputeLiveRemaining(WorkspaceCountdownTimer timer) =>
+        CountdownTimerService.ComputeRemainingSeconds(timer, _timeProvider.GetUtcNow());
+
+    /// <summary>
+    /// Builds platform trigger drafts from persisted rules and attached workspace platforms.
+    /// </summary>
+    private static List<PlatformTriggerDraft> BuildPlatformDrafts(
+        IReadOnlyList<CountdownTimerPlatformTriggerSummary> existingRules,
+        IReadOnlyList<WorkspacePlatform> attachedPlatforms)
+    {
+        Dictionary<string, PlatformTriggerDraft> map = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (WorkspacePlatform platform in attachedPlatforms)
+        {
+            string id = platform.PlatformId.Trim().ToLowerInvariant();
+            if (!map.ContainsKey(id))
+            {
+                map[id] = new PlatformTriggerDraft
+                {
+                    PlatformId = id,
+                    RoleLabel = platform.Role.ToString(),
+                    IsEnabled = false,
+                };
+            }
+        }
+
+        foreach (CountdownTimerPlatformTriggerSummary summary in existingRules)
+        {
+            string id = summary.Entity.PlatformId.Trim().ToLowerInvariant();
+            string? roleLabel = map.TryGetValue(id, out PlatformTriggerDraft? attached) ? attached.RoleLabel : null;
+            map[id] = PlatformTriggerDraft.FromSummary(summary, roleLabel);
+        }
+
+        return [.. map.Values.OrderBy(static d => d.PlatformId, StringComparer.OrdinalIgnoreCase)];
+    }
 
     /// <summary>
     /// Filters trigger history log entries by search query.
     /// </summary>
-    /// <param name="entry">The history entry.</param>
-    /// <param name="query">The search query.</param>
-    /// <returns><see langword="true"/> if matching; otherwise, <see langword="false"/>.</returns>
-    private static bool MatchesHistorySearch(CountdownTriggerLogEntry entry, string query) =>
-        entry.TimerSlug.Contains(query, StringComparison.OrdinalIgnoreCase)
-        || entry.SourceSummary.Contains(query, StringComparison.OrdinalIgnoreCase)
-        || entry.DeltaSummary.Contains(query, StringComparison.OrdinalIgnoreCase);
+    private static bool MatchesHistorySearch(WorkspaceCountdownTimerHistoryEntry entry, string query) =>
+        entry.Origin.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || entry.EventType.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || entry.EventDescription.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrWhiteSpace(entry.ViewerName) && entry.ViewerName.Contains(query, StringComparison.OrdinalIgnoreCase))
+        || (!string.IsNullOrWhiteSpace(entry.ExternalAppName) && entry.ExternalAppName.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Formats a signed delta in seconds for display.
+    /// </summary>
+    private static string FormatDeltaSeconds(long deltaSeconds) =>
+        deltaSeconds >= 0
+            ? string.Create(CultureInfo.InvariantCulture, $"+{deltaSeconds}s")
+            : string.Create(CultureInfo.InvariantCulture, $"{deltaSeconds}s");
+
+    /// <summary>
+    /// Formats history flags (<c>Buffered</c>, <c>Clamped</c>).
+    /// </summary>
+    private static string FormatHistoryFlags(WorkspaceCountdownTimerHistoryEntry entry)
+    {
+        if (entry.WasBuffered && entry.WasClamped)
+        {
+            return "Buffered, Clamped";
+        }
+
+        if (entry.WasBuffered)
+        {
+            return "Buffered";
+        }
+
+        return entry.WasClamped ? "Clamped" : "Applied";
+    }
+
+    /// <summary>
+    /// Formats the cumulative duration cap summary for display.
+    /// </summary>
+    private static string FormatCapSummary(CountdownTimerSnapshot snapshot) =>
+        snapshot.Timer.MaxTotalDurationSeconds.HasValue
+            ? CountdownTimerService.FormatHhMmSs(snapshot.Timer.MaxTotalDurationSeconds.Value)
+            : "Unbounded";
+
+    /// <summary>
+    /// Resolves a CSS badge class for a timer run status.
+    /// </summary>
+    private static string GetRunStatusBadgeClass(CountdownTimerRunStatus status) => status switch
+    {
+        CountdownTimerRunStatus.Running => "sa-badge-success",
+        CountdownTimerRunStatus.Paused => "sa-badge-warning",
+        CountdownTimerRunStatus.LatchedAtZero => "sa-badge-danger",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Resolves a human-readable label for <see cref="CountdownTimerRunStatus"/>.
+    /// </summary>
+    private static string GetRunStatusLabel(CountdownTimerRunStatus status) => status switch
+    {
+        CountdownTimerRunStatus.Running => "Running",
+        CountdownTimerRunStatus.Paused => "Paused",
+        CountdownTimerRunStatus.LatchedAtZero => "Latched at Zero",
+        _ => "Stopped",
+    };
+
+    /// <summary>
+    /// Resolves a human-readable label for <see cref="CountdownTimerSessionState"/>.
+    /// </summary>
+    private static string GetSessionStateLabel(CountdownTimerSessionState state) => state switch
+    {
+        CountdownTimerSessionState.PreStreamBuffering => "Pre-Stream Buffering",
+        CountdownTimerSessionState.ActiveInUse => "Active In-Use",
+        CountdownTimerSessionState.DormantForStream => "Dormant for Stream",
+        CountdownTimerSessionState.OfflineGraceWindow => "Offline Grace Window",
+        _ => "Idle",
+    };
+
+    /// <summary>
+    /// Resolves a human-readable label for <see cref="CountdownTimerZeroMode"/>.
+    /// </summary>
+    private static string GetZeroModeLabel(CountdownTimerZeroMode mode) => mode switch
+    {
+        CountdownTimerZeroMode.BlankOnZero => "Blank at zero",
+        CountdownTimerZeroMode.CustomTextOnZero => "Custom text at zero",
+        CountdownTimerZeroMode.StopOnZeroAllowTriggeredResume => "Stop & resume on trigger",
+        CountdownTimerZeroMode.AllowNegative => "Allow negative",
+        _ => "Stop at 00:00:00",
+    };
 
     /// <summary>
     /// Display modes for the countdown timers page.
@@ -506,36 +1816,170 @@ else
     }
 
     /// <summary>
-    /// View model representing a summary card for a configured countdown timer.
+    /// Mutable UI draft representing per-platform trigger settings for a countdown timer.
     /// </summary>
-    /// <param name="Slug">The timer slug.</param>
-    /// <param name="Title">The timer display title.</param>
-    /// <param name="RemainingFormatted">The formatted remaining duration.</param>
-    /// <param name="IsRunning">Whether the timer is currently running.</param>
-    /// <param name="ZeroCrossingMode">The configured zero-crossing mode summary.</param>
-    /// <param name="CapSummary">The configured cap summary.</param>
-    private sealed record CountdownTimerSummaryCard(
-        string Slug,
-        string Title,
-        string RemainingFormatted,
-        bool IsRunning,
-        string ZeroCrossingMode,
-        string CapSummary);
+    private sealed class PlatformTriggerDraft
+    {
+        /// <summary>
+        /// Gets or sets the normalized platform identifier.
+        /// </summary>
+        public string PlatformId { get; set; } = string.Empty;
 
-    /// <summary>
-    /// View model representing a countdown timer trigger history log entry.
-    /// </summary>
-    /// <param name="Id">The unique entry identifier.</param>
-    /// <param name="TimerSlug">The countdown timer slug.</param>
-    /// <param name="SourceSummary">The trigger event or source description.</param>
-    /// <param name="DeltaSummary">The duration delta applied.</param>
-    /// <param name="ResultingRemaining">The resulting remaining duration after the event.</param>
-    /// <param name="OccurredAtUtc">The UTC timestamp when the trigger occurred.</param>
-    private sealed record CountdownTriggerLogEntry(
-        Guid Id,
-        string TimerSlug,
-        string SourceSummary,
-        string DeltaSummary,
-        string ResultingRemaining,
-        DateTimeOffset OccurredAtUtc);
+        /// <summary>
+        /// Gets or sets the optional workspace role label (for example, <c>Primary</c> or <c>SimulcastPeer</c>).
+        /// </summary>
+        public string? RoleLabel { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether triggers from this platform are enabled.
+        /// </summary>
+        public bool IsEnabled { get; set; } = true;
+
+        /// <summary>
+        /// Gets or sets follow increase seconds.
+        /// </summary>
+        public long FollowSeconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets direct Tier 1 subscription seconds.
+        /// </summary>
+        public long DirectSubTier1Seconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets direct Tier 2 subscription seconds.
+        /// </summary>
+        public long DirectSubTier2Seconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets direct Tier 3 subscription seconds.
+        /// </summary>
+        public long DirectSubTier3Seconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets direct Prime subscription seconds.
+        /// </summary>
+        public long DirectSubPrimeSeconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether gifted subs use separate per-tier durations.
+        /// </summary>
+        public bool UseSeparateGiftedSubAmounts { get; set; }
+
+        /// <summary>
+        /// Gets or sets gifted Tier 1 subscription seconds.
+        /// </summary>
+        public long GiftedSubTier1Seconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets gifted Tier 2 subscription seconds.
+        /// </summary>
+        public long GiftedSubTier2Seconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets gifted Tier 3 subscription seconds.
+        /// </summary>
+        public long GiftedSubTier3Seconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the tip/Super Chat rule is enabled.
+        /// </summary>
+        public bool TipEnabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets the tip unit quantity.
+        /// </summary>
+        public decimal TipUnitQuantity { get; set; } = 1m;
+
+        /// <summary>
+        /// Gets or sets the tip seconds added per unit.
+        /// </summary>
+        public long TipIncreaseSeconds { get; set; }
+
+        /// <summary>
+        /// Gets or sets the tip minimum amount.
+        /// </summary>
+        public decimal TipMinimumAmount { get; set; }
+
+        /// <summary>
+        /// Gets or sets the tip target currency.
+        /// </summary>
+        public string TipTargetCurrency { get; set; } = "USD";
+
+        /// <summary>
+        /// Preserved extra trigger matrix rules not explicitly bound to scalar form fields.
+        /// </summary>
+        public CountdownTimerPlatformTriggerConfig BaseConfig { get; set; } = new();
+
+        /// <summary>
+        /// Hydrates a draft from a persisted <see cref="CountdownTimerPlatformTriggerSummary"/>.
+        /// </summary>
+        public static PlatformTriggerDraft FromSummary(CountdownTimerPlatformTriggerSummary summary, string? roleLabel)
+        {
+            CountdownTimerPlatformTriggerConfig cfg = summary.Config;
+            return new PlatformTriggerDraft
+            {
+                PlatformId = summary.Entity.PlatformId,
+                RoleLabel = roleLabel,
+                IsEnabled = summary.Entity.IsEnabled,
+                FollowSeconds = cfg.FollowIncreaseSeconds,
+                DirectSubTier1Seconds = cfg.DirectSubTierSeconds.GetValueOrDefault("1000"),
+                DirectSubTier2Seconds = cfg.DirectSubTierSeconds.GetValueOrDefault("2000"),
+                DirectSubTier3Seconds = cfg.DirectSubTierSeconds.GetValueOrDefault("3000"),
+                DirectSubPrimeSeconds = cfg.DirectSubTierSeconds.GetValueOrDefault("prime"),
+                UseSeparateGiftedSubAmounts = cfg.UseSeparateGiftedSubAmounts,
+                GiftedSubTier1Seconds = cfg.GiftedSubTierSeconds.GetValueOrDefault("1000"),
+                GiftedSubTier2Seconds = cfg.GiftedSubTierSeconds.GetValueOrDefault("2000"),
+                GiftedSubTier3Seconds = cfg.GiftedSubTierSeconds.GetValueOrDefault("3000"),
+                TipEnabled = cfg.TipRule?.Enabled ?? false,
+                TipUnitQuantity = cfg.TipRule?.UnitQuantity ?? 1m,
+                TipIncreaseSeconds = cfg.TipRule?.IncreaseSeconds ?? 0,
+                TipMinimumAmount = cfg.TipRule?.MinimumAmount ?? 0m,
+                TipTargetCurrency = cfg.TipRule?.TargetCurrency ?? "USD",
+                BaseConfig = cfg,
+            };
+        }
+
+        /// <summary>
+        /// Serializes draft form values back into a <see cref="CountdownTimerPlatformTriggerConfig"/>.
+        /// </summary>
+        public CountdownTimerPlatformTriggerConfig ToConfig()
+        {
+            Dictionary<string, long> direct = new(this.BaseConfig.DirectSubTierSeconds, StringComparer.OrdinalIgnoreCase)
+            {
+                ["1000"] = Math.Max(0, this.DirectSubTier1Seconds),
+                ["2000"] = Math.Max(0, this.DirectSubTier2Seconds),
+                ["3000"] = Math.Max(0, this.DirectSubTier3Seconds),
+                ["prime"] = Math.Max(0, this.DirectSubPrimeSeconds),
+            };
+            Dictionary<string, long> gifted = new(this.BaseConfig.GiftedSubTierSeconds, StringComparer.OrdinalIgnoreCase)
+            {
+                ["1000"] = Math.Max(0, this.GiftedSubTier1Seconds),
+                ["2000"] = Math.Max(0, this.GiftedSubTier2Seconds),
+                ["3000"] = Math.Max(0, this.GiftedSubTier3Seconds),
+            };
+
+            return new CountdownTimerPlatformTriggerConfig
+            {
+                FollowIncreaseSeconds = Math.Max(0, this.FollowSeconds),
+                DirectSubTierSeconds = direct,
+                UseSeparateGiftedSubAmounts = this.UseSeparateGiftedSubAmounts,
+                GiftedSubTierSeconds = gifted,
+                BitsRule = this.BaseConfig.BitsRule,
+                SuperChatRule = this.BaseConfig.SuperChatRule,
+                StickerRule = this.BaseConfig.StickerRule,
+                ChannelPointRewards = this.BaseConfig.ChannelPointRewards,
+                TipRule = new CountdownTimerAmountRule
+                {
+                    Enabled = this.TipEnabled,
+                    UnitQuantity = this.TipUnitQuantity > 0m ? this.TipUnitQuantity : 1m,
+                    IncreaseSeconds = Math.Max(0, this.TipIncreaseSeconds),
+                    MinimumAmount = Math.Max(0m, this.TipMinimumAmount),
+                    CalculationMode = this.BaseConfig.TipRule?.CalculationMode ?? CountdownTimerCalculationMode.PerEach,
+                    RoundingMode = this.BaseConfig.TipRule?.RoundingMode ?? CountdownTimerRoundingMode.Floor,
+                    CurrencyMode = this.BaseConfig.TipRule?.CurrencyMode ?? CountdownTimerCurrencyMode.ConvertToTargetCurrency,
+                    TargetCurrency = string.IsNullOrWhiteSpace(this.TipTargetCurrency) ? "USD" : this.TipTargetCurrency.Trim().ToUpperInvariant(),
+                },
+            };
+        }
+    }
 }

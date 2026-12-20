@@ -215,6 +215,11 @@ public static class BuiltInPermissionKeys
     public const string UiSecretsManage = "ui.secrets.manage";
 
     /// <summary>
+    /// Allows creating, rotating, revoking, and configuring verifier tokens in the web panel.
+    /// </summary>
+    public const string UiTokensManage = "ui.tokens.manage";
+
+    /// <summary>
     /// Allows viewing scheduled chat timers in the web panel.
     /// </summary>
     public const string UiTimersView = "ui.timers.view";
@@ -568,5 +573,35 @@ public static class BuiltInPermissionKeys
     /// Allows triggering stream alerts.
     /// </summary>
     public const string ActionTriggerAlert = "action.trigger_alert";
+
+    /// <summary>
+    /// Allows switching the active OBS Studio program scene.
+    /// </summary>
+    public const string ActionObsSwitchScene = "action.obs.switch_scene";
+
+    /// <summary>
+    /// Allows toggling or setting OBS Studio scene source visibility.
+    /// </summary>
+    public const string ActionObsToggleSource = "action.obs.toggle_source";
+
+    /// <summary>
+    /// Allows triggering OBS Studio hotkeys by name.
+    /// </summary>
+    public const string ActionObsTriggerHotkey = "action.obs.trigger_hotkey";
+
+    /// <summary>
+    /// Allows updating text on OBS Studio text inputs.
+    /// </summary>
+    public const string ActionObsSetTextGdi = "action.obs.set_text_gdi";
+
+    /// <summary>
+    /// Allows pausing the workspace overlay announcement queue.
+    /// </summary>
+    public const string ActionOverlayPauseQueue = "action.overlay.pause_queue";
+
+    /// <summary>
+    /// Allows resuming the workspace overlay announcement queue.
+    /// </summary>
+    public const string ActionOverlayResumeQueue = "action.overlay.resume_queue";
 }
 

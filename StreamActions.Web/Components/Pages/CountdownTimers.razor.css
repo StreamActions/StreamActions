@@ -1,0 +1,158 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-countdown-summary-card {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+}
+
+.sa-countdown-readout {
+    font-family: var(--sa-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+    font-size: clamp(1.5rem, 4cqw, 2.25rem);
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.15;
+}
+
+.sa-countdown-readout-sub {
+    font-size: var(--sa-text-sm, 0.875rem);
+    color: var(--sa-text-muted);
+}
+
+.sa-countdown-companion-header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    padding: var(--sa-space-4);
+    border-radius: var(--sa-radius-md);
+    border: 1px solid var(--sa-border-subtle);
+    background-color: var(--sa-bg-surface-muted);
+    margin-bottom: var(--sa-space-4);
+}
+
+.sa-countdown-companion-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-3);
+}
+
+.sa-countdown-badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+}
+
+.sa-countdown-custom-adjust {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--sa-space-2);
+    margin-top: var(--sa-space-3);
+}
+
+.sa-countdown-custom-adjust-input {
+    max-width: 12rem;
+}
+
+.sa-countdown-selector-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-3);
+    margin-bottom: var(--sa-space-4);
+}
+
+.sa-countdown-selector-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-2);
+}
+
+.sa-countdown-trigger-desktop {
+    display: block;
+}
+
+.sa-countdown-trigger-mobile {
+    display: none;
+}
+
+.sa-countdown-trigger-accordion {
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    padding: var(--sa-space-3);
+    background-color: var(--sa-bg-surface);
+}
+
+.sa-countdown-trigger-accordion + .sa-countdown-trigger-accordion {
+    margin-top: var(--sa-space-3);
+}
+
+.sa-countdown-trigger-accordion summary {
+    cursor: pointer;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    min-height: 2.75rem;
+}
+
+.sa-countdown-trigger-accordion-body {
+    margin-top: var(--sa-space-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+}
+
+.sa-countdown-matrix-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--sa-space-3);
+}
+
+.sa-countdown-reward-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: var(--sa-space-2);
+    align-items: end;
+    padding: var(--sa-space-2);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-sm);
+}
+
+@media (max-width: 767px) {
+    .sa-countdown-trigger-desktop {
+        display: none;
+    }
+
+    .sa-countdown-trigger-mobile {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .sa-countdown-custom-adjust-input {
+        max-width: none;
+        width: 100%;
+    }
+}

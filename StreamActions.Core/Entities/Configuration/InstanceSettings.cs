@@ -131,6 +131,16 @@ public sealed class InstanceSettings
     public StepUpSudoPolicy StepUpSudoPolicy { get; set; } = StepUpSudoPolicy.Required;
 
     /// <summary>
+    /// Gets or sets a value indicating whether all workspace verifier tokens on this instance must have an expiration timestamp.
+    /// </summary>
+    public bool RequireVerifierTokenExpiry { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional maximum allowed lifetime in days (1 to 3650) for workspace verifier tokens on this instance.
+    /// </summary>
+    public int? MaxVerifierTokenLifetimeDays { get; set; }
+
+    /// <summary>
     /// Gets or sets the post-stream grace period in minutes during which stream-session scripts and schedules remain active after <c>stream.offline</c>.
     /// </summary>
     public int PostStreamGracePeriodMinutes { get; set; } = 30;

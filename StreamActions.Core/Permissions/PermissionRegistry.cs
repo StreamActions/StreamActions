@@ -125,6 +125,7 @@ public sealed class PermissionRegistry : IPermissionRegistry
             new(BuiltInPermissionKeys.UiCommandsScriptEdit, PermissionCategories.Ui, "Edit Command Scripts", "Allows editing custom command script routines in the web panel.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
             new(BuiltInPermissionKeys.UiSecretsView, PermissionCategories.Ui, "View Secrets", "Allows viewing workspace secrets metadata in the web panel.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
             new(BuiltInPermissionKeys.UiSecretsManage, PermissionCategories.Ui, "Manage Secrets", "Allows creating, updating, and deleting workspace secrets in the web panel.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
+            new(BuiltInPermissionKeys.UiTokensManage, PermissionCategories.Ui, "Manage Verifier Tokens", "Allows creating, rotating, revoking, and configuring verifier tokens in the web panel.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
             new(BuiltInPermissionKeys.UiTimersView, PermissionCategories.Ui, "View Timers", "Allows viewing scheduled chat timers in the web panel.", DefaultAllowedDesignations: broadcasterAndModerator),
             new(BuiltInPermissionKeys.UiTimersManage, PermissionCategories.Ui, "Manage Timers", "Allows managing timers in the web panel.", DefaultAllowedDesignations: broadcasterAndModerator),
             new(BuiltInPermissionKeys.UiCountdownTimersView, PermissionCategories.Ui, "View Countdown Timers", "Allows viewing countdown timers in the web panel.", DefaultAllowedDesignations: broadcasterAndModerator),
@@ -198,6 +199,12 @@ public sealed class PermissionRegistry : IPermissionRegistry
             new(BuiltInPermissionKeys.ActionManageCounters, PermissionCategories.Actions, "Manage Counters", "Allows incrementing or modifying counters via chat actions.", DefaultAllowedDesignations: broadcasterAndModerator),
             new(BuiltInPermissionKeys.ActionTriggerSoundboard, PermissionCategories.Actions, "Trigger Soundboard", "Allows triggering soundboard clips.", DefaultAllowedDesignations: broadcasterAndModerator),
             new(BuiltInPermissionKeys.ActionTriggerAlert, PermissionCategories.Actions, "Trigger Alert", "Allows triggering stream alerts.", DefaultAllowedDesignations: broadcasterAndModerator),
+            new(BuiltInPermissionKeys.ActionObsSwitchScene, PermissionCategories.Actions, "OBS Switch Scene", "Allows switching the active OBS Studio program scene.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
+            new(BuiltInPermissionKeys.ActionObsToggleSource, PermissionCategories.Actions, "OBS Toggle Source", "Allows toggling or setting OBS Studio scene source visibility.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
+            new(BuiltInPermissionKeys.ActionObsTriggerHotkey, PermissionCategories.Actions, "OBS Trigger Hotkey", "Allows triggering OBS Studio hotkeys by name.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
+            new(BuiltInPermissionKeys.ActionObsSetTextGdi, PermissionCategories.Actions, "OBS Set Text Source", "Allows updating text on OBS Studio text inputs.", DefaultAllowedDesignations: PlatformUserDesignations.Broadcaster),
+            new(BuiltInPermissionKeys.ActionOverlayPauseQueue, PermissionCategories.Actions, "Overlay Pause Queue", "Allows pausing the workspace overlay announcement queue.", DefaultAllowedDesignations: broadcasterAndModerator),
+            new(BuiltInPermissionKeys.ActionOverlayResumeQueue, PermissionCategories.Actions, "Overlay Resume Queue", "Allows resuming the workspace overlay announcement queue.", DefaultAllowedDesignations: broadcasterAndModerator),
         ];
 
         foreach (PermissionDescriptor descriptor in builtIns)

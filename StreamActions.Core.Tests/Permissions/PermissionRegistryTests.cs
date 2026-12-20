@@ -79,6 +79,7 @@ public sealed class PermissionRegistryTests
     [InlineData(BuiltInPermissionKeys.UiCommandsBuiltinEdit, false, false, PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator)]
     [InlineData(BuiltInPermissionKeys.UiSecretsView, false, false, PlatformUserDesignations.Broadcaster)]
     [InlineData(BuiltInPermissionKeys.UiSecretsManage, false, false, PlatformUserDesignations.Broadcaster)]
+    [InlineData(BuiltInPermissionKeys.UiTokensManage, false, false, PlatformUserDesignations.Broadcaster)]
     [InlineData(BuiltInPermissionKeys.UiCommandsScriptEdit, false, false, PlatformUserDesignations.Broadcaster)]
     [InlineData(BuiltInPermissionKeys.UiTimersView, false, false, PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator)]
     [InlineData(BuiltInPermissionKeys.UiTimersManage, false, false, PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator)]
@@ -136,6 +137,12 @@ public sealed class PermissionRegistryTests
     [InlineData(BuiltInPermissionKeys.UiPublicPointsTransfer, false, false, PlatformUserDesignations.Everyone)]
     [InlineData(BuiltInPermissionKeys.ModerationTimeout, false, false, PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator)]
     [InlineData(BuiltInPermissionKeys.ActionRunCommand, false, false, PlatformUserDesignations.Everyone)]
+    [InlineData(BuiltInPermissionKeys.ActionObsSwitchScene, false, false, PlatformUserDesignations.Broadcaster)]
+    [InlineData(BuiltInPermissionKeys.ActionObsToggleSource, false, false, PlatformUserDesignations.Broadcaster)]
+    [InlineData(BuiltInPermissionKeys.ActionObsTriggerHotkey, false, false, PlatformUserDesignations.Broadcaster)]
+    [InlineData(BuiltInPermissionKeys.ActionObsSetTextGdi, false, false, PlatformUserDesignations.Broadcaster)]
+    [InlineData(BuiltInPermissionKeys.ActionOverlayPauseQueue, false, false, PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator)]
+    [InlineData(BuiltInPermissionKeys.ActionOverlayResumeQueue, false, false, PlatformUserDesignations.Broadcaster | PlatformUserDesignations.Moderator)]
     [Trait("Member", "GetByKey")]
     public void GetByKeyForBuiltInKeyReturnsExpectedDescriptor(
         string key,

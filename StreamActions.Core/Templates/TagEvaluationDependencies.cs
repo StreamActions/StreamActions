@@ -18,7 +18,7 @@
 
 using StreamActions.Core.Commands;
 using StreamActions.Core.Events;
-using StreamActions.Core.Http;
+using StreamActions.Core.Timers;
 
 namespace StreamActions.Core.Templates;
 
@@ -118,6 +118,11 @@ public sealed record TagEvaluationDependencies
     public IWorkspaceEventSettingsStore? WorkspaceEventSettingsStore { get; init; }
 
     /// <summary>
+    /// Gets the countdown timer service used by <c>{timer}</c>.
+    /// </summary>
+    public ICountdownTimerService? CountdownTimerService { get; init; }
+
+    /// <summary>
     /// Gets the time provider used by time/countdown/countup tags and evaluation timeouts.
     /// </summary>
     public TimeProvider? TimeProvider { get; init; }
@@ -146,6 +151,7 @@ public sealed record TagEvaluationDependencies
         : typeof(T) == typeof(IDelayedCommandScheduler) ? this.DelayedCommandScheduler as T
         : typeof(T) == typeof(IStreamSessionTracker) ? this.StreamSessionTracker as T
         : typeof(T) == typeof(IWorkspaceEventSettingsStore) ? this.WorkspaceEventSettingsStore as T
+        : typeof(T) == typeof(ICountdownTimerService) ? this.CountdownTimerService as T
         : typeof(T) == typeof(TimeProvider) ? this.TimeProvider as T
         : null;
 }

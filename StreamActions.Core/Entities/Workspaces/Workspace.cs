@@ -92,6 +92,16 @@ public sealed class Workspace
     public StepUpSudoPolicy StepUpSudoPolicy { get; set; } = StepUpSudoPolicy.Required;
 
     /// <summary>
+    /// Gets or sets a value indicating whether verifier tokens created in this workspace must have an expiration timestamp.
+    /// </summary>
+    public bool RequireVerifierTokenExpiry { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional maximum allowed lifetime in days (1 to 3650) for verifier tokens created in this workspace.
+    /// </summary>
+    public int? MaxVerifierTokenLifetimeDays { get; set; }
+
+    /// <summary>
     /// Gets or sets the BCP-47 culture code used for localized bot output in this workspace.
     /// </summary>
     public string BotCulture { get; set; } = "en-US";

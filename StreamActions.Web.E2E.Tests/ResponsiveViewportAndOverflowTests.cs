@@ -68,6 +68,7 @@ public sealed class ResponsiveViewportAndOverflowTests
     [
         ("/admin/settings", "[data-admin-allowlist-section='true']"),
         ("/workspace/settings", "[data-ws-secrets-section='true']"),
+        ("/tokens", "[data-token-list-section='true']"),
         ("/localization", "[data-i18n-toolbar='true']"),
         ("/datastore", "[data-ds-files-section='true']"),
         ("/audit-log", "[data-audit-timeline-section='true']"),
@@ -527,6 +528,7 @@ public sealed class ResponsiveViewportAndOverflowTests
             ("/moderation", "[data-moderation-workspace]", null),
             ("/admin/settings", "[data-admin-allowlist-section='true']", null),
             ("/workspace/settings", "[data-ws-secrets-section='true']", null),
+            ("/tokens", "[data-token-list-section='true']", null),
             ("/localization", "[data-i18n-toolbar='true']", null),
             ("/datastore", "[data-ds-files-section='true']", "[data-ds-tab='explorer']"),
             ("/audit-log", "[data-audit-timeline-section='true']", null),
@@ -900,6 +902,79 @@ public sealed class ResponsiveViewportAndOverflowTests
             string flexWrap = await legend.EvaluateAsync<string>("el => getComputedStyle(el).flexWrap");
             _ = flexWrap.Should().Be("wrap");
 
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>/countdown-timers</c> start, pause, reset, and duration-adjustment companion controls
+    /// render cleanly on smartphone viewports (<c>390x844</c> and <c>360x800</c>) with at least 44x44px touch targets
+    /// and zero horizontal overflow.
+    /// </summary>
+    /// <param name="width">The smartphone viewport width in CSS pixels.</param>
+    /// <param name="height">The smartphone viewport height in CSS pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "CountdownTimers")]
+    [InlineData(390, 844)]
+    [InlineData(360, 800)]
+    public async Task CountdownTimersOnPhoneRendersCompanionControlsWith44PxTouchTargetsAndZeroOverflow(int width, int height)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: true,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/countdown-timers"),
+                "[data-countdown-controls-card='true']");
+
+            ILocator summaryCard = page.Locator("[data-countdown-summary-card='e2e-subathon']");
+            await summaryCard.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+            ILocator startButton = page.Locator("[data-countdown-control='start']");
+            ILocator pauseButton = page.Locator("[data-countdown-control='pause']");
+            ILocator resetButton = page.Locator("[data-countdown-control='reset']");
+            ILocator add1MButton = page.Locator("[data-countdown-control='add-1m']");
+            ILocator sub1MButton = page.Locator("[data-countdown-control='sub-1m']");
+            ILocator add5MButton = page.Locator("[data-countdown-control='add-5m']");
+            ILocator customIncreaseButton = page.Locator("[data-countdown-custom-increase='true']");
+            ILocator customDecreaseButton = page.Locator("[data-countdown-custom-decrease='true']");
+
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(startButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(pauseButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(resetButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(add1MButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(sub1MButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(add5MButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(customIncreaseButton);
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(customDecreaseButton);
+
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+            // Exercise interactive start -> pause -> adjust -> reset lifecycle on phone viewport.
+            await startButton.ClickAsync();
+            IJSHandle runningBadgeHandle = await page.WaitForFunctionAsync(
+                "() => { const el = document.querySelector('[data-countdown-detail-runstatus=\"true\"]'); return el !== null && el.textContent.trim() === 'Running'; }",
+                null,
+                new PageWaitForFunctionOptions { Timeout = 10000 });
+            await runningBadgeHandle.DisposeAsync();
+
+            await pauseButton.ClickAsync();
+            IJSHandle pausedBadgeHandle = await page.WaitForFunctionAsync(
+                "() => { const el = document.querySelector('[data-countdown-detail-runstatus=\"true\"]'); return el !== null && el.textContent.trim() === 'Paused'; }",
+                null,
+                new PageWaitForFunctionOptions { Timeout = 10000 });
+            await pausedBadgeHandle.DisposeAsync();
+
+            await add1MButton.ClickAsync();
+            await resetButton.ClickAsync();
             await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }

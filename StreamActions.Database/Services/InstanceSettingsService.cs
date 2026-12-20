@@ -19,6 +19,7 @@
 using Microsoft.EntityFrameworkCore;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Security;
 using StreamActions.Core.Workspaces;
 
 namespace StreamActions.Database.Services;
@@ -142,6 +143,13 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     public async ValueTask UpdateAsync(InstanceSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (settings.MaxVerifierTokenLifetimeDays is < VerifierTokenService.MinMaxLifetimeDays or > VerifierTokenService.MaxAllowedLifetimeDays)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(settings),
+                settings.MaxVerifierTokenLifetimeDays,
+                $"MaxVerifierTokenLifetimeDays must be between {VerifierTokenService.MinMaxLifetimeDays} and {VerifierTokenService.MaxAllowedLifetimeDays} days.");
+        }
 
         bool broadcastChanged = false;
 
@@ -236,5 +244,12 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
             : null;
         settings.MaxGlobalClearScriptRamPercent = Math.Clamp(settings.MaxGlobalClearScriptRamPercent, 1, 90);
         settings.ClearScriptMemoryPressureHighWatermarkPercent = Math.Clamp(settings.ClearScriptMemoryPressureHighWatermarkPercent, 50, 95);
+        if (settings.MaxVerifierTokenLifetimeDays.HasValue)
+        {
+            settings.MaxVerifierTokenLifetimeDays = Math.Clamp(
+                settings.MaxVerifierTokenLifetimeDays.Value,
+                VerifierTokenService.MinMaxLifetimeDays,
+                VerifierTokenService.MaxAllowedLifetimeDays);
+        }
     }
 }
