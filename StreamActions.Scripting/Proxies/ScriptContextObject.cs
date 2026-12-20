@@ -18,8 +18,6 @@
 
 using Microsoft.ClearScript;
 using Microsoft.Extensions.Logging;
-using StreamActions.Core.Http;
-using StreamActions.Core.Messaging;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -242,7 +240,8 @@ public sealed partial class ScriptContextObject
                     PlatformId,
                     ChannelId,
                     message,
-                    OutboundChatPriority.CommandReply)).ConfigureAwait(false);
+                    OutboundChatPriority.CommandReply,
+                    Source: OutboundChatMessageSource.Script)).ConfigureAwait(false);
         }
     }
 

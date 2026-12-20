@@ -125,6 +125,7 @@ public static class ServiceCollectionExtensions
         _ = services.AddOptions<OutboundChatDispatcherOptions>();
         services.TryAddSingleton<OutboundChatDispatcher>();
         services.TryAddSingleton<IOutboundChatDispatcher>(static sp => sp.GetRequiredService<OutboundChatDispatcher>());
+        services.TryAddSingleton<IOutboundChatInterceptionEvaluator>(static sp => sp.GetRequiredService<OutboundChatDispatcher>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OutboundChatDispatcher>(static sp => sp.GetRequiredService<OutboundChatDispatcher>()));
         _ = services.AddHybridCache();
 
@@ -150,6 +151,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ICommandDispatcher, CommandDispatcher>();
         services.TryAddSingleton<IKeywordListenerService, KeywordListenerService>();
         services.TryAddSingleton<ISmartTimerService, SmartTimerService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAdditionalCommandTriggerProvider, TimerCustomCommandTriggerProvider>());
         services.TryAddSingleton<SmartTimerHostedService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SmartTimerHostedService>(static sp => sp.GetRequiredService<SmartTimerHostedService>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, CommandsPlugin>());

@@ -23,17 +23,19 @@ using StreamActions.Core.Security;
 namespace StreamActions.Web.Search;
 
 /// <summary>
-/// Built-in <see cref="IWorkspaceSearchProvider"/> searching custom workspace chat and slash commands
-/// as well as registered built-in commands.
+/// Built-in <see cref="IWorkspaceSearchProvider"/> searching custom workspace chat and slash commands,
+/// timer-bound chat commands, and registered built-in commands.
 /// </summary>
 /// <remarks>
 /// Initializes a new instance of the <see cref="CommandsSearchProvider"/> class.
 /// </remarks>
 /// <param name="commandRepository">Optional custom command repository.</param>
 /// <param name="builtInCommandRegistry">Optional built-in command registry.</param>
+/// <param name="timerRepository">Optional timer repository for timer-bound custom commands.</param>
 internal sealed class CommandsSearchProvider(
     ICommandRepository? commandRepository = null,
-    IBuiltInCommandRegistry? builtInCommandRegistry = null) : IWorkspaceSearchProvider
+    IBuiltInCommandRegistry? builtInCommandRegistry = null,
+    ITimerRepository? timerRepository = null) : IWorkspaceSearchProvider
 {
     /// <summary>
     /// Redactor used to scrub secret tokens from command routine text before matching.
@@ -50,6 +52,11 @@ internal sealed class CommandsSearchProvider(
     /// </summary>
     private readonly IBuiltInCommandRegistry? _builtInCommandRegistry = builtInCommandRegistry;
 
+    /// <summary>
+    /// Optional timer repository providing timer-bound commands.
+    /// </summary>
+    private readonly ITimerRepository? _timerRepository = timerRepository;
+
     /// <inheritdoc />
     public string ProviderId => "commands";
 
@@ -61,7 +68,7 @@ internal sealed class CommandsSearchProvider(
         ArgumentNullException.ThrowIfNull(query);
 
         if (string.IsNullOrWhiteSpace(query.QueryText)
-            || (this._commandRepository is null && this._builtInCommandRegistry is null))
+            || (this._commandRepository is null && this._builtInCommandRegistry is null && this._timerRepository is null))
         {
             return [];
         }
@@ -102,6 +109,54 @@ internal sealed class CommandsSearchProvider(
                     RelevanceScore: score,
                     BreadcrumbSegments: ["Commands", "Custom Commands", cmd.Trigger],
                     RequiredPermission: BuiltInPermissionKeys.UiCommandsView,
+                    IsRootScope: false));
+            }
+        }
+
+        if (this._timerRepository is not null && query.WorkspaceId != Guid.Empty)
+        {
+            IReadOnlyList<WorkspaceTimer> timers = await this._timerRepository
+                .GetTimersAsync(query.WorkspaceId, cancellationToken)
+                .ConfigureAwait(false);
+
+            string normalizedNeedle = BuiltInCommandRegistry.NormalizeTrigger(needle);
+            foreach (WorkspaceTimer timer in timers)
+            {
+                string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(timer.CommandTrigger);
+                if (string.IsNullOrEmpty(normalizedTrigger))
+                {
+                    continue;
+                }
+
+                string displayTrigger = $"!{normalizedTrigger}";
+                bool triggerMatches = displayTrigger.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrEmpty(normalizedNeedle)
+                        && normalizedTrigger.Contains(normalizedNeedle, StringComparison.OrdinalIgnoreCase));
+                bool poolMatches = timer.PoolName.Contains(needle, StringComparison.OrdinalIgnoreCase);
+                bool routineMatches = MatchesCustomCommandRoutine(timer.RoutineJson, needle);
+
+                if (!triggerMatches && !poolMatches && !routineMatches)
+                {
+                    continue;
+                }
+
+                bool exactMatch = string.Equals(displayTrigger, needle, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrEmpty(normalizedNeedle)
+                        && string.Equals(normalizedTrigger, normalizedNeedle, StringComparison.OrdinalIgnoreCase));
+                double score = exactMatch ? 9.0d : triggerMatches ? 6.0d : 3.0d;
+
+                matches.Add(new WorkspaceSearchResultItem(
+                    ProviderId: this.ProviderId,
+                    Title: displayTrigger,
+                    Subtitle: timer.IsCommandEnabled
+                        ? $"Timer Command ({timer.PoolName} · Enabled)"
+                        : $"Timer Command ({timer.PoolName} · Disabled)",
+                    Route: "/timers",
+                    Icon: "terminal",
+                    Category: "Commands",
+                    RelevanceScore: score,
+                    BreadcrumbSegments: ["Commands", "Timers", displayTrigger],
+                    RequiredPermission: BuiltInPermissionKeys.UiTimersView,
                     IsRootScope: false));
             }
         }

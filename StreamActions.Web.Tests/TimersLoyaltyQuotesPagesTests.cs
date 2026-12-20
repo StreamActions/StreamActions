@@ -21,15 +21,21 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Engagement;
 using StreamActions.Core.Entities.Features;
+using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Loyalty;
+using StreamActions.Core.Permissions;
 using StreamActions.Core.Quotes;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Timers;
 using StreamActions.Core.Workspaces;
 using StreamActions.Web.Components;
 using StreamActions.Web.Components.Pages;
+using StreamActions.Web.Components.Pages.Portal;
+using StreamActions.Web.Portal;
+using StreamActions.Web.Search;
 using StreamActions.Web.Security;
 using Xunit;
 using XunitTestContext = Xunit.TestContext;
@@ -149,6 +155,225 @@ public sealed class TimersLoyaltyQuotesPagesTests
         _ = component.Find("[data-confirm-delete-timer-dialog='true']").Should().NotBeNull();
         await component.ClickElementAsync($"[data-confirm-delete-timer='{created.Id}']");
         _ = (await harness.TimerRepository.GetTimersAsync(harness.WorkspaceId, ct)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="Timers"/> configures optional <c>!command</c> bindings, enforces collision checking,
+    /// registers permission descriptors, updates built-in designation grants, invalidates cache, renders the bound
+    /// <c>!trigger</c> badge, and cleans up orphaned permissions on rename/delete.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "Timers")]
+    public async Task Timers_CommandBindingCollisionPermissionsAndOrphanCleanup_WorkEndToEnd()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        using TestManagementHarness harness = new(
+            [BuiltInPermissionKeys.UiTimersView, BuiltInPermissionKeys.UiTimersManage],
+            [BuiltInPermissionKeys.UiTimersView, BuiltInPermissionKeys.UiTimersManage]);
+
+        StubTimerPermissionRegistry permRegistry = new();
+        StubTimerPermissionStore permStore = new();
+        PermissionGroup everyoneGroup = permStore.AddGroup(harness.WorkspaceId, "Everyone", "Everyone");
+        PermissionGroup subGroup = permStore.AddGroup(harness.WorkspaceId, "Subscriber", "Subscriber");
+        PermissionGroup modGroup = permStore.AddGroup(harness.WorkspaceId, "Moderator", "Moderator");
+        StubTimerCommandPermissionTracker tracker = new();
+        WorkspaceCommandCollisionChecker collisionChecker = new(
+            additionalProviders:
+            [
+                new FixedCollisionProvider("taken"),
+                new TimerCustomCommandTriggerProvider(harness.TimerRepository),
+            ]);
+
+        _ = harness.Context.Services.AddSingleton<IWorkspaceCommandCollisionChecker>(collisionChecker);
+        _ = harness.Context.Services.AddSingleton<IPermissionRegistry>(permRegistry);
+        _ = harness.Context.Services.AddSingleton<IPermissionStore>(permStore);
+        _ = harness.Context.Services.AddSingleton<IWorkspaceCommandPermissionTracker>(tracker);
+
+        IRenderedComponent<Timers> component = harness.Context.Render<Timers>();
+        await component.ClickElementAsync("[data-create-timer='true']");
+
+        await component.ChangeElementAsync("[data-timer-pool-name='true']", "socials");
+        await InputElementAsync(component, "[data-timer-routine-message='true']", "Join our Discord!");
+        await component.ChangeElementAsync("[data-timer-command-trigger='true']", "!taken");
+        await component.ClickElementAsync("[data-timer-save='true']");
+
+        // Collision blocks save and displays error.
+        _ = component.Find("[data-timer-editor-error='true']").TextContent.Should().Contain("taken");
+        _ = (await harness.TimerRepository.GetTimersAsync(harness.WorkspaceId, ct)).Should().BeEmpty();
+
+        // Fix trigger and configure command binding options.
+        await component.ChangeElementAsync("[data-timer-command-trigger='true']", "!Discord");
+        await component.ChangeElementAsync("[data-timer-command-permission='true']", "Subscriber");
+        await component.ChangeElementAsync("[data-timer-command-global-cooldown='true']", "15");
+        await component.ChangeElementAsync("[data-timer-command-user-cooldown='true']", "45");
+        await component.ChangeElementAsync("[data-timer-enabled='true']", false);
+        await component.ChangeElementAsync("[data-timer-command-enabled='true']", true);
+        await component.ChangeElementAsync("[data-timer-command-mark-sent='true']", true);
+        await component.ChangeElementAsync("[data-timer-command-public-portal='true']", false);
+        await component.ClickElementAsync("[data-timer-save='true']");
+
+        WorkspaceTimer created = (await harness.TimerRepository.GetTimersAsync(harness.WorkspaceId, ct)).Should().ContainSingle().Subject;
+        _ = created.IsEnabled.Should().BeFalse();
+        _ = created.CommandTrigger.Should().Be("discord");
+        _ = created.IsCommandEnabled.Should().BeTrue();
+        _ = created.MarkSentOnCommandTrigger.Should().BeTrue();
+        _ = created.CommandGlobalCooldownSeconds.Should().Be(15);
+        _ = created.CommandUserCooldownSeconds.Should().Be(45);
+        _ = created.ShowCommandInPublicPortal.Should().BeFalse();
+        _ = created.CommandDefaultAllowedDesignations.HasFlag(PlatformUserDesignations.Subscriber).Should().BeTrue();
+        _ = created.CommandDefaultAllowedDesignations.HasFlag(PlatformUserDesignations.Everyone).Should().BeFalse();
+
+        // Descriptor registered, built-in designation grants seeded, and cache invalidated.
+        _ = permRegistry.GetByKey("command.discord").Should().NotBeNull();
+        _ = permStore.GetGrant(everyoneGroup.Id, "command.discord").Should().Be(PermissionState.Inherit);
+        _ = permStore.GetGrant(subGroup.Id, "command.discord").Should().Be(PermissionState.Allow);
+        _ = permStore.GetGrant(modGroup.Id, "command.discord").Should().Be(PermissionState.Allow);
+        _ = harness.PermissionService.InvalidatedWorkspaceIds.Should().Contain(harness.WorkspaceId);
+
+        // Bound !trigger badge appears in row & mobile card.
+        _ = component.Find($"[data-timer-command-badge='{created.Id}']").TextContent.Trim().Should().Be("!discord");
+        _ = component.Find($"[data-mobile-timer-command-badge='{created.Id}']").TextContent.Trim().Should().Be("!discord");
+
+        // Rename trigger -> cleans up previous trigger orphan.
+        await component.ClickElementAsync($"[data-edit-timer='{created.Id}']");
+        await component.ChangeElementAsync("[data-timer-command-trigger='true']", "community");
+        await component.ClickElementAsync("[data-timer-save='true']");
+        _ = tracker.CleanedTriggers.Should().Contain("discord");
+
+        // Delete timer -> cleans up current trigger orphan.
+        await component.ClickElementAsync($"[data-delete-timer='{created.Id}']");
+        await component.ClickElementAsync($"[data-confirm-delete-timer='{created.Id}']");
+        _ = tracker.CleanedTriggers.Should().Contain("community");
+    }
+
+    #endregion
+
+    #region PublicCommandsAndSearch
+
+    /// <summary>
+    /// Verifies that <see cref="PublicCommands"/> includes enabled timer-bound commands with
+    /// <see cref="WorkspaceTimer.ShowCommandInPublicPortal"/> set to <see langword="true"/>, hides those with
+    /// <see langword="false"/> or disabled commands, and enforces permission tiers.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "PublicCommands")]
+    public async Task PublicCommands_TimerCommands_HonorShowInPublicPortalAndTierQualification()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        using BunitContext ctx = new();
+        Workspace workspace = new()
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = Guid.NewGuid(),
+            Name = "Portal Channel",
+            Slug = "portal-channel",
+            PrimaryPlatformId = "twitch",
+        };
+
+        StubTimerRepository timerRepo = new();
+        _ = await timerRepo.UpsertAsync(new WorkspaceTimer
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspace.Id,
+            PoolName = "socials",
+            IntervalSeconds = 300,
+            RoutineJson = CommandRoutine.FromPlainText("Join our Discord!").ToJson(),
+            IsEnabled = false,
+            CommandTrigger = "discord",
+            IsCommandEnabled = true,
+            ShowCommandInPublicPortal = true,
+            CommandDefaultAllowedDesignations = PlatformUserDesignations.Everyone,
+            CommandGlobalCooldownSeconds = 10,
+            CommandUserCooldownSeconds = 30,
+        }, ct);
+        _ = await timerRepo.UpsertAsync(new WorkspaceTimer
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspace.Id,
+            PoolName = "socials",
+            IntervalSeconds = 300,
+            RoutineJson = CommandRoutine.FromPlainText("Hidden timer command").ToJson(),
+            IsEnabled = true,
+            CommandTrigger = "secret",
+            IsCommandEnabled = true,
+            ShowCommandInPublicPortal = false,
+        }, ct);
+        _ = await timerRepo.UpsertAsync(new WorkspaceTimer
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspace.Id,
+            PoolName = "staff",
+            IntervalSeconds = 300,
+            RoutineJson = CommandRoutine.FromPlainText("Mod only timer").ToJson(),
+            IsEnabled = true,
+            CommandTrigger = "modtimer",
+            IsCommandEnabled = true,
+            ShowCommandInPublicPortal = true,
+            CommandDefaultAllowedDesignations = PlatformUserDesignations.Moderator | PlatformUserDesignations.Broadcaster,
+        }, ct);
+
+        StubPublicPortalService portalService = new(new PortalPageContext(
+            Workspace: workspace,
+            Viewer: null,
+            LinkedIdentities: [],
+            AccessStatus: PortalAccessStatus.AllowedReadOnly,
+            CanInteract: false,
+            AllowAnonymous: true,
+            AllowViewerLogin: true,
+            AllowViewerActions: false,
+            EnabledPages: [],
+            AvailableOAuthPlatforms: [],
+            DenialReason: null,
+            WorkspaceTimeZone: TimeZoneInfo.Utc));
+        StubPermissionService permService = new(
+            [BuiltInPermissionKeys.UiPublicCommandsView, BuiltInPermissionKeys.ActionRunCommand, "command.discord", "command.secret", "command.modtimer"],
+            [BuiltInPermissionKeys.UiPublicCommandsView, BuiltInPermissionKeys.ActionRunCommand, "command.discord", "command.secret", "command.modtimer"]);
+
+        _ = ctx.Services.AddSingleton<IViewerPortalService>(portalService);
+        _ = ctx.Services.AddSingleton<ITimerRepository>(timerRepo);
+        _ = ctx.Services.AddSingleton<IPermissionService>(permService);
+
+        ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>().NavigateTo("http://localhost/c/portal-channel/commands");
+        IRenderedComponent<PublicCommands> cut = ctx.Render<PublicCommands>(p => p.Add(x => x.WorkspaceSlug, "portal-channel"));
+
+        _ = cut.Find("[data-portal-command-row='discord']").Should().NotBeNull();
+        _ = cut.Find("[data-command-tier-badge='discord']").TextContent.Trim().Should().Be("Everyone");
+        _ = cut.FindAll("[data-portal-command-row='secret']").Should().BeEmpty();
+        _ = cut.FindAll("[data-portal-command-row='modtimer']").Should().BeEmpty();
+        _ = cut.FindAll("[style]").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="CommandsSearchProvider"/> indexes timer-bound commands linking to <c>/timers</c>
+    /// gated by <see cref="BuiltInPermissionKeys.UiTimersView"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "SearchAsync")]
+    public async Task CommandsSearchProvider_TimerCommand_IndexesWithTimersRouteAndViewPermission()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        StubTimerRepository timerRepo = new();
+        _ = await timerRepo.UpsertAsync(new WorkspaceTimer
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspaceId,
+            PoolName = "socials",
+            IntervalSeconds = 300,
+            RoutineJson = CommandRoutine.FromPlainText("Join our Discord server!").ToJson(),
+            CommandTrigger = "discord",
+            IsCommandEnabled = true,
+        }, ct);
+
+        CommandsSearchProvider provider = new(timerRepository: timerRepo);
+        IReadOnlyList<WorkspaceSearchResultItem> results = await provider.SearchAsync(
+            new WorkspaceSearchQuery(workspaceId, "discord", IncludeRootScope: false, MaxResults: 10),
+            ct);
+
+        WorkspaceSearchResultItem hit = results.Should().ContainSingle().Subject;
+        _ = hit.Title.Should().Be("!discord");
+        _ = hit.Route.Should().Be("/timers");
+        _ = hit.RequiredPermission.Should().Be(BuiltInPermissionKeys.UiTimersView);
     }
 
     #endregion
@@ -503,9 +728,10 @@ public sealed class TimersLoyaltyQuotesPagesTests
             this.LoyaltyPointsService = new StubLoyaltyPointsService();
             this.QuoteService = new StubQuoteService();
 
+            this.PermissionService = new StubPermissionService(knownPermissions, grantedPermissions);
             this.Context = new BunitContext();
             _ = this.Context.AddAuthorization().SetAuthorized("moderator").SetPolicies(AuthClaims.PanelAuthenticatedPolicy);
-            _ = this.Context.Services.AddSingleton<IPermissionService>(new StubPermissionService(knownPermissions, grantedPermissions));
+            _ = this.Context.Services.AddSingleton<IPermissionService>(this.PermissionService);
             _ = this.Context.Services.AddSingleton<IWorkspaceSessionContext>(
                 new SingleWorkspaceSessionContext(new AccessibleWorkspace(this.Workspace, IsOwner: false, [])));
             _ = this.Context.Services.AddSingleton<ITimerRepository>(this.TimerRepository);
@@ -532,6 +758,11 @@ public sealed class TimersLoyaltyQuotesPagesTests
         /// Gets the bUnit test context.
         /// </summary>
         public BunitContext Context { get; }
+
+        /// <summary>
+        /// Gets the stub permission service.
+        /// </summary>
+        public StubPermissionService PermissionService { get; }
 
         /// <summary>
         /// Gets the stub timer repository.
@@ -615,6 +846,11 @@ public sealed class TimersLoyaltyQuotesPagesTests
         /// </summary>
         private readonly HashSet<string> _granted = new(grantedPermissions, StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Gets the list of workspace identifiers passed to <see cref="InvalidateWorkspaceAsync"/>.
+        /// </summary>
+        public List<Guid> InvalidatedWorkspaceIds { get; } = [];
+
         /// <inheritdoc/>
         public ValueTask<PermissionEvaluationResult> EvaluateAsync(
             Guid workspaceId,
@@ -633,7 +869,11 @@ public sealed class TimersLoyaltyQuotesPagesTests
             ValueTask.FromResult(this._known.Contains(permissionKey) && this._granted.Contains(permissionKey));
 
         /// <inheritdoc/>
-        public ValueTask InvalidateWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask InvalidateWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        {
+            this.InvalidatedWorkspaceIds.Add(workspaceId);
+            return ValueTask.CompletedTask;
+        }
 
         /// <inheritdoc/>
         public ValueTask InvalidateGlobalAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
@@ -673,6 +913,17 @@ public sealed class TimersLoyaltyQuotesPagesTests
             ValueTask.FromResult(this._timers.TryGetValue(timerId, out WorkspaceTimer? timer) && timer.WorkspaceId == workspaceId ? timer : null);
 
         /// <inheritdoc/>
+        public ValueTask<WorkspaceTimer?> GetByCommandTriggerAsync(Guid workspaceId, string trigger, CancellationToken cancellationToken = default)
+        {
+            string normalized = BuiltInCommandRegistry.NormalizeTrigger(trigger);
+            return ValueTask.FromResult(string.IsNullOrEmpty(normalized)
+                ? null
+                : this._timers.Values.FirstOrDefault(t =>
+                    t.WorkspaceId == workspaceId
+                    && string.Equals(BuiltInCommandRegistry.NormalizeTrigger(t.CommandTrigger), normalized, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        /// <inheritdoc/>
         public ValueTask<WorkspaceTimer> UpsertAsync(WorkspaceTimer timer, CancellationToken cancellationToken = default)
         {
             if (timer.Id == Guid.Empty)
@@ -680,6 +931,8 @@ public sealed class TimersLoyaltyQuotesPagesTests
                 timer.Id = Guid.CreateVersion7();
             }
 
+            string normalized = BuiltInCommandRegistry.NormalizeTrigger(timer.CommandTrigger);
+            timer.CommandTrigger = string.IsNullOrEmpty(normalized) ? null : normalized;
             this._timers[timer.Id] = timer;
             return ValueTask.FromResult(timer);
         }
@@ -720,6 +973,218 @@ public sealed class TimersLoyaltyQuotesPagesTests
             this.EvaluatedWorkspaceIds.Add(workspaceId);
             return ValueTask.FromResult(1);
         }
+
+        /// <inheritdoc/>
+        public ValueTask MarkTimerSentFromCommandAsync(Guid workspaceId, Guid timerId, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Stub <see cref="IAdditionalCommandTriggerProvider"/> exposing a fixed conflicting trigger for collision tests.
+    /// </summary>
+    private sealed class FixedCollisionProvider(string trigger) : IAdditionalCommandTriggerProvider
+    {
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<AdditionalCommandTriggerEntry>> GetTriggersAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<AdditionalCommandTriggerEntry>>([
+                new AdditionalCommandTriggerEntry(Guid.NewGuid(), trigger, "CustomCommand", trigger),
+            ]);
+    }
+
+    /// <summary>
+    /// In-memory <see cref="IPermissionRegistry"/> test double.
+    /// </summary>
+    private sealed class StubTimerPermissionRegistry : IPermissionRegistry
+    {
+        /// <summary>Registered descriptors keyed by permission key.</summary>
+        private readonly Dictionary<string, PermissionDescriptor> _descriptors = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <inheritdoc/>
+        public void Register(PermissionDescriptor descriptor) => this._descriptors[descriptor.Key] = descriptor;
+
+        /// <inheritdoc/>
+        public bool Unregister(string key) => this._descriptors.Remove(key);
+
+        /// <inheritdoc/>
+        public PermissionDescriptor? GetByKey(string key) => this._descriptors.GetValueOrDefault(key);
+
+        /// <inheritdoc/>
+        public IReadOnlyList<PermissionDescriptor> GetByCategory(string category) =>
+            [.. this._descriptors.Values.Where(d => string.Equals(d.Category, category, StringComparison.OrdinalIgnoreCase))];
+
+        /// <inheritdoc/>
+        public IReadOnlyList<PermissionDescriptor> GetAll() => [.. this._descriptors.Values];
+
+        /// <inheritdoc/>
+        public IReadOnlyList<string> GetCategories() => [.. this._descriptors.Values.Select(static d => d.Category).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// In-memory <see cref="IPermissionStore"/> test double tracking group grants for timer command tests.
+    /// </summary>
+    private sealed class StubTimerPermissionStore : IPermissionStore
+    {
+        /// <summary>Configured groups.</summary>
+        private readonly List<PermissionGroup> _groups = [];
+
+        /// <summary>Stored grants keyed by <c>(GroupId, PermissionKey)</c>.</summary>
+        private readonly Dictionary<(Guid GroupId, string Key), PermissionState> _grants = [];
+
+        /// <summary>Adds a workspace permission group.</summary>
+        public PermissionGroup AddGroup(Guid workspaceId, string name, string? designation)
+        {
+            PermissionGroup group = new()
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = workspaceId,
+                Name = name,
+                MappedPlatformDesignation = designation,
+            };
+            this._groups.Add(group);
+            return group;
+        }
+
+        /// <summary>Gets the current grant state for a group and key.</summary>
+        public PermissionState GetGrant(Guid groupId, string permissionKey) =>
+            this._grants.TryGetValue((groupId, permissionKey.ToUpperInvariant()), out PermissionState state)
+                ? state
+                : PermissionState.Inherit;
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<PermissionGroup>> GetGroupsAsync(Guid? workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PermissionGroup>>([.. this._groups.Where(g => g.WorkspaceId == workspaceId)]);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<PermissionGrant>> GetGrantsAsync(Guid groupId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PermissionGrant>>([
+                .. this._grants
+                    .Where(kv => kv.Key.GroupId == groupId)
+                    .Select(kv => new PermissionGrant { Id = Guid.NewGuid(), GroupId = groupId, PermissionKey = kv.Key.Key, State = kv.Value }),
+            ]);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<Guid>> GetUserGroupIdsAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<Guid>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<PermissionState> EvaluatePermissionAsync(Guid workspaceId, IReadOnlyCollection<Guid> groupIds, string permissionKey, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(PermissionState.Inherit);
+
+        /// <inheritdoc/>
+        public ValueTask<Workspace?> GetWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Workspace?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<PermissionGroup>> GetGlobalGroupsForWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PermissionGroup>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask AssignWorkspaceToGlobalGroupAsync(Guid workspaceId, Guid globalGroupId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask RemoveWorkspaceFromGlobalGroupAsync(Guid workspaceId, Guid globalGroupId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<UserPermissionOverride>> GetUserOverridesAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<UserPermissionOverride>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspacePlatformRoleRoster?> GetPlatformRoleRosterAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspacePlatformRoleRoster?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<PermissionGroup> UpsertGroupAsync(PermissionGroup group, CancellationToken cancellationToken = default) => ValueTask.FromResult(group);
+
+        /// <inheritdoc/>
+        public ValueTask DeleteGroupAsync(Guid groupId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask SetGrantAsync(Guid groupId, string permissionKey, PermissionState state, CancellationToken cancellationToken = default)
+        {
+            this._grants[(groupId, permissionKey.ToUpperInvariant())] = state;
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask SetGrantsBatchAsync(Guid groupId, IReadOnlyDictionary<string, PermissionState> grants, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask<PermissionGroup> SeedDefaultGlobalGroupAsync(IReadOnlyCollection<string>? enabledDangerousFeatureKeys = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new PermissionGroup());
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<PermissionGroupMember>> GetGroupMembersAsync(Guid groupId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<PermissionGroupMember>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask AddGroupMemberAsync(PermissionGroupMember member, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask RemoveGroupMemberAsync(Guid groupId, string platformId, string platformUserId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask SetUserOverrideAsync(UserPermissionOverride userOverride, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask UpsertRoleRosterAsync(WorkspacePlatformRoleRoster entry, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask SeedBuiltInWorkspaceGroupsAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Recording <see cref="IWorkspaceCommandPermissionTracker"/> test double.
+    /// </summary>
+    private sealed class StubTimerCommandPermissionTracker : IWorkspaceCommandPermissionTracker
+    {
+        /// <summary>Gets cleaned triggers recorded by <see cref="CleanupOrphanedCommandPermissionsAsync"/>.</summary>
+        public List<string> CleanedTriggers { get; } = [];
+
+        /// <inheritdoc/>
+        public ValueTask SyncScriptCommandPermissionsAsync(
+            Guid workspaceId,
+            IEnumerable<string> previousTriggers,
+            IEnumerable<ScriptCommandRegistration> currentRegistrations,
+            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<string>> CleanupOrphanedCommandPermissionsAsync(
+            Guid workspaceId,
+            IEnumerable<string> candidateTriggers,
+            CancellationToken cancellationToken = default)
+        {
+            List<string> removed = [];
+            foreach (string trigger in candidateTriggers)
+            {
+                this.CleanedTriggers.Add(trigger);
+                removed.Add($"command.{trigger}");
+            }
+
+            return ValueTask.FromResult<IReadOnlyList<string>>(removed);
+        }
+    }
+
+    /// <summary>
+    /// Stub <see cref="IViewerPortalService"/> returning a fixed <see cref="PortalPageContext"/>.
+    /// </summary>
+    private sealed class StubPublicPortalService(PortalPageContext context) : IViewerPortalService
+    {
+        /// <inheritdoc/>
+        public ValueTask<PortalPageContext> EvaluatePageAccessAsync(
+            string workspaceSlug,
+            string pageViewPermissionKey,
+            string? interactivePermissionKey = null,
+            ViewerSessionCookiePayload? viewerOverride = null,
+            CancellationToken ct = default) => ValueTask.FromResult(context);
+
+        /// <inheritdoc/>
+        public SimulcastPlatformEligibility EvaluateSimulcastEligibility(
+            string? eligibilityRulesJson,
+            IReadOnlyList<WorkspaceViewerIdentity> linkedIdentities,
+            string workspaceSlug) => new(true, false, [], null, null);
+
+        /// <inheritdoc/>
+        public ViewerSessionCookiePayload? GetCurrentViewer(Microsoft.AspNetCore.Http.HttpContext? httpContext, Guid workspaceId) => context.Viewer;
     }
 
     /// <summary>

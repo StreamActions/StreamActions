@@ -75,6 +75,29 @@ public sealed class TimerRepository : ITimerRepository
     }
 
     /// <inheritdoc/>
+    public async ValueTask<WorkspaceTimer?> GetByCommandTriggerAsync(
+        Guid workspaceId,
+        string trigger,
+        CancellationToken cancellationToken = default)
+    {
+        string? normalizedTrigger = NormalizeCommandTrigger(trigger);
+        if (string.IsNullOrEmpty(normalizedTrigger))
+        {
+            return null;
+        }
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            return await db.WorkspaceTimers
+                .FirstOrDefaultAsync(
+                    x => x.WorkspaceId == workspaceId && x.CommandTrigger == normalizedTrigger,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
     public async ValueTask<WorkspaceTimer> UpsertAsync(
         WorkspaceTimer timer,
         CancellationToken cancellationToken = default)
@@ -83,6 +106,9 @@ public sealed class TimerRepository : ITimerRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(timer.PoolName);
 
         string normalizedPool = timer.PoolName.Trim();
+        string? normalizedCommandTrigger = NormalizeCommandTrigger(timer.CommandTrigger);
+        int globalCooldownSeconds = Math.Max(0, timer.CommandGlobalCooldownSeconds);
+        int userCooldownSeconds = Math.Max(0, timer.CommandUserCooldownSeconds);
 
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
@@ -106,6 +132,9 @@ public sealed class TimerRepository : ITimerRepository
                 }
 
                 timer.PoolName = normalizedPool;
+                timer.CommandTrigger = normalizedCommandTrigger;
+                timer.CommandGlobalCooldownSeconds = globalCooldownSeconds;
+                timer.CommandUserCooldownSeconds = userCooldownSeconds;
                 _ = db.WorkspaceTimers.Add(timer);
                 _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 return timer;
@@ -119,10 +148,32 @@ public sealed class TimerRepository : ITimerRepository
             existing.GameRestriction = timer.GameRestriction;
             existing.RoutineJson = timer.RoutineJson;
             existing.IsEnabled = timer.IsEnabled;
+            existing.CommandTrigger = normalizedCommandTrigger;
+            existing.IsCommandEnabled = timer.IsCommandEnabled;
+            existing.MarkSentOnCommandTrigger = timer.MarkSentOnCommandTrigger;
+            existing.CommandDefaultAllowedDesignations = timer.CommandDefaultAllowedDesignations;
+            existing.CommandGlobalCooldownSeconds = globalCooldownSeconds;
+            existing.CommandUserCooldownSeconds = userCooldownSeconds;
+            existing.ShowCommandInPublicPortal = timer.ShowCommandInPublicPortal;
 
             _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return existing;
         }
+    }
+
+    /// <summary>
+    /// Normalizes a timer's optional bound command trigger to lowercase without leading <c>!</c>, enforcing the 64-character limit.
+    /// </summary>
+    /// <param name="rawTrigger">The raw trigger string.</param>
+    /// <returns>The normalized trigger, or <see langword="null"/> if blank.</returns>
+    private static string? NormalizeCommandTrigger(string? rawTrigger)
+    {
+        string normalized = BuiltInCommandRegistry.NormalizeTrigger(rawTrigger);
+        return string.IsNullOrEmpty(normalized)
+            ? null
+            : normalized.Length > 64
+            ? throw new ArgumentOutOfRangeException(nameof(rawTrigger), normalized.Length, "Command trigger cannot exceed 64 characters.")
+            : normalized;
     }
 
     /// <inheritdoc/>

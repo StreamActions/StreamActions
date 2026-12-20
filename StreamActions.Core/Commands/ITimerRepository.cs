@@ -43,6 +43,15 @@ public interface ITimerRepository
     ValueTask<WorkspaceTimer?> GetByIdAsync(Guid workspaceId, Guid timerId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves a scheduled timer bound to <paramref name="trigger"/> within a workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="trigger">The custom command trigger (with or without leading <c>!</c>).</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The matching <see cref="WorkspaceTimer"/>, or <see langword="null"/> if not found.</returns>
+    ValueTask<WorkspaceTimer?> GetByCommandTriggerAsync(Guid workspaceId, string trigger, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Inserts or updates a scheduled timer.
     /// </summary>
     /// <param name="timer">The timer entity to persist.</param>

@@ -241,6 +241,62 @@ public sealed class ActionBlocksScriptsTaskManagerTests
         _ = component.FindAll("[style]").Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Verifies that <see cref="ActionBlockRoutineEditor"/> displays the <see cref="OutboundTargetScope.SpecificPlatform"/>
+    /// helper hint and renders <see cref="ActionExecutionTrace.DryRunInterceptions"/> entries in the DryRun panel.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ActionBlockRoutineEditor")]
+    public async Task ActionBlockRoutineEditor_SpecificPlatformHintAndDryRunInterceptions_RendersCorrectly()
+    {
+        using TestAutomationHarness harness = new(
+            grantedPermissions:
+            [
+                BuiltInPermissionKeys.UiActionBlocksView,
+                BuiltInPermissionKeys.UiActionBlocksManage,
+            ]);
+
+        Guid stepId = Guid.CreateVersion7();
+        WorkspaceActionBlockTask task = new()
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = harness.WorkspaceId,
+            Name = "Interception Preview Task",
+            Blocks =
+            [
+                new SendMessageActionBlock("/me cheers", TargetScope: OutboundTargetScope.OriginPlatform) { Id = stepId },
+            ],
+        };
+
+        IRenderedComponent<ActionBlockRoutineEditor> component = harness.Context.Render<ActionBlockRoutineEditor>(parameters => parameters
+            .Add(p => p.TaskModel, task)
+            .Add(p => p.WorkspaceId, harness.WorkspaceId)
+            .Add(p => p.PlatformId, "youtube")
+            .Add(p => p.CanEdit, true));
+
+        _ = component.FindAll($"[data-send-specific-platform-hint='{stepId}']").Should().BeEmpty();
+
+        await component.ChangeElementAsync($"[data-send-scope='{stepId}']", nameof(OutboundTargetScope.SpecificPlatform));
+        string hintText = component.Find($"[data-send-specific-platform-hint='{stepId}']").TextContent;
+        _ = hintText.Should().Contain("Platform Override").And.Contain("twitch");
+
+        await component.ClickElementAsync("[data-dry-run-execute='true']");
+
+        AngleSharp.Dom.IElement list = component.Find("[data-dry-run-interceptions='true']");
+        _ = list.Should().NotBeNull();
+        IReadOnlyList<AngleSharp.Dom.IElement> items = component.FindAll("[data-dry-run-interception-item='true']");
+        _ = items.Should().HaveCount(4);
+
+        _ = items[0].QuerySelector("[data-dry-run-interception-action='true']")!.TextContent.Trim().Should().Be("Allow");
+        _ = items[1].QuerySelector("[data-dry-run-interception-action='true']")!.TextContent.Trim().Should().Be("Modify");
+        _ = items[1].QuerySelector("[data-dry-run-interception-resulting='true']")!.TextContent.Should().Contain("\u0001ACTION cheers\u0001");
+        _ = items[2].QuerySelector("[data-dry-run-interception-action='true']")!.TextContent.Trim().Should().Be("Cancel");
+        _ = items[2].QuerySelector("[data-dry-run-interception-summary='true']")!.TextContent.Should().Contain("[DryRun]");
+        _ = items[3].QuerySelector("[data-dry-run-interception-action='true']")!.TextContent.Trim().Should().Be("Reject");
+        _ = items[3].QuerySelector("[data-dry-run-interception-summary='true']")!.TextContent.Should().Contain("simulcast");
+        _ = component.FindAll("[style]").Should().BeEmpty();
+    }
+
     #endregion
 
     #region TaskManager
@@ -633,6 +689,13 @@ public sealed class ActionBlocksScriptsTaskManagerTests
                 DryRunOutboundMessages:
                 [
                     new OutboundChatMessage(request.WorkspaceId, request.PlatformId, "ch1", "Dry run preview"),
+                ],
+                DryRunInterceptions:
+                [
+                    new DryRunOutboundInterceptionPreview(request.PlatformId, "ch1", "hello", OutboundChatInterceptionAction.Allow),
+                    new DryRunOutboundInterceptionPreview("twitch", "tw-1", "/me cheers", OutboundChatInterceptionAction.Modify, "\u0001ACTION cheers\u0001", "Converted /me"),
+                    new DryRunOutboundInterceptionPreview("twitch", "tw-1", "/ban troll", OutboundChatInterceptionAction.Cancel, null, "[DryRun] Would redirect '/ban' to Twitch Helix"),
+                    new DryRunOutboundInterceptionPreview("twitch", "tw-1", "/raid other", OutboundChatInterceptionAction.Reject, null, "Rejected during simulcast"),
                 ]);
             return ValueTask.FromResult(trace);
         }

@@ -111,6 +111,25 @@ public sealed record ActionStepTraceEntry(
     string? Detail = null);
 
 /// <summary>
+/// Dry-run preview entry describing how an outbound chat message was evaluated by platform interceptors.
+/// </summary>
+/// <param name="PlatformId">The resolved target platform identifier.</param>
+/// <param name="ChannelId">The resolved target channel identifier.</param>
+/// <param name="OriginalMessage">The original outbound message text before interception.</param>
+/// <param name="Action">The resulting interception action.</param>
+/// <param name="ResultingMessage">The modified outbound message text when <paramref name="Action"/> is <see cref="OutboundChatInterceptionAction.Modify"/>.</param>
+/// <param name="Summary">Optional human-readable summary or rejection reason.</param>
+/// <param name="InterceptorId">Optional identifier of the interceptor that handled or transformed the message.</param>
+public sealed record DryRunOutboundInterceptionPreview(
+    string PlatformId,
+    string ChannelId,
+    string OriginalMessage,
+    OutboundChatInterceptionAction Action,
+    string? ResultingMessage = null,
+    string? Summary = null,
+    string? InterceptorId = null);
+
+/// <summary>
 /// Complete execution result and diagnostic trace returned by <see cref="IActionFlowRunner.ExecuteAsync"/>.
 /// </summary>
 /// <param name="ExecutionId">The unique execution identifier tracked by the runtime execution tracker.</param>
@@ -121,6 +140,7 @@ public sealed record ActionStepTraceEntry(
 /// <param name="FinalVariables">Final flow variable dictionary.</param>
 /// <param name="DryRunOutboundMessages">Outbound chat messages captured without dispatching when <c>DryRun</c> is <see langword="true"/>.</param>
 /// <param name="FailureReason">Optional error message when <paramref name="Succeeded"/> is <see langword="false"/>.</param>
+/// <param name="DryRunInterceptions">Optional dry-run outbound interception previews captured when <c>DryRun</c> is <see langword="true"/>.</param>
 public sealed record ActionExecutionTrace(
     Guid ExecutionId,
     bool Succeeded,
@@ -129,7 +149,8 @@ public sealed record ActionExecutionTrace(
     IReadOnlyList<ActionStepTraceEntry> Steps,
     IReadOnlyDictionary<string, string> FinalVariables,
     IReadOnlyList<OutboundChatMessage> DryRunOutboundMessages,
-    string? FailureReason = null);
+    string? FailureReason = null,
+    IReadOnlyList<DryRunOutboundInterceptionPreview>? DryRunInterceptions = null);
 
 /// <summary>
 /// Input request for executing a <see cref="WorkspaceActionBlockTask"/> or unsaved editor task draft.

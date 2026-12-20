@@ -20,6 +20,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Engagement;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
@@ -261,6 +262,346 @@ public sealed class SmartTimerServiceTests
 
     #endregion
 
+    #region MarkTimerSentFromCommandAsync
+
+    [Fact]
+    [Trait("Member", "MarkTimerSentFromCommandAsync")]
+    public async Task MarkTimerSentFromCommandAsyncSequentialAdvancesOnlyNextCandidateAndPreservesIntervalAndChatThresholds()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        InMemoryTimerRepository timerRepo = new();
+        CommandTestHarness.InMemoryWorkspaceStore workspaceStore = new();
+        using StreamSessionTracker tracker = new(fakeTime);
+        CommandTestHarness.RecordingOutboundChatDispatcher outbound = new();
+        TagRegistry tagRegistry = CoreTagRegistryFactory.CreateDefaultRegistry();
+
+        Guid workspaceId = SeedWorkspace(workspaceStore, fakeTime);
+        tracker.OnStreamOnline(workspaceId, "twitch", "s1", "Minecraft", "Building");
+
+        Guid idA = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        Guid idB = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        Guid idC = Guid.Parse("00000000-0000-0000-0000-000000000003");
+
+        foreach ((Guid id, string msg, string trigger) in new[]
+        {
+            (idA, "Msg A", "msga"),
+            (idB, "Msg B", "msgb"),
+            (idC, "Msg C", "msgc"),
+        })
+        {
+            _ = await timerRepo.UpsertAsync(
+                new WorkspaceTimer
+                {
+                    Id = id,
+                    WorkspaceId = workspaceId,
+                    PoolName = "promo",
+                    SelectionMode = TimerSelectionMode.Sequential,
+                    IntervalSeconds = 60,
+                    MinChatLinesThreshold = 3,
+                    StreamStatusRequirement = StreamStatusRequirement.OnlineOnly,
+                    RoutineJson = $"{{\"steps\":[{{\"$type\":\"chat.send\",\"message\":\"{msg}\"}}]}}",
+                    IsEnabled = true,
+                    CommandTrigger = trigger,
+                },
+                ct);
+        }
+
+        SmartTimerService service = new(tagRegistry, timerRepo, workspaceStore, tracker, outbound, fakeTime);
+
+        // Fire A via scheduled evaluation at t=60s with 3 chat lines -> LastFiredTimerId becomes A.
+        service.RecordChatLine(workspaceId);
+        service.RecordChatLine(workspaceId);
+        service.RecordChatLine(workspaceId);
+        fakeTime.Advance(TimeSpan.FromSeconds(60));
+        _ = (await service.EvaluateWorkspaceTimersAsync(workspaceId, ct)).Should().Be(1);
+        _ = outbound.Messages.Last().Message.Should().Be("Msg A");
+
+        // Advance 40s (20s remaining) and record 2 chat lines (1 remaining).
+        fakeTime.Advance(TimeSpan.FromSeconds(40));
+        service.RecordChatLine(workspaceId);
+        service.RecordChatLine(workspaceId);
+
+        // Viewer runs !msgc (not next in line) -> must NOT change LastFiredTimerId.
+        await service.MarkTimerSentFromCommandAsync(workspaceId, idC, ct);
+
+        // Viewer runs !msgb (next candidate after A) -> advances LastFiredTimerId to B without resetting interval/lines.
+        await service.MarkTimerSentFromCommandAsync(workspaceId, idB, ct);
+
+        // Still needs remaining 20s and 1 more chat line (proves thresholds were NOT reset!).
+        _ = (await service.EvaluateWorkspaceTimersAsync(workspaceId, ct)).Should().Be(0);
+        fakeTime.Advance(TimeSpan.FromSeconds(20));
+        _ = (await service.EvaluateWorkspaceTimersAsync(workspaceId, ct)).Should().Be(0);
+        service.RecordChatLine(workspaceId);
+
+        // Now due -> fires C (skipping B because B was marked sent!).
+        _ = (await service.EvaluateWorkspaceTimersAsync(workspaceId, ct)).Should().Be(1);
+        _ = outbound.Messages.Last().Message.Should().Be("Msg C");
+    }
+
+    [Fact]
+    [Trait("Member", "MarkTimerSentFromCommandAsync")]
+    public async Task MarkTimerSentFromCommandAsyncRandomShuffleRemovesFromBagWithoutResettingThresholds()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        InMemoryTimerRepository timerRepo = new();
+        CommandTestHarness.InMemoryWorkspaceStore workspaceStore = new();
+        using StreamSessionTracker tracker = new(fakeTime);
+        CommandTestHarness.RecordingOutboundChatDispatcher outbound = new();
+        TagRegistry tagRegistry = CoreTagRegistryFactory.CreateDefaultRegistry();
+
+        Guid workspaceId = SeedWorkspace(workspaceStore, fakeTime);
+        tracker.OnStreamOnline(workspaceId, "twitch", "s1", "Valorant", "Ranked");
+
+        Guid idA = Guid.Parse("00000000-0000-0000-0000-000000000011");
+        Guid idB = Guid.Parse("00000000-0000-0000-0000-000000000012");
+        Guid idC = Guid.Parse("00000000-0000-0000-0000-000000000013");
+
+        foreach ((Guid id, string msg, string trigger) in new[]
+        {
+            (idA, "Tip A", "tipa"),
+            (idB, "Tip B", "tipb"),
+            (idC, "Tip C", "tipc"),
+        })
+        {
+            _ = await timerRepo.UpsertAsync(
+                new WorkspaceTimer
+                {
+                    Id = id,
+                    WorkspaceId = workspaceId,
+                    PoolName = "tips",
+                    SelectionMode = TimerSelectionMode.RandomShuffle,
+                    IntervalSeconds = 30,
+                    MinChatLinesThreshold = 2,
+                    StreamStatusRequirement = StreamStatusRequirement.OnlineOnly,
+                    RoutineJson = $"{{\"steps\":[{{\"$type\":\"chat.send\",\"message\":\"{msg}\"}}]}}",
+                    IsEnabled = true,
+                    CommandTrigger = trigger,
+                },
+                ct);
+        }
+
+        SmartTimerService service = new(tagRegistry, timerRepo, workspaceStore, tracker, outbound, fakeTime);
+
+        // Partially advance interval and chat lines before manual trigger.
+        fakeTime.Advance(TimeSpan.FromSeconds(15));
+        service.RecordChatLine(workspaceId);
+
+        // Bag is empty -> refills/shuffles and removes Tip B so it won't double-post on the remaining 2 draws.
+        await service.MarkTimerSentFromCommandAsync(workspaceId, idB, ct);
+
+        // Thresholds were NOT reset: only 15s and 1 line more needed for next fire.
+        fakeTime.Advance(TimeSpan.FromSeconds(15));
+        service.RecordChatLine(workspaceId);
+        _ = (await service.EvaluateWorkspaceTimersAsync(workspaceId, ct)).Should().Be(1);
+
+        fakeTime.Advance(TimeSpan.FromSeconds(30));
+        service.RecordChatLine(workspaceId);
+        service.RecordChatLine(workspaceId);
+        _ = (await service.EvaluateWorkspaceTimersAsync(workspaceId, ct)).Should().Be(1);
+
+        _ = outbound.Messages.Select(static m => m.Message).Should().BeEquivalentTo(["Tip A", "Tip C"]);
+    }
+
+    #endregion
+
+    #region TimerCustomCommandTriggerProvider
+
+    [Fact]
+    [Trait("Member", "GetTriggersAsync")]
+    public async Task TimerCustomCommandTriggerProviderDetectsCollisionsAndRespectsExcludedEntity()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        InMemoryTimerRepository timerRepo = new();
+        Guid workspaceId = Guid.CreateVersion7();
+        Guid timerId = Guid.CreateVersion7();
+
+        _ = await timerRepo.UpsertAsync(
+            new WorkspaceTimer
+            {
+                Id = timerId,
+                WorkspaceId = workspaceId,
+                PoolName = "socials",
+                IntervalSeconds = 300,
+                RoutineJson = "{\"steps\":[{\"$type\":\"chat.send\",\"message\":\"Join Discord!\"}]}",
+                CommandTrigger = "discord",
+            },
+            ct);
+
+        TimerCustomCommandTriggerProvider provider = new(timerRepo);
+        WorkspaceCommandCollisionChecker checker = new(additionalProviders: [provider]);
+
+        CommandCollisionResult collision = await checker.CheckCollisionAsync(workspaceId, "!DISCORD", cancellationToken: ct);
+        _ = collision.HasCollision.Should().BeTrue();
+        _ = collision.CollisionSource.Should().Be("Timer");
+        _ = collision.ConflictingIdentifier.Should().Be("socials");
+
+        CommandCollisionResult selfAllowed = await checker.CheckCollisionAsync(workspaceId, "discord", excludeEntityId: timerId, cancellationToken: ct);
+        _ = selfAllowed.HasCollision.Should().BeFalse();
+    }
+
+    #endregion
+
+    #region TimerCommandDispatch
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task CommandDispatcherTimerBoundCommandEnforcesTogglePermissionsCooldownsWhispersAndPoolAdvancement()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        await using CommandTestHarness.DispatcherTestRig rig = CommandTestHarness.CreateRig(seedDefaultPermissions: false);
+        InMemoryTimerRepository timerRepo = new();
+        SmartTimerService smartTimerService = new(
+            rig.TagRegistry,
+            timerRepo,
+            rig.WorkspaceStore,
+            rig.StreamStatusProvider,
+            rig.OutboundDispatcher,
+            rig.TimeProvider);
+
+        rig.StreamStatusProvider.SetPlatformStatus(CommandTestHarness.DefaultWorkspaceId, "twitch", isLive: true);
+
+        Guid idA = Guid.Parse("00000000-0000-0000-0000-000000000101");
+        Guid idB = Guid.Parse("00000000-0000-0000-0000-000000000102");
+
+        // Timer A: scheduled dispatch DISABLED (IsEnabled=false), command ENABLED (IsCommandEnabled=true).
+        _ = await timerRepo.UpsertAsync(
+            new WorkspaceTimer
+            {
+                Id = idA,
+                WorkspaceId = CommandTestHarness.DefaultWorkspaceId,
+                PoolName = "info",
+                SelectionMode = TimerSelectionMode.Sequential,
+                IntervalSeconds = 60,
+                MinChatLinesThreshold = 0,
+                StreamStatusRequirement = StreamStatusRequirement.Both,
+                RoutineJson = "{\"steps\":[{\"$type\":\"chat.send\",\"message\":\"Hello {sender} from timer A!\"}]}",
+                IsEnabled = false,
+                CommandTrigger = "timera",
+                IsCommandEnabled = true,
+                CommandGlobalCooldownSeconds = 10,
+                CommandUserCooldownSeconds = 30,
+                MarkSentOnCommandTrigger = false,
+            },
+            ct);
+
+        // Timer B: enabled in pool, MarkSentOnCommandTrigger = true, gated to Moderator via command.timerb.
+        _ = await timerRepo.UpsertAsync(
+            new WorkspaceTimer
+            {
+                Id = idB,
+                WorkspaceId = CommandTestHarness.DefaultWorkspaceId,
+                PoolName = "info",
+                SelectionMode = TimerSelectionMode.Sequential,
+                IntervalSeconds = 60,
+                MinChatLinesThreshold = 0,
+                StreamStatusRequirement = StreamStatusRequirement.Both,
+                RoutineJson = "{\"steps\":[{\"$type\":\"chat.send\",\"message\":\"Timer B for {sender}!\"}]}",
+                IsEnabled = true,
+                CommandTrigger = "timerb",
+                IsCommandEnabled = true,
+                MarkSentOnCommandTrigger = true,
+            },
+            ct);
+
+        _ = await timerRepo.UpsertAsync(
+            new WorkspaceTimer
+            {
+                Id = Guid.Parse("00000000-0000-0000-0000-000000000103"),
+                WorkspaceId = CommandTestHarness.DefaultWorkspaceId,
+                PoolName = "info",
+                SelectionMode = TimerSelectionMode.Sequential,
+                IntervalSeconds = 60,
+                MinChatLinesThreshold = 0,
+                StreamStatusRequirement = StreamStatusRequirement.Both,
+                RoutineJson = "{\"steps\":[{\"$type\":\"chat.send\",\"message\":\"Timer C!\"}]}",
+                IsEnabled = true,
+                CommandTrigger = "timerc",
+                IsCommandEnabled = false,
+            },
+            ct);
+
+        await rig.PermissionStore.SetGrantAsync(rig.EveryoneGroupId, "command.timera", PermissionState.Allow, ct);
+        await rig.PermissionStore.SetGrantAsync(rig.ModeratorGroupId, "command.timerb", PermissionState.Allow, ct);
+        await rig.PermissionService.InvalidateWorkspaceAsync(CommandTestHarness.DefaultWorkspaceId, ct);
+
+        using CommandDispatcher dispatcher = new(
+            rig.BuiltInRegistry,
+            rig.AstCache,
+            rig.CooldownTracker,
+            rig.TagRegistry,
+            rig.PermissionService,
+            rig.TimeProvider,
+            NullLogger<CommandDispatcher>.Instance,
+            rig.CommandRepository,
+            rig.CounterStore,
+            rig.LoyaltyStore,
+            rig.WorkspaceStore,
+            rig.KeyValueStore,
+            rig.StreamStatusProvider,
+            rig.OutboundDispatcher,
+            rig.Localizer,
+            timerRepository: timerRepo,
+            smartTimerService: smartTimerService);
+
+        // 1. Secondary toggle: IsEnabled=false + IsCommandEnabled=true works and evaluates {sender} with CommandReply + OriginPlatform.
+        CommandDispatchResult chatResult = await dispatcher.DispatchAsync(
+            CommandTestHarness.CreateChatCommand("timera", userId: "u1", username: "alice", displayName: "Alice"),
+            ct);
+        _ = chatResult.Executed.Should().BeTrue();
+        _ = rig.OutboundDispatcher.Messages.Last().Message.Should().Be("Hello Alice from timer A!");
+        _ = rig.OutboundDispatcher.Messages.Last().Priority.Should().Be(OutboundChatPriority.CommandReply);
+        _ = rig.OutboundDispatcher.Messages.Last().TargetScope.Should().Be(OutboundTargetScope.OriginPlatform);
+        _ = rig.OutboundDispatcher.Messages.Last().IsWhisper.Should().BeFalse();
+
+        // 2. Global cooldown enforced across users.
+        CommandDispatchResult globalCd = await dispatcher.DispatchAsync(
+            CommandTestHarness.CreateChatCommand("timera", userId: "u2", username: "bob", displayName: "Bob"),
+            ct);
+        _ = globalCd.Status.Should().Be(CommandDispatchStatus.OnGlobalCooldown);
+
+        // 3. After global cooldown expires, same user hits per-user cooldown via whisper.
+        rig.TimeProvider.Advance(TimeSpan.FromSeconds(10));
+        CommandDispatchResult userCd = await dispatcher.DispatchAsync(
+            CommandTestHarness.CreateWhisperCommand("timera", userId: "u1", username: "alice", displayName: "Alice"),
+            ct);
+        _ = userCd.Status.Should().Be(CommandDispatchStatus.OnUserCooldown);
+
+        // 4. Different user succeeds via whisper!
+        CommandDispatchResult whisperOk = await dispatcher.DispatchAsync(
+            CommandTestHarness.CreateWhisperCommand("timera", userId: "u2", username: "bob", displayName: "Bob"),
+            ct);
+        _ = whisperOk.Executed.Should().BeTrue();
+        _ = rig.OutboundDispatcher.Messages.Last().IsWhisper.Should().BeTrue();
+        _ = rig.OutboundDispatcher.Messages.Last().TargetPlatformUserId.Should().Be("u2");
+        _ = rig.OutboundDispatcher.Messages.Last().Priority.Should().Be(OutboundChatPriority.CommandReply);
+
+        // 5. Disabled timer command returns Disabled.
+        CommandDispatchResult disabledResult = await dispatcher.DispatchAsync(
+            CommandTestHarness.CreateChatCommand("timerc"),
+            ct);
+        _ = disabledResult.Status.Should().Be(CommandDispatchStatus.Disabled);
+
+        // 6. Permission gating on command.timerb: non-mod denied, mod allowed + advances pool past B to C!
+        CommandDispatchResult deniedMod = await dispatcher.DispatchAsync(
+            CommandTestHarness.CreateChatCommand("timerb", userId: "u1", designations: PlatformUserDesignations.None),
+            ct);
+        _ = deniedMod.Status.Should().Be(CommandDispatchStatus.PermissionDenied);
+
+        CommandDispatchResult allowedMod = await dispatcher.DispatchAsync(
+            CommandTestHarness.CreateChatCommand("timerb", userId: "mod1", username: "mod", displayName: "Mod", designations: PlatformUserDesignations.Moderator),
+            ct);
+        _ = allowedMod.Executed.Should().BeTrue();
+        _ = rig.OutboundDispatcher.Messages.Last().Message.Should().Be("Timer B for Mod!");
+
+        rig.TimeProvider.Advance(TimeSpan.FromSeconds(60));
+        _ = (await smartTimerService.EvaluateWorkspaceTimersAsync(CommandTestHarness.DefaultWorkspaceId, ct)).Should().Be(1);
+        _ = rig.OutboundDispatcher.Messages.Last().Message.Should().Be("Timer C!");
+    }
+
+    #endregion
+
     #region ExecuteAsync
 
     [Fact]
@@ -388,6 +729,17 @@ public sealed class SmartTimerServiceTests
             ValueTask.FromResult(this._timers.TryGetValue(timerId, out WorkspaceTimer? timer) && timer.WorkspaceId == workspaceId
                 ? timer
                 : null);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceTimer?> GetByCommandTriggerAsync(Guid workspaceId, string trigger, CancellationToken cancellationToken = default)
+        {
+            string normalized = BuiltInCommandRegistry.NormalizeTrigger(trigger);
+            return ValueTask.FromResult(string.IsNullOrEmpty(normalized)
+                ? null
+                : this._timers.Values.FirstOrDefault(t =>
+                    t.WorkspaceId == workspaceId
+                    && string.Equals(BuiltInCommandRegistry.NormalizeTrigger(t.CommandTrigger), normalized, StringComparison.OrdinalIgnoreCase)));
+        }
 
         /// <inheritdoc/>
         public ValueTask<WorkspaceTimer> UpsertAsync(WorkspaceTimer timer, CancellationToken cancellationToken = default)

@@ -359,12 +359,16 @@
                 || context.AccessStatus == PortalAccessStatus.AllowedInteractive))
         {
             ICommandRepository? commandRepository = ServiceProvider.GetService<ICommandRepository>();
+            ITimerRepository? timerRepository = ServiceProvider.GetService<ITimerRepository>();
             ICommandGroupRepository? groupRepository = ServiceProvider.GetService<ICommandGroupRepository>();
             IPermissionStore? permissionStore = ServiceProvider.GetService<IPermissionStore>();
             IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
 
             IReadOnlyList<CustomCommand> rawCommands = commandRepository is not null
                 ? await commandRepository.GetCommandsAsync(workspaceId.Value)
+                : [];
+            IReadOnlyList<WorkspaceTimer> rawTimers = timerRepository is not null
+                ? await timerRepository.GetTimersAsync(workspaceId.Value)
                 : [];
 
             IReadOnlyList<WorkspaceCommandGroup> commandGroups = groupRepository is not null
@@ -409,6 +413,7 @@
                     "anonymous",
                     PlatformUserDesignations.Everyone);
 
+            HashSet<string> seenTriggers = new(StringComparer.OrdinalIgnoreCase);
             foreach (CustomCommand cmd in rawCommands.OrderBy(static c => NormalizeDisplayTrigger(c.Trigger), StringComparer.OrdinalIgnoreCase))
             {
                 if (!cmd.IsEnabled || cmd.IsHiddenFromPublicPortal)
@@ -423,8 +428,10 @@
                     continue;
                 }
 
+                _ = seenTriggers.Add(normalizedTrigger);
+
                 (string tierKey, string permissionLabel, bool isRestrictedStaffOrCustom, bool hasExplicitGroupGrants) = ResolveCommandPermissionTier(
-                    cmd,
+                    cmd.Metadata?.ExtraSettings,
                     normalizedTrigger,
                     permissionGroups,
                     grantsByGroup);
@@ -468,6 +475,68 @@
                     items.Add(BuildCommandItem(cmd, displayTrigger, tierKey, permissionLabel, isQualified, groupNames, ungroupedLabel));
                 }
             }
+
+            foreach (WorkspaceTimer timer in rawTimers.OrderBy(static t => NormalizeDisplayTrigger(t.CommandTrigger), StringComparer.OrdinalIgnoreCase))
+            {
+                if (!timer.IsCommandEnabled || !timer.ShowCommandInPublicPortal || string.IsNullOrWhiteSpace(timer.CommandTrigger))
+                {
+                    continue;
+                }
+
+                string displayTrigger = NormalizeDisplayTrigger(timer.CommandTrigger);
+                string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(timer.CommandTrigger);
+                if (string.IsNullOrWhiteSpace(normalizedTrigger) || !seenTriggers.Add(normalizedTrigger))
+                {
+                    continue;
+                }
+
+                (string tierKey, string permissionLabel, bool isRestrictedStaffOrCustom, bool hasExplicitGroupGrants) = ResolveTimerCommandPermissionTier(
+                    timer,
+                    normalizedTrigger,
+                    permissionGroups,
+                    grantsByGroup);
+
+                if (!isViewerSignedIn)
+                {
+                    if (isRestrictedStaffOrCustom)
+                    {
+                        continue;
+                    }
+
+                    if (permissionService is not null)
+                    {
+                        PermissionEvaluationResult anonEval = await permissionService.EvaluateAsync(
+                            workspaceId.Value,
+                            actor,
+                            $"command.{normalizedTrigger}");
+                        if (anonEval.EffectiveState == PermissionState.Deny)
+                        {
+                            continue;
+                        }
+                    }
+
+                    items.Add(BuildTimerCommandItem(timer, displayTrigger, tierKey, permissionLabel, isViewerQualified: false, ungroupedLabel));
+                }
+                else
+                {
+                    bool isQualified = await EvaluateViewerQualificationAsync(
+                        workspaceId.Value,
+                        actor,
+                        normalizedTrigger,
+                        tierKey,
+                        hasExplicitGroupGrants,
+                        permissionService);
+
+                    if (isRestrictedStaffOrCustom && !isQualified)
+                    {
+                        continue;
+                    }
+
+                    items.Add(BuildTimerCommandItem(timer, displayTrigger, tierKey, permissionLabel, isQualified, ungroupedLabel));
+                }
+            }
+
+            items.Sort(static (left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.DisplayTrigger, right.DisplayTrigger));
         }
 
         _loadedSlug = WorkspaceSlug;
@@ -492,13 +561,66 @@
     }
 
     /// <summary>
-    /// Resolves the required permission tier, display label, and staff/custom restriction flag for <paramref name="command"/>.
+    /// Resolves the required permission tier, display label, and staff/custom restriction flag for a custom command.
     /// </summary>
     private static (string TierKey, string DisplayLabel, bool IsRestrictedStaffOrCustom, bool HasExplicitGroupGrants) ResolveCommandPermissionTier(
-        CustomCommand command,
+        IReadOnlyDictionary<string, string>? extraSettings,
         string normalizedTrigger,
         IReadOnlyList<PermissionGroup> permissionGroups,
         Dictionary<Guid, Dictionary<string, PermissionState>> grantsByGroup)
+    {
+        if (TryResolveGroupPermissionTier(normalizedTrigger, permissionGroups, grantsByGroup, out var groupTier))
+        {
+            return groupTier;
+        }
+
+        if (extraSettings is not null
+            && extraSettings.TryGetValue(_minDesignationSettingKey, out string? savedDesignation)
+            && !string.IsNullOrWhiteSpace(savedDesignation))
+        {
+            string trimmed = savedDesignation.Trim();
+            if (string.Equals(trimmed, "Inherit", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("Everyone", "Everyone", false, false);
+            }
+
+            bool isStaffOrCustom = string.Equals(trimmed, "Moderator", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "Broadcaster", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "Custom", StringComparison.OrdinalIgnoreCase);
+            return (trimmed, FormatTierDisplayLabel(trimmed), isStaffOrCustom, false);
+        }
+
+        return ("Everyone", "Everyone", false, false);
+    }
+
+    /// <summary>
+    /// Resolves the required permission tier, display label, and staff/custom restriction flag for a timer-bound command.
+    /// </summary>
+    private static (string TierKey, string DisplayLabel, bool IsRestrictedStaffOrCustom, bool HasExplicitGroupGrants) ResolveTimerCommandPermissionTier(
+        WorkspaceTimer timer,
+        string normalizedTrigger,
+        IReadOnlyList<PermissionGroup> permissionGroups,
+        Dictionary<Guid, Dictionary<string, PermissionState>> grantsByGroup)
+    {
+        if (TryResolveGroupPermissionTier(normalizedTrigger, permissionGroups, grantsByGroup, out var groupTier))
+        {
+            return groupTier;
+        }
+
+        string fallbackTier = ResolveMinimumTierFromDesignations(timer.CommandDefaultAllowedDesignations);
+        bool isStaff = string.Equals(fallbackTier, "Moderator", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fallbackTier, "Broadcaster", StringComparison.OrdinalIgnoreCase);
+        return (fallbackTier, FormatTierDisplayLabel(fallbackTier), isStaff, false);
+    }
+
+    /// <summary>
+    /// Resolves explicit <c>command.&lt;trigger&gt;</c> permission grants across workspace permission groups.
+    /// </summary>
+    private static bool TryResolveGroupPermissionTier(
+        string normalizedTrigger,
+        IReadOnlyList<PermissionGroup> permissionGroups,
+        Dictionary<Guid, Dictionary<string, PermissionState>> grantsByGroup,
+        out (string TierKey, string DisplayLabel, bool IsRestrictedStaffOrCustom, bool HasExplicitGroupGrants) result)
     {
         string permKey = $"command.{normalizedTrigger}";
 
@@ -544,33 +666,58 @@
                 string tier = _orderedDesignations[lowestPublicOrStaffRank];
                 bool isStaff = string.Equals(tier, "Moderator", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(tier, "Broadcaster", StringComparison.OrdinalIgnoreCase);
-                return (tier, FormatTierDisplayLabel(tier), isStaff, true);
+                result = (tier, FormatTierDisplayLabel(tier), isStaff, true);
+                return true;
             }
 
             if (hasCustomOrDeny)
             {
                 string label = string.IsNullOrWhiteSpace(customAllowedGroupName) ? "Custom" : customAllowedGroupName;
-                return ("Custom", label, true, true);
+                result = ("Custom", label, true, true);
+                return true;
             }
         }
 
-        if (command.Metadata?.ExtraSettings is not null
-            && command.Metadata.ExtraSettings.TryGetValue(_minDesignationSettingKey, out string? savedDesignation)
-            && !string.IsNullOrWhiteSpace(savedDesignation))
+        result = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves the lowest designation tier present in <paramref name="designations"/>.
+    /// </summary>
+    private static string ResolveMinimumTierFromDesignations(PlatformUserDesignations designations)
+    {
+        if (designations == PlatformUserDesignations.None || designations.HasFlag(PlatformUserDesignations.Everyone))
         {
-            string trimmed = savedDesignation.Trim();
-            if (string.Equals(trimmed, "Inherit", StringComparison.OrdinalIgnoreCase))
-            {
-                return ("Everyone", "Everyone", false, false);
-            }
-
-            bool isStaffOrCustom = string.Equals(trimmed, "Moderator", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(trimmed, "Broadcaster", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(trimmed, "Custom", StringComparison.OrdinalIgnoreCase);
-            return (trimmed, FormatTierDisplayLabel(trimmed), isStaffOrCustom, false);
+            return "Everyone";
         }
 
-        return ("Everyone", "Everyone", false, false);
+        if (designations.HasFlag(PlatformUserDesignations.Follower))
+        {
+            return "Follower";
+        }
+
+        if (designations.HasFlag(PlatformUserDesignations.Regular))
+        {
+            return "Regular";
+        }
+
+        if (designations.HasFlag(PlatformUserDesignations.Subscriber))
+        {
+            return "Subscriber";
+        }
+
+        if (designations.HasFlag(PlatformUserDesignations.Vip))
+        {
+            return "Vip";
+        }
+
+        if (designations.HasFlag(PlatformUserDesignations.Moderator))
+        {
+            return "Moderator";
+        }
+
+        return designations.HasFlag(PlatformUserDesignations.Broadcaster) ? "Broadcaster" : "Everyone";
     }
 
     /// <summary>
@@ -679,7 +826,7 @@
             : ungroupedLabel;
 
         IReadOnlyList<string> aliases = ParseAliases(cmd.AliasesJson);
-        string preview = BuildRoutinePreview(cmd);
+        string preview = BuildRoutinePreview(cmd.RoutineJson);
         bool isStatusScoped = !string.Equals(tierKey, "Everyone", StringComparison.OrdinalIgnoreCase);
 
         return new PublicCommandItem(
@@ -694,6 +841,35 @@
             GlobalCooldownSeconds: cmd.GlobalCooldownSeconds,
             UserCooldownSeconds: cmd.UserCooldownSeconds,
             CostPoints: cmd.CostPoints);
+    }
+
+    /// <summary>
+    /// Builds a view-model row for a timer-bound <paramref name="timer"/> command.
+    /// </summary>
+    private static PublicCommandItem BuildTimerCommandItem(
+        WorkspaceTimer timer,
+        string displayTrigger,
+        string tierKey,
+        string permissionLabel,
+        bool isViewerQualified,
+        string ungroupedLabel)
+    {
+        string groupName = string.IsNullOrWhiteSpace(timer.PoolName) ? ungroupedLabel : timer.PoolName.Trim();
+        string preview = BuildRoutinePreview(timer.RoutineJson);
+        bool isStatusScoped = !string.Equals(tierKey, "Everyone", StringComparison.OrdinalIgnoreCase);
+
+        return new PublicCommandItem(
+            Id: timer.Id,
+            DisplayTrigger: displayTrigger,
+            Aliases: [],
+            DescriptionPreview: preview,
+            GroupName: groupName,
+            PermissionLabel: permissionLabel,
+            IsStatusScoped: isStatusScoped,
+            IsViewerQualified: isViewerQualified,
+            GlobalCooldownSeconds: Math.Max(0, timer.CommandGlobalCooldownSeconds),
+            UserCooldownSeconds: Math.Max(0, timer.CommandUserCooldownSeconds),
+            CostPoints: 0L);
     }
 
     /// <summary>
@@ -715,11 +891,11 @@
     }
 
     /// <summary>
-    /// Extracts a plain-text preview from <see cref="CustomCommand.RoutineJson"/>.
+    /// Extracts a plain-text preview from serialized <see cref="CommandRoutine"/> JSON.
     /// </summary>
-    private static string BuildRoutinePreview(CustomCommand command)
+    private static string BuildRoutinePreview(string routineJson)
     {
-        CommandRoutine routine = CommandRoutine.Parse(command.RoutineJson);
+        CommandRoutine routine = CommandRoutine.Parse(routineJson);
         IReadOnlyList<string> messages = routine.GetChatMessages();
         return messages.Count > 0 ? string.Join(" | ", messages) : string.Empty;
     }

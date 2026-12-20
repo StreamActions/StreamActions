@@ -23,13 +23,13 @@ inline `.csproj` package references, `.config/dotnet-tools.json`, and `.github/d
 runtime-ceiling synchronization.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
 import sys
 import urllib.parse
-import xml.etree.ElementTree as ET
 
 from updaters.BaseUpdater import (
     BaseUpdater,
@@ -59,6 +59,14 @@ RUNTIME_ALIGNED_EXACT = frozenset({
 })
 """
 Exact lowercase NuGet package IDs whose major version aligns with the .NET runtime major version.
+"""
+
+RUNTIME_ALIGNED_EXCLUSIONS = frozenset({
+    "system.io.abstractions",
+})
+"""
+Lowercase NuGet package IDs and namespace prefixes excluded from the .NET runtime major-version
+ceiling because they version independently despite matching a runtime-aligned prefix.
 """
 
 _SEMVER_RE = re.compile(
@@ -154,17 +162,27 @@ def parse_nuget_version(version_str: str) -> NuGetVersion | None:
     )
 
 
-def is_runtime_aligned_package(package_id: str) -> bool:
+def is_runtime_aligned_package(package_id: str, exclusions: Iterable[str] | None = None) -> bool:
     """
     Determine whether a NuGet package ID follows the .NET runtime major version cadence.
 
     Args:
         package_id (str): NuGet package identifier.
+        exclusions (Iterable[str] | None): Optional override collection of package IDs or
+            namespace prefixes to exclude from runtime-alignment checks. Defaults to
+            `RUNTIME_ALIGNED_EXCLUSIONS`.
 
     Returns:
         bool: True if the package major version is tied to the .NET runtime major version.
     """
     lowered = package_id.strip().lower()
+    active_exclusions = (
+        RUNTIME_ALIGNED_EXCLUSIONS
+        if exclusions is None
+        else tuple(item.strip().lower().rstrip(".") for item in exclusions if item and item.strip())
+    )
+    if any(lowered == excl or lowered.startswith(f"{excl}.") for excl in active_exclusions):
+        return False
     return lowered in RUNTIME_ALIGNED_EXACT or any(lowered.startswith(prefix) for prefix in RUNTIME_ALIGNED_PREFIXES)
 
 
@@ -792,11 +810,11 @@ class DotNetUpdater(BaseUpdater):
             tool_updates (list[tuple[Path, str, str, str]]): Local tool updates to apply on top of `snapshots`.
         """
         msbuild_by_file: dict[Path, dict[str, str]] = {}
-        for file_path, pkg_id, _old_ver, new_ver in msbuild_updates:
+        for file_path, pkg_id, _, new_ver in msbuild_updates:
             msbuild_by_file.setdefault(file_path, {})[pkg_id.lower()] = new_ver
 
         tools_by_file: dict[Path, dict[str, str]] = {}
-        for file_path, tool_id, _old_ver, new_ver in tool_updates:
+        for file_path, tool_id, _, new_ver in tool_updates:
             tools_by_file.setdefault(file_path, {})[tool_id] = new_ver
 
         for file_path, original_text in snapshots.items():

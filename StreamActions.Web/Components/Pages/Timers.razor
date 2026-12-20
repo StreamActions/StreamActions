@@ -27,8 +27,10 @@
 @using Microsoft.Extensions.DependencyInjection
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Commands
+@using StreamActions.Core.Engagement
 @using StreamActions.Core.Entities.Configuration
 @using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Entities.Permissions
 @using StreamActions.Core.Permissions
 @using StreamActions.Core.Templates
 @using StreamActions.Core.Timers
@@ -235,8 +237,86 @@ else
                            type="checkbox"
                            data-timer-enabled="true"
                            @bind="_draftIsEnabled" />
-                    <span>Timer Enabled</span>
+                    <span>Scheduled Timer Enabled</span>
                 </label>
+
+                <fieldset class="sa-form-grid" data-timer-command-fieldset="true">
+                    <legend>Optional !command Binding</legend>
+                    <div class="sa-form-actions">
+                        <div class="sa-form-field">
+                            <label for="timer-command-trigger">Custom !command Trigger (optional)</label>
+                            <input id="timer-command-trigger"
+                                   type="text"
+                                   maxlength="65"
+                                   class="sa-input"
+                                   data-timer-command-trigger="true"
+                                   @bind="_draftCommandTrigger"
+                                   placeholder="discord" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="timer-command-permission">Default Permission Level</label>
+                            <select id="timer-command-permission"
+                                    class="sa-select"
+                                    data-timer-command-permission="true"
+                                    @bind="_draftCommandPermission">
+                                <option value="Everyone">Everyone</option>
+                                <option value="Follower">Follower</option>
+                                <option value="Regular">Regular</option>
+                                <option value="Subscriber">Subscriber</option>
+                                <option value="Vip">VIP</option>
+                                <option value="Moderator">Moderator</option>
+                                <option value="Broadcaster">Broadcaster</option>
+                            </select>
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="timer-command-global-cooldown">Global Cooldown (seconds)</label>
+                            <input id="timer-command-global-cooldown"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-timer-command-global-cooldown="true"
+                                   @bind="_draftCommandGlobalCooldownSeconds" />
+                        </div>
+
+                        <div class="sa-form-field">
+                            <label for="timer-command-user-cooldown">User Cooldown (seconds)</label>
+                            <input id="timer-command-user-cooldown"
+                                   type="number"
+                                   min="0"
+                                   class="sa-input"
+                                   data-timer-command-user-cooldown="true"
+                                   @bind="_draftCommandUserCooldownSeconds" />
+                        </div>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <label class="sa-toggle-switch" for="timer-command-enabled">
+                            <input id="timer-command-enabled"
+                                   type="checkbox"
+                                   data-timer-command-enabled="true"
+                                   @bind="_draftIsCommandEnabled" />
+                            <span>!command Enabled</span>
+                        </label>
+
+                        <label class="sa-toggle-switch" for="timer-command-mark-sent">
+                            <input id="timer-command-mark-sent"
+                                   type="checkbox"
+                                   data-timer-command-mark-sent="true"
+                                   @bind="_draftMarkSentOnCommandTrigger" />
+                            <span>Mark Sent in Pool Rotation on !command</span>
+                        </label>
+
+                        <label class="sa-toggle-switch" for="timer-command-public-portal">
+                            <input id="timer-command-public-portal"
+                                   type="checkbox"
+                                   data-timer-command-public-portal="true"
+                                   @bind="_draftShowCommandInPublicPortal" />
+                            <span>Show !command in Public Viewer Portal</span>
+                        </label>
+                    </div>
+                </fieldset>
 
                 <div class="sa-form-field">
                     <label for="timer-routine-message">Response Template ({tag} syntax supported)</label>
@@ -323,6 +403,13 @@ else
                         <div class="sa-chip-list">
                             <strong data-timer-pool="@timer.Id">@timer.PoolName</strong>
                             <span class="sa-badge sa-badge-info" data-timer-mode="@timer.Id">@FormatSelectionMode(timer.SelectionMode)</span>
+                            @if (!string.IsNullOrWhiteSpace(timer.CommandTrigger))
+                            {
+                                <span class="sa-badge @(timer.IsCommandEnabled ? "sa-badge-info" : "sa-badge-neutral")"
+                                      data-timer-command-badge="@timer.Id">
+                                    @($"!{BuiltInCommandRegistry.NormalizeTrigger(timer.CommandTrigger)}")
+                                </span>
+                            }
                         </div>
                     </td>
                     <td data-timer-cadence="@timer.Id">
@@ -384,6 +471,13 @@ else
                         <div class="sa-chip-list">
                             <strong>@timer.PoolName</strong>
                             <span class="sa-badge sa-badge-info">@FormatSelectionMode(timer.SelectionMode)</span>
+                            @if (!string.IsNullOrWhiteSpace(timer.CommandTrigger))
+                            {
+                                <span class="sa-badge @(timer.IsCommandEnabled ? "sa-badge-info" : "sa-badge-neutral")"
+                                      data-mobile-timer-command-badge="@timer.Id">
+                                    @($"!{BuiltInCommandRegistry.NormalizeTrigger(timer.CommandTrigger)}")
+                                </span>
+                            }
                             <span class="sa-badge @(timer.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
                                 @(timer.IsEnabled ? "Enabled" : "Disabled")
                             </span>
@@ -441,6 +535,20 @@ else
 }
 
 @code {
+    /// <summary>
+    /// Ordered built-in designation tier names from lowest to highest privilege.
+    /// </summary>
+    private static readonly (string Name, PlatformUserDesignations Flag)[] _orderedDesignations =
+    [
+        ("Everyone", PlatformUserDesignations.Everyone),
+        ("Follower", PlatformUserDesignations.Follower),
+        ("Regular", PlatformUserDesignations.Regular),
+        ("Subscriber", PlatformUserDesignations.Subscriber),
+        ("Vip", PlatformUserDesignations.Vip),
+        ("Moderator", PlatformUserDesignations.Moderator),
+        ("Broadcaster", PlatformUserDesignations.Broadcaster),
+    ];
+
     /// <summary>
     /// Optional workspace session context subscribed for workspace changes.
     /// </summary>
@@ -565,6 +673,46 @@ else
     /// Preserved existing routine JSON when editing a timer with non-chat steps.
     /// </summary>
     private string _editingOriginalRoutineJson = string.Empty;
+
+    /// <summary>
+    /// Original normalized bound command trigger when editing an existing timer, for orphan cleanup.
+    /// </summary>
+    private string? _editingOriginalCommandTrigger;
+
+    /// <summary>
+    /// Draft optional <c>!command</c> trigger in the editor.
+    /// </summary>
+    private string _draftCommandTrigger = string.Empty;
+
+    /// <summary>
+    /// Draft independent <c>!command</c> enabled flag in the editor.
+    /// </summary>
+    private bool _draftIsCommandEnabled = true;
+
+    /// <summary>
+    /// Draft value indicating whether manual command execution marks the timer sent in its pool rotation.
+    /// </summary>
+    private bool _draftMarkSentOnCommandTrigger;
+
+    /// <summary>
+    /// Draft minimum gating permission tier name for the bound command.
+    /// </summary>
+    private string _draftCommandPermission = "Everyone";
+
+    /// <summary>
+    /// Draft global cooldown in seconds for the bound command.
+    /// </summary>
+    private int _draftCommandGlobalCooldownSeconds;
+
+    /// <summary>
+    /// Draft per-user cooldown in seconds for the bound command.
+    /// </summary>
+    private int _draftCommandUserCooldownSeconds;
+
+    /// <summary>
+    /// Draft toggle controlling whether the bound command appears on the Public Viewer Portal.
+    /// </summary>
+    private bool _draftShowCommandInPublicPortal = true;
 
     /// <summary>
     /// Live AST validation diagnostics for <see cref="_draftRoutineMessage"/>.
@@ -703,9 +851,12 @@ else
             bool poolMatch = timer.PoolName.Contains(needle, StringComparison.OrdinalIgnoreCase);
             bool gameMatch = !string.IsNullOrWhiteSpace(timer.GameRestriction)
                 && timer.GameRestriction.Contains(needle, StringComparison.OrdinalIgnoreCase);
+            bool commandMatch = !string.IsNullOrWhiteSpace(timer.CommandTrigger)
+                && (timer.CommandTrigger.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    || $"!{timer.CommandTrigger}".Contains(needle, StringComparison.OrdinalIgnoreCase));
             bool routineMatch = GetRoutinePreview(timer).Contains(needle, StringComparison.OrdinalIgnoreCase);
 
-            if (poolMatch || gameMatch || routineMatch)
+            if (poolMatch || gameMatch || commandMatch || routineMatch)
             {
                 results.Add(timer);
             }
@@ -726,6 +877,7 @@ else
 
         _editingTimerId = null;
         _editingOriginalRoutineJson = string.Empty;
+        _editingOriginalCommandTrigger = null;
         _draftPoolName = string.Empty;
         _draftSelectionMode = TimerSelectionMode.Sequential;
         _draftIntervalSeconds = 300;
@@ -733,6 +885,13 @@ else
         _draftStreamStatusRequirement = StreamStatusRequirement.OnlineOnly;
         _draftGameRestriction = string.Empty;
         _draftIsEnabled = true;
+        _draftCommandTrigger = string.Empty;
+        _draftIsCommandEnabled = true;
+        _draftMarkSentOnCommandTrigger = false;
+        _draftCommandPermission = "Everyone";
+        _draftCommandGlobalCooldownSeconds = 0;
+        _draftCommandUserCooldownSeconds = 0;
+        _draftShowCommandInPublicPortal = true;
         _draftRoutineMessage = string.Empty;
         _draftDiagnostics = [];
         _editorErrorMessage = null;
@@ -753,6 +912,7 @@ else
 
         _editingTimerId = timer.Id;
         _editingOriginalRoutineJson = timer.RoutineJson;
+        _editingOriginalCommandTrigger = BuiltInCommandRegistry.NormalizeTrigger(timer.CommandTrigger);
         _draftPoolName = timer.PoolName;
         _draftSelectionMode = timer.SelectionMode;
         _draftIntervalSeconds = timer.IntervalSeconds > 0 ? timer.IntervalSeconds : 300;
@@ -760,6 +920,15 @@ else
         _draftStreamStatusRequirement = timer.StreamStatusRequirement;
         _draftGameRestriction = timer.GameRestriction ?? string.Empty;
         _draftIsEnabled = timer.IsEnabled;
+        _draftCommandTrigger = string.IsNullOrWhiteSpace(timer.CommandTrigger)
+            ? string.Empty
+            : BuiltInCommandRegistry.NormalizeTrigger(timer.CommandTrigger);
+        _draftIsCommandEnabled = timer.IsCommandEnabled;
+        _draftMarkSentOnCommandTrigger = timer.MarkSentOnCommandTrigger;
+        _draftCommandPermission = ResolvePermissionTierName(timer.CommandDefaultAllowedDesignations);
+        _draftCommandGlobalCooldownSeconds = Math.Max(0, timer.CommandGlobalCooldownSeconds);
+        _draftCommandUserCooldownSeconds = Math.Max(0, timer.CommandUserCooldownSeconds);
+        _draftShowCommandInPublicPortal = timer.ShowCommandInPublicPortal;
         _draftRoutineMessage = GetRoutinePreview(timer);
         _draftDiagnostics = ParseTemplateDiagnostics(_draftRoutineMessage);
         _editorErrorMessage = null;
@@ -823,6 +992,43 @@ else
             return;
         }
 
+        if (_draftCommandGlobalCooldownSeconds < 0 || _draftCommandUserCooldownSeconds < 0)
+        {
+            _editorErrorMessage = "Command cooldowns cannot be negative.";
+            return;
+        }
+
+        string normalizedCommandTrigger = BuiltInCommandRegistry.NormalizeTrigger(_draftCommandTrigger);
+        if (!string.IsNullOrEmpty(normalizedCommandTrigger))
+        {
+            if (normalizedCommandTrigger.Length > 64)
+            {
+                _editorErrorMessage = "Custom !command trigger cannot exceed 64 characters.";
+                return;
+            }
+
+            if (normalizedCommandTrigger.Any(char.IsWhiteSpace))
+            {
+                _editorErrorMessage = "Custom !command trigger cannot contain whitespace.";
+                return;
+            }
+
+            IWorkspaceCommandCollisionChecker? collisionChecker = ServiceProvider.GetService<IWorkspaceCommandCollisionChecker>();
+            if (collisionChecker is not null)
+            {
+                CommandCollisionResult collision = await collisionChecker.CheckCollisionAsync(
+                    _workspaceId.Value,
+                    normalizedCommandTrigger,
+                    excludeEntityId: _editingTimerId);
+                if (collision.HasCollision)
+                {
+                    _editorErrorMessage = collision.Message
+                        ?? $"Command '!{collision.NormalizedTrigger}' conflicts with an existing command.";
+                    return;
+                }
+            }
+        }
+
         _draftDiagnostics = ParseTemplateDiagnostics(_draftRoutineMessage);
         if (_draftDiagnostics.Any(static d => d.Severity == TemplateDiagnosticSeverity.Error))
         {
@@ -830,6 +1036,8 @@ else
             return;
         }
 
+        PlatformUserDesignations allowedDesignations = ResolveCumulativeDesignations(_draftCommandPermission);
+        string? savedCommandTrigger = string.IsNullOrEmpty(normalizedCommandTrigger) ? null : normalizedCommandTrigger;
         string routineJson = BuildRoutineJson(_draftRoutineMessage, _editingOriginalRoutineJson);
         WorkspaceTimer entity = new()
         {
@@ -843,9 +1051,22 @@ else
             GameRestriction = string.IsNullOrWhiteSpace(_draftGameRestriction) ? null : _draftGameRestriction.Trim(),
             RoutineJson = routineJson,
             IsEnabled = _draftIsEnabled,
+            CommandTrigger = savedCommandTrigger,
+            IsCommandEnabled = _draftIsCommandEnabled,
+            MarkSentOnCommandTrigger = _draftMarkSentOnCommandTrigger,
+            CommandDefaultAllowedDesignations = allowedDesignations,
+            CommandGlobalCooldownSeconds = Math.Max(0, _draftCommandGlobalCooldownSeconds),
+            CommandUserCooldownSeconds = Math.Max(0, _draftCommandUserCooldownSeconds),
+            ShowCommandInPublicPortal = _draftShowCommandInPublicPortal,
         };
 
-        _ = await repository.UpsertAsync(entity);
+        WorkspaceTimer persisted = await repository.UpsertAsync(entity);
+        await SyncTimerCommandPermissionsAsync(
+            _workspaceId.Value,
+            _editingOriginalCommandTrigger,
+            persisted.CommandTrigger,
+            persisted.CommandDefaultAllowedDesignations);
+
         _isEditorOpen = false;
         _editorErrorMessage = null;
         _errorMessage = null;
@@ -889,6 +1110,13 @@ else
             GameRestriction = timer.GameRestriction,
             RoutineJson = timer.RoutineJson,
             IsEnabled = newState,
+            CommandTrigger = timer.CommandTrigger,
+            IsCommandEnabled = timer.IsCommandEnabled,
+            MarkSentOnCommandTrigger = timer.MarkSentOnCommandTrigger,
+            CommandDefaultAllowedDesignations = timer.CommandDefaultAllowedDesignations,
+            CommandGlobalCooldownSeconds = timer.CommandGlobalCooldownSeconds,
+            CommandUserCooldownSeconds = timer.CommandUserCooldownSeconds,
+            ShowCommandInPublicPortal = timer.ShowCommandInPublicPortal,
         };
 
         _ = await repository.UpsertAsync(updated);
@@ -936,6 +1164,11 @@ else
 
         WorkspaceTimer target = _pendingDeleteTimer;
         await repository.DeleteAsync(_workspaceId.Value, target.Id);
+        await SyncTimerCommandPermissionsAsync(
+            _workspaceId.Value,
+            target.CommandTrigger,
+            currentTrigger: null,
+            PlatformUserDesignations.Everyone);
         _pendingDeleteTimer = null;
         _errorMessage = null;
         _statusMessage = $"Deleted timer from pool \"{target.PoolName}\".";
@@ -1057,6 +1290,131 @@ else
         StreamStatusRequirement.OfflineOnly => "Offline Only",
         _ => requirement.ToString(),
     };
+
+    /// <summary>
+    /// Registers <c>command.&lt;trigger&gt;</c> permission descriptors, updates built-in designation group grants,
+    /// cleans up orphaned triggers on rename/clear/delete, and invalidates the workspace permission cache.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="previousTrigger">The previous command trigger, if any.</param>
+    /// <param name="currentTrigger">The current command trigger, if any.</param>
+    /// <param name="allowedDesignations">Cumulative allowed platform designations for built-in group grants.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous synchronization operation.</returns>
+    private async Task SyncTimerCommandPermissionsAsync(
+        Guid workspaceId,
+        string? previousTrigger,
+        string? currentTrigger,
+        PlatformUserDesignations allowedDesignations)
+    {
+        string normalizedPrevious = BuiltInCommandRegistry.NormalizeTrigger(previousTrigger);
+        string normalizedCurrent = BuiltInCommandRegistry.NormalizeTrigger(currentTrigger);
+        bool changed = false;
+
+        if (!string.IsNullOrEmpty(normalizedCurrent))
+        {
+            string permissionKey = $"command.{normalizedCurrent}";
+            IPermissionRegistry? permissionRegistry = ServiceProvider.GetService<IPermissionRegistry>();
+            if (permissionRegistry is not null && permissionRegistry.GetByKey(permissionKey) is null)
+            {
+                permissionRegistry.Register(new PermissionDescriptor(
+                    Key: permissionKey,
+                    Category: "Commands",
+                    DisplayName: $"!{normalizedCurrent}",
+                    Description: $"Allows invoking the !{normalizedCurrent} timer command.",
+                    IsGloballyGated: false,
+                    IsDangerousGlobalFeature: false,
+                    DefaultAllowedDesignations: allowedDesignations));
+            }
+
+            IPermissionStore? permissionStore = ServiceProvider.GetService<IPermissionStore>();
+            if (permissionStore is not null)
+            {
+                IReadOnlyList<PermissionGroup> groups = await permissionStore.GetGroupsAsync(workspaceId);
+                foreach (PermissionGroup grp in groups)
+                {
+                    if (string.IsNullOrWhiteSpace(grp.MappedPlatformDesignation)
+                        || !Enum.TryParse<PlatformUserDesignations>(grp.MappedPlatformDesignation, ignoreCase: true, out PlatformUserDesignations flag)
+                        || flag == PlatformUserDesignations.None)
+                    {
+                        continue;
+                    }
+
+                    PermissionState targetState = allowedDesignations.HasFlag(flag)
+                        ? PermissionState.Allow
+                        : PermissionState.Inherit;
+                    await permissionStore.SetGrantAsync(grp.Id, permissionKey, targetState);
+                    changed = true;
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(normalizedPrevious)
+            && !string.Equals(normalizedPrevious, normalizedCurrent, StringComparison.OrdinalIgnoreCase))
+        {
+            IWorkspaceCommandPermissionTracker? tracker = ServiceProvider.GetService<IWorkspaceCommandPermissionTracker>();
+            if (tracker is not null)
+            {
+                _ = await tracker.CleanupOrphanedCommandPermissionsAsync(workspaceId, [normalizedPrevious]);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+            if (permissionService is not null)
+            {
+                await permissionService.InvalidateWorkspaceAsync(workspaceId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Computes cumulative <see cref="PlatformUserDesignations"/> flags from a minimum tier name.
+    /// </summary>
+    /// <param name="tierName">The selected tier name.</param>
+    /// <returns>The cumulative designation flags.</returns>
+    private static PlatformUserDesignations ResolveCumulativeDesignations(string? tierName)
+    {
+        int targetRank = Array.FindIndex(
+            _orderedDesignations,
+            d => string.Equals(d.Name, tierName, StringComparison.OrdinalIgnoreCase));
+        if (targetRank < 0)
+        {
+            targetRank = 0;
+        }
+
+        PlatformUserDesignations combined = PlatformUserDesignations.None;
+        for (int i = targetRank; i < _orderedDesignations.Length; i++)
+        {
+            combined |= _orderedDesignations[i].Flag;
+        }
+
+        return combined;
+    }
+
+    /// <summary>
+    /// Maps <see cref="PlatformUserDesignations"/> flags to the lowest included built-in tier name.
+    /// </summary>
+    /// <param name="designations">The stored designation flags.</param>
+    /// <returns>The corresponding tier name.</returns>
+    private static string ResolvePermissionTierName(PlatformUserDesignations designations)
+    {
+        if (designations == PlatformUserDesignations.None || designations.HasFlag(PlatformUserDesignations.Everyone))
+        {
+            return "Everyone";
+        }
+
+        foreach ((string name, PlatformUserDesignations flag) in _orderedDesignations)
+        {
+            if (designations.HasFlag(flag))
+            {
+                return name;
+            }
+        }
+
+        return "Everyone";
+    }
 
     /// <summary>
     /// Resolves the badge CSS class for <see cref="StreamStatusRequirement"/>.

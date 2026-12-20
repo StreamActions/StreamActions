@@ -286,7 +286,8 @@ public sealed partial class ModerationEnforcementExecutor
             Priority: OutboundChatPriority.ModerationImmediate,
             TargetScope: OutboundTargetScope.OriginPlatform,
             DuplicatePolicy: DuplicateMessagePolicy.PlatformDefault,
-            ReplyToMessageId: message.MessageId);
+            ReplyToMessageId: message.MessageId,
+            Source: OutboundChatMessageSource.ModerationWarning);
 
         return this._outboundChatDispatcher.EnqueueAsync(outbound, cancellationToken);
     }

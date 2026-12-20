@@ -17,6 +17,7 @@
  */
 
 using Microsoft.EntityFrameworkCore;
+using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
@@ -175,6 +176,13 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     GameRestriction = t.GameRestriction,
                     RoutineJson = t.RoutineJson,
                     IsEnabled = t.IsEnabled,
+                    CommandTrigger = t.CommandTrigger,
+                    IsCommandEnabled = t.IsCommandEnabled,
+                    MarkSentOnCommandTrigger = t.MarkSentOnCommandTrigger,
+                    CommandDefaultAllowedDesignations = t.CommandDefaultAllowedDesignations,
+                    CommandGlobalCooldownSeconds = t.CommandGlobalCooldownSeconds,
+                    CommandUserCooldownSeconds = t.CommandUserCooldownSeconds,
+                    ShowCommandInPublicPortal = t.ShowCommandInPublicPortal,
                 })],
                 PermissionGroups = [.. groups.Select(static g => new PortablePermissionGroupDto
                 {
@@ -329,6 +337,7 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
 
             foreach (PortableTimerDto timerDto in archive.Timers)
             {
+                string normalizedTrigger = BuiltInCommandRegistry.NormalizeTrigger(timerDto.CommandTrigger);
                 _ = dbContext.WorkspaceTimers.Add(new WorkspaceTimer
                 {
                     Id = Guid.CreateVersion7(),
@@ -341,6 +350,15 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     GameRestriction = timerDto.GameRestriction,
                     RoutineJson = timerDto.RoutineJson,
                     IsEnabled = timerDto.IsEnabled,
+                    CommandTrigger = string.IsNullOrEmpty(normalizedTrigger)
+                        ? null
+                        : (normalizedTrigger.Length > 64 ? normalizedTrigger[..64] : normalizedTrigger),
+                    IsCommandEnabled = timerDto.IsCommandEnabled,
+                    MarkSentOnCommandTrigger = timerDto.MarkSentOnCommandTrigger,
+                    CommandDefaultAllowedDesignations = timerDto.CommandDefaultAllowedDesignations,
+                    CommandGlobalCooldownSeconds = Math.Max(0, timerDto.CommandGlobalCooldownSeconds),
+                    CommandUserCooldownSeconds = Math.Max(0, timerDto.CommandUserCooldownSeconds),
+                    ShowCommandInPublicPortal = timerDto.ShowCommandInPublicPortal,
                 });
             }
 

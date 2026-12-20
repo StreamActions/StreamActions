@@ -449,6 +449,251 @@ public sealed class OutboundChatDispatcherTests
 
     #endregion
 
+    #region OutboundInterceptionAndSpecificPlatform
+
+    /// <summary>
+    /// Verifies that <see cref="OutboundTargetScope.SpecificPlatform"/> resolves the target platform's channel from <see cref="IWorkspaceStore"/> when <see cref="OutboundChatMessage.ChannelId"/> is empty,
+    /// sets <c>IsSimulcasting = true</c> and <c>IsSinglePlatformTarget = true</c>, and falls back cleanly when <see cref="IWorkspaceStore"/> is absent.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "OutboundInterceptionAndSpecificPlatform")]
+    public async Task SpecificPlatformScopeResolvesChannelFromStoreAndReportsSinglePlatformTargetInSimulcast()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 11, 21, 15, 0, 0, TimeSpan.Zero));
+
+        RecordingChatPlatform twitch = new("twitch");
+        RecordingChatPlatform youtube = new("youtube");
+        DefaultStreamStatusProvider statusProvider = new();
+        statusProvider.SetPlatformStatus(workspaceId, "twitch", isLive: true);
+        statusProvider.SetPlatformStatus(workspaceId, "youtube", isLive: true);
+
+        StubWorkspaceStore workspaceStore = new(
+        [
+            new WorkspacePlatform { WorkspaceId = workspaceId, PlatformId = "youtube", Role = PlatformRole.Primary, PlatformChannelId = "yt-chan" },
+            new WorkspacePlatform { WorkspaceId = workspaceId, PlatformId = "twitch", Role = PlatformRole.SimulcastPeer, PlatformChannelId = "tw-resolved" },
+        ]);
+
+        RecordingInterceptor twitchInterceptor = new("twitch", 0, static _ => OutboundChatInterceptionResult.Allow());
+
+        using OutboundChatDispatcher dispatcher = new(
+            [twitch, youtube],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance,
+            workspaceStore,
+            interceptors: [twitchInterceptor]);
+
+        TaskCompletionSource twitchSent = twitch.ExpectMessageCount(1);
+        await dispatcher.StartAsync(ct);
+        try
+        {
+            await dispatcher.EnqueueAsync(
+                new OutboundChatMessage(
+                    workspaceId,
+                    "twitch",
+                    string.Empty,
+                    "Targeted hello",
+                    TargetScope: OutboundTargetScope.SpecificPlatform),
+                ct);
+
+            await twitchSent.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = twitch.SentMessages.Should().ContainSingle(static m => m.ChannelId == "tw-resolved" && m.Message == "Targeted hello");
+            _ = youtube.SentMessages.Should().BeEmpty();
+            OutboundChatInterceptionContext captured = twitchInterceptor.Contexts.Should().ContainSingle().Subject;
+            _ = captured.TargetChannelId.Should().Be("tw-resolved");
+            _ = captured.IsSimulcasting.Should().BeTrue();
+            _ = captured.IsSinglePlatformTarget.Should().BeTrue();
+        }
+        finally
+        {
+            await dispatcher.StopAsync(ct);
+        }
+
+        // Without workspace store, SpecificPlatform falls back to message (PlatformId, ChannelId).
+        using OutboundChatDispatcher fallbackDispatcher = new(
+            [twitch],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance);
+
+        IReadOnlyList<DryRunOutboundInterceptionPreview> fallbackPreviews = await fallbackDispatcher.EvaluateAsync(
+            new OutboundChatMessage(workspaceId, "twitch", "tw-explicit", "hi", TargetScope: OutboundTargetScope.SpecificPlatform),
+            isDryRun: true,
+            cancellationToken: ct);
+
+        _ = fallbackPreviews.Should().ContainSingle(static p => p.PlatformId == "twitch" && p.ChannelId == "tw-explicit");
+    }
+
+    /// <summary>
+    /// Verifies that interceptors execute in ascending <see cref="IOutboundChatInterceptor.Order"/>, support <c>Modify</c> chaining,
+    /// and that <c>Cancel</c>/<c>Reject</c> skip chunking, deduplication, rate-limiting, and platform dispatch.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "OutboundInterceptionAndSpecificPlatform")]
+    public async Task InterceptorsExecuteOrderedChainAndCancelOrRejectSkipDedupRateLimitAndDispatch()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 11, 21, 15, 0, 0, TimeSpan.Zero));
+        RecordingChatPlatform twitch = new("twitch");
+        DefaultStreamStatusProvider statusProvider = new();
+
+        OutboundChatDispatcherOptions options = new()
+        {
+            RegularMessagesPerWindow = 1,
+            RateLimitWindow = TimeSpan.FromSeconds(30),
+            DuplicateWindow = TimeSpan.FromSeconds(30),
+        };
+
+        List<string> orderLog = [];
+        RecordingInterceptor first = new("twitch", 1, ctx =>
+        {
+            orderLog.Add("first:" + ctx.Message);
+            return ctx.Message == "hello"
+                ? OutboundChatInterceptionResult.Modify("hello [1]", "step 1", "i1")
+                : OutboundChatInterceptionResult.Allow();
+        });
+        RecordingInterceptor second = new("twitch", 2, ctx =>
+        {
+            orderLog.Add("second:" + ctx.Message);
+            return ctx.Message switch
+            {
+                "hello [1]" => OutboundChatInterceptionResult.Modify("hello [1][2]", "step 2", "i2"),
+                "cancel-me" => OutboundChatInterceptionResult.Cancel("redirected", "i2"),
+                "reject-me" => OutboundChatInterceptionResult.Reject("denied", "i2"),
+                _ => OutboundChatInterceptionResult.Allow(),
+            };
+        });
+
+        using OutboundChatDispatcher dispatcher = new(
+            [twitch],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance,
+            options: Options.Create(options),
+            interceptors: [second, first]);
+
+        TaskCompletionSource twoMessagesSent = twitch.ExpectMessageCount(2);
+
+        // First: cancel-me & reject-me consume ZERO rate-limit tokens and ZERO dedup slots.
+        await dispatcher.EnqueueAsync(new OutboundChatMessage(workspaceId, "twitch", "ch1", "cancel-me"), ct);
+        await dispatcher.EnqueueAsync(new OutboundChatMessage(workspaceId, "twitch", "ch1", "reject-me"), ct);
+        // Next: hello gets modified through both interceptors and consumes the 1 available token.
+        await dispatcher.EnqueueAsync(new OutboundChatMessage(workspaceId, "twitch", "ch1", "hello"), ct);
+        // Next: after advancing 30s, "cancel-me" can be allowed if a different channel or allowed text is sent, verifying token bucket was not drained earlier.
+        // Send "final" immediately? No, 1 token per 30s; if cancel/reject had drained it, "hello" itself would have blocked until +30s!
+        // Also send a duplicate of "cancel-me" changed to Modify -> "hello [1][2]"? Send "hello2" after advancing 30s, or verify immediately that "hello" arrived without advancing time!
+
+        await dispatcher.StartAsync(ct);
+        try
+        {
+            TaskCompletionSource firstSent = twitch.ExpectMessageCount(1);
+            await firstSent.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = twitch.SentMessages.Should().ContainSingle().Which.Message.Should().Be("hello [1][2]");
+            _ = orderLog.Should().Equal(
+                "first:cancel-me",
+                "second:cancel-me",
+                "first:reject-me",
+                "second:reject-me",
+                "first:hello",
+                "second:hello [1]");
+
+            // Advance 30s to refill 1 token and verify a second allowed message succeeds cleanly.
+            timeProvider.Advance(TimeSpan.FromSeconds(30));
+            await dispatcher.EnqueueAsync(new OutboundChatMessage(workspaceId, "twitch", "ch1", "after-refill"), ct);
+            await twoMessagesSent.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            _ = twitch.SentMessages.Select(static m => m.Message).Should().Equal("hello [1][2]", "after-refill");
+        }
+        finally
+        {
+            await dispatcher.StopAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that an IRC ACTION envelope (<c>\u0001ACTION ...\u0001</c>) exceeding <see cref="IChatPlatform.MaxMessageLength"/>
+    /// splits the inner text to <c>MaxMessageLength - 9</c> and wraps every chunk in <c>\u0001ACTION &lt;chunk&gt;\u0001</c>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "OutboundInterceptionAndSpecificPlatform")]
+    public async Task ModifiedIrcActionEnvelopeLongerThanMaxLengthSplitsInnerTextAndWrapsEveryChunk()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 11, 21, 15, 0, 0, TimeSpan.Zero));
+        RecordingChatPlatform twitch = new("twitch") { MaxMessageLength = 25, IsModOrVip = true };
+        DefaultStreamStatusProvider statusProvider = new();
+
+        RecordingInterceptor slashMeInterceptor = new("twitch", 0, static ctx =>
+            OutboundChatInterceptionResult.Modify("\u0001ACTION " + ctx.Message[4..] + "\u0001", "slash-me", "me"));
+
+        using OutboundChatDispatcher dispatcher = new(
+            [twitch],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance,
+            interceptors: [slashMeInterceptor]);
+
+        TaskCompletionSource chunksSent = twitch.ExpectMessageCount(2);
+        await dispatcher.StartAsync(ct);
+        try
+        {
+            // MaxMessageLength = 25 => inner max = 16 ("alpha beta gamma" = 16, "delta" = 5)
+            await dispatcher.EnqueueAsync(
+                new OutboundChatMessage(workspaceId, "twitch", "ch1", "/me alpha beta gamma delta"),
+                ct);
+
+            await chunksSent.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = twitch.SentMessages.Select(static m => m.Message).Should().Equal(
+                "\u0001ACTION alpha beta gamma\u0001",
+                "\u0001ACTION delta\u0001");
+            _ = twitch.SentMessages.Should().AllSatisfy(static m => m.Message.Length.Should().BeLessThanOrEqualTo(25));
+        }
+        finally
+        {
+            await dispatcher.StopAsync(ct);
+        }
+    }
+
+    #endregion
+
+    /// <summary>
+    /// Test <see cref="IOutboundChatInterceptor"/> recording incoming contexts and delegating decisions.
+    /// </summary>
+    /// <param name="platformId">The target platform identifier.</param>
+    /// <param name="order">The interceptor order.</param>
+    /// <param name="handler">The interception callback.</param>
+    private sealed class RecordingInterceptor(
+        string platformId,
+        int order,
+        Func<OutboundChatInterceptionContext, OutboundChatInterceptionResult> handler) : IOutboundChatInterceptor
+    {
+        /// <summary>
+        /// Gets all captured interception contexts.
+        /// </summary>
+        public List<OutboundChatInterceptionContext> Contexts { get; } = [];
+
+        /// <inheritdoc/>
+        public string PlatformId { get; } = platformId;
+
+        /// <inheritdoc/>
+        public int Order { get; } = order;
+
+        /// <inheritdoc/>
+        public ValueTask<OutboundChatInterceptionResult> InterceptAsync(
+            OutboundChatInterceptionContext context,
+            CancellationToken cancellationToken = default)
+        {
+            this.Contexts.Add(context);
+            return ValueTask.FromResult(handler(context));
+        }
+    }
+
     /// <summary>
     /// Recorded outbound channel message captured by <see cref="RecordingChatPlatform"/>.
     /// </summary>

@@ -376,7 +376,8 @@ public sealed partial class ChannelPointRedemptionLifecycleService : IChannelPoi
                             redemption.PlatformId,
                             redemption.ChannelId,
                             renderedReply,
-                            OutboundChatPriority.CommandReply),
+                            OutboundChatPriority.CommandReply,
+                            Source: OutboundChatMessageSource.EventAnnouncement),
                         cancellationToken).ConfigureAwait(false);
                 }
             }

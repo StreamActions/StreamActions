@@ -184,7 +184,8 @@ public sealed class BuiltInCommandContext
                 DuplicateMessagePolicy.PlatformDefault,
                 ReplyToMessageId: null,
                 IsWhisper: true,
-                TargetPlatformUserId: this.Invocation.Sender.PlatformUserId);
+                TargetPlatformUserId: this.Invocation.Sender.PlatformUserId,
+                Source: OutboundChatMessageSource.CommandReply);
         }
         else
         {
@@ -207,7 +208,8 @@ public sealed class BuiltInCommandContext
                 OutboundChatPriority.CommandReply,
                 OutboundTargetScope.OriginPlatform,
                 DuplicateMessagePolicy.PlatformDefault,
-                ReplyToMessageId: (this.Invocation as IChatMessage)?.MessageId);
+                ReplyToMessageId: (this.Invocation as IChatMessage)?.MessageId,
+                Source: OutboundChatMessageSource.CommandReply);
         }
 
         await this._outboundDispatcher.EnqueueAsync(outbound, cancellationToken).ConfigureAwait(false);

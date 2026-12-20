@@ -26,7 +26,7 @@ using StreamActions.Core.Scripting;
 namespace StreamActions.Database.Services;
 
 /// <summary>
-/// Tracks dynamic command permission keys across both <see cref="CustomCommand"/> and <see cref="WorkspaceScript"/> records,
+/// Tracks dynamic command permission keys across <see cref="CustomCommand"/>, <see cref="WorkspaceScript"/>, and <see cref="WorkspaceTimer"/> records,
 /// registering descriptors and deleting orphaned workspace permission grants when zero references remain.
 /// </summary>
 public sealed class WorkspaceCommandPermissionTracker : IWorkspaceCommandPermissionTracker
@@ -220,7 +220,7 @@ public sealed class WorkspaceCommandPermissionTracker : IWorkspaceCommandPermiss
     }
 
     /// <summary>
-    /// Collects all normalized command triggers referenced by either <see cref="CustomCommand"/>s or <see cref="WorkspaceScript"/>s in <paramref name="workspaceId"/>.
+    /// Collects all normalized command triggers referenced by <see cref="CustomCommand"/>, <see cref="WorkspaceScript"/>, or <see cref="WorkspaceTimer"/> records in <paramref name="workspaceId"/>.
     /// </summary>
     private async ValueTask<HashSet<string>> GetActiveCommandTriggersInWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
@@ -261,6 +261,21 @@ public sealed class WorkspaceCommandPermissionTracker : IWorkspaceCommandPermiss
                     }
                 }
             }
+
+            List<string?> timerTriggers = await db.WorkspaceTimers
+                .Where(x => x.WorkspaceId == workspaceId && x.CommandTrigger != null)
+                .Select(static x => x.CommandTrigger)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (string? rawTrigger in timerTriggers)
+            {
+                string normalized = BuiltInCommandRegistry.NormalizeTrigger(rawTrigger);
+                if (!string.IsNullOrEmpty(normalized))
+                {
+                    _ = triggers.Add(normalized);
+                }
+            }
         }
 
         return triggers;
@@ -295,6 +310,17 @@ public sealed class WorkspaceCommandPermissionTracker : IWorkspaceCommandPermiss
                 {
                     return true;
                 }
+            }
+
+            List<string?> allTimerTriggers = await db.WorkspaceTimers
+                .Where(static x => x.CommandTrigger != null)
+                .Select(static x => x.CommandTrigger)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            if (allTimerTriggers.Any(t => string.Equals(BuiltInCommandRegistry.NormalizeTrigger(t), normalizedTrigger, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
             }
         }
 

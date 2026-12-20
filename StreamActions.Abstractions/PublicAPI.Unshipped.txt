@@ -134,6 +134,10 @@ static StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.NotHand
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.NotFound(string? trigger = null) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.Rejected(StreamActions.Abstractions.Messaging.CommandDispatchStatus status, string! trigger, string? failureReason = null) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.Success(string! trigger) -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Allow(string? summary = null, string? interceptorId = null) -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult!
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Cancel(string? summary = null, string? interceptorId = null) -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult!
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Modify(string! modifiedMessage, string? summary = null, string? interceptorId = null) -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult!
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Reject(string? summary = null, string? interceptorId = null) -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult!
 static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultBaseline.get -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
 static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.ResolveEffective(System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!>! quotas) -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
 static StreamActions.Abstractions.Storage.PagedResult.FromEnumerable<T>(System.Collections.Generic.IEnumerable<T>! source, StreamActions.Abstractions.Storage.PagedRequest! request, System.Func<T, string!, bool>? searchPredicate = null, int? totalUnfilteredCountOverride = null) -> StreamActions.Abstractions.Storage.PagedResult<T>!
@@ -263,7 +267,9 @@ StreamActions.Abstractions.Actions.ActionExecutionRequest.TriggerId.set -> void
 StreamActions.Abstractions.Actions.ActionExecutionRequest.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Actions.ActionExecutionRequest.WorkspaceId.set -> void
 StreamActions.Abstractions.Actions.ActionExecutionTrace
-StreamActions.Abstractions.Actions.ActionExecutionTrace.ActionExecutionTrace(System.Guid ExecutionId, bool Succeeded, int TotalExecutedSteps, System.TimeSpan TotalDuration, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionStepTraceEntry!>! Steps, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! FinalVariables, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>! DryRunOutboundMessages, string? FailureReason = null) -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.ActionExecutionTrace(System.Guid ExecutionId, bool Succeeded, int TotalExecutedSteps, System.TimeSpan TotalDuration, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionStepTraceEntry!>! Steps, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! FinalVariables, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>! DryRunOutboundMessages, string? FailureReason = null, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview!>? DryRunInterceptions = null) -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.DryRunInterceptions.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview!>?
+StreamActions.Abstractions.Actions.ActionExecutionTrace.DryRunInterceptions.init -> void
 StreamActions.Abstractions.Actions.ActionExecutionTrace.DryRunOutboundMessages.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>!
 StreamActions.Abstractions.Actions.ActionExecutionTrace.DryRunOutboundMessages.init -> void
 StreamActions.Abstractions.Actions.ActionExecutionTrace.ExecutionId.get -> System.Guid
@@ -347,6 +353,22 @@ StreamActions.Abstractions.Actions.DisableProfileActionBlock
 StreamActions.Abstractions.Actions.DisableProfileActionBlock.DisableProfileActionBlock(System.Guid TargetProfileId) -> void
 StreamActions.Abstractions.Actions.DisableProfileActionBlock.TargetProfileId.get -> System.Guid
 StreamActions.Abstractions.Actions.DisableProfileActionBlock.TargetProfileId.init -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.Action.get -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.Action.init -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.ChannelId.get -> string!
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.ChannelId.init -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.DryRunOutboundInterceptionPreview(string! PlatformId, string! ChannelId, string! OriginalMessage, StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction Action, string? ResultingMessage = null, string? Summary = null, string? InterceptorId = null) -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.InterceptorId.get -> string?
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.InterceptorId.init -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.OriginalMessage.get -> string!
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.OriginalMessage.init -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.PlatformId.get -> string!
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.PlatformId.init -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.ResultingMessage.get -> string?
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.ResultingMessage.init -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.Summary.get -> string?
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.Summary.init -> void
 StreamActions.Abstractions.Actions.EnableProfileActionBlock
 StreamActions.Abstractions.Actions.EnableProfileActionBlock.EnableProfileActionBlock(System.Guid TargetProfileId) -> void
 StreamActions.Abstractions.Actions.EnableProfileActionBlock.TargetProfileId.get -> System.Guid
@@ -1013,9 +1035,48 @@ StreamActions.Abstractions.Messaging.IMessageEnvelope.Sender.get -> StreamAction
 StreamActions.Abstractions.Messaging.IMessageEnvelope.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Messaging.IOutboundChatDispatcher
 StreamActions.Abstractions.Messaging.IOutboundChatDispatcher.EnqueueAsync(StreamActions.Abstractions.Messaging.OutboundChatMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Messaging.IOutboundChatInterceptor
+StreamActions.Abstractions.Messaging.IOutboundChatInterceptor.InterceptAsync(StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult!>
+StreamActions.Abstractions.Messaging.IOutboundChatInterceptor.Order.get -> int
+StreamActions.Abstractions.Messaging.IOutboundChatInterceptor.PlatformId.get -> string!
 StreamActions.Abstractions.Messaging.IWhisper
 StreamActions.Abstractions.Messaging.IWhisper.TargetPlatformUserId.get -> string?
 StreamActions.Abstractions.Messaging.IWhisperCommand
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction.Allow = 0 -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction.Cancel = 2 -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction.Modify = 1 -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction.Reject = 3 -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.IsDryRun.get -> bool
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.IsDryRun.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.IsSimulcasting.get -> bool
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.IsSimulcasting.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.IsSinglePlatformTarget.get -> bool
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.IsSinglePlatformTarget.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.Message.get -> string!
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.Message.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.OriginalMessage.get -> StreamActions.Abstractions.Messaging.OutboundChatMessage!
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.OriginalMessage.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.OutboundChatInterceptionContext(System.Guid WorkspaceId, string! TargetPlatformId, string! TargetChannelId, string! Message, StreamActions.Abstractions.Messaging.OutboundChatMessage! OriginalMessage, bool IsSimulcasting, bool IsSinglePlatformTarget, bool IsDryRun = false, System.IServiceProvider? Services = null) -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.Services.get -> System.IServiceProvider?
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.Services.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.TargetChannelId.get -> string!
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.TargetChannelId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.TargetPlatformId.get -> string!
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.TargetPlatformId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Action.get -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Action.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.InterceptorId.get -> string?
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.InterceptorId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.ModifiedMessage.get -> string?
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.ModifiedMessage.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.OutboundChatInterceptionResult(StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction Action, string? ModifiedMessage = null, string? Summary = null, string? InterceptorId = null) -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Summary.get -> string?
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Summary.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage
 StreamActions.Abstractions.Messaging.OutboundChatMessage.ChannelId.get -> string!
 StreamActions.Abstractions.Messaging.OutboundChatMessage.ChannelId.init -> void
@@ -1027,19 +1088,31 @@ StreamActions.Abstractions.Messaging.OutboundChatMessage.MaxChunks.get -> int?
 StreamActions.Abstractions.Messaging.OutboundChatMessage.MaxChunks.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.Message.get -> string!
 StreamActions.Abstractions.Messaging.OutboundChatMessage.Message.init -> void
-StreamActions.Abstractions.Messaging.OutboundChatMessage.OutboundChatMessage(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! Message, StreamActions.Abstractions.Messaging.OutboundChatPriority Priority = StreamActions.Abstractions.Messaging.OutboundChatPriority.CommandReply, StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope = StreamActions.Abstractions.Messaging.OutboundTargetScope.OriginPlatform, StreamActions.Abstractions.Messaging.DuplicateMessagePolicy DuplicatePolicy = StreamActions.Abstractions.Messaging.DuplicateMessagePolicy.PlatformDefault, string? ReplyToMessageId = null, bool IsWhisper = false, string? TargetPlatformUserId = null, int? MaxChunks = null) -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.OutboundChatMessage(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! Message, StreamActions.Abstractions.Messaging.OutboundChatPriority Priority = StreamActions.Abstractions.Messaging.OutboundChatPriority.CommandReply, StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope = StreamActions.Abstractions.Messaging.OutboundTargetScope.OriginPlatform, StreamActions.Abstractions.Messaging.DuplicateMessagePolicy DuplicatePolicy = StreamActions.Abstractions.Messaging.DuplicateMessagePolicy.PlatformDefault, string? ReplyToMessageId = null, bool IsWhisper = false, string? TargetPlatformUserId = null, int? MaxChunks = null, StreamActions.Abstractions.Messaging.OutboundChatMessageSource Source = StreamActions.Abstractions.Messaging.OutboundChatMessageSource.General, StreamActions.Abstractions.Platforms.PlatformUserIdentity? TriggeringActor = null) -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.PlatformId.get -> string!
 StreamActions.Abstractions.Messaging.OutboundChatMessage.PlatformId.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.Priority.get -> StreamActions.Abstractions.Messaging.OutboundChatPriority
 StreamActions.Abstractions.Messaging.OutboundChatMessage.Priority.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.ReplyToMessageId.get -> string?
 StreamActions.Abstractions.Messaging.OutboundChatMessage.ReplyToMessageId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Source.get -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Source.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetPlatformUserId.get -> string?
 StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetPlatformUserId.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetScope.get -> StreamActions.Abstractions.Messaging.OutboundTargetScope
 StreamActions.Abstractions.Messaging.OutboundChatMessage.TargetScope.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.TriggeringActor.get -> StreamActions.Abstractions.Platforms.PlatformUserIdentity?
+StreamActions.Abstractions.Messaging.OutboundChatMessage.TriggeringActor.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Messaging.OutboundChatMessage.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource.ActionBlock = 2 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource.CommandReply = 1 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource.EventAnnouncement = 5 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource.General = 0 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource.ModerationWarning = 6 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource.Script = 4 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
+StreamActions.Abstractions.Messaging.OutboundChatMessageSource.Timer = 3 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
 StreamActions.Abstractions.Messaging.OutboundChatPriority
 StreamActions.Abstractions.Messaging.OutboundChatPriority.CommandReply = 1 -> StreamActions.Abstractions.Messaging.OutboundChatPriority
 StreamActions.Abstractions.Messaging.OutboundChatPriority.EventAnnouncement = 2 -> StreamActions.Abstractions.Messaging.OutboundChatPriority
@@ -1049,6 +1122,7 @@ StreamActions.Abstractions.Messaging.OutboundTargetScope
 StreamActions.Abstractions.Messaging.OutboundTargetScope.AllActiveStreamPlatforms = 2 -> StreamActions.Abstractions.Messaging.OutboundTargetScope
 StreamActions.Abstractions.Messaging.OutboundTargetScope.OriginPlatform = 0 -> StreamActions.Abstractions.Messaging.OutboundTargetScope
 StreamActions.Abstractions.Messaging.OutboundTargetScope.PrimaryPlatformOnly = 1 -> StreamActions.Abstractions.Messaging.OutboundTargetScope
+StreamActions.Abstractions.Messaging.OutboundTargetScope.SpecificPlatform = 3 -> StreamActions.Abstractions.Messaging.OutboundTargetScope
 StreamActions.Abstractions.Messaging.TimerSelectionMode
 StreamActions.Abstractions.Messaging.TimerSelectionMode.RandomShuffle = 1 -> StreamActions.Abstractions.Messaging.TimerSelectionMode
 StreamActions.Abstractions.Messaging.TimerSelectionMode.Sequential = 0 -> StreamActions.Abstractions.Messaging.TimerSelectionMode
@@ -2166,7 +2240,7 @@ StreamActions.Abstractions.Actions.ActionCategoryNode.<Clone>$() -> StreamAction
 StreamActions.Abstractions.Actions.ActionCategoryNode.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionCategoryNode!>! Children, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.IPlatformActionHandler!>! Actions) -> void
 StreamActions.Abstractions.Actions.ActionCategoryNode.Equals(StreamActions.Abstractions.Actions.ActionCategoryNode? other) -> bool
 StreamActions.Abstractions.Actions.ActionExecutionTrace.<Clone>$() -> StreamActions.Abstractions.Actions.ActionExecutionTrace!
-StreamActions.Abstractions.Actions.ActionExecutionTrace.Deconstruct(out System.Guid ExecutionId, out bool Succeeded, out int TotalExecutedSteps, out System.TimeSpan TotalDuration, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionStepTraceEntry!>! Steps, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! FinalVariables, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>! DryRunOutboundMessages, out string? FailureReason) -> void
+StreamActions.Abstractions.Actions.ActionExecutionTrace.Deconstruct(out System.Guid ExecutionId, out bool Succeeded, out int TotalExecutedSteps, out System.TimeSpan TotalDuration, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionStepTraceEntry!>! Steps, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! FinalVariables, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Messaging.OutboundChatMessage!>! DryRunOutboundMessages, out string? FailureReason, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview!>? DryRunInterceptions) -> void
 StreamActions.Abstractions.Actions.ActionExecutionTrace.Equals(StreamActions.Abstractions.Actions.ActionExecutionTrace? other) -> bool
 StreamActions.Abstractions.Actions.ActionParameterSchema.<Clone>$() -> StreamActions.Abstractions.Actions.ActionParameterSchema!
 StreamActions.Abstractions.Actions.ActionParameterSchema.Deconstruct(out string! Key, out string! Label, out StreamActions.Abstractions.Actions.ActionInputKind Kind, out bool IsRequired, out string? DefaultValue, out System.Collections.Generic.IReadOnlyList<string!>? AllowedValues) -> void
@@ -2178,6 +2252,9 @@ StreamActions.Abstractions.Actions.DelayActionBlock.Deconstruct(out int Duration
 StreamActions.Abstractions.Actions.DelayActionBlock.Equals(StreamActions.Abstractions.Actions.DelayActionBlock? other) -> bool
 StreamActions.Abstractions.Actions.DisableProfileActionBlock.Deconstruct(out System.Guid TargetProfileId) -> void
 StreamActions.Abstractions.Actions.DisableProfileActionBlock.Equals(StreamActions.Abstractions.Actions.DisableProfileActionBlock? other) -> bool
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.<Clone>$() -> StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview!
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.Deconstruct(out string! PlatformId, out string! ChannelId, out string! OriginalMessage, out StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction Action, out string? ResultingMessage, out string? Summary, out string? InterceptorId) -> void
+StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.Equals(StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview? other) -> bool
 StreamActions.Abstractions.Actions.EnableProfileActionBlock.Deconstruct(out System.Guid TargetProfileId) -> void
 StreamActions.Abstractions.Actions.EnableProfileActionBlock.Equals(StreamActions.Abstractions.Actions.EnableProfileActionBlock? other) -> bool
 StreamActions.Abstractions.Actions.IfActionBlock.Deconstruct(out StreamActions.Abstractions.Actions.ActionBlockConditionGroup! Condition, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>! ThenBlocks, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Actions.ActionBlock!>? ElseBlocks) -> void
@@ -2270,8 +2347,14 @@ StreamActions.Abstractions.Messaging.ChatUser.Equals(StreamActions.Abstractions.
 StreamActions.Abstractions.Messaging.CommandDispatchResult.<Clone>$() -> StreamActions.Abstractions.Messaging.CommandDispatchResult!
 StreamActions.Abstractions.Messaging.CommandDispatchResult.Deconstruct(out StreamActions.Abstractions.Messaging.CommandDispatchStatus Status, out bool Matched, out bool Executed, out string? Trigger, out string? FailureReason) -> void
 StreamActions.Abstractions.Messaging.CommandDispatchResult.Equals(StreamActions.Abstractions.Messaging.CommandDispatchResult? other) -> bool
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.<Clone>$() -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext!
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.Deconstruct(out System.Guid WorkspaceId, out string! TargetPlatformId, out string! TargetChannelId, out string! Message, out StreamActions.Abstractions.Messaging.OutboundChatMessage! OriginalMessage, out bool IsSimulcasting, out bool IsSinglePlatformTarget, out bool IsDryRun, out System.IServiceProvider? Services) -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.Equals(StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext? other) -> bool
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.<Clone>$() -> StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult!
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Deconstruct(out StreamActions.Abstractions.Messaging.OutboundChatInterceptionAction Action, out string? ModifiedMessage, out string? Summary, out string? InterceptorId) -> void
+StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Equals(StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult? other) -> bool
 StreamActions.Abstractions.Messaging.OutboundChatMessage.<Clone>$() -> StreamActions.Abstractions.Messaging.OutboundChatMessage!
-StreamActions.Abstractions.Messaging.OutboundChatMessage.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! Message, out StreamActions.Abstractions.Messaging.OutboundChatPriority Priority, out StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope, out StreamActions.Abstractions.Messaging.DuplicateMessagePolicy DuplicatePolicy, out string? ReplyToMessageId, out bool IsWhisper, out string? TargetPlatformUserId, out int? MaxChunks) -> void
+StreamActions.Abstractions.Messaging.OutboundChatMessage.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! Message, out StreamActions.Abstractions.Messaging.OutboundChatPriority Priority, out StreamActions.Abstractions.Messaging.OutboundTargetScope TargetScope, out StreamActions.Abstractions.Messaging.DuplicateMessagePolicy DuplicatePolicy, out string? ReplyToMessageId, out bool IsWhisper, out string? TargetPlatformUserId, out int? MaxChunks, out StreamActions.Abstractions.Messaging.OutboundChatMessageSource Source, out StreamActions.Abstractions.Platforms.PlatformUserIdentity? TriggeringActor) -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.Equals(StreamActions.Abstractions.Messaging.OutboundChatMessage? other) -> bool
 StreamActions.Abstractions.Messaging.WhisperCommand.<Clone>$() -> StreamActions.Abstractions.Messaging.WhisperCommand!
 StreamActions.Abstractions.Messaging.WhisperCommand.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! MessageId, out StreamActions.Abstractions.Messaging.IChatUser! Sender, out string! RawText, out System.DateTimeOffset ReceivedAtUtc, out string! Prefix, out string! Trigger, out System.Collections.Generic.IReadOnlyList<string!>! Arguments, out string! RawArguments, out string? TargetPlatformUserId) -> void
@@ -2423,6 +2506,9 @@ override StreamActions.Abstractions.Actions.DisableProfileActionBlock.<Clone>$()
 override StreamActions.Abstractions.Actions.DisableProfileActionBlock.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Actions.DisableProfileActionBlock.GetHashCode() -> int
 override StreamActions.Abstractions.Actions.DisableProfileActionBlock.ToString() -> string!
+override StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.GetHashCode() -> int
+override StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.ToString() -> string!
 override StreamActions.Abstractions.Actions.EnableProfileActionBlock.<Clone>$() -> StreamActions.Abstractions.Actions.EnableProfileActionBlock!
 override StreamActions.Abstractions.Actions.EnableProfileActionBlock.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Actions.EnableProfileActionBlock.GetHashCode() -> int
@@ -2529,6 +2615,12 @@ override StreamActions.Abstractions.Messaging.ChatUser.ToString() -> string!
 override StreamActions.Abstractions.Messaging.CommandDispatchResult.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Messaging.CommandDispatchResult.GetHashCode() -> int
 override StreamActions.Abstractions.Messaging.CommandDispatchResult.ToString() -> string!
+override StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.ToString() -> string!
+override StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.GetHashCode() -> int
+override StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.ToString() -> string!
 override StreamActions.Abstractions.Messaging.OutboundChatMessage.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Messaging.OutboundChatMessage.GetHashCode() -> int
 override StreamActions.Abstractions.Messaging.OutboundChatMessage.ToString() -> string!
@@ -2687,6 +2779,8 @@ static StreamActions.Abstractions.Actions.DelayActionBlock.operator !=(StreamAct
 static StreamActions.Abstractions.Actions.DelayActionBlock.operator ==(StreamActions.Abstractions.Actions.DelayActionBlock? left, StreamActions.Abstractions.Actions.DelayActionBlock? right) -> bool
 static StreamActions.Abstractions.Actions.DisableProfileActionBlock.operator !=(StreamActions.Abstractions.Actions.DisableProfileActionBlock? left, StreamActions.Abstractions.Actions.DisableProfileActionBlock? right) -> bool
 static StreamActions.Abstractions.Actions.DisableProfileActionBlock.operator ==(StreamActions.Abstractions.Actions.DisableProfileActionBlock? left, StreamActions.Abstractions.Actions.DisableProfileActionBlock? right) -> bool
+static StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.operator !=(StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview? left, StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview? right) -> bool
+static StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview.operator ==(StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview? left, StreamActions.Abstractions.Actions.DryRunOutboundInterceptionPreview? right) -> bool
 static StreamActions.Abstractions.Actions.EnableProfileActionBlock.operator !=(StreamActions.Abstractions.Actions.EnableProfileActionBlock? left, StreamActions.Abstractions.Actions.EnableProfileActionBlock? right) -> bool
 static StreamActions.Abstractions.Actions.EnableProfileActionBlock.operator ==(StreamActions.Abstractions.Actions.EnableProfileActionBlock? left, StreamActions.Abstractions.Actions.EnableProfileActionBlock? right) -> bool
 static StreamActions.Abstractions.Actions.IfActionBlock.operator !=(StreamActions.Abstractions.Actions.IfActionBlock? left, StreamActions.Abstractions.Actions.IfActionBlock? right) -> bool
@@ -2753,6 +2847,10 @@ static StreamActions.Abstractions.Messaging.ChatUser.operator !=(StreamActions.A
 static StreamActions.Abstractions.Messaging.ChatUser.operator ==(StreamActions.Abstractions.Messaging.ChatUser? left, StreamActions.Abstractions.Messaging.ChatUser? right) -> bool
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.operator !=(StreamActions.Abstractions.Messaging.CommandDispatchResult? left, StreamActions.Abstractions.Messaging.CommandDispatchResult? right) -> bool
 static StreamActions.Abstractions.Messaging.CommandDispatchResult.operator ==(StreamActions.Abstractions.Messaging.CommandDispatchResult? left, StreamActions.Abstractions.Messaging.CommandDispatchResult? right) -> bool
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.operator !=(StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext? left, StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext? right) -> bool
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext.operator ==(StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext? left, StreamActions.Abstractions.Messaging.OutboundChatInterceptionContext? right) -> bool
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.operator !=(StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult? left, StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult? right) -> bool
+static StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult.operator ==(StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult? left, StreamActions.Abstractions.Messaging.OutboundChatInterceptionResult? right) -> bool
 static StreamActions.Abstractions.Messaging.OutboundChatMessage.operator !=(StreamActions.Abstractions.Messaging.OutboundChatMessage? left, StreamActions.Abstractions.Messaging.OutboundChatMessage? right) -> bool
 static StreamActions.Abstractions.Messaging.OutboundChatMessage.operator ==(StreamActions.Abstractions.Messaging.OutboundChatMessage? left, StreamActions.Abstractions.Messaging.OutboundChatMessage? right) -> bool
 static StreamActions.Abstractions.Messaging.WhisperCommand.operator !=(StreamActions.Abstractions.Messaging.WhisperCommand? left, StreamActions.Abstractions.Messaging.WhisperCommand? right) -> bool

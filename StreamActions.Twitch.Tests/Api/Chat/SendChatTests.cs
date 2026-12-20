@@ -462,15 +462,18 @@ public sealed class SendChatTests : IDisposable
     /// <summary>
     /// Tests that <see cref="SendChatParameters.ConvertMessageToSlashMe"/> converts a message into a slash-me format.
     /// </summary>
-    [Fact]
+    /// <param name="input">The raw message input.</param>
+    /// <param name="expected">The expected IRC ACTION formatted message.</param>
+    [Theory]
+    [InlineData("waves hello", "\u0001ACTION waves hello\u0001")]
+    [InlineData("/me jumps", "\u0001ACTION jumps\u0001")]
+    [InlineData("/ME jumps", "\u0001ACTION jumps\u0001")]
+    [InlineData("/Me waves", "\u0001ACTION waves\u0001")]
     [Trait("Member", "ConvertMessageToSlashMe")]
-    public void ConvertMessageToSlashMe_WhenCalled_FormatsActionMessage()
+    public void ConvertMessageToSlashMe_WhenCalled_FormatsActionMessage(string input, string expected)
     {
-        string converted = SendChatParameters.ConvertMessageToSlashMe("waves hello");
-        _ = converted.Should().Be("\u0001ACTION waves hello\u0001");
-
-        string convertedWithPrefix = SendChatParameters.ConvertMessageToSlashMe("/me jumps");
-        _ = convertedWithPrefix.Should().Be("\u0001ACTION jumps\u0001");
+        string converted = SendChatParameters.ConvertMessageToSlashMe(input);
+        _ = converted.Should().Be(expected);
     }
 
     #endregion ConvertMessageToSlashMe

@@ -80,15 +80,21 @@ class DotNetUpdaterTests(unittest.TestCase):
 
     def test_runtime_aligned_package_detection(self) -> None:
         """
-        Verify only runtime-aligned Microsoft packages trigger the major-version prefix cap.
+        Verify runtime-aligned packages trigger the major-version cap while non-runtime exclusions do not.
         """
         self.assertTrue(is_runtime_aligned_package("Microsoft.AspNetCore.DataProtection"))
         self.assertTrue(is_runtime_aligned_package("Microsoft.EntityFrameworkCore"))
         self.assertTrue(is_runtime_aligned_package("Microsoft.EntityFrameworkCore.Sqlite"))
         self.assertTrue(is_runtime_aligned_package("Microsoft.Extensions.Caching.Hybrid"))
+        self.assertTrue(is_runtime_aligned_package("System.Text.Json"))
+        self.assertTrue(is_runtime_aligned_package("System.Formats.Asn1"))
+        self.assertFalse(is_runtime_aligned_package("System.IO.Abstractions"))
+        self.assertFalse(is_runtime_aligned_package("System.IO.Abstractions.TestingHelpers"))
+        self.assertFalse(is_runtime_aligned_package("SYSTEM.IO.ABSTRACTIONS.TESTINGHELPERS"))
         self.assertFalse(is_runtime_aligned_package("Microsoft.IdentityModel.JsonWebTokens"))
         self.assertFalse(is_runtime_aligned_package("Microsoft.NET.Test.Sdk"))
         self.assertFalse(is_runtime_aligned_package("FluentAssertions"))
+        self.assertFalse(is_runtime_aligned_package("System.Text.Json", exclusions=("System.Text.Json",)))
 
     def test_dotnet_updater_caps_runtime_and_transitive_ef_packages(self) -> None:
         """
@@ -201,6 +207,90 @@ class DotNetUpdaterTests(unittest.TestCase):
 
             dependabot_text = (root / ".github" / "dependabot.yml").read_text(encoding="utf-8")
             self.assertIn('">= 11.0.0"', dependabot_text)
+
+    def test_dotnet_updater_allows_excluded_system_dependencies_and_caps_runtime_system_dependencies(self) -> None:
+        """
+        Verify `_check_candidate_compatibility` and `DotNetUpdater.update()` allow updates whose
+        transitive dependencies are on the non-runtime exclusion list (such as
+        `Deque.AxeCore.Playwright` -> `System.IO.Abstractions >= 17.0.24`), while still capping
+        updates depending on runtime-aligned `System.*` packages above the active TFM major.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Directory.Build.props").write_text(
+                "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n",
+                encoding="utf-8",
+            )
+            (root / "Directory.Packages.props").write_text(
+                "<Project>\n"
+                "  <ItemGroup>\n"
+                '    <PackageVersion Include="Deque.AxeCore.Playwright" Version="4.10.0" />\n'
+                '    <PackageVersion Include="System.IO.Abstractions" Version="17.0.24" />\n'
+                '    <PackageVersion Include="Some.Serializer.Wrapper" Version="1.0.0" />\n'
+                "  </ItemGroup>\n"
+                "</Project>\n",
+                encoding="utf-8",
+            )
+
+            axe_entry = {
+                "version": "4.11.0",
+                "listed": True,
+                "dependencyGroups": [
+                    {
+                        "targetFramework": "net8.0",
+                        "dependencies": [{"id": "System.IO.Abstractions", "range": "[17.0.24, )"}],
+                    }
+                ],
+            }
+            capped_wrapper_entry = {
+                "version": "2.0.0",
+                "listed": True,
+                "dependencyGroups": [
+                    {
+                        "targetFramework": "net10.0",
+                        "dependencies": [{"id": "System.Text.Json", "range": "[11.0.0, )"}],
+                    }
+                ],
+            }
+            compatible_wrapper_entry = {
+                "version": "1.1.0",
+                "listed": True,
+                "dependencyGroups": [
+                    {
+                        "targetFramework": "net10.0",
+                        "dependencies": [{"id": "System.Text.Json", "range": "[10.0.0, )"}],
+                    }
+                ],
+            }
+
+            updater = DotNetUpdater(root, dry_run=False, verify=False)
+            self.assertIsNone(updater._check_candidate_compatibility("Deque.AxeCore.Playwright", axe_entry, (10, 0)))
+            self.assertIsNotNone(
+                updater._check_candidate_compatibility("Some.Serializer.Wrapper", capped_wrapper_entry, (10, 0))
+            )
+
+            catalogs = {
+                "deque.axecore.playwright": [axe_entry],
+                "system.io.abstractions": [
+                    {"version": "21.0.2", "listed": True, "dependencyGroups": [{"targetFramework": "net8.0"}]}
+                ],
+                "some.serializer.wrapper": [compatible_wrapper_entry, capped_wrapper_entry],
+            }
+
+            with patch.object(updater, "_fetch_catalog_entries", side_effect=lambda pkg: catalogs[pkg.lower()]):
+                result = updater.update()
+
+            self.assertEqual(result.errors, [])
+            updated_map = {u.name: u.new_version for u in result.updates}
+            self.assertEqual(updated_map["Deque.AxeCore.Playwright"], "4.11.0")
+            self.assertEqual(updated_map["System.IO.Abstractions"], "21.0.2")
+            self.assertEqual(updated_map["Some.Serializer.Wrapper"], "1.1.0")
+
+            skipped_map = {s.name: s.reason for s in result.skipped}
+            self.assertIn("Some.Serializer.Wrapper", skipped_map)
+            self.assertIn("System.Text.Json >= 11.0.0", skipped_map["Some.Serializer.Wrapper"])
+            self.assertNotIn("Deque.AxeCore.Playwright", skipped_map)
+            self.assertNotIn("System.IO.Abstractions", skipped_map)
 
     def test_parse_nuget_version_ordering(self) -> None:
         """

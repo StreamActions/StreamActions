@@ -335,6 +335,93 @@ public sealed partial class SmartTimerService : ISmartTimerService
         return firedCount;
     }
 
+    /// <inheritdoc/>
+    public async ValueTask MarkTimerSentFromCommandAsync(
+        Guid workspaceId,
+        Guid timerId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (this._timerRepository is null || workspaceId == Guid.Empty || timerId == Guid.Empty)
+        {
+            return;
+        }
+
+        WorkspaceTimer? timer = await this._timerRepository
+            .GetByIdAsync(workspaceId, timerId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (timer is null || !timer.IsEnabled || string.IsNullOrWhiteSpace(timer.PoolName))
+        {
+            return;
+        }
+
+        string poolName = timer.PoolName.Trim();
+        IReadOnlyList<WorkspaceTimer> allTimers = await this._timerRepository
+            .GetTimersAsync(workspaceId, cancellationToken)
+            .ConfigureAwait(false);
+
+        List<WorkspaceTimer> poolTimers = [];
+        foreach (WorkspaceTimer candidate in allTimers)
+        {
+            if (candidate.IsEnabled
+                && !string.IsNullOrWhiteSpace(candidate.PoolName)
+                && string.Equals(candidate.PoolName.Trim(), poolName, StringComparison.OrdinalIgnoreCase))
+            {
+                poolTimers.Add(candidate);
+            }
+        }
+
+        if (poolTimers.Count == 0)
+        {
+            return;
+        }
+
+        bool isLive = this._streamStatusProvider is not null
+            && await this._streamStatusProvider
+                .IsStreamLiveAsync(workspaceId, platformId: null, cancellationToken)
+                .ConfigureAwait(false);
+
+        string? currentGame = this._streamStatusProvider is not null
+            ? await this._streamStatusProvider
+                .GetCurrentGameCategoryAsync(workspaceId, platformId: null, cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+
+        List<WorkspaceTimer> eligible = FilterAndSortEligibleTimers(poolTimers, isLive, currentGame);
+        if (eligible.Count == 0 || !eligible.Any(t => t.Id == timer.Id))
+        {
+            return;
+        }
+
+        lock (this._poolLock)
+        {
+            TimerPoolKey poolKey = new(workspaceId, poolName);
+            if (!this._poolStates.TryGetValue(poolKey, out TimerPoolState? state))
+            {
+                state = new TimerPoolState(this._serviceStartedAtUtc);
+                this._poolStates[poolKey] = state;
+            }
+
+            TimerSelectionMode mode = eligible[0].SelectionMode;
+            if (mode == TimerSelectionMode.RandomShuffle)
+            {
+                _ = PeekRandomShuffleCandidate(eligible, state);
+                _ = state.ShuffleBag.Remove(timer.Id);
+                state.LastFiredTimerId = timer.Id;
+            }
+            else
+            {
+                WorkspaceTimer nextCandidate = PeekSequentialCandidate(eligible, state);
+                if (nextCandidate.Id == timer.Id)
+                {
+                    state.LastFiredTimerId = timer.Id;
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Parses the simulcast <see cref="OutboundTargetScope"/> from optional metadata inside <paramref name="routineJson"/>,
     /// defaulting to <see cref="OutboundTargetScope.OriginPlatform"/>.
@@ -526,7 +613,8 @@ public sealed partial class SmartTimerService : ISmartTimerService
                 text,
                 OutboundChatPriority.Timer,
                 targetScope,
-                DuplicateMessagePolicy.PlatformDefault);
+                DuplicateMessagePolicy.PlatformDefault,
+                Source: OutboundChatMessageSource.Timer);
 
             await this._outboundDispatcher.EnqueueAsync(outbound, cancellationToken).ConfigureAwait(false);
         }

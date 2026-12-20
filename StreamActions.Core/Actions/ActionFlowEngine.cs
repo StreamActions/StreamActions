@@ -19,6 +19,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Messaging;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Templates;
 using System.Diagnostics.CodeAnalysis;
@@ -54,6 +55,11 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
     /// Outbound chat dispatcher for live message delivery.
     /// </summary>
     private readonly IOutboundChatDispatcher? _outboundChatDispatcher;
+
+    /// <summary>
+    /// Optional outbound chat interception evaluator for dry-run previews.
+    /// </summary>
+    private readonly IOutboundChatInterceptionEvaluator? _outboundInterceptionEvaluator;
 
     /// <summary>
     /// Optional stream status provider for condition state properties.
@@ -104,6 +110,7 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
     /// <param name="serviceProvider">Optional root service provider.</param>
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="outboundInterceptionEvaluator">Optional outbound chat interception evaluator for dry-run previews.</param>
     [ActivatorUtilitiesConstructor]
     public ActionFlowRunner(
         IActionBlockCatalog catalog,
@@ -116,7 +123,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
         IServiceScopeFactory? scopeFactory = null,
         IServiceProvider? serviceProvider = null,
         TimeProvider? timeProvider = null,
-        ILogger<ActionFlowRunner>? logger = null)
+        ILogger<ActionFlowRunner>? logger = null,
+        IOutboundChatInterceptionEvaluator? outboundInterceptionEvaluator = null)
         : this(
             actionBlockStore,
             catalog,
@@ -129,7 +137,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
             scopeFactory,
             serviceProvider,
             timeProvider,
-            logger)
+            logger,
+            outboundInterceptionEvaluator)
     {
     }
 
@@ -148,7 +157,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
         IServiceScopeFactory? scopeFactory = null,
         IServiceProvider? serviceProvider = null,
         TimeProvider? timeProvider = null,
-        ILogger<ActionFlowRunner>? logger = null)
+        ILogger<ActionFlowRunner>? logger = null,
+        IOutboundChatInterceptionEvaluator? outboundInterceptionEvaluator = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(tagRegistry);
@@ -160,6 +170,7 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
         this._executionTracker = executionTracker;
         this._permissionServiceOverride = permissionServiceOverride;
         this._outboundChatDispatcher = outboundChatDispatcher;
+        this._outboundInterceptionEvaluator = outboundInterceptionEvaluator ?? (outboundChatDispatcher as IOutboundChatInterceptionEvaluator);
         this._streamStatusProvider = streamStatusProvider;
         this._runJsExecutor = runJsExecutor;
         this._scopeFactory = scopeFactory;
@@ -180,6 +191,7 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
         DateTimeOffset startedAtUtc = this._timeProvider.GetUtcNow();
         List<ActionStepTraceEntry> traceSteps = [];
         List<OutboundChatMessage> dryRunMessages = [];
+        List<DryRunOutboundInterceptionPreview> dryRunInterceptions = [];
 
         AsyncServiceScope? ownedScope = this._scopeFactory?.CreateAsyncScope();
 
@@ -296,7 +308,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
                 scopedServices,
                 maxBlocksPerFlow,
                 traceSteps,
-                dryRunMessages);
+                dryRunMessages,
+                dryRunInterceptions);
 
             ActionExecutionContextImpl rootContext = new(
                 sharedState,
@@ -315,7 +328,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
                     TotalDuration: this._timeProvider.GetUtcNow() - startedAtUtc,
                     Steps: traceSteps,
                     FinalVariables: new Dictionary<string, string>(rootContext.Variables, StringComparer.OrdinalIgnoreCase),
-                    DryRunOutboundMessages: dryRunMessages);
+                    DryRunOutboundMessages: dryRunMessages,
+                    DryRunInterceptions: request.DryRun ? dryRunInterceptions : null);
             }
             catch (OperationCanceledException) when (runtimeBudgetCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested && !terminateCts.IsCancellationRequested)
             {
@@ -327,7 +341,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
                     Steps: traceSteps,
                     FinalVariables: new Dictionary<string, string>(rootContext.Variables, StringComparer.OrdinalIgnoreCase),
                     DryRunOutboundMessages: dryRunMessages,
-                    FailureReason: $"Action block flow exceeded MaxActionBlockFlowRuntimeSeconds ({maxRuntimeSeconds}s).");
+                    FailureReason: $"Action block flow exceeded MaxActionBlockFlowRuntimeSeconds ({maxRuntimeSeconds}s).",
+                    DryRunInterceptions: request.DryRun ? dryRunInterceptions : null);
             }
             catch (OperationCanceledException) when (terminateCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
@@ -339,7 +354,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
                     Steps: traceSteps,
                     FinalVariables: new Dictionary<string, string>(rootContext.Variables, StringComparer.OrdinalIgnoreCase),
                     DryRunOutboundMessages: dryRunMessages,
-                    FailureReason: "Action block flow was terminated by Task Manager.");
+                    FailureReason: "Action block flow was terminated by Task Manager.",
+                    DryRunInterceptions: request.DryRun ? dryRunInterceptions : null);
             }
             catch (ActionFlowRecursionLimitException)
             {
@@ -364,7 +380,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
                     Steps: traceSteps,
                     FinalVariables: new Dictionary<string, string>(rootContext.Variables, StringComparer.OrdinalIgnoreCase),
                     DryRunOutboundMessages: dryRunMessages,
-                    FailureReason: ex.Message);
+                    FailureReason: ex.Message,
+                    DryRunInterceptions: request.DryRun ? dryRunInterceptions : null);
             }
             finally
             {
@@ -417,7 +434,8 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
         IServiceProvider? serviceProvider,
         int maxBlocksPerFlow,
         List<ActionStepTraceEntry> traceSteps,
-        List<OutboundChatMessage> dryRunMessages)
+        List<OutboundChatMessage> dryRunMessages,
+        List<DryRunOutboundInterceptionPreview> dryRunInterceptions)
     {
         public ActionFlowRunner Owner { get; } = owner;
         public Guid ExecutionId { get; } = executionId;
@@ -431,6 +449,7 @@ public sealed partial class ActionFlowRunner : IActionFlowRunner
         public int MaxBlocksPerFlow { get; } = maxBlocksPerFlow;
         public List<ActionStepTraceEntry> TraceSteps { get; } = traceSteps;
         public List<OutboundChatMessage> DryRunMessages { get; } = dryRunMessages;
+        public List<DryRunOutboundInterceptionPreview> DryRunInterceptions { get; } = dryRunInterceptions;
         public int NextTraceIndex { get; set; }
         public int ExecutedStepsCount { get; set; }
     }
@@ -705,7 +724,12 @@ ActionFlowRunner.FlowExecutionState shared,
             }
 
             string effectivePlatform = string.IsNullOrWhiteSpace(platformId) ? this.PlatformId : platformId.Trim();
-            string effectiveChannel = string.IsNullOrWhiteSpace(channelId) ? this.ChannelId : channelId.Trim();
+            string effectiveChannel = !string.IsNullOrWhiteSpace(channelId)
+                ? channelId.Trim()
+                : targetScope == OutboundTargetScope.SpecificPlatform
+                    && !string.Equals(effectivePlatform, this.PlatformId, StringComparison.OrdinalIgnoreCase)
+                    ? string.Empty
+                    : this.ChannelId;
 
             OutboundChatMessage outbound = new(
                 this.WorkspaceId,
@@ -717,9 +741,49 @@ ActionFlowRunner.FlowExecutionState shared,
                 DuplicateMessagePolicy.PlatformDefault,
                 deliveryMode == CommandDeliveryMode.ThreadedReply ? replyToMessageId : null,
                 IsWhisper: deliveryMode == CommandDeliveryMode.Whisper,
-                TargetPlatformUserId: deliveryMode == CommandDeliveryMode.Whisper ? this.ActorIdentity.PlatformUserId : null);
+                TargetPlatformUserId: deliveryMode == CommandDeliveryMode.Whisper ? this.ActorIdentity.PlatformUserId : null,
+                Source: OutboundChatMessageSource.ActionBlock,
+                TriggeringActor: this._shared.ActorIdentity);
 
-            if (this._shared.DryRun || this._shared.Owner._outboundChatDispatcher is null)
+            if (this._shared.DryRun)
+            {
+                if (this._shared.Owner._outboundInterceptionEvaluator is { } evaluator && !outbound.IsWhisper)
+                {
+                    IReadOnlyList<DryRunOutboundInterceptionPreview> previews = await evaluator
+                        .EvaluateAsync(outbound, isDryRun: true, this._shared.ServiceProvider, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    foreach (DryRunOutboundInterceptionPreview preview in previews)
+                    {
+                        this._shared.DryRunInterceptions.Add(preview);
+                        if (preview.Action == OutboundChatInterceptionAction.Allow)
+                        {
+                            this._shared.DryRunMessages.Add(outbound with
+                            {
+                                PlatformId = preview.PlatformId,
+                                ChannelId = preview.ChannelId,
+                            });
+                        }
+                        else if (preview.Action == OutboundChatInterceptionAction.Modify)
+                        {
+                            this._shared.DryRunMessages.Add(outbound with
+                            {
+                                PlatformId = preview.PlatformId,
+                                ChannelId = preview.ChannelId,
+                                Message = preview.ResultingMessage ?? outbound.Message,
+                            });
+                        }
+                    }
+                }
+                else
+                {
+                    this._shared.DryRunMessages.Add(outbound);
+                }
+
+                return;
+            }
+
+            if (this._shared.Owner._outboundChatDispatcher is null)
             {
                 this._shared.DryRunMessages.Add(outbound);
                 return;

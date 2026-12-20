@@ -1292,7 +1292,8 @@ public sealed partial class InMemoryAnnouncementQueueService(
             item.PlatformId,
             targetChannel,
             item.ChatMessageText,
-            OutboundChatPriority.EventAnnouncement));
+            OutboundChatPriority.EventAnnouncement,
+            Source: OutboundChatMessageSource.EventAnnouncement));
         item.IndependentChatDispatched = true;
     }
 
@@ -1310,7 +1311,8 @@ public sealed partial class InMemoryAnnouncementQueueService(
                 item.PlatformId,
                 item.ChannelId,
                 item.ChatMessageText,
-                OutboundChatPriority.EventAnnouncement)
+                OutboundChatPriority.EventAnnouncement,
+                Source: OutboundChatMessageSource.EventAnnouncement)
             : null;
 
         return new DispatchWorkItem(

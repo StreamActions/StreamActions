@@ -19,6 +19,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamActions.Abstractions.Actions;
+using StreamActions.Abstractions.Messaging;
 using StreamActions.Abstractions.Platforms;
 using StreamActions.Abstractions.Plugins;
 using StreamActions.Abstractions.Templates;
@@ -54,6 +55,7 @@ public sealed class TwitchPluginStartup : IPluginStartup
         services.TryAddScoped<ITwitchWorkspaceSessionProvider, TwitchWorkspaceSessionProvider>();
         services.TryAddScoped<ITwitchManagementClient, TwitchManagementClient>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChatPlatform, TwitchChatPlatform>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IOutboundChatInterceptor, TwitchOutboundChatInterceptor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelPointRedemptionUpdater, TwitchChannelPointRedemptionUpdater>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IRaidShoutoutPlatformProvider, TwitchRaidShoutoutPlatformProvider>());
         services.TryAddSingleton<ITwitchStreamHistoryProvider, KeyValueTwitchStreamHistoryProvider>();

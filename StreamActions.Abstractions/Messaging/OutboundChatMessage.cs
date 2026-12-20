@@ -16,6 +16,8 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Abstractions.Platforms;
+
 namespace StreamActions.Abstractions.Messaging;
 
 /// <summary>
@@ -32,6 +34,8 @@ namespace StreamActions.Abstractions.Messaging;
 /// <param name="IsWhisper">A value indicating whether the message should be delivered as a private whisper.</param>
 /// <param name="TargetPlatformUserId">The recipient platform user identifier when <paramref name="IsWhisper"/> is <see langword="true"/>.</param>
 /// <param name="MaxChunks">Optional override for the maximum number of word-boundary message chunks.</param>
+/// <param name="Source">The subsystem that originated the outbound message.</param>
+/// <param name="TriggeringActor">Optional identity of the user or actor that triggered the outbound message.</param>
 public sealed record OutboundChatMessage(
     Guid WorkspaceId,
     string PlatformId,
@@ -43,5 +47,7 @@ public sealed record OutboundChatMessage(
     string? ReplyToMessageId = null,
     bool IsWhisper = false,
     string? TargetPlatformUserId = null,
-    int? MaxChunks = null);
+    int? MaxChunks = null,
+    OutboundChatMessageSource Source = OutboundChatMessageSource.General,
+    PlatformUserIdentity? TriggeringActor = null);
 

@@ -37,5 +37,10 @@ public enum OutboundTargetScope
     /// Routes the message to all currently live streaming platforms (primary and simulcast peers) attached to the workspace.
     /// </summary>
     AllActiveStreamPlatforms = 2,
+
+    /// <summary>
+    /// Routes the message only to the explicitly targeted <see cref="OutboundChatMessage.PlatformId"/> (and optional <see cref="OutboundChatMessage.ChannelId"/>).
+    /// </summary>
+    SpecificPlatform = 3,
 }
 

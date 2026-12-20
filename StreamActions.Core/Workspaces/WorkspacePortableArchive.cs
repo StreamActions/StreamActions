@@ -221,6 +221,41 @@ public sealed class PortableTimerDto
     /// Gets or sets a value indicating whether the timer is enabled.
     /// </summary>
     public bool IsEnabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional custom chat command trigger bound to this timer message.
+    /// </summary>
+    public string? CommandTrigger { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the bound <see cref="CommandTrigger"/> is enabled for manual chat invocation.
+    /// </summary>
+    public bool IsCommandEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether manual command invocation marks the timer as sent in its pool rotation.
+    /// </summary>
+    public bool MarkSentOnCommandTrigger { get; set; }
+
+    /// <summary>
+    /// Gets or sets the default platform user designations allowed to invoke <see cref="CommandTrigger"/>.
+    /// </summary>
+    public PlatformUserDesignations CommandDefaultAllowedDesignations { get; set; } = PlatformUserDesignations.Everyone;
+
+    /// <summary>
+    /// Gets or sets the global cooldown in seconds for <see cref="CommandTrigger"/>.
+    /// </summary>
+    public int CommandGlobalCooldownSeconds { get; set; }
+
+    /// <summary>
+    /// Gets or sets the per-user cooldown in seconds for <see cref="CommandTrigger"/>.
+    /// </summary>
+    public int CommandUserCooldownSeconds { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <see cref="CommandTrigger"/> is shown on the Public Viewer Portal.
+    /// </summary>
+    public bool ShowCommandInPublicPortal { get; set; } = true;
 }
 
 /// <summary>

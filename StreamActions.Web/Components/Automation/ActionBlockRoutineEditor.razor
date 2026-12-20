@@ -311,6 +311,38 @@
                     </ul>
                 }
 
+                @if (_dryRunTrace.DryRunInterceptions is { Count: > 0 } interceptions)
+                {
+                    <h4>Outbound Interceptions</h4>
+                    <ul class="sa-trace-list" data-dry-run-interceptions="true">
+                        @foreach (DryRunOutboundInterceptionPreview interception in interceptions)
+                        {
+                            <li class="sa-trace-item" data-dry-run-interception-item="true">
+                                <div class="sa-mobile-card-header">
+                                    <span><strong>@interception.PlatformId</strong>@(!string.IsNullOrWhiteSpace(interception.ChannelId) ? $" ({interception.ChannelId})" : string.Empty)</span>
+                                    <span class="sa-badge @GetInterceptionBadgeClass(interception.Action)"
+                                          data-dry-run-interception-action="true">
+                                        @interception.Action
+                                    </span>
+                                </div>
+                                <div class="sa-form-help" data-dry-run-interception-original="true">
+                                    Original: <code class="sa-code-wrap">@interception.OriginalMessage</code>
+                                </div>
+                                @if (interception.Action == OutboundChatInterceptionAction.Modify && !string.IsNullOrWhiteSpace(interception.ResultingMessage))
+                                {
+                                    <div class="sa-form-help" data-dry-run-interception-resulting="true">
+                                        Resulting: <code class="sa-code-wrap">@interception.ResultingMessage</code>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(interception.Summary))
+                                {
+                                    <div class="sa-form-help" data-dry-run-interception-summary="true">@interception.Summary</div>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+
                 <h4>Final Variables</h4>
                 @if (_dryRunTrace.FinalVariables.Count == 0)
                 {
@@ -664,6 +696,7 @@
                                 <label for="@scopeId">Target Scope</label>
                                 <select id="@scopeId"
                                         class="sa-select"
+                                        data-send-scope="@step.Id"
                                         disabled="@(!CanEdit)"
                                         value="@send.TargetScope"
                                         @onchange="(ChangeEventArgs args) => UpdateSendScopeAsync(parentIfId, isElseBranch, stepIndex, send, args.Value?.ToString())">
@@ -691,6 +724,7 @@
                                 <input id="@platId"
                                        type="text"
                                        class="sa-input"
+                                       data-send-platform-override="@step.Id"
                                        disabled="@(!CanEdit)"
                                        value="@(send.PlatformId ?? string.Empty)"
                                        @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, send with { PlatformId = NullIfEmpty(args.Value?.ToString()) })" />
@@ -705,6 +739,13 @@
                                        @oninput="(ChangeEventArgs args) => ReplaceStepAsync(parentIfId, isElseBranch, stepIndex, send with { ChannelId = NullIfEmpty(args.Value?.ToString()) })" />
                             </div>
                         </div>
+
+                        @if (send.TargetScope == OutboundTargetScope.SpecificPlatform)
+                        {
+                            <p class="sa-form-help" data-send-specific-platform-hint="@step.Id">
+                                Single-platform targeting during simulcast: set <strong>Platform Override</strong> (e.g., <code>twitch</code>) so outbound messages route only to that platform.
+                            </p>
+                        }
                     </div>
                     break;
                 }
@@ -1960,6 +2001,21 @@
         string? BuiltInKind = null,
         string? PlatformActionId = null,
         IPlatformActionHandler? PlatformHandler = null);
+
+    /// <summary>
+    /// Maps an <see cref="OutboundChatInterceptionAction"/> to its badge CSS modifier class.
+    /// </summary>
+    /// <param name="action">The interception action.</param>
+    /// <returns>The CSS badge modifier class name.</returns>
+    private static string GetInterceptionBadgeClass(OutboundChatInterceptionAction action) =>
+        action switch
+        {
+            OutboundChatInterceptionAction.Allow => "sa-badge-success",
+            OutboundChatInterceptionAction.Modify => "sa-badge-warning",
+            OutboundChatInterceptionAction.Cancel => "sa-badge-neutral",
+            OutboundChatInterceptionAction.Reject => "sa-badge-danger",
+            _ => "sa-badge-neutral",
+        };
 
     /// <summary>
     /// Immutable category node in the merged Add Action picker tree.

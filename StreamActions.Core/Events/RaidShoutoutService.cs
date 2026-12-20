@@ -559,7 +559,8 @@ public sealed partial class RaidShoutoutService(
                     platformId,
                     channelId,
                     rendered,
-                    OutboundChatPriority.CommandReply),
+                    OutboundChatPriority.CommandReply,
+                    Source: OutboundChatMessageSource.EventAnnouncement),
                 cancellationToken).ConfigureAwait(false);
 
             return (true, rendered);

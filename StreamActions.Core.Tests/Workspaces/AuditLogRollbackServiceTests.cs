@@ -331,6 +331,17 @@ public sealed class AuditLogRollbackServiceTests
             ValueTask.FromResult(this._timers.TryGetValue(timerId, out WorkspaceTimer? t) && (t.WorkspaceId == workspaceId) ? t : null);
 
         /// <inheritdoc/>
+        public ValueTask<WorkspaceTimer?> GetByCommandTriggerAsync(Guid workspaceId, string trigger, CancellationToken cancellationToken = default)
+        {
+            string normalized = BuiltInCommandRegistry.NormalizeTrigger(trigger);
+            return ValueTask.FromResult(string.IsNullOrEmpty(normalized)
+                ? null
+                : this._timers.Values.FirstOrDefault(t =>
+                    t.WorkspaceId == workspaceId
+                    && string.Equals(BuiltInCommandRegistry.NormalizeTrigger(t.CommandTrigger), normalized, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        /// <inheritdoc/>
         public ValueTask<WorkspaceTimer> UpsertAsync(WorkspaceTimer timer, CancellationToken cancellationToken = default)
         {
             this._timers[timer.Id] = timer;

@@ -94,7 +94,7 @@ public sealed record SendChatParameters
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        if (message.StartsWith("/me "))
+        if (message.StartsWith("/me ", StringComparison.OrdinalIgnoreCase))
         {
             message = message[4..];
         }

@@ -16,6 +16,7 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -30,12 +31,22 @@ namespace StreamActions.Core.Messaging;
 /// <summary>
 /// Four-lane priority bounded outbound chat dispatcher with per-channel token-bucket pacing, word-boundary chunking, 30-second deduplication, and simulcast routing.
 /// </summary>
-public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboundChatDispatcher
+public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboundChatDispatcher, IOutboundChatInterceptionEvaluator
 {
     /// <summary>
     /// Maximum cached deduplication entries before opportunistic pruning runs.
     /// </summary>
     private const int _dedupPruneThreshold = 1024;
+
+    /// <summary>
+    /// IRC CTCP ACTION envelope prefix used by <c>/me</c> chat messages.
+    /// </summary>
+    private const string _ircActionPrefix = "\u0001ACTION ";
+
+    /// <summary>
+    /// IRC CTCP ACTION envelope suffix.
+    /// </summary>
+    private const string _ircActionSuffix = "\u0001";
 
     /// <summary>
     /// Bounded channel for <see cref="OutboundChatPriority.ModerationImmediate"/> messages.
@@ -61,6 +72,16 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     /// Registered chat platform adapters keyed by normalized platform identifier.
     /// </summary>
     private readonly Dictionary<string, IChatPlatform> _platforms;
+
+    /// <summary>
+    /// Registered outbound chat interceptors grouped by normalized platform identifier and sorted by ascending <see cref="IOutboundChatInterceptor.Order"/>.
+    /// </summary>
+    private readonly Dictionary<string, IOutboundChatInterceptor[]> _interceptorsByPlatform;
+
+    /// <summary>
+    /// Optional service scope factory for creating per-evaluation scopes passed to interceptors.
+    /// </summary>
+    private readonly IServiceScopeFactory? _scopeFactory;
 
     /// <summary>
     /// Provider used to query live stream platform identifiers for simulcast routing.
@@ -121,13 +142,17 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     /// <param name="logger">The logger instance.</param>
     /// <param name="workspaceStore">Optional workspace store for resolving primary and simulcast peer channels.</param>
     /// <param name="options">Optional dispatcher configuration options.</param>
+    /// <param name="interceptors">Optional outbound chat interceptors evaluated before chunking and delivery.</param>
+    /// <param name="scopeFactory">Optional DI scope factory for scoped interceptor dependencies.</param>
     public OutboundChatDispatcher(
         IEnumerable<IChatPlatform> platforms,
         IStreamStatusProvider streamStatusProvider,
         TimeProvider timeProvider,
         ILogger<OutboundChatDispatcher> logger,
         IWorkspaceStore? workspaceStore = null,
-        IOptions<OutboundChatDispatcherOptions>? options = null)
+        IOptions<OutboundChatDispatcherOptions>? options = null,
+        IEnumerable<IOutboundChatInterceptor>? interceptors = null,
+        IServiceScopeFactory? scopeFactory = null)
     {
         ArgumentNullException.ThrowIfNull(platforms);
         ArgumentNullException.ThrowIfNull(streamStatusProvider);
@@ -138,6 +163,7 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
         this._timeProvider = timeProvider;
         this._logger = logger;
         this._workspaceStore = workspaceStore;
+        this._scopeFactory = scopeFactory;
         this._options = options?.Value ?? new OutboundChatDispatcherOptions();
 
         ArgumentOutOfRangeException.ThrowIfLessThan(this._options.ModerationLaneCapacity, 1);
@@ -163,6 +189,16 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
         {
             this._platforms[platform.PlatformId] = platform;
         }
+
+        this._interceptorsByPlatform = interceptors is null
+            ? new Dictionary<string, IOutboundChatInterceptor[]>(StringComparer.OrdinalIgnoreCase)
+            : interceptors
+                .Where(static i => i is not null && !string.IsNullOrWhiteSpace(i.PlatformId))
+                .GroupBy(static i => i.PlatformId.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    static g => g.Key,
+                    static g => g.OrderBy(static i => i.Order).ToArray(),
+                    StringComparer.OrdinalIgnoreCase);
 
         this._moderationChannel = Channel.CreateBounded<OutboundChatMessage>(new BoundedChannelOptions(this._options.ModerationLaneCapacity)
         {
@@ -214,6 +250,91 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
 
         Channel<OutboundChatMessage> targetChannel = this.GetChannelForPriority(message.Priority);
         return targetChannel.Writer.WriteAsync(message, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<DryRunOutboundInterceptionPreview>> EvaluateAsync(
+        OutboundChatMessage message,
+        bool isDryRun = true,
+        IServiceProvider? services = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (string.IsNullOrWhiteSpace(message.Message) || message.IsWhisper)
+        {
+            return [];
+        }
+
+        (IReadOnlyList<RouteTarget> targets, bool isSimulcasting, bool isSinglePlatformTarget) =
+            await this.ResolveTargetsAndSimulcastAsync(message, cancellationToken).ConfigureAwait(false);
+
+        if (targets.Count == 0)
+        {
+            return [];
+        }
+
+        AsyncServiceScope? ownedScope = services is null && this._interceptorsByPlatform.Count > 0
+            ? this._scopeFactory?.CreateAsyncScope()
+            : null;
+
+        try
+        {
+            IServiceProvider? effectiveServices = services ?? ownedScope?.ServiceProvider;
+            List<DryRunOutboundInterceptionPreview> previews = new(targets.Count);
+
+            foreach (RouteTarget target in targets)
+            {
+                DryRunOutboundInterceptionPreview preview = await this.EvaluateTargetInterceptorsAsync(
+                    message,
+                    target,
+                    isSimulcasting,
+                    isSinglePlatformTarget,
+                    isDryRun,
+                    effectiveServices,
+                    cancellationToken).ConfigureAwait(false);
+
+                previews.Add(preview);
+            }
+
+            return previews.AsReadOnly();
+        }
+        finally
+        {
+            if (ownedScope.HasValue)
+            {
+                await ownedScope.Value.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Splits <paramref name="message"/> for a platform with <paramref name="maxLength"/>, preserving IRC ACTION envelopes (<c>\u0001ACTION ...\u0001</c>) across chunks.
+    /// </summary>
+    /// <param name="message">The outbound message text.</param>
+    /// <param name="maxLength">The maximum character length per chunk.</param>
+    /// <param name="maxChunks">The maximum number of chunks to produce.</param>
+    /// <returns>An ordered read-only list of message chunks.</returns>
+    internal static IReadOnlyList<string> SplitMessageForPlatform(string message, int maxLength, int maxChunks)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return [];
+        }
+
+        int effectiveMaxLength = Math.Max(maxLength, 1);
+        if (message.Length > effectiveMaxLength
+            && message.StartsWith(_ircActionPrefix, StringComparison.Ordinal)
+            && message.EndsWith(_ircActionSuffix, StringComparison.Ordinal)
+            && message.Length > _ircActionPrefix.Length + _ircActionSuffix.Length)
+        {
+            string innerText = message[_ircActionPrefix.Length..^_ircActionSuffix.Length];
+            int innerMaxLength = Math.Max(effectiveMaxLength - (_ircActionPrefix.Length + _ircActionSuffix.Length), 1);
+            IReadOnlyList<string> innerChunks = SplitIntoChunks(innerText, innerMaxLength, maxChunks);
+            return [.. innerChunks.Select(static c => string.Concat(_ircActionPrefix, c, _ircActionSuffix))];
+        }
+
+        return SplitIntoChunks(message, effectiveMaxLength, maxChunks);
     }
 
     /// <summary>
@@ -394,67 +515,132 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
             return;
         }
 
-        IReadOnlyList<RouteTarget> targets = await this.ResolveTargetsAsync(message, cancellationToken).ConfigureAwait(false);
-        foreach (RouteTarget target in targets)
+        (IReadOnlyList<RouteTarget> targets, bool isSimulcasting, bool isSinglePlatformTarget) =
+            await this.ResolveTargetsAndSimulcastAsync(message, cancellationToken).ConfigureAwait(false);
+
+        if (targets.Count == 0)
         {
-            if (!this._platforms.TryGetValue(target.PlatformId, out IChatPlatform? platform))
+            return;
+        }
+
+        AsyncServiceScope? ownedScope = this._interceptorsByPlatform.Count > 0
+            ? this._scopeFactory?.CreateAsyncScope()
+            : null;
+
+        try
+        {
+            IServiceProvider? effectiveServices = ownedScope?.ServiceProvider;
+
+            foreach (RouteTarget target in targets)
             {
-                LogUnknownPlatform(this._logger, target.PlatformId, message.WorkspaceId);
-                continue;
-            }
-
-            try
-            {
-                bool isModOrVip = await platform
-                    .IsBotModeratorOrVipAsync(message.WorkspaceId, target.ChannelId, cancellationToken)
-                    .ConfigureAwait(false);
-
-                int maxChunks = message.MaxChunks ?? this._options.MaxMessageChunks;
-                IReadOnlyList<string> chunks = SplitIntoChunks(message.Message, platform.MaxMessageLength, maxChunks);
-
-                foreach (string chunk in chunks)
+                if (!this._platforms.TryGetValue(target.PlatformId, out IChatPlatform? platform))
                 {
-                    if (this.ShouldSuppressDuplicate(
-                        target.PlatformId,
-                        target.ChannelId,
-                        chunk,
-                        message.DuplicatePolicy,
-                        platform.SupportsDuplicateMessagesAsNonModerator,
-                        isModOrVip))
+                    LogUnknownPlatform(this._logger, target.PlatformId, message.WorkspaceId);
+                    continue;
+                }
+
+                try
+                {
+                    DryRunOutboundInterceptionPreview interception = await this.EvaluateTargetInterceptorsAsync(
+                        message,
+                        target,
+                        isSimulcasting,
+                        isSinglePlatformTarget,
+                        isDryRun: false,
+                        effectiveServices,
+                        cancellationToken).ConfigureAwait(false);
+
+                    if (interception.Action == OutboundChatInterceptionAction.Cancel)
                     {
-                        LogDuplicateSuppressed(this._logger, target.PlatformId, target.ChannelId);
+                        LogInterceptionCanceled(
+                            this._logger,
+                            target.PlatformId,
+                            target.ChannelId,
+                            message.WorkspaceId,
+                            interception.InterceptorId ?? string.Empty,
+                            interception.Summary ?? string.Empty);
                         continue;
                     }
 
-                    int rateLimit = isModOrVip
-                        ? this._options.ModeratorOrVipMessagesPerWindow
-                        : this._options.RegularMessagesPerWindow;
+                    if (interception.Action == OutboundChatInterceptionAction.Reject)
+                    {
+                        LogInterceptionRejected(
+                            this._logger,
+                            target.PlatformId,
+                            target.ChannelId,
+                            message.WorkspaceId,
+                            interception.InterceptorId ?? string.Empty,
+                            interception.Summary ?? string.Empty);
+                        continue;
+                    }
 
-                    ChannelTokenBucket bucket = this._rateLimiters.GetOrAdd(
-                        new ChannelKey(target.PlatformId, target.ChannelId),
-                        _ => new ChannelTokenBucket(rateLimit, this._options.RateLimitWindow, this._timeProvider));
+                    string effectiveMessage = interception.Action == OutboundChatInterceptionAction.Modify
+                        ? interception.ResultingMessage ?? message.Message
+                        : message.Message;
 
-                    await bucket.AcquireAsync(rateLimit, cancellationToken).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(effectiveMessage))
+                    {
+                        continue;
+                    }
 
-                    string? replyId = string.Equals(target.PlatformId, message.PlatformId, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(target.ChannelId, message.ChannelId, StringComparison.OrdinalIgnoreCase)
-                        ? message.ReplyToMessageId
-                        : null;
-
-                    await platform
-                        .SendMessageAsync(message.WorkspaceId, target.ChannelId, chunk, replyId, cancellationToken)
+                    bool isModOrVip = await platform
+                        .IsBotModeratorOrVipAsync(message.WorkspaceId, target.ChannelId, cancellationToken)
                         .ConfigureAwait(false);
 
-                    this.RecordSentMessage(target.PlatformId, target.ChannelId, chunk);
+                    int maxChunks = message.MaxChunks ?? this._options.MaxMessageChunks;
+                    IReadOnlyList<string> chunks = SplitMessageForPlatform(effectiveMessage, platform.MaxMessageLength, maxChunks);
+
+                    foreach (string chunk in chunks)
+                    {
+                        if (this.ShouldSuppressDuplicate(
+                            target.PlatformId,
+                            target.ChannelId,
+                            chunk,
+                            message.DuplicatePolicy,
+                            platform.SupportsDuplicateMessagesAsNonModerator,
+                            isModOrVip))
+                        {
+                            LogDuplicateSuppressed(this._logger, target.PlatformId, target.ChannelId);
+                            continue;
+                        }
+
+                        int rateLimit = isModOrVip
+                            ? this._options.ModeratorOrVipMessagesPerWindow
+                            : this._options.RegularMessagesPerWindow;
+
+                        ChannelTokenBucket bucket = this._rateLimiters.GetOrAdd(
+                            new ChannelKey(target.PlatformId, target.ChannelId),
+                            _ => new ChannelTokenBucket(rateLimit, this._options.RateLimitWindow, this._timeProvider));
+
+                        await bucket.AcquireAsync(rateLimit, cancellationToken).ConfigureAwait(false);
+
+                        string? replyId = string.Equals(target.PlatformId, message.PlatformId, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(target.ChannelId, message.ChannelId, StringComparison.OrdinalIgnoreCase)
+                            ? message.ReplyToMessageId
+                            : null;
+
+                        await platform
+                            .SendMessageAsync(message.WorkspaceId, target.ChannelId, chunk, replyId, cancellationToken)
+                            .ConfigureAwait(false);
+
+                        this.RecordSentMessage(target.PlatformId, target.ChannelId, chunk);
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    LogDispatchError(this._logger, target.PlatformId, target.ChannelId, message.WorkspaceId, ex);
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        }
+        finally
+        {
+            if (ownedScope.HasValue)
             {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                LogDispatchError(this._logger, target.PlatformId, target.ChannelId, message.WorkspaceId, ex);
+                await ownedScope.Value.DisposeAsync().ConfigureAwait(false);
             }
         }
     }
@@ -502,60 +688,85 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     }
 
     /// <summary>
-    /// Resolves the destination <see cref="RouteTarget"/> entries based on <see cref="OutboundChatMessage.TargetScope"/>.
+    /// Resolves destination <see cref="RouteTarget"/> entries together with simulcast and single-platform targeting flags.
     /// </summary>
     /// <param name="message">The outbound message.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>An ordered read-only list of unique destination platform channels.</returns>
-    private async ValueTask<IReadOnlyList<RouteTarget>> ResolveTargetsAsync(
+    /// <returns>The resolved targets, whether the workspace is simulcasting, and whether the message targets a single platform.</returns>
+    private async ValueTask<(IReadOnlyList<RouteTarget> Targets, bool IsSimulcasting, bool IsSinglePlatformTarget)> ResolveTargetsAndSimulcastAsync(
         OutboundChatMessage message,
         CancellationToken cancellationToken)
     {
+        IReadOnlyList<WorkspacePlatform> attachedPlatforms = this._workspaceStore is not null
+            ? await this._workspaceStore.GetPlatformsAsync(message.WorkspaceId, cancellationToken).ConfigureAwait(false)
+            : [];
+
+        IReadOnlyList<string>? activePlatformIds = null;
+        IReadOnlyList<RouteTarget> targets;
+
         switch (message.TargetScope)
         {
             case OutboundTargetScope.OriginPlatform:
-                return string.IsNullOrWhiteSpace(message.PlatformId) || string.IsNullOrWhiteSpace(message.ChannelId)
+                targets = string.IsNullOrWhiteSpace(message.PlatformId) || string.IsNullOrWhiteSpace(message.ChannelId)
                     ? []
                     : [new RouteTarget(message.PlatformId, message.ChannelId)];
+                break;
 
             case OutboundTargetScope.PrimaryPlatformOnly:
-                if (this._workspaceStore is not null)
-                {
-                    IReadOnlyList<WorkspacePlatform> platforms = await this._workspaceStore
-                        .GetPlatformsAsync(message.WorkspaceId, cancellationToken)
-                        .ConfigureAwait(false);
+                WorkspacePlatform? primary = attachedPlatforms.FirstOrDefault(static p => p.Role == PlatformRole.Primary);
+                targets = primary is not null && !string.IsNullOrWhiteSpace(primary.PlatformId) && !string.IsNullOrWhiteSpace(primary.PlatformChannelId)
+                    ? [new RouteTarget(primary.PlatformId, primary.PlatformChannelId)]
+                    : string.IsNullOrWhiteSpace(message.PlatformId) || string.IsNullOrWhiteSpace(message.ChannelId)
+                        ? []
+                        : [new RouteTarget(message.PlatformId, message.ChannelId)];
+                break;
 
-                    WorkspacePlatform? primary = platforms.FirstOrDefault(static p => p.Role == PlatformRole.Primary);
-                    if (primary is not null && !string.IsNullOrWhiteSpace(primary.PlatformId) && !string.IsNullOrWhiteSpace(primary.PlatformChannelId))
+            case OutboundTargetScope.SpecificPlatform:
+                if (string.IsNullOrWhiteSpace(message.PlatformId))
+                {
+                    targets = [];
+                }
+                else
+                {
+                    WorkspacePlatform? matched = attachedPlatforms.FirstOrDefault(p =>
+                        string.Equals(p.PlatformId, message.PlatformId, StringComparison.OrdinalIgnoreCase));
+
+                    if (matched is not null)
                     {
-                        return [new RouteTarget(primary.PlatformId, primary.PlatformChannelId)];
+                        string resolvedChannelId = string.IsNullOrWhiteSpace(message.ChannelId)
+                            ? matched.PlatformChannelId
+                            : message.ChannelId.Trim();
+                        targets = string.IsNullOrWhiteSpace(resolvedChannelId)
+                            ? []
+                            : [new RouteTarget(matched.PlatformId, resolvedChannelId)];
+                    }
+                    else
+                    {
+                        targets = string.IsNullOrWhiteSpace(message.ChannelId)
+                            ? []
+                            : [new RouteTarget(message.PlatformId.Trim(), message.ChannelId.Trim())];
                     }
                 }
 
-                return string.IsNullOrWhiteSpace(message.PlatformId) || string.IsNullOrWhiteSpace(message.ChannelId)
-                    ? []
-                    : [new RouteTarget(message.PlatformId, message.ChannelId)];
+                break;
 
             case OutboundTargetScope.AllActiveStreamPlatforms:
-                IReadOnlyList<string> activePlatformIds = await this._streamStatusProvider
+                activePlatformIds = await this._streamStatusProvider
                     .GetActiveStreamPlatformIdsAsync(message.WorkspaceId, cancellationToken)
                     .ConfigureAwait(false);
 
                 if (activePlatformIds.Count == 0)
                 {
-                    return [];
+                    targets = [];
+                    break;
                 }
 
                 HashSet<string> activeSet = new(activePlatformIds, StringComparer.OrdinalIgnoreCase);
-                List<RouteTarget> targets = [];
+                List<RouteTarget> resolvedTargets = [];
                 HashSet<RouteTarget> seen = [];
 
                 if (this._workspaceStore is not null)
                 {
-                    IReadOnlyList<WorkspacePlatform> attachedPlatforms = await this._workspaceStore
-                        .GetPlatformsAsync(message.WorkspaceId, cancellationToken)
-                        .ConfigureAwait(false);
-
                     foreach (WorkspacePlatform attached in attachedPlatforms)
                     {
                         if (attached.Role is not (PlatformRole.Primary or PlatformRole.SimulcastPeer))
@@ -571,20 +782,137 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
                         RouteTarget target = new(attached.PlatformId, attached.PlatformChannelId);
                         if (seen.Add(target))
                         {
-                            targets.Add(target);
+                            resolvedTargets.Add(target);
                         }
                     }
                 }
                 else if (activeSet.Contains(message.PlatformId) && !string.IsNullOrWhiteSpace(message.ChannelId))
                 {
-                    targets.Add(new RouteTarget(message.PlatformId, message.ChannelId));
+                    resolvedTargets.Add(new RouteTarget(message.PlatformId, message.ChannelId));
                 }
 
-                return targets.AsReadOnly();
+                targets = resolvedTargets.AsReadOnly();
+                break;
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(message), message.TargetScope, "Unknown outbound target scope.");
         }
+
+        bool hasSimulcastPeer = attachedPlatforms.Any(static p => p.Role == PlatformRole.SimulcastPeer);
+        bool hasMultipleActiveStreams = false;
+
+        if (targets.Count <= 1 && !hasSimulcastPeer)
+        {
+            activePlatformIds ??= await this._streamStatusProvider
+                .GetActiveStreamPlatformIdsAsync(message.WorkspaceId, cancellationToken)
+                .ConfigureAwait(false);
+
+            hasMultipleActiveStreams = activePlatformIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
+        }
+
+        bool isSimulcasting = targets.Count > 1 || hasSimulcastPeer || hasMultipleActiveStreams;
+        bool isSinglePlatformTarget = message.TargetScope != OutboundTargetScope.AllActiveStreamPlatforms && targets.Count == 1;
+
+        return (targets, isSimulcasting, isSinglePlatformTarget);
+    }
+
+    /// <summary>
+    /// Runs the ordered <see cref="IOutboundChatInterceptor"/> chain matching <paramref name="target"/>.
+    /// </summary>
+    /// <param name="message">The outbound message.</param>
+    /// <param name="target">The resolved destination target.</param>
+    /// <param name="isSimulcasting">Whether simulcasting is active.</param>
+    /// <param name="isSinglePlatformTarget">Whether the message explicitly targets a single platform.</param>
+    /// <param name="isDryRun">Whether evaluation runs in dry-run preview mode.</param>
+    /// <param name="services">Optional scoped service provider.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The final <see cref="DryRunOutboundInterceptionPreview"/> for <paramref name="target"/>.</returns>
+    private async ValueTask<DryRunOutboundInterceptionPreview> EvaluateTargetInterceptorsAsync(
+        OutboundChatMessage message,
+        RouteTarget target,
+        bool isSimulcasting,
+        bool isSinglePlatformTarget,
+        bool isDryRun,
+        IServiceProvider? services,
+        CancellationToken cancellationToken)
+    {
+        if (!this._interceptorsByPlatform.TryGetValue(target.PlatformId, out IOutboundChatInterceptor[]? interceptors)
+            || interceptors.Length == 0)
+        {
+            return new DryRunOutboundInterceptionPreview(
+                target.PlatformId,
+                target.ChannelId,
+                message.Message,
+                OutboundChatInterceptionAction.Allow);
+        }
+
+        string currentMessage = message.Message;
+        OutboundChatInterceptionAction overallAction = OutboundChatInterceptionAction.Allow;
+        string? summary = null;
+        string? interceptorId = null;
+
+        foreach (IOutboundChatInterceptor interceptor in interceptors)
+        {
+            OutboundChatInterceptionContext context = new(
+                message.WorkspaceId,
+                target.PlatformId,
+                target.ChannelId,
+                currentMessage,
+                message,
+                isSimulcasting,
+                isSinglePlatformTarget,
+                isDryRun,
+                services);
+
+            OutboundChatInterceptionResult result = await interceptor
+                .InterceptAsync(context, cancellationToken)
+                .ConfigureAwait(false);
+
+            switch (result.Action)
+            {
+                case OutboundChatInterceptionAction.Allow:
+                    break;
+
+                case OutboundChatInterceptionAction.Modify:
+                    currentMessage = result.ModifiedMessage ?? currentMessage;
+                    overallAction = OutboundChatInterceptionAction.Modify;
+                    summary = result.Summary ?? summary;
+                    interceptorId = result.InterceptorId ?? interceptorId;
+                    break;
+
+                case OutboundChatInterceptionAction.Cancel:
+                    return new DryRunOutboundInterceptionPreview(
+                        target.PlatformId,
+                        target.ChannelId,
+                        message.Message,
+                        OutboundChatInterceptionAction.Cancel,
+                        ResultingMessage: null,
+                        Summary: result.Summary ?? summary,
+                        InterceptorId: result.InterceptorId ?? interceptorId);
+
+                case OutboundChatInterceptionAction.Reject:
+                    return new DryRunOutboundInterceptionPreview(
+                        target.PlatformId,
+                        target.ChannelId,
+                        message.Message,
+                        OutboundChatInterceptionAction.Reject,
+                        ResultingMessage: null,
+                        Summary: result.Summary ?? summary,
+                        InterceptorId: result.InterceptorId ?? interceptorId);
+
+                default:
+                    throw new InvalidOperationException($"Unknown outbound chat interception action '{result.Action}'.");
+            }
+        }
+
+        return new DryRunOutboundInterceptionPreview(
+            target.PlatformId,
+            target.ChannelId,
+            message.Message,
+            overallAction,
+            ResultingMessage: overallAction == OutboundChatInterceptionAction.Modify ? currentMessage : null,
+            Summary: summary,
+            InterceptorId: interceptorId);
     }
 
     /// <summary>
@@ -702,6 +1030,30 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     /// <param name="channelId">The target channel identifier.</param>
     [LoggerMessage(Level = LogLevel.Debug, Message = "Suppressed duplicate outbound message within dedup window for {PlatformId}/{ChannelId}.")]
     private static partial void LogDuplicateSuppressed(ILogger logger, string platformId, string channelId);
+
+    /// <summary>
+    /// Logs a debug entry when an interceptor cancels or redirects outbound chat delivery for a target.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="platformId">The target platform identifier.</param>
+    /// <param name="channelId">The target channel identifier.</param>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="interceptorId">The interceptor identifier.</param>
+    /// <param name="summary">The cancellation or redirection summary.</param>
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Outbound chat delivery to {PlatformId}/{ChannelId} (workspace {WorkspaceId}) canceled by interceptor '{InterceptorId}': {Summary}")]
+    private static partial void LogInterceptionCanceled(ILogger logger, string platformId, string channelId, Guid workspaceId, string interceptorId, string summary);
+
+    /// <summary>
+    /// Logs a warning when an interceptor rejects an outbound chat message for a target.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="platformId">The target platform identifier.</param>
+    /// <param name="channelId">The target channel identifier.</param>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="interceptorId">The interceptor identifier.</param>
+    /// <param name="summary">The rejection reason.</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Outbound chat delivery to {PlatformId}/{ChannelId} (workspace {WorkspaceId}) rejected by interceptor '{InterceptorId}': {Summary}")]
+    private static partial void LogInterceptionRejected(ILogger logger, string platformId, string channelId, Guid workspaceId, string interceptorId, string summary);
 
     /// <summary>
     /// Logs an error when dispatching an outbound message to a platform fails.

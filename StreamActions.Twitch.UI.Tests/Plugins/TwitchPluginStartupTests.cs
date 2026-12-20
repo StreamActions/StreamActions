@@ -124,6 +124,7 @@ public sealed class TwitchPluginStartupTests
             _ = provider.GetServices<IPluginEndpointMapper>().OfType<TwitchEventSubWebhookEndpointMapper>().Should().ContainSingle();
             _ = provider.GetServices<IChannelPointRedemptionUpdater>().OfType<TwitchChannelPointRedemptionUpdater>().Should().ContainSingle();
             _ = provider.GetServices<IRaidShoutoutPlatformProvider>().OfType<TwitchRaidShoutoutPlatformProvider>().Should().ContainSingle();
+            _ = provider.GetServices<IOutboundChatInterceptor>().OfType<TwitchOutboundChatInterceptor>().Should().ContainSingle();
 
             IReadOnlyList<ICommandTagHandler> twitchTags =
             [

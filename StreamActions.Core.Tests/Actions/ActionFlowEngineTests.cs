@@ -25,10 +25,12 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
+using StreamActions.Core.Messaging;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Platforms;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Tests.Commands;
+using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Xunit;
@@ -475,6 +477,233 @@ public sealed class ActionFlowEngineTests
     }
 
     #endregion
+
+    #region DryRunInterception
+
+    /// <summary>
+    /// Verifies that <see cref="ActionFlowRunner"/> evaluates outbound interceptors in <c>DryRun</c> mode,
+    /// populates <see cref="ActionExecutionTrace.DryRunInterceptions"/>, only adds <c>Allow</c>/<c>Modify</c> outputs to <see cref="ActionExecutionTrace.DryRunOutboundMessages"/>,
+    /// passes an empty <c>ChannelId</c> for cross-platform <see cref="OutboundTargetScope.SpecificPlatform"/>, and tags <see cref="OutboundChatMessageSource.ActionBlock"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "DryRunInterception")]
+    public async Task ExecuteAsyncDryRunWithInterceptionEvaluatorPopulatesPreviewsAndFiltersMessagesWithoutDispatch()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using ActionBlockTestRig rig = new();
+        Guid workspaceId = CommandTestHarness.DefaultWorkspaceId;
+
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        RecordingDryRunPlatform twitch = new("twitch");
+        RecordingDryRunPlatform youtube = new("youtube");
+        DefaultStreamStatusProvider statusProvider = new();
+        statusProvider.SetPlatformStatus(workspaceId, "twitch", isLive: true);
+        statusProvider.SetPlatformStatus(workspaceId, "youtube", isLive: true);
+
+        rig.PermissionStore.Workspaces[workspaceId] = new Workspace
+        {
+            Id = workspaceId,
+            OwnerUserId = CommandTestHarness.DefaultOwnerUserId,
+            Name = "Simulcast Workspace",
+            Slug = "sim",
+            PrimaryPlatformId = "youtube",
+        };
+
+        StubDryRunWorkspaceStore workspaceStore = new(
+        [
+            new WorkspacePlatform { WorkspaceId = workspaceId, PlatformId = "youtube", Role = PlatformRole.Primary, PlatformChannelId = "yt-1" },
+            new WorkspacePlatform { WorkspaceId = workspaceId, PlatformId = "twitch", Role = PlatformRole.SimulcastPeer, PlatformChannelId = "tw-resolved" },
+        ]);
+
+        List<OutboundChatInterceptionContext> observedContexts = [];
+        DelegateChatInterceptor twitchInterceptor = new("twitch", ctx =>
+        {
+            observedContexts.Add(ctx);
+            return !ctx.IsDryRun
+                ? throw new InvalidOperationException("DryRun flag must be true.")
+                : ctx.Message switch
+                {
+                    "/me cheers" => OutboundChatInterceptionResult.Modify("\u0001ACTION cheers\u0001", "Converted /me", "twitch.test"),
+                    "/ban troll" => OutboundChatInterceptionResult.Cancel("[DryRun] Would redirect '/ban' to Twitch Helix", "twitch.test"),
+                    "/raid other" => OutboundChatInterceptionResult.Reject("Rejected during simulcast", "twitch.test"),
+                    _ => OutboundChatInterceptionResult.Allow(),
+                };
+        });
+
+        using OutboundChatDispatcher dispatcher = new(
+            [twitch, youtube],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance,
+            workspaceStore,
+            interceptors: [twitchInterceptor]);
+
+        ActionFlowRunner runner = new(
+            rig.ActionBlockStore,
+            rig.Catalog,
+            new TagRegistry(CoreTagRegistryFactory.CreateDefaultHandlers()),
+            rig.ExecutionTracker,
+            rig.PermissionService,
+            dispatcher,
+            statusProvider,
+            timeProvider: timeProvider,
+            outboundInterceptionEvaluator: dispatcher);
+
+        PlatformUserIdentity actor = new("youtube", "yt-mod", "ModUser", PlatformUserDesignations.Moderator);
+        WorkspaceActionBlockTask task = new()
+        {
+            Id = Guid.CreateVersion7(),
+            WorkspaceId = workspaceId,
+            Name = "Targeted Commands",
+            Blocks =
+            [
+                new SendMessageActionBlock("plain msg", PlatformId: "twitch", TargetScope: OutboundTargetScope.SpecificPlatform),
+                new SendMessageActionBlock("/me cheers", PlatformId: "twitch", TargetScope: OutboundTargetScope.SpecificPlatform),
+                new SendMessageActionBlock("/ban troll", PlatformId: "twitch", TargetScope: OutboundTargetScope.SpecificPlatform),
+                new SendMessageActionBlock("/raid other", TargetScope: OutboundTargetScope.AllActiveStreamPlatforms),
+            ],
+        };
+
+        ActionExecutionTrace trace = await runner.ExecuteAsync(
+            new ActionExecutionRequest
+            {
+                WorkspaceId = workspaceId,
+                TaskOverride = task,
+                PlatformId = "youtube",
+                ChannelId = "yt-1",
+                ActorIdentity = actor,
+                DryRun = true,
+            },
+            ct);
+
+        _ = trace.Succeeded.Should().BeTrue();
+        _ = twitch.SentCount.Should().Be(0);
+        _ = youtube.SentCount.Should().Be(0);
+
+        // 3 SpecificPlatform steps on twitch + 1 AllActiveStreamPlatforms step (youtube=Allow, twitch=Reject) = 5 previews
+        _ = trace.DryRunInterceptions.Should().NotBeNull();
+        _ = trace.DryRunInterceptions.Should().HaveCount(5);
+        _ = trace.DryRunInterceptions[0].Should().BeEquivalentTo(new DryRunOutboundInterceptionPreview("twitch", "tw-resolved", "plain msg", OutboundChatInterceptionAction.Allow));
+        _ = trace.DryRunInterceptions[1].Should().BeEquivalentTo(new DryRunOutboundInterceptionPreview("twitch", "tw-resolved", "/me cheers", OutboundChatInterceptionAction.Modify, "\u0001ACTION cheers\u0001", "Converted /me", "twitch.test"));
+        _ = trace.DryRunInterceptions[2].Should().BeEquivalentTo(new DryRunOutboundInterceptionPreview("twitch", "tw-resolved", "/ban troll", OutboundChatInterceptionAction.Cancel, null, "[DryRun] Would redirect '/ban' to Twitch Helix", "twitch.test"));
+        _ = trace.DryRunInterceptions[3].Action.Should().Be(OutboundChatInterceptionAction.Allow);
+        _ = trace.DryRunInterceptions[3].PlatformId.Should().Be("youtube");
+        _ = trace.DryRunInterceptions[4].Action.Should().Be(OutboundChatInterceptionAction.Reject);
+        _ = trace.DryRunInterceptions[4].PlatformId.Should().Be("twitch");
+
+        // DryRunOutboundMessages only includes Allow and Modify (with modified text).
+        _ = trace.DryRunOutboundMessages.Should().HaveCount(3);
+        _ = trace.DryRunOutboundMessages[0].Message.Should().Be("plain msg");
+        _ = trace.DryRunOutboundMessages[0].ChannelId.Should().Be("tw-resolved");
+        _ = trace.DryRunOutboundMessages[0].Source.Should().Be(OutboundChatMessageSource.ActionBlock);
+        _ = trace.DryRunOutboundMessages[0].TriggeringActor.Should().Be(actor);
+        _ = trace.DryRunOutboundMessages[1].Message.Should().Be("\u0001ACTION cheers\u0001");
+        _ = trace.DryRunOutboundMessages[2].PlatformId.Should().Be("youtube");
+
+        // Verify cross-platform SpecificPlatform passed empty ChannelId on OriginalMessage so dispatcher resolved tw-resolved.
+        _ = observedContexts[0].OriginalMessage.ChannelId.Should().BeEmpty();
+        _ = observedContexts[0].OriginalMessage.Source.Should().Be(OutboundChatMessageSource.ActionBlock);
+        _ = observedContexts[0].OriginalMessage.TriggeringActor.Should().Be(actor);
+        _ = observedContexts[0].IsSimulcasting.Should().BeTrue();
+        _ = observedContexts[0].IsSinglePlatformTarget.Should().BeTrue();
+    }
+
+    #endregion
+
+    /// <summary>
+    /// Minimal <see cref="IOutboundChatInterceptor"/> delegating to a synchronous callback.
+    /// </summary>
+    private sealed class DelegateChatInterceptor(
+        string platformId,
+        Func<OutboundChatInterceptionContext, OutboundChatInterceptionResult> handler) : IOutboundChatInterceptor
+    {
+        /// <inheritdoc/>
+        public string PlatformId { get; } = platformId;
+
+        /// <inheritdoc/>
+        public ValueTask<OutboundChatInterceptionResult> InterceptAsync(
+            OutboundChatInterceptionContext context,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(handler(context));
+    }
+
+    /// <summary>
+    /// Minimal <see cref="IChatPlatform"/> counting live sends for dry-run verification.
+    /// </summary>
+    private sealed class RecordingDryRunPlatform(string platformId) : IChatPlatform
+    {
+        /// <summary>Gets the number of live sends invoked.</summary>
+        public int SentCount { get; private set; }
+
+        /// <inheritdoc/>
+        public string PlatformId { get; } = platformId;
+
+        /// <inheritdoc/>
+        public string DisplayName => this.PlatformId;
+
+        /// <inheritdoc/>
+        public PlatformCapabilities Capabilities => PlatformCapabilities.Chat;
+
+        /// <inheritdoc/>
+        public ValueTask ConnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask DisconnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask SendMessageAsync(Guid workspaceId, string channelId, string message, string? replyToMessageId = null, CancellationToken cancellationToken = default)
+        {
+            this.SentCount++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// Minimal <see cref="IWorkspaceStore"/> returning pre-configured platform attachments.
+    /// </summary>
+    private sealed class StubDryRunWorkspaceStore(IReadOnlyList<WorkspacePlatform> platforms) : IWorkspaceStore
+    {
+        /// <inheritdoc/>
+        public ValueTask<Workspace?> GetByIdAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.FromResult<Workspace?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<Workspace?> GetBySlugAsync(string slug, CancellationToken cancellationToken = default) => ValueTask.FromResult<Workspace?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<Workspace>> GetByOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<Workspace>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<Workspace>> GetAllAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<Workspace>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<Workspace> CreateWorkspaceAsync(Workspace workspace, WorkspacePlatform? primaryPlatform = null, CancellationToken cancellationToken = default) => ValueTask.FromResult(workspace);
+
+        /// <inheritdoc/>
+        public ValueTask<Workspace> UpdateWorkspaceAsync(Workspace workspace, CancellationToken cancellationToken = default) => ValueTask.FromResult(workspace);
+
+        /// <inheritdoc/>
+        public ValueTask<bool> DeleteWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspacePlatform>> GetPlatformsAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspacePlatform>>([.. platforms.Where(p => p.WorkspaceId == workspaceId)]);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspacePlatform?> GetPlatformAsync(Guid workspaceId, string platformId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(platforms.FirstOrDefault(p => p.WorkspaceId == workspaceId && string.Equals(p.PlatformId, platformId, StringComparison.OrdinalIgnoreCase)));
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspacePlatform> UpsertPlatformAsync(WorkspacePlatform platform, string? plaintextCustomClientSecret = null, CancellationToken cancellationToken = default) => ValueTask.FromResult(platform);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspacePlatform> SetCustomOAuthAppAsync(Guid workspaceId, string platformId, string? clientId, string? clientSecret, Uri? redirectUri = null, bool clearClientSecret = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public ValueTask<PlatformOAuthAppCredentials?> GetCustomOAuthAppAsync(Guid workspaceId, string platformId, CancellationToken cancellationToken = default) => ValueTask.FromResult<PlatformOAuthAppCredentials?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<bool> RemovePlatformAsync(Guid workspaceId, string platformId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
+    }
 
     private static async Task<Guid> WaitForRunningFlowAsync(
         RuntimeExecutionTracker tracker,

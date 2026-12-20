@@ -55,6 +55,17 @@ public sealed class MessagingHierarchyTests
             OutboundTargetScope.OriginPlatform,
             OutboundTargetScope.PrimaryPlatformOnly,
             OutboundTargetScope.AllActiveStreamPlatforms,
+            OutboundTargetScope.SpecificPlatform,
+        ]);
+
+        _ = Enum.GetValues<OutboundChatMessageSource>().Should().Contain([
+            OutboundChatMessageSource.General,
+            OutboundChatMessageSource.CommandReply,
+            OutboundChatMessageSource.ActionBlock,
+            OutboundChatMessageSource.Timer,
+            OutboundChatMessageSource.Script,
+            OutboundChatMessageSource.EventAnnouncement,
+            OutboundChatMessageSource.ModerationWarning,
         ]);
 
         _ = Enum.GetValues<DuplicateMessagePolicy>().Should().Contain([
@@ -265,6 +276,7 @@ public sealed class MessagingHierarchyTests
         IStreamSessionTracker sessionTracker = provider.GetRequiredService<IStreamSessionTracker>();
         DefaultStreamStatusProvider fallbackStatusProvider = provider.GetRequiredService<DefaultStreamStatusProvider>();
         IOutboundChatDispatcher dispatcherInterface = provider.GetRequiredService<IOutboundChatDispatcher>();
+        IOutboundChatInterceptionEvaluator evaluatorInterface = provider.GetRequiredService<IOutboundChatInterceptionEvaluator>();
         OutboundChatDispatcher dispatcherConcrete = provider.GetRequiredService<OutboundChatDispatcher>();
         IEnumerable<IHostedService> hostedServices = provider.GetServices<IHostedService>();
 
@@ -272,6 +284,7 @@ public sealed class MessagingHierarchyTests
         _ = statusProvider.Should().BeSameAs(sessionTracker);
         _ = fallbackStatusProvider.Should().NotBeNull();
         _ = dispatcherInterface.Should().BeSameAs(dispatcherConcrete);
+        _ = evaluatorInterface.Should().BeSameAs(dispatcherConcrete);
         _ = hostedServices.Should().ContainSingle(static s => s is OutboundChatDispatcher)
             .Which.Should().BeSameAs(dispatcherConcrete);
     }

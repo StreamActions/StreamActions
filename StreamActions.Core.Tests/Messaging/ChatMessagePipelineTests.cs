@@ -282,6 +282,10 @@ public sealed class ChatMessagePipelineTests
         /// <inheritdoc/>
         public ValueTask<int> EvaluateWorkspaceTimersAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(0);
+
+        /// <inheritdoc/>
+        public ValueTask MarkTimerSentFromCommandAsync(Guid workspaceId, Guid timerId, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
     }
 
     /// <summary>

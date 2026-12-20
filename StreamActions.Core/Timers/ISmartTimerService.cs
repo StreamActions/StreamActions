@@ -45,4 +45,14 @@ public interface ISmartTimerService
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>The number of timer entries fired for <paramref name="workspaceId"/>.</returns>
     ValueTask<int> EvaluateWorkspaceTimersAsync(Guid workspaceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Marks <paramref name="timerId"/> as having been sent manually via its bound <c>!command</c> trigger,
+    /// advancing pool rotation state when applicable without resetting the pool interval or minimum chat line thresholds.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="timerId">The timer identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous update operation.</returns>
+    ValueTask MarkTimerSentFromCommandAsync(Guid workspaceId, Guid timerId, CancellationToken cancellationToken = default);
 }

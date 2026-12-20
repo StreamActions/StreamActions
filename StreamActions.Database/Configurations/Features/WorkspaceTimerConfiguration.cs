@@ -37,6 +37,12 @@ internal sealed class WorkspaceTimerConfiguration : IEntityTypeConfiguration<Wor
         _ = builder.Property(static x => x.PoolName).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.GameRestriction).HasMaxLength(256);
         _ = builder.Property(static x => x.RoutineJson).IsRequired();
+        _ = builder.Property(static x => x.CommandTrigger).HasMaxLength(64);
+        _ = builder.Property(static x => x.IsCommandEnabled).HasDefaultValue(true);
+        _ = builder.Property(static x => x.CommandDefaultAllowedDesignations)
+            .HasConversion<int>()
+            .HasDefaultValue(PlatformUserDesignations.Everyone);
+        _ = builder.Property(static x => x.ShowCommandInPublicPortal).HasDefaultValue(true);
 
         _ = builder.HasOne<Workspace>()
             .WithMany()
@@ -44,5 +50,6 @@ internal sealed class WorkspaceTimerConfiguration : IEntityTypeConfiguration<Wor
             .OnDelete(DeleteBehavior.Cascade);
 
         _ = builder.HasIndex(static x => new { x.WorkspaceId, x.PoolName });
+        _ = builder.HasIndex(static x => new { x.WorkspaceId, x.CommandTrigger });
     }
 }
