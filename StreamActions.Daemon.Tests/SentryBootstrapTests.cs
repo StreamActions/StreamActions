@@ -24,7 +24,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Configuration;
-using StreamActions.Core.Plugins;
 using StreamActions.Core.Security;
 using StreamActions.Core.Workspaces;
 using StreamActions.Daemon.Telemetry;
@@ -120,11 +119,12 @@ public sealed class SentryBootstrapTests
                     });
 
                 InvalidOperationException exception = new("Migration failed with super_secret_oauth_value_99 and Bearer inline_secret_abc");
-                _ = SentrySdk.CaptureException(exception);
+                SentryId eventId = SentrySdk.CaptureException(exception);
+                _ = eventId.Should().NotBe(SentryId.Empty);
 
                 await SentrySdk.FlushAsync(TimeSpan.FromSeconds(5));
 
-                string envelope = await receiver.WaitForEnvelopeAsync(TimeSpan.FromSeconds(5), ct);
+                string envelope = await receiver.WaitForEventEnvelopeAsync(eventId, TimeSpan.FromSeconds(5), ct);
                 _ = envelope.Should().Contain("\"db.provider\":\"Postgres\"");
                 _ = envelope.Should().Contain("\"node.mode\":\"Source\"");
                 _ = envelope.Should().Contain("\"runtime.container\":");
@@ -338,23 +338,55 @@ public sealed class SentryBootstrapTests
         public IPlugin? GetPlugin(string pluginId) => null;
     }
 
+    /// <summary>
+    /// Loopback Kestrel HTTP receiver capturing Sentry envelopes posted to <c>/api/1/envelope/</c>.
+    /// </summary>
     private sealed class EphemeralSentryReceiver : IAsyncDisposable
     {
+        /// <summary>
+        /// Hosted Kestrel web application serving the mock Sentry ingest endpoint.
+        /// </summary>
         private readonly WebApplication _app;
+
+        /// <summary>
+        /// Thread-safe queue of raw decompressed Sentry envelope payloads received over HTTP.
+        /// </summary>
         private readonly ConcurrentQueue<string> _envelopes;
 
+        /// <summary>
+        /// Signal incremented whenever an envelope is enqueued into <see cref="_envelopes"/>.
+        /// </summary>
+        private readonly SemaphoreSlim _envelopeAvailable;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="EphemeralSentryReceiver"/> class.
+        /// </summary>
+        /// <param name="app">The running Kestrel web application.</param>
+        /// <param name="dsn">The loopback Sentry DSN pointing to <paramref name="app"/>.</param>
+        /// <param name="envelopes">The queue receiving posted Sentry envelopes.</param>
+        /// <param name="envelopeAvailable">The semaphore signaled when an envelope is enqueued.</param>
         private EphemeralSentryReceiver(
             WebApplication app,
             string dsn,
-            ConcurrentQueue<string> envelopes)
+            ConcurrentQueue<string> envelopes,
+            SemaphoreSlim envelopeAvailable)
         {
             this._app = app;
             this.Dsn = dsn;
             this._envelopes = envelopes;
+            this._envelopeAvailable = envelopeAvailable;
         }
 
+        /// <summary>
+        /// Gets the loopback DSN configured for this receiver.
+        /// </summary>
         public string Dsn { get; }
 
+        /// <summary>
+        /// Starts a loopback Kestrel server accepting Sentry envelopes on an ephemeral port.
+        /// </summary>
+        /// <param name="cancellationToken">A token to monitor for startup cancellation.</param>
+        /// <returns>A running <see cref="EphemeralSentryReceiver"/> instance.</returns>
         public static async Task<EphemeralSentryReceiver> StartAsync(CancellationToken cancellationToken)
         {
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
@@ -362,6 +394,7 @@ public sealed class SentryBootstrapTests
 
             WebApplication app = builder.Build();
             ConcurrentQueue<string> envelopes = new();
+            SemaphoreSlim envelopeAvailable = new(0);
 
             _ = app.MapPost("/api/1/envelope/", async (HttpContext context) =>
             {
@@ -383,35 +416,64 @@ public sealed class SentryBootstrapTests
                     envelopes.Enqueue(await reader.ReadToEndAsync(context.RequestAborted).ConfigureAwait(false));
                 }
 
+                _ = envelopeAvailable.Release();
                 return Results.Ok(new { id = Guid.NewGuid().ToString("N") });
             });
 
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
             string address = app.Urls.First();
             int port = new Uri(address).Port;
-            return new EphemeralSentryReceiver(app, $"http://publickey@127.0.0.1:{port}/1", envelopes);
+            return new EphemeralSentryReceiver(app, $"http://publickey@127.0.0.1:{port}/1", envelopes, envelopeAvailable);
         }
 
-        public async Task<string> WaitForEnvelopeAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        /// <summary>
+        /// Waits until an envelope carrying <paramref name="expectedEventId"/> arrives, ignoring unrelated envelopes
+        /// such as session payloads or background exceptions from other contexts.
+        /// </summary>
+        /// <param name="expectedEventId">The expected Sentry event identifier returned by <see cref="SentrySdk.CaptureException(Exception)"/>.</param>
+        /// <param name="timeout">Maximum duration to wait for the matching envelope.</param>
+        /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+        /// <returns>The matching raw Sentry envelope payload.</returns>
+        public async Task<string> WaitForEventEnvelopeAsync(
+            SentryId expectedEventId,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
         {
+            string expectedEventIdToken = $"\"event_id\":\"{expectedEventId}\"";
             DateTimeOffset deadline = DateTimeOffset.UtcNow + timeout;
-            while (DateTimeOffset.UtcNow < deadline)
+
+            while (true)
             {
-                if (this._envelopes.TryDequeue(out string? envelope))
+                while (this._envelopes.TryDequeue(out string? envelope))
                 {
-                    return envelope;
+                    if (envelope.Contains(expectedEventIdToken, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return envelope;
+                    }
                 }
 
-                await Task.Delay(25, cancellationToken).ConfigureAwait(false);
-            }
+                TimeSpan remaining = deadline - DateTimeOffset.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    throw new TimeoutException(
+                        $"Timed out waiting for Sentry event envelope '{expectedEventId}' on loopback Kestrel receiver.");
+                }
 
-            throw new TimeoutException("Timed out waiting for Sentry envelope on loopback Kestrel receiver.");
+                bool signaled = await this._envelopeAvailable.WaitAsync(remaining, cancellationToken).ConfigureAwait(false);
+                if (!signaled)
+                {
+                    throw new TimeoutException(
+                        $"Timed out waiting for Sentry event envelope '{expectedEventId}' on loopback Kestrel receiver.");
+                }
+            }
         }
 
+        /// <inheritdoc />
         public async ValueTask DisposeAsync()
         {
             await this._app.StopAsync().ConfigureAwait(false);
             await this._app.DisposeAsync().ConfigureAwait(false);
+            this._envelopeAvailable.Dispose();
         }
     }
 }

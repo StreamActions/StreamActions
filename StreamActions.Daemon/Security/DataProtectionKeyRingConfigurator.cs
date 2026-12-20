@@ -49,6 +49,14 @@ internal static class DataProtectionKeyRingConfigurator
     public const string DefaultDpapiRootKeyFileName = "dataprotection-root.dpapi";
 
     /// <summary>
+    /// ASP.NET Core Data Protection <see cref="AppContext"/> switch that forces synchronous key-ring refreshes
+    /// instead of scheduling unawaited background <see cref="Task"/> refreshes that can outlive
+    /// <see cref="IServiceProvider"/> and <see cref="DataProtectionRootKeyStore"/> disposal.
+    /// </summary>
+    private const string _disableAsyncKeyRingUpdateSwitch =
+        "Microsoft.AspNetCore.DataProtection.KeyManagement.DisableAsyncKeyRingUpdate";
+
+    /// <summary>
     /// Configures Data Protection key persistence and key-ring protection for the host.
     /// </summary>
     /// <param name="services">The host service collection.</param>
@@ -84,6 +92,8 @@ internal static class DataProtectionKeyRingConfigurator
         ArgumentNullException.ThrowIfNull(dataProtection);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(bootstrap);
+
+        AppContext.SetSwitch(_disableAsyncKeyRingUpdateSwitch, isEnabled: true);
 
         string keyRingDir = ResolveKeyRingDirectory(bootstrap);
         _ = services.Replace(ServiceDescriptor.Singleton(new DataProtectionKeyRingLocation(keyRingDir)));

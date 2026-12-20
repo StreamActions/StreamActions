@@ -19,11 +19,13 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Security;
 using StreamActions.Daemon.Security;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -328,6 +330,173 @@ public sealed class Aes256GcmXmlEncryptorTests
         {
             DeleteTempDirectory(tempDir);
         }
+    }
+
+    /// <summary>
+    /// Verifies that disposing a Data Protection <see cref="ServiceProvider"/> immediately after invalidating the key ring
+    /// refreshes the key ring synchronously on the calling thread without scheduling detached background tasks that raise
+    /// unobserved <see cref="ObjectDisposedException"/> faults from <see cref="DataProtectionRootKeyStore"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "DataProtectionKeyRingConfigurator")]
+    public async Task DataProtectionKeyRingConfigurator_WhenDisposedAfterKeyRingInvalidation_RefreshesSynchronouslyWithoutUnobservedExceptions()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string tempDir = CreateTempDirectory();
+        List<Exception> unobservedExceptions = [];
+        Lock unobservedLock = new();
+
+        EventHandler<UnobservedTaskExceptionEventArgs> unobservedHandler = (sender, args) =>
+        {
+            string details = args.Exception.ToString();
+            if (details.Contains("DataProtection", StringComparison.Ordinal))
+            {
+                using (unobservedLock.EnterScope())
+                {
+                    unobservedExceptions.Add(args.Exception);
+                }
+
+                args.SetObserved();
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += unobservedHandler;
+        try
+        {
+            string iterationDir = Path.Combine(tempDir, "sync-refresh");
+            IReadOnlyList<int> refreshThreadIds = RunDisposedKeyRingInvalidationCycle(
+                iterationDir,
+                out int callingThreadId);
+            DeleteTempDirectory(iterationDir);
+
+            _ = refreshThreadIds.Should().NotBeEmpty();
+            _ = refreshThreadIds.Should().OnlyContain(threadId => threadId == callingThreadId);
+
+            for (int gcPass = 0; gcPass < 5; gcPass++)
+            {
+                await Task.Delay(25, ct);
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            }
+
+            List<Exception> captured;
+            using (unobservedLock.EnterScope())
+            {
+                captured = [.. unobservedExceptions];
+            }
+
+            _ = captured.Should().BeEmpty();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= unobservedHandler;
+            DeleteTempDirectory(tempDir);
+        }
+    }
+
+    /// <summary>
+    /// Executes a warm-invalidate-protect-dispose cycle in a non-inlined frame so the disposed
+    /// <see cref="ServiceProvider"/> and its Data Protection services are immediately eligible for garbage collection.
+    /// </summary>
+    /// <param name="iterationDir">The isolated directory for the test iteration.</param>
+    /// <param name="callingThreadId">Receives the managed thread ID that invoked the post-invalidation protection call.</param>
+    /// <returns>The managed thread IDs observed during post-invalidation repository reads.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static List<int> RunDisposedKeyRingInvalidationCycle(
+        string iterationDir,
+        out int callingThreadId)
+    {
+        string keyRingDir = Path.Combine(iterationDir, "keys");
+        string configDir = Path.Combine(iterationDir, "config");
+        _ = Directory.CreateDirectory(keyRingDir);
+        _ = Directory.CreateDirectory(configDir);
+
+        BootstrapOptions bootstrap = new()
+        {
+            Paths = new PathBootstrapOptions { DataDir = iterationDir, ConfigDir = configDir },
+            DataProtection = new DataProtectionBootstrapOptions
+            {
+                KeyRingDir = keyRingDir,
+            },
+        };
+
+        RecordingXmlRepository? recordingRepository = null;
+        ServiceCollection services = new();
+        _ = DataProtectionKeyRingConfigurator.Configure(services, bootstrap);
+        _ = services.PostConfigure<KeyManagementOptions>(options =>
+        {
+            recordingRepository = new RecordingXmlRepository(options.XmlRepository!);
+            options.XmlRepository = recordingRepository;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IDataProtector protector = provider.GetDataProtectionProvider().CreateProtector("dispose-race-test");
+        _ = protector.Protect("initial-payload");
+
+        IKeyManager keyManager = provider.GetRequiredService<IKeyManager>();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        _ = keyManager.CreateNewKey(now.AddMinutes(-1), now.AddDays(90));
+
+        recordingRepository!.ClearRecordedThreadIds();
+        callingThreadId = Environment.CurrentManagedThreadId;
+        _ = protector.Protect("post-invalidation-payload");
+
+        return recordingRepository.SnapshotRecordedThreadIds();
+    }
+
+    /// <summary>
+    /// Wraps an <see cref="IXmlRepository"/> to record the managed thread IDs that execute <see cref="GetAllElements"/>.
+    /// </summary>
+    /// <param name="inner">The underlying XML key repository.</param>
+    private sealed class RecordingXmlRepository(IXmlRepository inner) : IXmlRepository
+    {
+        /// <summary>
+        /// Synchronization primitive guarding <see cref="_threadIds"/>.
+        /// </summary>
+        private readonly Lock _sync = new();
+
+        /// <summary>
+        /// Recorded managed thread IDs from <see cref="GetAllElements"/> invocations.
+        /// </summary>
+        private readonly List<int> _threadIds = [];
+
+        /// <summary>
+        /// Clears all previously recorded thread IDs.
+        /// </summary>
+        public void ClearRecordedThreadIds()
+        {
+            using (this._sync.EnterScope())
+            {
+                this._threadIds.Clear();
+            }
+        }
+
+        /// <summary>
+        /// Returns a snapshot of recorded managed thread IDs.
+        /// </summary>
+        /// <returns>The recorded managed thread IDs.</returns>
+        public List<int> SnapshotRecordedThreadIds()
+        {
+            using (this._sync.EnterScope())
+            {
+                return [.. this._threadIds];
+            }
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyCollection<XElement> GetAllElements()
+        {
+            using (this._sync.EnterScope())
+            {
+                this._threadIds.Add(Environment.CurrentManagedThreadId);
+            }
+
+            return inner.GetAllElements();
+        }
+
+        /// <inheritdoc />
+        public void StoreElement(XElement element, string friendlyName) => inner.StoreElement(element, friendlyName);
     }
 
     /// <summary>
