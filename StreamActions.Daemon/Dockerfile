@@ -16,7 +16,7 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS build
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props StreamActions.sln LICENSE ./
@@ -45,7 +45,7 @@ RUN dotnet publish StreamActions.Daemon/StreamActions.Daemon.csproj \
     -o /app/publish \
     --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4 AS runtime
 WORKDIR /app
 
 RUN apt-get update \
