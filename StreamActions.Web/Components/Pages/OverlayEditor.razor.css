@@ -1,0 +1,352 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-studio-shell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    min-width: 0;
+}
+
+.sa-studio-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    padding: var(--sa-space-3);
+}
+
+.sa-studio-toolbar-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-studio-name-input {
+    width: 13rem;
+}
+
+.sa-studio-dim-input {
+    width: 5.5rem;
+}
+
+.sa-studio-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sa-space-1);
+    font-size: var(--sa-text-sm);
+    cursor: pointer;
+}
+
+.sa-studio-workspace {
+    display: grid;
+    grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr) minmax(17rem, 22rem);
+    gap: var(--sa-space-3);
+    align-items: start;
+    min-width: 0;
+}
+
+.sa-studio-workspace.sa-studio-hide-left {
+    grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+}
+
+.sa-studio-workspace.sa-studio-hide-right {
+    grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+}
+
+.sa-studio-workspace.sa-studio-hide-left.sa-studio-hide-right {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.sa-studio-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-4);
+    max-height: 75dvh;
+    overflow-y: auto;
+    min-width: 0;
+}
+
+.sa-studio-panel-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    padding-block-end: var(--sa-space-3);
+    border-block-end: 1px solid var(--sa-border-subtle);
+    min-width: 0;
+}
+
+.sa-studio-panel-section:last-child {
+    border-block-end: none;
+    padding-block-end: 0;
+}
+
+.sa-studio-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+}
+
+.sa-studio-layer-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-sm);
+    padding: var(--sa-space-1);
+}
+
+.sa-studio-layer-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sa-space-1);
+    min-width: 0;
+}
+
+.sa-studio-layer-name {
+    flex: 1 1 auto;
+    font-size: var(--sa-text-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sa-studio-component-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}
+
+.sa-studio-component-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sa-space-1);
+    padding: var(--sa-space-1);
+    border-radius: var(--sa-radius-sm);
+    border: 1px solid transparent;
+}
+
+.sa-studio-row-selected {
+    background-color: var(--sa-accent-subtle);
+    border-color: var(--sa-accent);
+}
+
+.sa-studio-select-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sa-space-1);
+    background: transparent;
+    border: none;
+    color: inherit;
+    font: inherit;
+    font-size: var(--sa-text-xs);
+    text-align: start;
+    cursor: pointer;
+    padding: var(--sa-space-1);
+}
+
+.sa-studio-palette-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}
+
+.sa-studio-palette-group h3 {
+    margin: 0;
+    font-size: var(--sa-text-xs);
+    color: var(--sa-text-muted);
+    text-transform: uppercase;
+}
+
+.sa-studio-palette-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-1);
+}
+
+.sa-studio-palette-btn {
+    flex: 1 1 calc(50% - var(--sa-space-1));
+    justify-content: flex-start;
+    text-align: start;
+}
+
+.sa-studio-center {
+    min-width: 0;
+    min-height: 28rem;
+    padding: var(--sa-space-3);
+    overflow: auto;
+    background-color: var(--sa-bg-surface-muted);
+}
+
+.sa-studio-canvas-viewport {
+    position: relative;
+    overflow: auto;
+    min-height: 26rem;
+    max-height: 70dvh;
+}
+
+.sa-studio-canvas {
+    position: relative;
+    transform-origin: top left;
+    background-color: #0b1120;
+    background-image:
+        linear-gradient(45deg, rgba(148, 163, 184, 0.12) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(148, 163, 184, 0.12) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.12) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.12) 75%);
+    background-size: 24px 24px;
+    background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    border: 1px solid var(--sa-border-strong);
+    touch-action: none;
+    user-select: none;
+}
+
+.sa-studio-reference-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+.sa-studio-component {
+    position: absolute;
+    border: 2px solid rgba(148, 163, 184, 0.7);
+    background-color: rgba(30, 41, 59, 0.72);
+    color: #f8fafc;
+    cursor: move;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--sa-space-2);
+}
+
+.sa-studio-component-selected {
+    border-color: #60a5fa;
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.35);
+}
+
+.sa-studio-component-locked {
+    cursor: not-allowed;
+    border-style: dashed;
+}
+
+.sa-studio-component-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 2px;
+    pointer-events: none;
+    font-size: 14px;
+}
+
+.sa-studio-handle {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    background-color: #ffffff;
+    border: 2px solid #2563eb;
+    border-radius: 2px;
+}
+
+.sa-studio-handle-nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.sa-studio-handle-n { top: -6px; left: calc(50% - 6px); cursor: ns-resize; }
+.sa-studio-handle-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.sa-studio-handle-e { top: calc(50% - 6px); right: -6px; cursor: ew-resize; }
+.sa-studio-handle-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.sa-studio-handle-s { bottom: -6px; left: calc(50% - 6px); cursor: ns-resize; }
+.sa-studio-handle-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.sa-studio-handle-w { top: calc(50% - 6px); left: -6px; cursor: ew-resize; }
+
+.sa-studio-guide-x {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background-color: #f43f5e;
+    pointer-events: none;
+    z-index: 9999;
+}
+
+.sa-studio-guide-y {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background-color: #f43f5e;
+    pointer-events: none;
+    z-index: 9999;
+}
+
+.sa-studio-preview-wrap {
+    width: 100%;
+    height: 68dvh;
+    min-height: 24rem;
+}
+
+.sa-studio-preview-iframe {
+    width: 100%;
+    height: 100%;
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: #0f172a;
+}
+
+.sa-studio-prop-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sa-space-2);
+}
+
+.sa-studio-code-textarea {
+    font-family: var(--sa-font-mono);
+    font-size: var(--sa-text-xs);
+    resize: vertical;
+}
+
+.sa-studio-template-preview {
+    padding: var(--sa-space-2);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-sm);
+    background-color: #0f172a;
+    color: #f8fafc;
+    min-height: 2.5rem;
+}
+
+.sa-studio-diagnostics {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}

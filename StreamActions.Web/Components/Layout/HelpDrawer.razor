@@ -213,6 +213,39 @@
                 "Sensitive secret payloads are redacted from audit snapshots and never exposed in diffs.",
             ]),
         new(
+            "/overlays/editor",
+            "ui.help.overlays.editorTitle",
+            "Visual Overlay Studio Help",
+            "ui.help.overlays.editorSummary",
+            "Arrange components on the 60fps studio canvas, preview drafts in a sandboxed iframe, configure timers/counters/polls, and author paired-tag templates and scoped CSS.",
+            [
+                "Drag and resize components on the 60fps canvas with snap-to-grid, alignment guides, and arrow-key nudging.",
+                "Use Preview in Editor to inspect unsaved drafts inside a sandboxed iframe, or Send Test to Live Overlay for real OBS source testing.",
+                "Save uses optimistic Revision concurrency (PUT) so concurrent edits never silently overwrite newer revisions.",
+            ]),
+        new(
+            "/overlays/media",
+            "ui.help.topics.mediaLibraryTitle",
+            "Overlay Media Library Help",
+            "ui.help.topics.mediaLibrarySummary",
+            "Upload, browse, and delete Chromium-safe image, audio, video, and WOFF2 font assets within workspace and global media storage quotas.",
+            [
+                "Media assets are validated via magic-byte sniffing and deduplicated per workspace.",
+                "Reference uploaded VFS assets directly inside overlay Alert Boxes, Images/GIFs, Looping Videos, and Bits Cups.",
+                "Deleting an asset referenced by an overlay warns first unless Force Delete is confirmed.",
+            ]),
+        new(
+            "/overlays",
+            "ui.help.overlays.title",
+            "Overlays & Live Queue Help",
+            "ui.help.overlays.summary",
+            "Manage browser-source overlays, copy private OBS URLs, dispatch isolated test alerts, clear Bits Cups, and monitor live queue holds.",
+            [
+                "Use Copy URL or Rotate Token to generate an overlay-bound #token= URL without exposing secrets in query parameters.",
+                "Watch live renderer counts and pause-reason badges (Overlay Hidden, Burst Shield, Scene Rule, Manual) in real time.",
+                "Open the Live Queue Inspector to reorder items, manage Pre-Air Review, or override Moderation Holds with audit attribution.",
+            ]),
+        new(
             "/workspace/backup",
             "ui.help.topics.backupTitle",
             "Workspace Backup & Export Help",

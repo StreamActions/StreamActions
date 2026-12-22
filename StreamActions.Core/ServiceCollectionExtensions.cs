@@ -189,6 +189,26 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IModerationStore, InMemoryModerationStore>();
         services.TryAddSingleton<IAnnouncementQueueService, InMemoryAnnouncementQueueService>();
         services.TryAddSingleton<ITimedAnnouncementQueueScheduler, TimedAnnouncementQueueScheduler>();
+        services.TryAddSingleton<AlertCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, AlertCommandHandler>(static sp => sp.GetRequiredService<AlertCommandHandler>()));
+        services.TryAddSingleton<IMediaBlobStore, LocalFileSystemMediaBlobStore>();
+        services.TryAddSingleton<IOverlayMediaReferenceTracker, NullOverlayMediaReferenceTracker>();
+        services.TryAddSingleton<OverlayCssSanitizer>();
+        services.TryAddSingleton<OverlayTemplateRenderer>();
+        services.TryAddSingleton<IOverlayCupIconRegistry, OverlayCupIconRegistry>();
+        _ = services.AddOptions<EmoteProviderEndpointOptions>()
+            .Bind(configuration.GetSection(EmoteProviderEndpointOptions.SectionName));
+        services.TryAddSingleton<FrankerFaceZEmoteProvider>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEmoteProvider, FrankerFaceZEmoteProvider>(static sp => sp.GetRequiredService<FrankerFaceZEmoteProvider>()));
+        services.TryAddSingleton<BetterTtvEmoteProvider>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEmoteProvider, BetterTtvEmoteProvider>(static sp => sp.GetRequiredService<BetterTtvEmoteProvider>()));
+        services.TryAddSingleton<SevenTvEmoteProvider>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEmoteProvider, SevenTvEmoteProvider>(static sp => sp.GetRequiredService<SevenTvEmoteProvider>()));
+        services.TryAddSingleton<IEmoteCatalogService, EmoteCatalogService>();
+        services.TryAddSingleton<CupCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, CupCommandHandler>(static sp => sp.GetRequiredService<CupCommandHandler>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IOverlayComponentProvider, BuiltInOverlayComponentProvider>());
+        services.TryAddSingleton<IOverlayComponentCatalog, OverlayComponentCatalog>();
         services.TryAddSingleton<ObsWebSocketConnectionManager>();
         services.TryAddSingleton<IObsWebSocketService>(static sp => sp.GetRequiredService<ObsWebSocketConnectionManager>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ObsWebSocketConnectionManager>(static sp => sp.GetRequiredService<ObsWebSocketConnectionManager>()));

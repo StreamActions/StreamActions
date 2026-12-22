@@ -95,6 +95,21 @@ public static class BuiltInPermissionKeys
     public const string FeatureOverlays = "feature.overlays";
 
     /// <summary>
+    /// Enables uploading custom media assets to workspace overlays.
+    /// </summary>
+    public const string FeatureOverlaysMediaUpload = "feature.overlays.media_upload";
+
+    /// <summary>
+    /// Enables authoring custom CSS on workspace overlays.
+    /// </summary>
+    public const string FeatureOverlaysCustomCss = "feature.overlays.custom_css";
+
+    /// <summary>
+    /// Enables loading external font stylesheets within workspace overlays.
+    /// </summary>
+    public const string FeatureOverlaysExternalFonts = "feature.overlays.external_fonts";
+
+    /// <summary>
     /// Enables soundboard playback within a workspace.
     /// </summary>
     public const string FeatureSoundboard = "feature.soundboard";
@@ -308,6 +323,26 @@ public static class BuiltInPermissionKeys
     /// Allows viewing browser source overlay configuration and live status in the web panel.
     /// </summary>
     public const string UiOverlaysView = "ui.overlays.view";
+
+    /// <summary>
+    /// Allows creating, editing, and deleting browser source overlays and components in the web panel.
+    /// </summary>
+    public const string UiOverlaysEdit = "ui.overlays.edit";
+
+    /// <summary>
+    /// Allows editing custom CSS and font configuration on workspace overlays in the web panel.
+    /// </summary>
+    public const string UiOverlaysCss = "ui.overlays.css";
+
+    /// <summary>
+    /// Allows uploading, browsing, and deleting workspace overlay media assets in the web panel.
+    /// </summary>
+    public const string UiOverlaysMediaManage = "ui.overlays.media.manage";
+
+    /// <summary>
+    /// Allows viewing and rotating private browser source overlay URLs in the web panel.
+    /// </summary>
+    public const string UiOverlaysUrlView = "ui.overlays.url.view";
 
     /// <summary>
     /// Allows triggering emergency overlay pause, TTS mute, and skip controls in the web panel.
@@ -603,5 +638,50 @@ public static class BuiltInPermissionKeys
     /// Allows resuming the workspace overlay announcement queue.
     /// </summary>
     public const string ActionOverlayResumeQueue = "action.overlay.resume_queue";
+
+    /// <summary>
+    /// Allows showing a specific overlay layer from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlayShowLayer = "action.overlay.show_layer";
+
+    /// <summary>
+    /// Allows hiding a specific overlay layer from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlayHideLayer = "action.overlay.hide_layer";
+
+    /// <summary>
+    /// Allows toggling visibility of a specific overlay component from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlayToggleComponent = "action.overlay.toggle_component";
+
+    /// <summary>
+    /// Allows triggering a custom overlay alert from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlayTriggerCustomAlert = "action.overlay.trigger_custom_alert";
+
+    /// <summary>
+    /// Allows skipping the active overlay alert from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlaySkipAlert = "action.overlay.skip_alert";
+
+    /// <summary>
+    /// Allows clearing queued overlay announcements from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlayClearQueue = "action.overlay.clear_queue";
+
+    /// <summary>
+    /// Allows immediately playing the next queued overlay announcement from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlayPlayNextQueued = "action.overlay.play_next_queued";
+
+    /// <summary>
+    /// Allows dropping items into the overlay physics cup from Action Blocks or triggers.
+    /// </summary>
+    public const string ActionOverlayCupDrop = "action.overlay.cup_drop";
+
+    /// <summary>
+    /// Allows clearing items from the overlay physics cup from Action Blocks or scripts.
+    /// </summary>
+    public const string ActionOverlayCupClear = "action.overlay.cup_clear";
 }
 

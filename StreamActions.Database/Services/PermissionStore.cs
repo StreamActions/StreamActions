@@ -347,6 +347,11 @@ public sealed class PermissionStore : IPermissionStore
                 existing.MaxClearScriptBurstRamBytes = group.MaxClearScriptBurstRamBytes;
                 existing.MaxActionBlocksPerFlow = group.MaxActionBlocksPerFlow;
                 existing.MaxActionBlockFlowRuntimeSeconds = group.MaxActionBlockFlowRuntimeSeconds;
+                existing.MaxMediaFileSizeBytes = group.MaxMediaFileSizeBytes;
+                existing.MaxWorkspaceMediaStorageBytes = group.MaxWorkspaceMediaStorageBytes;
+                existing.MaxOverlaysPerWorkspace = group.MaxOverlaysPerWorkspace;
+                existing.MaxComponentsPerOverlay = group.MaxComponentsPerOverlay;
+                existing.MaxQueuedAnnouncementsPerWorkspace = group.MaxQueuedAnnouncementsPerWorkspace;
                 persisted = existing;
             }
             else
@@ -362,6 +367,11 @@ public sealed class PermissionStore : IPermissionStore
                     MaxClearScriptBurstRamBytes = group.MaxClearScriptBurstRamBytes,
                     MaxActionBlocksPerFlow = group.MaxActionBlocksPerFlow,
                     MaxActionBlockFlowRuntimeSeconds = group.MaxActionBlockFlowRuntimeSeconds,
+                    MaxMediaFileSizeBytes = group.MaxMediaFileSizeBytes,
+                    MaxWorkspaceMediaStorageBytes = group.MaxWorkspaceMediaStorageBytes,
+                    MaxOverlaysPerWorkspace = group.MaxOverlaysPerWorkspace,
+                    MaxComponentsPerOverlay = group.MaxComponentsPerOverlay,
+                    MaxQueuedAnnouncementsPerWorkspace = group.MaxQueuedAnnouncementsPerWorkspace,
                 };
                 _ = db.PermissionGroups.Add(persisted);
             }
@@ -912,6 +922,11 @@ public sealed class PermissionStore : IPermissionStore
                 MaxClearScriptBurstRamBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes,
                 MaxActionBlocksPerFlow = WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow,
                 MaxActionBlockFlowRuntimeSeconds = WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds,
+                MaxMediaFileSizeBytes = WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes,
+                MaxWorkspaceMediaStorageBytes = WorkspaceResourceQuotas.DefaultMaxWorkspaceMediaStorageBytes,
+                MaxOverlaysPerWorkspace = WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace,
+                MaxComponentsPerOverlay = WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay,
+                MaxQueuedAnnouncementsPerWorkspace = WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace,
             };
             _ = db.PermissionGroups.Add(defaultGroup);
             changed = true;
@@ -919,12 +934,22 @@ public sealed class PermissionStore : IPermissionStore
         else if (!defaultGroup.MaxClearScriptTotalRamBytes.HasValue
             || !defaultGroup.MaxClearScriptBurstRamBytes.HasValue
             || !defaultGroup.MaxActionBlocksPerFlow.HasValue
-            || !defaultGroup.MaxActionBlockFlowRuntimeSeconds.HasValue)
+            || !defaultGroup.MaxActionBlockFlowRuntimeSeconds.HasValue
+            || !defaultGroup.MaxMediaFileSizeBytes.HasValue
+            || !defaultGroup.MaxWorkspaceMediaStorageBytes.HasValue
+            || !defaultGroup.MaxOverlaysPerWorkspace.HasValue
+            || !defaultGroup.MaxComponentsPerOverlay.HasValue
+            || !defaultGroup.MaxQueuedAnnouncementsPerWorkspace.HasValue)
         {
             defaultGroup.MaxClearScriptTotalRamBytes ??= WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes;
             defaultGroup.MaxClearScriptBurstRamBytes ??= WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes;
             defaultGroup.MaxActionBlocksPerFlow ??= WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow;
             defaultGroup.MaxActionBlockFlowRuntimeSeconds ??= WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds;
+            defaultGroup.MaxMediaFileSizeBytes ??= WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes;
+            defaultGroup.MaxWorkspaceMediaStorageBytes ??= WorkspaceResourceQuotas.DefaultMaxWorkspaceMediaStorageBytes;
+            defaultGroup.MaxOverlaysPerWorkspace ??= WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace;
+            defaultGroup.MaxComponentsPerOverlay ??= WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay;
+            defaultGroup.MaxQueuedAnnouncementsPerWorkspace ??= WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace;
             changed = true;
         }
 

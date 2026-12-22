@@ -43,6 +43,12 @@ namespace StreamActions.Abstractions.Overlays;
 /// <param name="KeepAcrossStreams">Whether a clean announcement may be preserved across stream sessions; ignored when <paramref name="IsModerationHeld"/> is <see langword="true"/>.</param>
 /// <param name="OccurredAtUtc">Optional UTC timestamp when the source event occurred.</param>
 /// <param name="Metadata">Optional structured metadata attached to the announcement.</param>
+/// <param name="SourcePluginId">Optional plugin identifier that originated the announcement.</param>
+/// <param name="TargetOverlayIds">Optional list of target overlay identifiers when scoped to specific overlays.</param>
+/// <param name="ModerationFilterCategory">Optional moderation filter category name when held by moderation.</param>
+/// <param name="NormalizedMatchedText">Optional normalized text fragment that triggered moderation.</param>
+/// <param name="IsTest">Whether the announcement is a test alert that bypasses persistence.</param>
+/// <param name="BypassManualPauseOnTest">Whether a test alert bypasses active <see cref="QueuePauseReason.Manual"/> holds.</param>
 public sealed record AnnouncementEnqueueRequest(
     Guid WorkspaceId,
     string PlatformId,
@@ -65,7 +71,13 @@ public sealed record AnnouncementEnqueueRequest(
     string? MatchedModerationRule = null,
     bool KeepAcrossStreams = false,
     DateTimeOffset? OccurredAtUtc = null,
-    IReadOnlyDictionary<string, string>? Metadata = null);
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    string? SourcePluginId = null,
+    IReadOnlyList<Guid>? TargetOverlayIds = null,
+    string? ModerationFilterCategory = null,
+    string? NormalizedMatchedText = null,
+    bool IsTest = false,
+    bool BypassManualPauseOnTest = false);
 
 /// <summary>
 /// Represents a tracked item within a workspace announcement queue.
@@ -98,6 +110,15 @@ public sealed record AnnouncementEnqueueRequest(
 /// <param name="OfflineGraceExpiresAtUtc">The UTC timestamp when post-stream offline grace expires for the item, if offline.</param>
 /// <param name="DispatchedAtUtc">The UTC timestamp when the item was dispatched, if completed.</param>
 /// <param name="Metadata">Optional structured metadata attached to the item.</param>
+/// <param name="SourcePluginId">Optional plugin identifier that originated the announcement.</param>
+/// <param name="TargetOverlayIds">Optional list of target overlay identifiers when scoped to specific overlays.</param>
+/// <param name="ModerationFilterCategory">Optional moderation filter category name that triggered a moderation hold.</param>
+/// <param name="NormalizedMatchedText">Optional normalized text fragment that matched moderation.</param>
+/// <param name="RedactedMessageOverride">Optional redacted replacement text applied by a moderator on approval.</param>
+/// <param name="ModeratedByPanelUserId">Optional panel user identifier of the moderator who approved or rejected the item.</param>
+/// <param name="ExpiresAtUtc">Optional UTC timestamp when the item expires under its item TTL policy.</param>
+/// <param name="IsReplay">Whether this item represents a presentation-only replay of a completed announcement.</param>
+/// <param name="SortOrder">Zero-based or monotonic sort ordering position within the queue.</param>
 public sealed record AnnouncementQueueItem(
     Guid ItemId,
     Guid WorkspaceId,
@@ -126,7 +147,16 @@ public sealed record AnnouncementQueueItem(
     DateTimeOffset? ModerationExpiresAtUtc = null,
     DateTimeOffset? OfflineGraceExpiresAtUtc = null,
     DateTimeOffset? DispatchedAtUtc = null,
-    IReadOnlyDictionary<string, string>? Metadata = null);
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    string? SourcePluginId = null,
+    IReadOnlyList<Guid>? TargetOverlayIds = null,
+    string? ModerationFilterCategory = null,
+    string? NormalizedMatchedText = null,
+    string? RedactedMessageOverride = null,
+    Guid? ModeratedByPanelUserId = null,
+    DateTimeOffset? ExpiresAtUtc = null,
+    bool IsReplay = false,
+    int SortOrder = 0);
 
 /// <summary>
 /// Configures announcement queue pre-air review, offline retention, moderation TTL, and capacity policy for a workspace.
@@ -140,6 +170,13 @@ public sealed record AnnouncementQueueItem(
 /// <param name="ModerationHoldTtlSeconds">The maximum time-to-live in seconds for <see cref="AnnouncementItemStatus.HeldForModeration"/> items.</param>
 /// <param name="MaxQueuedItemsPerWorkspace">The maximum bounded capacity of clean queued and pending-review items per workspace.</param>
 /// <param name="MaxModerationHeldItemsPerWorkspace">The maximum bounded capacity of fail-closed moderation-held items per workspace.</param>
+/// <param name="ChannelName">The normalized channel queue name (defaults to <c>"default"</c>).</param>
+/// <param name="AutoHoldWhenNoVisibleRenderer">Whether the queue automatically enters <see cref="QueuePauseReason.NoVisibleRenderer"/> when no visible overlay renderer is connected.</param>
+/// <param name="MidPlaybackHidePolicy">Policy applied to an active item when its renderer hides mid-playback.</param>
+/// <param name="InterAlertDelayMs">Minimum delay in milliseconds between consecutive alert dispatches.</param>
+/// <param name="OverflowPolicy">Policy applied when the queue reaches capacity.</param>
+/// <param name="ItemTtlSeconds">Maximum time-to-live in seconds for queued and pending-review items.</param>
+/// <param name="PerCategoryReviewDelaySeconds">Optional per-category overrides for pre-air review delay in seconds.</param>
 public sealed record AnnouncementQueuePolicy(
     Guid WorkspaceId,
     AnnouncementChatSyncMode DefaultChatSyncMode = AnnouncementChatSyncMode.Coupled,
@@ -149,7 +186,14 @@ public sealed record AnnouncementQueuePolicy(
     IReadOnlyList<string>? PreAirReviewCategories = null,
     int ModerationHoldTtlSeconds = 1800,
     int MaxQueuedItemsPerWorkspace = 250,
-    int MaxModerationHeldItemsPerWorkspace = 100);
+    int MaxModerationHeldItemsPerWorkspace = 100,
+    string ChannelName = "default",
+    bool AutoHoldWhenNoVisibleRenderer = true,
+    MidPlaybackHidePolicy MidPlaybackHidePolicy = MidPlaybackHidePolicy.RequeueAtHead,
+    int InterAlertDelayMs = 500,
+    AnnouncementOverflowPolicy OverflowPolicy = AnnouncementOverflowPolicy.DropOldest,
+    int ItemTtlSeconds = 3600,
+    IReadOnlyDictionary<string, int>? PerCategoryReviewDelaySeconds = null);
 
 /// <summary>
 /// Represents the outcome of attempting to enqueue an announcement into <see cref="IAnnouncementQueueService"/>.

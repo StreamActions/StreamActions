@@ -239,7 +239,12 @@ public sealed class PermissionService : IPermissionService
             g.Group.MaxClearScriptTotalRamBytes,
             g.Group.MaxActionBlocksPerFlow,
             g.Group.MaxActionBlockFlowRuntimeSeconds,
-            g.Group.MaxClearScriptBurstRamBytes)));
+            g.Group.MaxClearScriptBurstRamBytes,
+            g.Group.MaxMediaFileSizeBytes,
+            g.Group.MaxWorkspaceMediaStorageBytes,
+            g.Group.MaxOverlaysPerWorkspace,
+            g.Group.MaxComponentsPerOverlay,
+            g.Group.MaxQueuedAnnouncementsPerWorkspace)));
     }
 
     /// <inheritdoc />

@@ -1,0 +1,3493 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/overlays/editor/{OverlayId:guid}"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+
+@using System.Globalization
+@using System.Net
+@using System.Security.Claims
+@using System.Security.Cryptography
+@using System.Text
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Abstractions.Templates
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Counters
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Overlays
+@using StreamActions.Core.Polls
+@using StreamActions.Core.Queues
+@using StreamActions.Core.Raffles
+@using StreamActions.Core.Security
+@using StreamActions.Core.Templates
+@using StreamActions.Core.Timers
+@using StreamActions.Core.Workspaces
+@using StreamActions.Web.Overlays
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(string.IsNullOrWhiteSpace(_draftName) ? "Overlay Studio" : _draftName, _instanceName)</PageTitle>
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading Overlay Studio…</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-editor-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-editor-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>
+                    You do not have permission to view this overlay
+                    (<code class="sa-code-wrap">@BuiltInPermissionKeys.FeatureOverlays</code> and
+                    <code class="sa-code-wrap">@BuiltInPermissionKeys.UiOverlaysView</code> are required).
+                </p>
+            </div>
+        </div>
+    </div>
+}
+else if (_overlayNotFound)
+{
+    <div class="sa-banner sa-banner-warning sa-page-section" role="alert" data-editor-not-found="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Overlay Not Found</h2>
+                <p>The requested overlay does not exist in the active workspace.</p>
+            </div>
+        </div>
+        <div class="sa-banner-actions">
+            <a href="/overlays" class="sa-btn sa-btn-secondary sa-touch-target">Back to Overlays</a>
+        </div>
+    </div>
+}
+else
+{
+    <SmallScreenGuard MinWidthPx="1024"
+                      ViewportWidthPx="@ViewportWidthPx"
+                      Title="Desktop or Landscape Tablet Recommended"
+                      Description="The visual Overlay Studio canvas works best at 1024px or wider for side-by-side layers, canvas, and properties. Use the quick actions below or continue anyway.">
+        <QuickActions>
+            @if (_canViewUrl)
+            {
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-editor-quick-copy-url="true"
+                        @onclick="() => IssueOverlayUrlAsync(forceRotate: false)">
+                    Copy URL
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-editor-quick-rotate-token="true"
+                        @onclick="() => IssueOverlayUrlAsync(forceRotate: true)">
+                    Rotate Token
+                </button>
+            }
+
+            @if (_canEdit || _canPanic)
+            {
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-editor-quick-test="true"
+                        @onclick="SendTestToLiveOverlayAsync">
+                    Send Test Alert
+                </button>
+            }
+
+            @if (_canPanic)
+            {
+                <button type="button"
+                        class="sa-btn sa-touch-target @(IsManuallyPaused ? "sa-btn-warning" : "sa-btn-danger")"
+                        data-editor-quick-pause="true"
+                        aria-pressed="@IsManuallyPaused"
+                        @onclick="ToggleManualPauseAsync">
+                    @(IsManuallyPaused ? "Resume" : "Pause")
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-editor-quick-skip="true"
+                        @onclick="SkipCurrentAsync">
+                    Skip
+                </button>
+                <button type="button"
+                        class="sa-btn sa-touch-target @(_isTtsMuted ? "sa-btn-warning" : "sa-btn-secondary")"
+                        data-editor-quick-mute="true"
+                        aria-pressed="@_isTtsMuted"
+                        @onclick="ToggleTtsMuteAsync">
+                    @(_isTtsMuted ? "Unmute TTS" : "Mute TTS")
+                </button>
+            }
+
+            @if (_canQueueManage || _canQueueModerate)
+            {
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-editor-quick-queue="true"
+                        @onclick="OpenQueueDrawer">
+                    Live Queue Inspector
+                </button>
+            }
+
+            @if (_cups.Count > 0 && (_canEdit || _canPanic))
+            {
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-editor-quick-clear-cup="true"
+                        @onclick="() => ClearBitsCupAsync(_cups[0].CupSlug)">
+                    Clear Bits Cup
+                </button>
+            }
+
+            <a href="/overlays"
+               class="sa-btn sa-btn-secondary sa-touch-target"
+               data-editor-quick-back="true">
+                Back to Overlays
+            </a>
+
+            <div class="sa-chip-list" data-editor-quick-status="true">
+                @if (_activeHolds != QueuePauseReason.None)
+                {
+                    <span class="sa-badge sa-badge-danger" data-editor-quick-paused-summary="true">
+                        Paused · @_queuedCount queued
+                    </span>
+                }
+                else
+                {
+                    <span class="sa-badge sa-badge-neutral" data-editor-quick-queued-summary="true">
+                        @_queuedCount queued
+                    </span>
+                }
+                <span class="sa-badge sa-badge-info" data-editor-quick-pending-review="@_pendingReviewCount">
+                    Pending Review: @_pendingReviewCount
+                </span>
+                <span class="sa-badge @(_heldForModerationCount > 0 ? "sa-badge-danger" : "sa-badge-neutral")"
+                      data-editor-quick-held-moderation="@_heldForModerationCount">
+                    Held for Moderation: @_heldForModerationCount
+                </span>
+            </div>
+        </QuickActions>
+
+        <ChildContent>
+            <div class="sa-studio-shell"
+                 data-overlay-editor-studio="true"
+                 data-overlay-studio-interactive="@(_isInteractive ? "true" : "false")"
+                 data-overlay-id="@OverlayId">
+                @if (!string.IsNullOrWhiteSpace(_statusMessage))
+                {
+                    <div class="sa-banner sa-banner-info" role="status" data-editor-status="true">
+                        <div class="sa-banner-content">@_statusMessage</div>
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_warningMessage))
+                {
+                    <div class="sa-banner sa-banner-warning" role="status" data-editor-warning="true">
+                        <div class="sa-banner-content">@_warningMessage</div>
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                {
+                    <div class="sa-banner sa-banner-danger" role="alert" data-editor-error="true">
+                        <div class="sa-banner-content">@_errorMessage</div>
+                        @if (_conflictRevision.HasValue)
+                        {
+                            <div class="sa-banner-actions">
+                                <button type="button"
+                                        class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                        data-editor-conflict-reload="true"
+                                        @onclick="RevertToSavedAsync">
+                                    Reload Revision @_conflictRevision.Value
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_revealedOverlayUrl))
+                {
+                    <div class="sa-banner sa-banner-info" role="region" aria-label="Overlay URL" data-editor-url-banner="true">
+                        <div class="sa-banner-content">
+                            <span>Browser-Source URL: <code class="sa-secret-code" data-editor-generated-url="true">@_revealedOverlayUrl</code></span>
+                        </div>
+                        <div class="sa-banner-actions">
+                            <button type="button" class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target" @onclick="ClearRevealedUrl">Dismiss</button>
+                        </div>
+                    </div>
+                }
+
+                @if (VideoComponentCount >= 3)
+                {
+                    <div class="sa-banner sa-banner-warning" role="status" data-editor-perf-warning="multi-video">
+                        <div class="sa-banner-content">
+                            Performance advisory: @VideoComponentCount looping video layers are active on this canvas. Browser sources with 3 or more simultaneous decoded videos can increase GPU/CPU load in OBS.
+                        </div>
+                    </div>
+                }
+
+                @if (_draftWidth >= 3840 || _draftHeight >= 2160)
+                {
+                    <div class="sa-banner sa-banner-warning" role="status" data-editor-perf-warning="high-res">
+                        <div class="sa-banner-content">
+                            4K/8K canvas advisory: @($"{_draftWidth}×{_draftHeight}") canvases allocate significantly larger compositor surfaces in OBS browser sources.
+                        </div>
+                    </div>
+                }
+
+                <header class="sa-card sa-studio-toolbar" data-editor-toolbar="true">
+                    <div class="sa-studio-toolbar-group">
+                        <a href="/overlays" class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target" data-editor-back="true">← Overlays</a>
+                        <label class="sa-sr-only" for="editor-overlay-name">Overlay Name</label>
+                        <input id="editor-overlay-name"
+                               class="sa-input sa-studio-name-input"
+                               type="text"
+                               disabled="@(!_canEdit)"
+                               data-editor-name-input="true"
+                               value="@_draftName"
+                               @onchange="OnNameChanged" />
+                        <label class="sa-sr-only" for="editor-overlay-width">Canvas Width</label>
+                        <input id="editor-overlay-width"
+                               class="sa-input sa-studio-dim-input"
+                               type="number"
+                               min="1"
+                               max="7680"
+                               disabled="@(!_canEdit)"
+                               data-editor-width-input="true"
+                               value="@_draftWidth"
+                               @onchange="OnWidthChanged" />
+                        <span aria-hidden="true">×</span>
+                        <label class="sa-sr-only" for="editor-overlay-height">Canvas Height</label>
+                        <input id="editor-overlay-height"
+                               class="sa-input sa-studio-dim-input"
+                               type="number"
+                               min="1"
+                               max="4320"
+                               disabled="@(!_canEdit)"
+                               data-editor-height-input="true"
+                               value="@_draftHeight"
+                               @onchange="OnHeightChanged" />
+                        <label class="sa-sr-only" for="editor-scaling-mode">Scaling Mode</label>
+                        <select id="editor-scaling-mode"
+                                class="sa-select"
+                                disabled="@(!_canEdit)"
+                                data-editor-scaling-select="true"
+                                value="@_draftScalingMode"
+                                @onchange="OnScalingModeChanged">
+                            <option value="@OverlayScalingMode.ProportionalFit">Proportional Fit</option>
+                            <option value="@OverlayScalingMode.Native1To1">1:1 Native</option>
+                        </select>
+                        <span class="sa-badge sa-badge-neutral" data-editor-revision="@_revision">Rev @_revision</span>
+                        <span class="sa-badge @(_visibleRendererCount > 0 ? "sa-badge-success" : "sa-badge-neutral")"
+                              data-editor-renderers="@_visibleRendererCount">
+                            @_visibleRendererCount live
+                        </span>
+                    </div>
+
+                    <div class="sa-studio-toolbar-group">
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                data-editor-toggle-layers="true"
+                                aria-pressed="@_showLayersSidebar"
+                                @onclick="ToggleLayersSidebar">
+                            Layers
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                data-editor-toggle-props="true"
+                                aria-pressed="@_showPropertiesSidebar"
+                                @onclick="TogglePropertiesSidebar">
+                            Properties
+                        </button>
+                        <label class="sa-studio-check">
+                            <input type="checkbox"
+                                   checked="@_snapToGrid"
+                                   @onchange="OnSnapToGridChangedAsync" />
+                            <span>Snap</span>
+                        </label>
+                        <label class="sa-sr-only" for="editor-zoom-select">Canvas Zoom</label>
+                        <select id="editor-zoom-select"
+                                class="sa-select"
+                                data-editor-zoom-select="true"
+                                value="@_zoomLevel.ToString("0.##", CultureInfo.InvariantCulture)"
+                                @onchange="OnZoomChangedAsync">
+                            <option value="0.25">25%</option>
+                            <option value="0.45">45%</option>
+                            <option value="0.65">65%</option>
+                            <option value="1">100%</option>
+                            <option value="1.5">150%</option>
+                        </select>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                data-editor-undo="true"
+                                disabled="@(_undoStack.Count == 0 || !_canEdit)"
+                                @onclick="UndoAsync">
+                            Undo
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                data-editor-redo="true"
+                                disabled="@(_redoStack.Count == 0 || !_canEdit)"
+                                @onclick="RedoAsync">
+                            Redo
+                        </button>
+                    </div>
+
+                    <div class="sa-studio-toolbar-group" data-editor-test-controls="true">
+                        <button type="button"
+                                class="sa-btn sa-btn-sm sa-touch-target @(_showPreviewIframe ? "sa-btn-primary" : "sa-btn-secondary")"
+                                data-editor-toggle-preview="true"
+                                aria-pressed="@_showPreviewIframe"
+                                @onclick="TogglePreviewIframe">
+                            @(_showPreviewIframe ? "Edit Canvas" : "Preview Draft")
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                data-editor-test-preview="true"
+                                @onclick="TriggerPreviewTestAsync">
+                            Test: Preview in Editor
+                        </button>
+                        @if (_canEdit || _canPanic)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-editor-test-live="true"
+                                    @onclick="SendTestToLiveOverlayAsync">
+                                Test: Send to Live Overlay
+                            </button>
+                        }
+                        @if (_canViewUrl)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-editor-copy-url="true"
+                                    @onclick="() => IssueOverlayUrlAsync(forceRotate: false)">
+                                Copy URL
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-editor-rotate-token="true"
+                                    @onclick="() => IssueOverlayUrlAsync(forceRotate: true)">
+                                Rotate Token
+                            </button>
+                        }
+                        @if (_canEdit)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-editor-revert="true"
+                                    @onclick="RevertToSavedAsync">
+                                Revert
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    data-editor-duplicate="true"
+                                    @onclick="DuplicateOverlayAsync">
+                                Duplicate
+                            </button>
+                        }
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                data-editor-export="true"
+                                @onclick="ExportJsonAsync">
+                            Export JSON
+                        </button>
+                        @if (_canEdit)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                    data-editor-save="true"
+                                    disabled="@_isSaving"
+                                    @onclick="SaveViaPutAsync">
+                                @(_isSaving ? "Saving…" : "Save")
+                            </button>
+                        }
+                    </div>
+                </header>
+
+                <div class="sa-studio-workspace @(!_showLayersSidebar ? "sa-studio-hide-left" : null) @(!_showPropertiesSidebar ? "sa-studio-hide-right" : null)">
+                    @if (_showLayersSidebar)
+                    {
+                        <aside class="sa-card sa-studio-sidebar sa-studio-left" aria-label="Layers and component palette" data-editor-layers-sidebar="true">
+                            <section class="sa-studio-panel-section">
+                                <div class="sa-studio-section-header">
+                                    <h2>Layers</h2>
+                                    @if (_canEdit)
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-editor-add-layer="true"
+                                                @onclick="AddLayerGroup">
+                                            + Layer Group
+                                        </button>
+                                    }
+                                </div>
+
+                                @foreach (OverlayLayerGroup layer in OrderedLayers)
+                                {
+                                    List<OverlayComponentDefinition> layerComponents = [.. OrderedComponents.Where(c => c.LayerGroupId == layer.Id)];
+                                    <div @key="layer.Id" class="sa-studio-layer-group" data-editor-layer-group="@layer.Id">
+                                        <div class="sa-studio-layer-row">
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                    aria-label="Toggle layer group"
+                                                    @onclick="() => ToggleLayerExpanded(layer.Id)">
+                                                @(layer.IsExpanded ? "▾" : "▸")
+                                            </button>
+                                            <strong class="sa-studio-layer-name">@layer.Name (@layerComponents.Count)</strong>
+                                            @if (_canEdit)
+                                            {
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                        title="Toggle visibility"
+                                                        data-editor-layer-visible="@layer.Id"
+                                                        @onclick="() => ToggleLayerVisible(layer.Id)">
+                                                    @(layer.IsVisible ? "👁" : "🚫")
+                                                </button>
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                        title="Editor-only lock"
+                                                        data-editor-layer-lock="@layer.Id"
+                                                        @onclick="() => ToggleLayerLocked(layer.Id)">
+                                                    @(layer.IsLocked ? "🔒" : "🔓")
+                                                </button>
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                        title="Delete layer group"
+                                                        @onclick="() => DeleteLayerGroup(layer.Id)">
+                                                    ✕
+                                                </button>
+                                            }
+                                        </div>
+
+                                        @if (layer.IsExpanded)
+                                        {
+                                            <ul class="sa-studio-component-list">
+                                                @foreach (OverlayComponentDefinition comp in layerComponents)
+                                                {
+                                                    bool isSelected = _selectedComponentId == comp.Id;
+                                                    <li @key="comp.Id" class="sa-studio-component-row @(isSelected ? "sa-studio-row-selected" : null)">
+                                                        <button type="button"
+                                                                class="sa-studio-select-btn"
+                                                                data-editor-layer-item="@comp.Id"
+                                                                @onclick="() => SelectComponentAsync(comp.Id)">
+                                                            <span>@comp.Name</span>
+                                                            <small>z:@comp.ZIndex</small>
+                                                        </button>
+                                                        @if (_canEdit)
+                                                        {
+                                                            <button type="button"
+                                                                    class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                                    title="Toggle component visibility"
+                                                                    data-editor-comp-visible="@comp.Id"
+                                                                    @onclick="() => ToggleComponentVisible(comp.Id)">
+                                                                @(comp.IsVisible ? "👁" : "🚫")
+                                                            </button>
+                                                            <button type="button"
+                                                                    class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                                    title="Editor-only lock"
+                                                                    data-editor-comp-lock="@comp.Id"
+                                                                    @onclick="() => ToggleComponentLocked(comp.Id)">
+                                                                @(comp.IsLocked ? "🔒" : "🔓")
+                                                            </button>
+                                                        }
+                                                    </li>
+                                                }
+                                            </ul>
+                                        }
+                                    </div>
+                                }
+
+                                @{
+                                    List<OverlayComponentDefinition> ungrouped = [.. OrderedComponents.Where(c => !c.LayerGroupId.HasValue || !_layers.Any(l => l.Id == c.LayerGroupId.Value))];
+                                }
+                                @if (ungrouped.Count > 0)
+                                {
+                                    <div class="sa-studio-layer-group">
+                                        <div class="sa-studio-layer-row">
+                                            <strong class="sa-studio-layer-name">Canvas Components (@ungrouped.Count)</strong>
+                                        </div>
+                                        <ul class="sa-studio-component-list">
+                                            @foreach (OverlayComponentDefinition comp in ungrouped)
+                                            {
+                                                bool isSelected = _selectedComponentId == comp.Id;
+                                                <li @key="comp.Id" class="sa-studio-component-row @(isSelected ? "sa-studio-row-selected" : null)">
+                                                    <button type="button"
+                                                            class="sa-studio-select-btn"
+                                                            data-editor-layer-item="@comp.Id"
+                                                            @onclick="() => SelectComponentAsync(comp.Id)">
+                                                        <span>@comp.Name</span>
+                                                        <small>z:@comp.ZIndex</small>
+                                                    </button>
+                                                    @if (_canEdit)
+                                                    {
+                                                        <button type="button"
+                                                                class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                                title="Toggle component visibility"
+                                                                data-editor-comp-visible="@comp.Id"
+                                                                @onclick="() => ToggleComponentVisible(comp.Id)">
+                                                            @(comp.IsVisible ? "👁" : "🚫")
+                                                        </button>
+                                                        <button type="button"
+                                                                class="sa-btn sa-btn-ghost sa-btn-sm"
+                                                                title="Editor-only lock"
+                                                                data-editor-comp-lock="@comp.Id"
+                                                                @onclick="() => ToggleComponentLocked(comp.Id)">
+                                                            @(comp.IsLocked ? "🔒" : "🔓")
+                                                        </button>
+                                                    }
+                                                </li>
+                                            }
+                                        </ul>
+                                    </div>
+                                }
+                            </section>
+
+                            <section class="sa-studio-panel-section">
+                                <label class="sa-form-help" for="editor-ref-bg-select">Editor-Only Reference Background</label>
+                                <select id="editor-ref-bg-select"
+                                        class="sa-select"
+                                        disabled="@(!_canEdit)"
+                                        data-editor-reference-bg="true"
+                                        value="@(_editorReferenceAssetId?.ToString("D") ?? string.Empty)"
+                                        @onchange="OnReferenceAssetChanged">
+                                    <option value="">None (Transparent Checkerboard)</option>
+                                    @foreach (WorkspaceMediaAsset asset in ImageAssets)
+                                    {
+                                        <option value="@asset.Id.ToString("D")">@asset.DisplayName (@asset.VfsPath)</option>
+                                    }
+                                </select>
+                            </section>
+
+                            <section class="sa-studio-panel-section" data-editor-component-palette="true">
+                                <h2>+ Add Component</h2>
+                                @foreach (IGrouping<string, OverlayComponentDescriptor> group in GroupedCatalog)
+                                {
+                                    <div @key="group.Key" class="sa-studio-palette-group" data-editor-palette-category="@group.Key">
+                                        <h3>@group.Key</h3>
+                                        <div class="sa-studio-palette-items">
+                                            @foreach (OverlayComponentDescriptor descriptor in group)
+                                            {
+                                                <button @key="descriptor.ComponentId"
+                                                        type="button"
+                                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-studio-palette-btn"
+                                                        disabled="@(!_canEdit)"
+                                                        data-editor-add-component="@descriptor.ComponentId"
+                                                        title="@descriptor.Description"
+                                                        @onclick="() => AddComponent(descriptor)">
+                                                    + @descriptor.DisplayName
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </section>
+                        </aside>
+                    }
+
+                    <section class="sa-card sa-studio-center" aria-label="Overlay canvas and preview" data-editor-canvas-pane="true">
+                        @if (_showPreviewIframe)
+                        {
+                            <div class="sa-studio-preview-wrap" data-editor-preview-container="true">
+                                <iframe sandbox="allow-scripts"
+                                        class="sa-studio-preview-iframe"
+                                        title="Sandboxed overlay draft preview"
+                                        data-editor-preview-iframe="true"
+                                        srcdoc="@BuildPreviewSrcDoc()"></iframe>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="sa-studio-canvas-viewport">
+                                <div @ref="_canvasElement"
+                                     class="sa-studio-canvas"
+                                     tabindex="0"
+                                     role="application"
+                                     aria-label="Overlay design canvas"
+                                     data-editor-canvas="true"
+                                     style="@GetCanvasStyle()">
+                                    @if (_editorReferenceAssetId.HasValue && _workspaceId.HasValue)
+                                    {
+                                        <img class="sa-studio-reference-bg"
+                                             src="@($"/api/workspaces/{_workspaceId.Value:D}/vfs/media/{_editorReferenceAssetId.Value:D}/content")"
+                                             alt="Editor reference background"
+                                             draggable="false" />
+                                    }
+
+                                    @foreach (OverlayComponentDefinition comp in _components.OrderBy(static c => c.ZIndex))
+                                    {
+                                        if (!IsEffectivelyVisible(comp))
+                                        {
+                                            continue;
+                                        }
+
+                                        bool locked = IsEffectivelyLocked(comp);
+                                        bool selected = _selectedComponentId == comp.Id;
+                                        <div @key="comp.Id"
+                                             class="sa-studio-component @(selected ? "sa-studio-component-selected" : null) @(locked ? "sa-studio-component-locked" : null)"
+                                             data-editor-component-id="@comp.Id"
+                                             data-component-type="@comp.ComponentType"
+                                             data-x="@comp.X"
+                                             data-y="@comp.Y"
+                                             data-w="@comp.Width"
+                                             data-h="@comp.Height"
+                                             data-locked="@(locked ? "true" : "false")"
+                                             style="@GetComponentBoxStyle(comp)"
+                                             @onclick="() => SelectComponentAsync(comp.Id)">
+                                            <div class="sa-studio-component-label">
+                                                <span>@comp.Name</span>
+                                                <small>@comp.ComponentType</small>
+                                            </div>
+                                            @if (selected && !locked && _canEdit)
+                                            {
+                                                <span class="sa-studio-handle sa-studio-handle-nw" data-resize-handle="nw"></span>
+                                                <span class="sa-studio-handle sa-studio-handle-n" data-resize-handle="n"></span>
+                                                <span class="sa-studio-handle sa-studio-handle-ne" data-resize-handle="ne"></span>
+                                                <span class="sa-studio-handle sa-studio-handle-e" data-resize-handle="e"></span>
+                                                <span class="sa-studio-handle sa-studio-handle-se" data-resize-handle="se"></span>
+                                                <span class="sa-studio-handle sa-studio-handle-s" data-resize-handle="s"></span>
+                                                <span class="sa-studio-handle sa-studio-handle-sw" data-resize-handle="sw"></span>
+                                                <span class="sa-studio-handle sa-studio-handle-w" data-resize-handle="w"></span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </section>
+
+                    @if (_showPropertiesSidebar)
+                    {
+                        <aside class="sa-card sa-studio-sidebar sa-studio-right" aria-label="Component properties and CSS" data-editor-properties-sidebar="true">
+                            @if (SelectedComponent is OverlayComponentDefinition selected)
+                            {
+                                OverlayComponentDescriptor? descriptor = _componentCatalog?.GetById(selected.ComponentType);
+                                JsonObject configObj = ParseConfigObject(selected.ConfigJson);
+                                OverlayTextLayout textLayout = selected.TextLayout ?? new OverlayTextLayout();
+
+                                <section class="sa-studio-panel-section">
+                                    <div class="sa-studio-section-header">
+                                        <h2>@selected.Name</h2>
+                                        @if (_canEdit)
+                                        {
+                                            <div class="sa-form-actions">
+                                                <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" @onclick="() => AdjustSelectedZIndex(1)">Z+</button>
+                                                <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" @onclick="() => AdjustSelectedZIndex(-1)">Z-</button>
+                                                <button type="button" class="sa-btn sa-btn-danger sa-btn-sm" data-editor-delete-component="true" @onclick="DeleteSelectedComponent">Delete</button>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <div class="sa-form-field">
+                                        <label for="prop-comp-name">Component Name</label>
+                                        <input id="prop-comp-name"
+                                               class="sa-input"
+                                               type="text"
+                                               disabled="@(!_canEdit)"
+                                               value="@selected.Name"
+                                               @onchange="e => UpdateSelected(c => c with { Name = e.Value?.ToString() ?? c.Name })" />
+                                    </div>
+
+                                    <div class="sa-form-field">
+                                        <label for="prop-comp-layer">Layer Group</label>
+                                        <select id="prop-comp-layer"
+                                                class="sa-select"
+                                                disabled="@(!_canEdit)"
+                                                value="@(selected.LayerGroupId?.ToString("D") ?? string.Empty)"
+                                                @onchange="OnSelectedLayerChanged">
+                                            <option value="">Ungrouped</option>
+                                            @foreach (OverlayLayerGroup layer in OrderedLayers)
+                                            {
+                                                <option value="@layer.Id.ToString("D")">@layer.Name</option>
+                                            }
+                                        </select>
+                                    </div>
+
+                                    <div class="sa-studio-prop-grid">
+                                        <div class="sa-form-field">
+                                            <label for="prop-x">X</label>
+                                            <input id="prop-x" class="sa-input" type="number" disabled="@(!_canEdit)" value="@selected.X" @onchange="e => UpdateSelectedDouble(e, (c, v) => c with { X = v })" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="prop-y">Y</label>
+                                            <input id="prop-y" class="sa-input" type="number" disabled="@(!_canEdit)" value="@selected.Y" @onchange="e => UpdateSelectedDouble(e, (c, v) => c with { Y = v })" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="prop-w">Width</label>
+                                            <input id="prop-w" class="sa-input" type="number" min="16" disabled="@(!_canEdit)" value="@selected.Width" @onchange="e => UpdateSelectedDouble(e, (c, v) => c with { Width = Math.Max(16, v) })" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="prop-h">Height</label>
+                                            <input id="prop-h" class="sa-input" type="number" min="16" disabled="@(!_canEdit)" value="@selected.Height" @onchange="e => UpdateSelectedDouble(e, (c, v) => c with { Height = Math.Max(16, v) })" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="prop-rot">Rotation (deg)</label>
+                                            <input id="prop-rot" class="sa-input" type="number" disabled="@(!_canEdit)" value="@selected.RotationDeg" @onchange="e => UpdateSelectedDouble(e, (c, v) => c with { RotationDeg = v })" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="prop-op">Opacity (0–1)</label>
+                                            <input id="prop-op" class="sa-input" type="number" step="0.05" min="0" max="1" disabled="@(!_canEdit)" value="@selected.Opacity" @onchange="e => UpdateSelectedDouble(e, (c, v) => c with { Opacity = Math.Clamp(v, 0, 1) })" />
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="sa-studio-panel-section" data-editor-component-config="true">
+                                    <h3>Component Settings (@selected.ComponentType)</h3>
+
+                                    @if (selected.ComponentType == "countdown_timer")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-timer-id">Bound Countdown Timer</label>
+                                            <select id="cfg-timer-id"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    data-editor-picker-timer="true"
+                                                    value="@GetConfigString(configObj, "timerId")"
+                                                    @onchange='e => UpdateSelectedConfig("timerId", e.Value?.ToString())'>
+                                                <option value="">-- Select Countdown Timer --</option>
+                                                @foreach (CountdownTimerSnapshot timer in _countdownTimers)
+                                                {
+                                                    <option value="@timer.Timer.Id.ToString("D")">@timer.Timer.Name (@timer.Timer.TimerSlug)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-timer-fmt">Format</label>
+                                            <input id="cfg-timer-fmt" class="sa-input" type="text" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "format", "HH:mm:ss")" @onchange='e => UpdateSelectedConfig("format", e.Value?.ToString())' />
+                                        </div>
+                                    }
+                                    else if (selected.ComponentType == "animated_counter")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-counter-name">Bound Counter</label>
+                                            <select id="cfg-counter-name"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    data-editor-picker-counter="true"
+                                                    value="@GetConfigString(configObj, "counterName")"
+                                                    @onchange='e => UpdateSelectedConfig("counterName", e.Value?.ToString())'>
+                                                <option value="">-- Select Counter --</option>
+                                                @foreach (WorkspaceCounterInfo counter in _counters)
+                                                {
+                                                    <option value="@counter.CounterName">@counter.CounterName (@counter.CurrentValue)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-studio-prop-grid">
+                                            <div class="sa-form-field">
+                                                <label for="cfg-counter-prefix">Prefix</label>
+                                                <input id="cfg-counter-prefix" class="sa-input" type="text" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "prefix")" @onchange='e => UpdateSelectedConfig("prefix", e.Value?.ToString())' />
+                                            </div>
+                                            <div class="sa-form-field">
+                                                <label for="cfg-counter-suffix">Suffix</label>
+                                                <input id="cfg-counter-suffix" class="sa-input" type="text" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "suffix")" @onchange='e => UpdateSelectedConfig("suffix", e.Value?.ToString())' />
+                                            </div>
+                                        </div>
+                                    }
+                                    else if (selected.ComponentType is "image_gif" or "looping_video")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-media-asset">Media VFS Asset</label>
+                                            <select id="cfg-media-asset"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    data-editor-picker-media="true"
+                                                    value="@GetConfigString(configObj, "mediaAssetId")"
+                                                    @onchange='e => UpdateSelectedConfig("mediaAssetId", e.Value?.ToString())'>
+                                                <option value="">-- Select Media Asset --</option>
+                                                @foreach (WorkspaceMediaAsset asset in _mediaAssets)
+                                                {
+                                                    <option value="@asset.Id.ToString("D")">@asset.DisplayName (@asset.MimeType)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                    else if (selected.ComponentType == "alert_box")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-alert-media">Default Visual Media VFS Asset</label>
+                                            <select id="cfg-alert-media"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@GetConfigString(configObj, "defaultMediaAssetId")"
+                                                    @onchange='e => UpdateSelectedConfig("defaultMediaAssetId", e.Value?.ToString())'>
+                                                <option value="">None</option>
+                                                @foreach (WorkspaceMediaAsset asset in _mediaAssets)
+                                                {
+                                                    <option value="@asset.Id.ToString("D")">@asset.DisplayName</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-alert-audio">Default Audio Media VFS Asset</label>
+                                            <select id="cfg-alert-audio"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@GetConfigString(configObj, "defaultAudioAssetId")"
+                                                    @onchange='e => UpdateSelectedConfig("defaultAudioAssetId", e.Value?.ToString())'>
+                                                <option value="">None</option>
+                                                @foreach (WorkspaceMediaAsset asset in AudioAssets)
+                                                {
+                                                    <option value="@asset.Id.ToString("D")">@asset.DisplayName</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <label class="sa-studio-check">
+                                            <input type="checkbox" disabled="@(!_canEdit)" checked="@GetConfigBool(configObj, "ttsEnabled")" @onchange='e => UpdateSelectedConfigBool("ttsEnabled", e)' />
+                                            <span>Enable Alert TTS</span>
+                                        </label>
+                                    }
+                                    else if (selected.ComponentType == "audio_soundboard")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-sb-audio">Soundboard Audio VFS Asset</label>
+                                            <select id="cfg-sb-audio"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@GetConfigString(configObj, "audioAssetId")"
+                                                    @onchange='e => UpdateSelectedConfig("audioAssetId", e.Value?.ToString())'>
+                                                <option value="">None</option>
+                                                @foreach (WorkspaceMediaAsset asset in AudioAssets)
+                                                {
+                                                    <option value="@asset.Id.ToString("D")">@asset.DisplayName</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-sb-hook">Hook Key</label>
+                                            <input id="cfg-sb-hook" class="sa-input" type="text" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "hook", "default")" @onchange='e => UpdateSelectedConfig("hook", e.Value?.ToString())' />
+                                        </div>
+                                    }
+                                    else if (selected.ComponentType == "poll_prediction")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-poll-bind">Poll Binding</label>
+                                            <select id="cfg-poll-bind"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    data-editor-picker-poll="true"
+                                                    value="@GetConfigString(configObj, "pollId")"
+                                                    @onchange='e => UpdateSelectedConfig("pollId", e.Value?.ToString())'>
+                                                <option value="">Active Primary Poll / Prediction</option>
+                                                @foreach (WorkspacePoll poll in _polls)
+                                                {
+                                                    <option value="@poll.Id.ToString("D")">Pinned: @poll.Title (@poll.Status)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-poll-chart">Chart Type</label>
+                                            <select id="cfg-poll-chart"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@GetConfigString(configObj, "displayType", "BarChart")"
+                                                    @onchange='e => UpdateSelectedConfig("displayType", e.Value?.ToString())'>
+                                                <option value="BarChart">Bar Chart</option>
+                                                <option value="PieChart">Pie Chart</option>
+                                                <option value="DonutChart">Donut Chart</option>
+                                            </select>
+                                        </div>
+                                        <label class="sa-studio-check">
+                                            <input type="checkbox" disabled="@(!_canEdit)" checked="@GetConfigBool(configObj, "showVoteCount", true)" @onchange='e => UpdateSelectedConfigBool("showVoteCount", e)' />
+                                            <span>Show Vote Counts</span>
+                                        </label>
+                                        <label class="sa-studio-check">
+                                            <input type="checkbox" disabled="@(!_canEdit)" checked="@GetConfigBool(configObj, "showPercentages", true)" @onchange='e => UpdateSelectedConfigBool("showPercentages", e)' />
+                                            <span>Show Vote Percentages</span>
+                                        </label>
+                                    }
+                                    else if (selected.ComponentType == "viewer_queue")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-vq-bind">Viewer Queue Binding</label>
+                                            <select id="cfg-vq-bind"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@GetConfigString(configObj, "queueId")"
+                                                    @onchange='e => UpdateSelectedConfig("queueId", e.Value?.ToString())'>
+                                                <option value="">Active Primary Viewer Queue</option>
+                                                @foreach (WorkspaceViewerQueue queue in _viewerQueues)
+                                                {
+                                                    <option value="@queue.Id.ToString("D")">Pinned: @queue.Title (@queue.Status)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                    else if (selected.ComponentType == "raffle_giveaway")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-raffle-bind">Raffle / Giveaway Binding</label>
+                                            <select id="cfg-raffle-bind"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@GetConfigString(configObj, "raffleId")"
+                                                    @onchange='e => UpdateSelectedConfig("raffleId", e.Value?.ToString())'>
+                                                <option value="">Active Primary Raffle</option>
+                                                @foreach (WorkspaceRaffle raffle in _raffles)
+                                                {
+                                                    <option value="@raffle.Id.ToString("D")">Pinned: @raffle.Title (@raffle.Status)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                    else if (selected.ComponentType == "now_playing")
+                                    {
+                                        <p class="sa-form-help">Displays metadata only (never embeds video players).</p>
+                                        <label class="sa-studio-check">
+                                            <input type="checkbox" disabled="@(!_canEdit)" checked="@GetConfigBool(configObj, "showRequester", true)" @onchange='e => UpdateSelectedConfigBool("showRequester", e)' />
+                                            <span>Show Requester</span>
+                                        </label>
+                                        <label class="sa-studio-check">
+                                            <input type="checkbox" disabled="@(!_canEdit)" checked="@GetConfigBool(configObj, "hideWhenEmpty", true)" @onchange='e => UpdateSelectedConfigBool("hideWhenEmpty", e)' />
+                                            <span>Hide When Idle</span>
+                                        </label>
+                                    }
+                                    else if (selected.ComponentType == "flying_emotes")
+                                    {
+                                        <div class="sa-studio-prop-grid">
+                                            <div class="sa-form-field">
+                                                <label for="cfg-fe-size">Emote Size (px)</label>
+                                                <input id="cfg-fe-size" class="sa-input" type="number" min="16" max="256" disabled="@(!_canEdit)" value="@GetConfigInt(configObj, "emoteSizePx", 56)" @onchange='e => UpdateSelectedConfigInt("emoteSizePx", e, 56)' />
+                                            </div>
+                                            <div class="sa-form-field">
+                                                <label for="cfg-fe-max">Max Simultaneous</label>
+                                                <input id="cfg-fe-max" class="sa-input" type="number" min="1" max="200" disabled="@(!_canEdit)" value="@GetConfigInt(configObj, "maxSimultaneous", 40)" @onchange='e => UpdateSelectedConfigInt("maxSimultaneous", e, 40)' />
+                                            </div>
+                                        </div>
+                                        <fieldset class="sa-form-field" data-editor-fe-providers="true">
+                                            <legend>Emote Providers</legend>
+                                            <label class="sa-studio-check" for="cfg-fe-provider-twitch">
+                                                <input id="cfg-fe-provider-twitch" type="checkbox" data-editor-fe-provider="twitch" disabled="@(!_canEdit)" checked='@IsFlyingEmoteProviderEnabled(configObj, "twitch")' @onchange='e => ToggleFlyingEmoteProvider("twitch", e)' />
+                                                <span>Twitch</span>
+                                            </label>
+                                            <label class="sa-studio-check" for="cfg-fe-provider-ffz">
+                                                <input id="cfg-fe-provider-ffz" type="checkbox" data-editor-fe-provider="ffz" disabled="@(!_canEdit)" checked='@IsFlyingEmoteProviderEnabled(configObj, "ffz")' @onchange='e => ToggleFlyingEmoteProvider("ffz", e)' />
+                                                <span>FrankerFaceZ (FFZ)</span>
+                                            </label>
+                                            <label class="sa-studio-check" for="cfg-fe-provider-bttv">
+                                                <input id="cfg-fe-provider-bttv" type="checkbox" data-editor-fe-provider="bttv" disabled="@(!_canEdit)" checked='@IsFlyingEmoteProviderEnabled(configObj, "bttv")' @onchange='e => ToggleFlyingEmoteProvider("bttv", e)' />
+                                                <span>BetterTTV (BTTV)</span>
+                                            </label>
+                                            <label class="sa-studio-check" for="cfg-fe-provider-7tv">
+                                                <input id="cfg-fe-provider-7tv" type="checkbox" data-editor-fe-provider="7tv" disabled="@(!_canEdit)" checked='@IsFlyingEmoteProviderEnabled(configObj, "7tv")' @onchange='e => ToggleFlyingEmoteProvider("7tv", e)' />
+                                                <span>7TV</span>
+                                            </label>
+                                        </fieldset>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-fe-classes">Emote CSS Class Map (JSON)</label>
+                                            <input id="cfg-fe-classes" class="sa-input" type="text" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "cssClassMap", "{}")" @onchange='e => UpdateSelectedConfig("cssClassMap", e.Value?.ToString())' />
+                                        </div>
+                                    }
+                                    else if (selected.ComponentType == "bits_cup")
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-cup-preset">Container Preset</label>
+                                            <select id="cfg-cup-preset" class="sa-select" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "cupShape", "pint")" @onchange='e => UpdateSelectedConfig("cupShape", e.Value?.ToString())'>
+                                                <option value="glass">Glass</option>
+                                                <option value="cup">Cup</option>
+                                                <option value="jar">Jar</option>
+                                                <option value="pint">Pint</option>
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-cup-overflow">Overflow Behavior</label>
+                                            <select id="cfg-cup-overflow" class="sa-select" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "overflowBehavior", "SpillOver")" @onchange='e => UpdateSelectedConfig("overflowBehavior", e.Value?.ToString())'>
+                                                <option value="SpillOver">Spill Over</option>
+                                                <option value="AutoDrainOldest">Auto-Drain Oldest</option>
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-cup-bg">Background Media Layer</label>
+                                            <select id="cfg-cup-bg" class="sa-select" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "cupBackgroundAssetId")" @onchange='e => UpdateSelectedConfig("cupBackgroundAssetId", e.Value?.ToString())'>
+                                                <option value="">None</option>
+                                                @foreach (WorkspaceMediaAsset asset in ImageAssets)
+                                                {
+                                                    <option value="@asset.Id.ToString("D")">@asset.DisplayName</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="cfg-cup-fg">Foreground Rim Media Layer</label>
+                                            <select id="cfg-cup-fg" class="sa-select" disabled="@(!_canEdit)" value="@GetConfigString(configObj, "cupForegroundAssetId")" @onchange='e => UpdateSelectedConfig("cupForegroundAssetId", e.Value?.ToString())'>
+                                                <option value="">None</option>
+                                                @foreach (WorkspaceMediaAsset asset in ImageAssets)
+                                                {
+                                                    <option value="@asset.Id.ToString("D")">@asset.DisplayName</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="cfg-raw-json">Component Config JSON</label>
+                                            <textarea id="cfg-raw-json"
+                                                      class="sa-input sa-studio-code-textarea"
+                                                      rows="4"
+                                                      disabled="@(!_canEdit)"
+                                                      value="@selected.ConfigJson"
+                                                      @onchange="e => UpdateSelected(c => c with { ConfigJson = e.Value?.ToString() ?? c.ConfigJson })"></textarea>
+                                        </div>
+                                    }
+                                </section>
+
+                                <section class="sa-studio-panel-section" data-editor-text-layout="true">
+                                    <h3>Text Layout &amp; Animations</h3>
+                                    <div class="sa-studio-prop-grid">
+                                        <div class="sa-form-field">
+                                            <label for="layout-pos">Text Position</label>
+                                            <select id="layout-pos"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@textLayout.Position"
+                                                    @onchange="OnLayoutPositionChanged">
+                                                @foreach (OverlayTextPosition pos in Enum.GetValues<OverlayTextPosition>())
+                                                {
+                                                    <option value="@pos">@pos</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-fit">Media Fit</label>
+                                            <select id="layout-fit"
+                                                    class="sa-select"
+                                                    disabled="@(!_canEdit)"
+                                                    value="@textLayout.MediaFitMode"
+                                                    @onchange="OnLayoutMediaFitChanged">
+                                                @foreach (OverlayMediaFitMode fit in Enum.GetValues<OverlayMediaFitMode>())
+                                                {
+                                                    <option value="@fit">@fit</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-ox">Offset X</label>
+                                            <input id="layout-ox" class="sa-input" type="number" disabled="@(!_canEdit)" value="@textLayout.OffsetX" @onchange="OnLayoutOffsetXChanged" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-oy">Offset Y</label>
+                                            <input id="layout-oy" class="sa-input" type="number" disabled="@(!_canEdit)" value="@textLayout.OffsetY" @onchange="OnLayoutOffsetYChanged" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-delay">Reveal Delay (ms)</label>
+                                            <input id="layout-delay" class="sa-input" type="number" min="0" disabled="@(!_canEdit)" value="@textLayout.TextRevealDelayMs" @onchange="OnLayoutRevealDelayChanged" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-hold">Hold Duration (ms)</label>
+                                            <input id="layout-hold" class="sa-input" type="number" min="100" disabled="@(!_canEdit)" value="@textLayout.HoldDurationMs" @onchange="OnLayoutHoldDurationChanged" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-entry">Entry Anim</label>
+                                            <input id="layout-entry" class="sa-input" type="text" disabled="@(!_canEdit)" value="@textLayout.EntryAnimation" @onchange="OnLayoutEntryAnimChanged" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-exit">Exit Anim</label>
+                                            <input id="layout-exit" class="sa-input" type="text" disabled="@(!_canEdit)" value="@textLayout.ExitAnimation" @onchange="OnLayoutExitAnimChanged" />
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="layout-vol">Volume (0–1)</label>
+                                            <input id="layout-vol" class="sa-input" type="number" step="0.05" min="0" max="1" disabled="@(!_canEdit)" value="@textLayout.Volume" @onchange="OnLayoutVolumeChanged" />
+                                        </div>
+                                    </div>
+                                    <div class="sa-form-actions">
+                                        <label class="sa-studio-check">
+                                            <input type="checkbox" disabled="@(!_canEdit)" checked="@textLayout.IsMuted" @onchange="OnLayoutMutedChanged" />
+                                            <span>Mute</span>
+                                        </label>
+                                        <label class="sa-studio-check">
+                                            <input type="checkbox" disabled="@(!_canEdit)" checked="@textLayout.Loop" @onchange="OnLayoutLoopChanged" />
+                                            <span>Loop</span>
+                                        </label>
+                                    </div>
+                                </section>
+
+                                <section class="sa-studio-panel-section" data-editor-template-section="true">
+                                    <div class="sa-studio-section-header">
+                                        <h3>Template Editor</h3>
+                                        <div class="sa-tabs" role="tablist" aria-label="Template editor mode">
+                                            <button type="button"
+                                                    role="tab"
+                                                    class="sa-tab @(_templateMode == "wysiwyg" ? "sa-tab-active" : null)"
+                                                    aria-selected="@(_templateMode == "wysiwyg")"
+                                                    data-editor-template-mode="wysiwyg"
+                                                    @onclick='() => _templateMode = "wysiwyg"'>
+                                                WYSIWYG
+                                            </button>
+                                            <button type="button"
+                                                    role="tab"
+                                                    class="sa-tab @(_templateMode == "ast" ? "sa-tab-active" : null)"
+                                                    aria-selected="@(_templateMode == "ast")"
+                                                    data-editor-template-mode="ast"
+                                                    @onclick='() => _templateMode = "ast"'>
+                                                AST Source
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    @if (descriptor?.SupportedVariables is { Count: > 0 })
+                                    {
+                                        <div class="sa-pill-bar" aria-label="Insert component variables" data-editor-variable-chips="true">
+                                            @foreach (OverlayComponentVariableDescriptor variable in descriptor.SupportedVariables)
+                                            {
+                                                <button @key="variable.Name"
+                                                        type="button"
+                                                        class="sa-chip sa-btn-ghost"
+                                                        disabled="@(!_canEdit)"
+                                                        data-editor-var-chip="@variable.Name"
+                                                        title="@($"{variable.Description} (e.g. {variable.ExampleValue})")"
+                                                        @onclick="() => AppendToSelectedTemplate(BuildVariableToken(variable.Name))">
+                                                    @BuildVariableToken(variable.Name)
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+
+                                    @if (_templateMode == "wysiwyg")
+                                    {
+                                        <div class="sa-pill-bar" data-editor-wysiwyg-toolbar="true">
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="bold" @onclick='() => AppendToSelectedTemplate("{bold}text{/bold}")'>B</button>
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="italic" @onclick='() => AppendToSelectedTemplate("{italic}text{/italic}")'>I</button>
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="underline" @onclick='() => AppendToSelectedTemplate("{underline}text{/underline}")'>U</button>
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="color" @onclick='() => AppendToSelectedTemplate("{color \"#9146ff\"}text{/color}")'>Color</button>
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="size" @onclick='() => AppendToSelectedTemplate("{size \"24px\"}text{/size}")'>Size</button>
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="font" @onclick='() => AppendToSelectedTemplate("{font \"Inter\"}text{/font}")'>Font</button>
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="anim" @onclick='() => AppendToSelectedTemplate("{anim \"bounce\"}text{/anim}")'>Anim</button>
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" disabled="@(!_canEdit)" data-editor-fmt="br" @onclick='() => AppendToSelectedTemplate("{br}")'>BR</button>
+                                        </div>
+                                        <div class="sa-form-field">
+                                            <label for="wysiwyg-template-input">Template Text</label>
+                                            <textarea id="wysiwyg-template-input"
+                                                      class="sa-input sa-studio-code-textarea"
+                                                      rows="3"
+                                                      disabled="@(!_canEdit)"
+                                                      data-editor-wysiwyg-input="true"
+                                                      value="@(selected.TextTemplate ?? string.Empty)"
+                                                      @oninput="OnSelectedTemplateChanged"></textarea>
+                                        </div>
+                                        <div class="sa-studio-template-preview" data-editor-template-preview="true">
+                                            @((MarkupString)RenderTemplatePreviewHtml(selected.TextTemplate, descriptor))
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="ast-template-input">AST Paired-Tag Source</label>
+                                            <textarea id="ast-template-input"
+                                                      class="sa-input sa-studio-code-textarea"
+                                                      rows="4"
+                                                      disabled="@(!_canEdit)"
+                                                      data-editor-ast-textarea="true"
+                                                      value="@(selected.TextTemplate ?? string.Empty)"
+                                                      @oninput="OnSelectedTemplateChanged"></textarea>
+                                        </div>
+                                    }
+
+                                    @{
+                                        IReadOnlyList<TemplateDiagnostic> templateDiagnostics = ValidateSelectedTemplate(selected.TextTemplate, descriptor);
+                                    }
+                                    @if (templateDiagnostics.Count > 0)
+                                    {
+                                        <ul class="sa-studio-diagnostics" data-editor-template-diagnostics="true">
+                                            @foreach (TemplateDiagnostic diag in templateDiagnostics)
+                                            {
+                                                <li class="sa-badge @(diag.Severity == TemplateDiagnosticSeverity.Error ? "sa-badge-danger" : "sa-badge-warning")">
+                                                    @diag.Code: @diag.Message
+                                                </li>
+                                            }
+                                        </ul>
+                                    }
+                                </section>
+
+                                <section class="sa-studio-panel-section" data-editor-variations-section="true">
+                                    <div class="sa-studio-section-header">
+                                        <h3>Variations (@selected.Variations.Count)</h3>
+                                        @if (_canEdit)
+                                        {
+                                            <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm" data-editor-add-variation="true" @onclick="AddVariationRule">+ Variation</button>
+                                        }
+                                    </div>
+                                    @foreach (OverlayVariationRule rule in selected.Variations)
+                                    {
+                                        <div @key="rule.Id" class="sa-session-card" data-editor-variation-id="@rule.Id">
+                                            <div class="sa-studio-prop-grid">
+                                                <input class="sa-input" type="text" placeholder="Rule name" disabled="@(!_canEdit)" value="@rule.Name" @onchange="e => UpdateVariation(rule.Id, r => r with { Name = e.Value?.ToString() ?? r.Name })" />
+                                                <input class="sa-input" type="text" placeholder="Event (cheer, subscribe)" disabled="@(!_canEdit)" value="@rule.TriggerEventType" @onchange="e => UpdateVariation(rule.Id, r => r with { TriggerEventType = e.Value?.ToString() ?? string.Empty })" />
+                                            </div>
+                                            <div class="sa-studio-prop-grid">
+                                                <select class="sa-select" disabled="@(!_canEdit)" value="@rule.ConditionMode" @onchange="e => UpdateVariation(rule.Id, r => r with { ConditionMode = Enum.TryParse<OverlayVariationConditionMode>(e.Value?.ToString(), out OverlayVariationConditionMode m) ? m : r.ConditionMode })">
+                                                    @foreach (OverlayVariationConditionMode mode in Enum.GetValues<OverlayVariationConditionMode>())
+                                                    {
+                                                        <option value="@mode">@mode</option>
+                                                    }
+                                                </select>
+                                                <input class="sa-input" type="number" placeholder="Threshold / Exact" disabled="@(!_canEdit)" value="@(rule.ConditionMode == OverlayVariationConditionMode.Minimum ? rule.MinAmount : rule.ExactAmount)" @onchange="e => UpdateVariationThreshold(rule.Id, e.Value)" />
+                                            </div>
+                                            @if (_canEdit)
+                                            {
+                                                <button type="button" class="sa-btn sa-btn-danger sa-btn-sm" @onclick="() => RemoveVariationRule(rule.Id)">Remove Variation</button>
+                                            }
+                                        </div>
+                                    }
+                                </section>
+                            }
+                            else
+                            {
+                                <p class="sa-policy-notice">Select a component on the canvas or layer tree to inspect its properties.</p>
+                            }
+
+                            <section class="sa-studio-panel-section" data-editor-css-section="true">
+                                <h3>Custom CSS</h3>
+                                @if (!_canEditCss)
+                                {
+                                    <p class="sa-policy-notice" data-editor-css-locked="true">
+                                        Custom CSS authoring requires <code class="sa-code-wrap">@BuiltInPermissionKeys.UiOverlaysCss</code> and <code class="sa-code-wrap">@BuiltInPermissionKeys.FeatureOverlaysCustomCss</code>.
+                                    </p>
+                                }
+                                else
+                                {
+                                    @if (SelectedComponent is OverlayComponentDefinition selectedForCss)
+                                    {
+                                        <div class="sa-form-field">
+                                            <label for="comp-custom-css">Component CSS (scoped to [data-component-id="@selectedForCss.Id"])</label>
+                                            <textarea id="comp-custom-css"
+                                                      class="sa-input sa-studio-code-textarea"
+                                                      rows="4"
+                                                      data-editor-component-css="true"
+                                                      value="@(selectedForCss.CustomCss ?? string.Empty)"
+                                                      @oninput="OnComponentCssChanged"></textarea>
+                                        </div>
+                                    }
+
+                                    <div class="sa-form-field">
+                                        <label for="canvas-custom-css">Canvas Custom CSS</label>
+                                        <textarea id="canvas-custom-css"
+                                                  class="sa-input sa-studio-code-textarea"
+                                                  rows="4"
+                                                  data-editor-canvas-css="true"
+                                                  value="@(_draftCanvasCss ?? string.Empty)"
+                                                  @oninput="OnCanvasCssChanged"></textarea>
+                                    </div>
+
+                                    @if (_cssDiagnostics.Count > 0)
+                                    {
+                                        <ul class="sa-studio-diagnostics" data-editor-css-diagnostics="true">
+                                            @foreach (string diag in _cssDiagnostics)
+                                            {
+                                                <li class="sa-badge sa-badge-danger">@diag</li>
+                                            }
+                                        </ul>
+                                    }
+                                }
+                            </section>
+                        </aside>
+                    }
+                </div>
+            </div>
+        </ChildContent>
+    </SmallScreenGuard>
+
+    <LiveQueueDrawer IsOpen="_queueDrawerOpen" OnClose="CloseQueueDrawer" />
+}
+
+@code {
+    /// <summary>
+    /// Gets or sets the target overlay identifier from the route.
+    /// </summary>
+    [Parameter]
+    public Guid OverlayId { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional explicit viewport width override forwarded to <see cref="SmallScreenGuard"/>.
+    /// </summary>
+    [Parameter]
+    public int? ViewportWidthPx { get; set; }
+
+    /// <summary>
+    /// Shared template renderer used for WYSIWYG previews.
+    /// </summary>
+    private static readonly OverlayTemplateRenderer _templateRenderer = new();
+
+    /// <summary>
+    /// Shared CSS sanitizer used for live editor CSS diagnostics and preview generation.
+    /// </summary>
+    private static readonly OverlayCssSanitizer _cssSanitizer = new();
+
+    /// <summary>
+    /// Synthetic viewer names used for test alerts.
+    /// </summary>
+    private static readonly string[] _testActors = ["StreamSupporter", "PixelPatron", "ArcadeViewer", "NightOwlFan"];
+
+    /// <summary>
+    /// Synthetic event categories used for test alerts.
+    /// </summary>
+    private static readonly string[] _testCategories = ["follow", "subscribe", "cheer", "raid"];
+
+    /// <summary>Instance display name for page titles.</summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>Whether initial loading has completed.</summary>
+    private bool _loaded;
+
+    /// <summary>Whether the interactive Blazor Server circuit has rendered on the client.</summary>
+    private bool _isInteractive;
+
+    /// <summary>Active workspace identifier.</summary>
+    private Guid? _workspaceId;
+
+    /// <summary>Active accessible workspace metadata.</summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>Whether the requested overlay was not found.</summary>
+    private bool _overlayNotFound;
+
+    /// <summary>Whether the user can view overlays.</summary>
+    private bool _canView;
+
+    /// <summary>Whether the user can edit overlays.</summary>
+    private bool _canEdit;
+
+    /// <summary>Whether the user can edit custom CSS.</summary>
+    private bool _canEditCss;
+
+    /// <summary>Whether external fonts are allowed for the workspace.</summary>
+    private bool _allowExternalFonts;
+
+    /// <summary>Whether the user can view/rotate overlay URLs.</summary>
+    private bool _canViewUrl;
+
+    /// <summary>Whether the user can trigger panic controls.</summary>
+    private bool _canPanic;
+
+    /// <summary>Whether the user can manage the announcement queue.</summary>
+    private bool _canQueueManage;
+
+    /// <summary>Whether the user can moderate held announcements.</summary>
+    private bool _canQueueModerate;
+
+    /// <summary>Draft overlay display name.</summary>
+    private string _draftName = string.Empty;
+
+    /// <summary>Draft overlay slug.</summary>
+    private string _draftSlug = string.Empty;
+
+    /// <summary>Draft canvas width in pixels.</summary>
+    private int _draftWidth = 1920;
+
+    /// <summary>Draft canvas height in pixels.</summary>
+    private int _draftHeight = 1080;
+
+    /// <summary>Draft viewport scaling mode.</summary>
+    private OverlayScalingMode _draftScalingMode = OverlayScalingMode.ProportionalFit;
+
+    /// <summary>Whether the 1x1 audio-only preset is active.</summary>
+    private bool _draftAudioOnlyPreset;
+
+    /// <summary>Current optimistic concurrency revision.</summary>
+    private int _revision = 1;
+
+    /// <summary>Latest server revision reported on 409 Conflict.</summary>
+    private int? _conflictRevision;
+
+    /// <summary>Draft canvas-wide custom CSS.</summary>
+    private string? _draftCanvasCss;
+
+    /// <summary>Allowlisted external font URLs on the overlay.</summary>
+    private IReadOnlyList<string> _externalFontUrls = [];
+
+    /// <summary>Optional editor-only reference background Media VFS asset identifier.</summary>
+    private Guid? _editorReferenceAssetId;
+
+    /// <summary>Mutable draft layer groups.</summary>
+    private List<OverlayLayerGroup> _layers = [];
+
+    /// <summary>Mutable draft components.</summary>
+    private List<OverlayComponentDefinition> _components = [];
+
+    /// <summary>Currently selected component identifier.</summary>
+    private Guid? _selectedComponentId;
+
+    /// <summary>Whether the left layers/components sidebar is expanded.</summary>
+    private bool _showLayersSidebar = true;
+
+    /// <summary>Whether the right properties/CSS sidebar is expanded.</summary>
+    private bool _showPropertiesSidebar = true;
+
+    /// <summary>Whether the sandboxed preview iframe is displayed instead of the edit canvas.</summary>
+    private bool _showPreviewIframe;
+
+    /// <summary>Whether snap-to-grid is enabled on the design canvas.</summary>
+    private bool _snapToGrid = true;
+
+    /// <summary>Current canvas zoom factor.</summary>
+    private double _zoomLevel = 0.45;
+
+    /// <summary>Active template editor tab (<c>wysiwyg</c> or <c>ast</c>).</summary>
+    private string _templateMode = "wysiwyg";
+
+    /// <summary>Synthetic alert preview text rendered inside the sandboxed preview iframe.</summary>
+    private string? _previewSyntheticAlertText;
+
+    /// <summary>Whether an HTTP PUT save request is in flight.</summary>
+    private bool _isSaving;
+
+    /// <summary>Undo history stack for studio draft edits.</summary>
+    private readonly Stack<OverlayDraftSnapshot> _undoStack = new();
+
+    /// <summary>Redo history stack for studio draft edits.</summary>
+    private readonly Stack<OverlayDraftSnapshot> _redoStack = new();
+
+    /// <summary>Optional overlay component catalog.</summary>
+    private IOverlayComponentCatalog? _componentCatalog;
+
+    /// <summary>Cached descriptors from <see cref="_componentCatalog"/>.</summary>
+    private IReadOnlyList<OverlayComponentDescriptor> _catalogDescriptors = [];
+
+    /// <summary>Workspace Media VFS assets for component pickers.</summary>
+    private IReadOnlyList<WorkspaceMediaAsset> _mediaAssets = [];
+
+    /// <summary>Workspace countdown timers for component pickers.</summary>
+    private IReadOnlyList<CountdownTimerSnapshot> _countdownTimers = [];
+
+    /// <summary>Workspace counters for component pickers.</summary>
+    private IReadOnlyList<WorkspaceCounterInfo> _counters = [];
+
+    /// <summary>Workspace polls for component pickers.</summary>
+    private IReadOnlyList<WorkspacePoll> _polls = [];
+
+    /// <summary>Workspace viewer queues for component pickers.</summary>
+    private IReadOnlyList<WorkspaceViewerQueue> _viewerQueues = [];
+
+    /// <summary>Workspace raffles for component pickers.</summary>
+    private IReadOnlyList<WorkspaceRaffle> _raffles = [];
+
+    /// <summary>Workspace Bits Cups.</summary>
+    private IReadOnlyList<CupStateSnapshot> _cups = [];
+
+    /// <summary>Blocked CSS sanitizer diagnostics for the active draft.</summary>
+    private IReadOnlyList<string> _cssDiagnostics = [];
+
+    /// <summary>Active queue hold reasons bitmask.</summary>
+    private QueuePauseReason _activeHolds = QueuePauseReason.None;
+
+    /// <summary>Whether TTS is muted.</summary>
+    private bool _isTtsMuted;
+
+    /// <summary>Queued item count.</summary>
+    private int _queuedCount;
+
+    /// <summary>Pending-review item count.</summary>
+    private int _pendingReviewCount;
+
+    /// <summary>Moderation-held item count.</summary>
+    private int _heldForModerationCount;
+
+    /// <summary>Live visible renderer count for this overlay.</summary>
+    private int _visibleRendererCount;
+
+    /// <summary>Whether the Live Queue Inspector drawer is open.</summary>
+    private bool _queueDrawerOpen;
+
+    /// <summary>Status banner text.</summary>
+    private string? _statusMessage;
+
+    /// <summary>Warning banner text.</summary>
+    private string? _warningMessage;
+
+    /// <summary>Error banner text.</summary>
+    private string? _errorMessage;
+
+    /// <summary>One-time revealed browser-source overlay URL.</summary>
+    private string? _revealedOverlayUrl;
+
+    /// <summary>DOM element reference for the 60fps PointerEvent studio canvas.</summary>
+    private ElementReference _canvasElement;
+
+    /// <summary>Imported <c>overlay-studio.js</c> ES module reference.</summary>
+    private IJSObjectReference? _studioModule;
+
+    /// <summary>DotNet interop object reference for canvas callbacks.</summary>
+    private DotNetObjectReference<OverlayEditor>? _dotNetRef;
+
+    /// <summary>Active JS canvas controller handle identifier.</summary>
+    private string? _canvasControllerId;
+
+    /// <summary>Optional live overlay presence tracker subscription target.</summary>
+    private IOverlayPresenceTracker? _presenceTracker;
+
+    /// <summary>Event bus subscription for queue updates.</summary>
+    private IDisposable? _queueUpdatedSubscription;
+
+    /// <summary>
+    /// Immutable snapshot used for studio undo/redo history.
+    /// </summary>
+    /// <param name="Layers">Layer group snapshot.</param>
+    /// <param name="Components">Component snapshot.</param>
+    private sealed record OverlayDraftSnapshot(
+        IReadOnlyList<OverlayLayerGroup> Layers,
+        IReadOnlyList<OverlayComponentDefinition> Components);
+
+    /// <summary>
+    /// Gets whether manual pause hold is active.
+    /// </summary>
+    private bool IsManuallyPaused => _activeHolds.HasFlag(QueuePauseReason.Manual);
+
+    /// <summary>
+    /// Gets the currently selected component definition, if any.
+    /// </summary>
+    private OverlayComponentDefinition? SelectedComponent =>
+        _selectedComponentId.HasValue
+            ? _components.FirstOrDefault(c => c.Id == _selectedComponentId.Value)
+            : null;
+
+    /// <summary>
+    /// Gets ordered layer groups for the sidebar tree.
+    /// </summary>
+    private IEnumerable<OverlayLayerGroup> OrderedLayers =>
+        _layers.OrderByDescending(static l => l.ZIndex).ThenBy(static l => l.Name, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets ordered components for the sidebar tree (topmost first).
+    /// </summary>
+    private IEnumerable<OverlayComponentDefinition> OrderedComponents =>
+        _components.OrderByDescending(static c => c.ZIndex).ThenBy(static c => c.Name, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets catalog descriptors grouped by category.
+    /// </summary>
+    private IEnumerable<IGrouping<string, OverlayComponentDescriptor>> GroupedCatalog =>
+        _catalogDescriptors.GroupBy(static d => string.IsNullOrWhiteSpace(d.Category) ? "General" : d.Category);
+
+    /// <summary>
+    /// Gets Media VFS image assets for background/cup pickers.
+    /// </summary>
+    private IEnumerable<WorkspaceMediaAsset> ImageAssets =>
+        _mediaAssets.Where(static a => a.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Gets Media VFS audio assets for alert/soundboard pickers.
+    /// </summary>
+    private IEnumerable<WorkspaceMediaAsset> AudioAssets =>
+        _mediaAssets.Where(static a => a.MimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Gets the count of video-capable components on the canvas for performance advisory warnings.
+    /// </summary>
+    private int VideoComponentCount =>
+        _components.Count(c =>
+            string.Equals(c.ComponentType, "looping_video", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(c.ComponentType, "raid_clip_player", StringComparison.OrdinalIgnoreCase));
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+
+        _presenceTracker = ServiceProvider.GetService<IOverlayPresenceTracker>();
+        if (_presenceTracker is not null)
+        {
+            _presenceTracker.PresenceChanged += OnPresenceChanged;
+        }
+
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _queueUpdatedSubscription = eventBus.Subscribe<AnnouncementQueueUpdatedEvent>(HandleQueueUpdatedAsync);
+        }
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadStudioAsync();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded && _workspaceId.HasValue)
+        {
+            // Reload if route OverlayId changed.
+            await LoadStudioAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _isInteractive = true;
+            StateHasChanged();
+        }
+
+        if (!_loaded || !_canView || _overlayNotFound || _showPreviewIframe)
+        {
+            await DisposeCanvasControllerAsync();
+            return;
+        }
+
+        IJSObjectReference? module = await EnsureStudioModuleAsync();
+        if (module is null)
+        {
+            return;
+        }
+
+        if (_canvasControllerId is null)
+        {
+            try
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                _canvasControllerId = await module.InvokeAsync<string?>(
+                    "initCanvas",
+                    _canvasElement,
+                    _dotNetRef,
+                    new
+                    {
+                        zoom = _zoomLevel,
+                        snapToGrid = _snapToGrid,
+                        gridSize = 10,
+                        canvasWidth = _draftWidth,
+                        canvasHeight = _draftHeight,
+                        selectedComponentId = _selectedComponentId?.ToString("D"),
+                    });
+            }
+            catch (JSException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+        else
+        {
+            await SyncCanvasOptionsAsync();
+        }
+    }
+
+    /// <summary>
+    /// Commits final component drag/resize geometry sent from <c>overlay-studio.js</c> on <c>pointerup</c>.
+    /// </summary>
+    /// <param name="componentIdRaw">The target component GUID string.</param>
+    /// <param name="x">Updated X coordinate.</param>
+    /// <param name="y">Updated Y coordinate.</param>
+    /// <param name="width">Updated width.</param>
+    /// <param name="height">Updated height.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous state update.</returns>
+    [JSInvokable]
+    public Task CommitComponentGeometryAsync(
+        string componentIdRaw,
+        double x,
+        double y,
+        double width,
+        double height)
+    {
+        if (!_canEdit || !Guid.TryParse(componentIdRaw, out Guid compId))
+        {
+            return Task.CompletedTask;
+        }
+
+        int idx = _components.FindIndex(c => c.Id == compId);
+        if (idx < 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        PushUndoSnapshot();
+        _components[idx] = _components[idx] with
+        {
+            X = x,
+            Y = y,
+            Width = Math.Max(16, width),
+            Height = Math.Max(16, height),
+        };
+        _selectedComponentId = compId;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Executes an undo step triggered from keyboard shortcuts on the canvas.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous undo operation.</returns>
+    [JSInvokable]
+    public Task TriggerUndoAsync() => UndoAsync();
+
+    /// <summary>
+    /// Executes a redo step triggered from keyboard shortcuts on the canvas.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous redo operation.</returns>
+    [JSInvokable]
+    public Task TriggerRedoAsync() => RedoAsync();
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+        if (_presenceTracker is not null)
+        {
+            _presenceTracker.PresenceChanged -= OnPresenceChanged;
+        }
+
+        _queueUpdatedSubscription?.Dispose();
+        _queueUpdatedSubscription = null;
+
+        await DisposeCanvasControllerAsync();
+
+        if (_studioModule is not null)
+        {
+            try
+            {
+                await _studioModule.DisposeAsync();
+            }
+            catch (JSException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+
+            _studioModule = null;
+        }
+
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
+
+    /// <summary>
+    /// Loads permissions, overlay definition, catalog descriptors, and bound resource pickers.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadStudioAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        if (accessible is null)
+        {
+            _workspaceId = null;
+            _activeWorkspace = null;
+            _canView = false;
+            _loaded = true;
+            return;
+        }
+
+        Guid workspaceId = accessible.Workspace.Id;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool hasFeatureOverlays = true;
+        bool canView = accessible.IsOwner;
+        bool canEdit = accessible.IsOwner;
+        bool canEditCss = accessible.IsOwner;
+        bool allowExternalFonts = accessible.IsOwner;
+        bool canViewUrl = accessible.IsOwner;
+        bool canPanic = accessible.IsOwner;
+        bool canQueueManage = accessible.IsOwner;
+        bool canQueueModerate = accessible.IsOwner;
+
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(principal, accessible, panelUserStore);
+
+            if (permissionService is not null)
+            {
+                hasFeatureOverlays = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.FeatureOverlays);
+                canView = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysView);
+                canEdit = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysEdit);
+                canEditCss = canEdit
+                    && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysCss)
+                    && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.FeatureOverlaysCustomCss);
+                allowExternalFonts = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.FeatureOverlaysExternalFonts);
+                canViewUrl = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysUrlView);
+                canPanic = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysPanic);
+                canQueueManage = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysQueueManage);
+                canQueueModerate = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysQueueModerate);
+            }
+            else if (!accessible.IsOwner)
+            {
+                canView = false;
+            }
+        }
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        WorkspaceOverlay? overlay = canView && overlayService is not null
+            ? await overlayService.GetByIdAsync(workspaceId, OverlayId)
+            : null;
+
+        IOverlayComponentCatalog? catalog = ServiceProvider.GetService<IOverlayComponentCatalog>();
+        IReadOnlyList<OverlayComponentDescriptor> descriptors = catalog?.GetAll() ?? [];
+
+        IReadOnlyList<WorkspaceMediaAsset> mediaAssets = [];
+        if (canView && ServiceProvider.GetService<IWorkspaceMediaAssetService>() is IWorkspaceMediaAssetService mediaService)
+        {
+            mediaAssets = await mediaService.ListAsync(workspaceId);
+        }
+
+        IReadOnlyList<CountdownTimerSnapshot> timers = [];
+        if (canView && ServiceProvider.GetService<ICountdownTimerService>() is ICountdownTimerService timerService)
+        {
+            timers = await timerService.ListTimersAsync(workspaceId);
+        }
+
+        IReadOnlyList<WorkspaceCounterInfo> counters = [];
+        if (canView && ServiceProvider.GetService<ICounterService>() is ICounterService counterService)
+        {
+            counters = await counterService.GetAllAsync(workspaceId);
+        }
+
+        IReadOnlyList<WorkspacePoll> polls = [];
+        if (canView && ServiceProvider.GetService<IPollService>() is IPollService pollService)
+        {
+            polls = await pollService.ListByWorkspaceAsync(workspaceId, includeClosed: false, includeDetails: false);
+        }
+
+        IReadOnlyList<WorkspaceViewerQueue> queues = [];
+        if (canView && ServiceProvider.GetService<IViewerQueueService>() is IViewerQueueService vqService)
+        {
+            queues = await vqService.ListByWorkspaceAsync(workspaceId, includeClosed: false, includeEntries: false);
+        }
+
+        IReadOnlyList<WorkspaceRaffle> raffles = [];
+        if (canView && ServiceProvider.GetService<IRaffleService>() is IRaffleService raffleService)
+        {
+            raffles = await raffleService.ListByWorkspaceAsync(workspaceId, includeClosed: false, includeDetails: false);
+        }
+
+        IReadOnlyList<CupStateSnapshot> cups = [];
+        if (canView && ServiceProvider.GetService<IOverlayCupService>() is IOverlayCupService cupService)
+        {
+            cups = await cupService.ListCupsAsync(workspaceId);
+        }
+
+        await RefreshQueueAndPresenceAsync(workspaceId);
+
+        _workspaceId = workspaceId;
+        _activeWorkspace = accessible;
+        _canView = canView;
+        _canEdit = canEdit;
+        _canEditCss = canEditCss;
+        _allowExternalFonts = allowExternalFonts;
+        _canViewUrl = canViewUrl;
+        _canPanic = canPanic;
+        _canQueueManage = canQueueManage;
+        _canQueueModerate = canQueueModerate;
+        _componentCatalog = catalog;
+        _catalogDescriptors = descriptors;
+        _mediaAssets = mediaAssets;
+        _countdownTimers = timers;
+        _counters = counters;
+        _polls = polls;
+        _viewerQueues = queues;
+        _raffles = raffles;
+        _cups = cups;
+        _overlayNotFound = canView && overlay is null;
+
+        if (overlay is not null)
+        {
+            ApplyLoadedOverlay(overlay);
+        }
+
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Refreshes queue badges and live visible renderer counts for <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task RefreshQueueAndPresenceAsync(Guid workspaceId)
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is not null)
+        {
+            _activeHolds = await queueService.GetActiveHoldReasonsAsync(workspaceId);
+            _isTtsMuted = await queueService.IsTtsMutedAsync(workspaceId);
+            IReadOnlyList<AnnouncementQueueItem> items = await queueService.GetItemsAsync(workspaceId);
+            _queuedCount = items.Count(static i => i.Status == AnnouncementItemStatus.Queued);
+            _pendingReviewCount = items.Count(static i => i.Status == AnnouncementItemStatus.PendingReview);
+            _heldForModerationCount = items.Count(static i => i.Status == AnnouncementItemStatus.HeldForModeration);
+        }
+
+        _visibleRendererCount = _presenceTracker?.GetVisibleRendererCount(workspaceId, OverlayId) ?? 0;
+    }
+
+    /// <summary>
+    /// Populates studio draft state from a persisted <see cref="WorkspaceOverlay"/>.
+    /// </summary>
+    /// <param name="overlay">The persisted overlay entity.</param>
+    private void ApplyLoadedOverlay(WorkspaceOverlay overlay)
+    {
+        OverlayDefinitionDocument doc;
+        try
+        {
+            doc = OverlayJson.DeserializeDefinition(overlay.DefinitionJson);
+        }
+        catch (JsonException)
+        {
+            doc = new OverlayDefinitionDocument();
+        }
+
+        _draftName = overlay.Name;
+        _draftSlug = overlay.Slug;
+        _draftWidth = overlay.Width;
+        _draftHeight = overlay.Height;
+        _draftScalingMode = overlay.ScalingMode;
+        _draftAudioOnlyPreset = doc.AudioOnlyPreset;
+        _revision = overlay.Revision;
+        _conflictRevision = null;
+        _draftCanvasCss = overlay.CustomCss;
+        _externalFontUrls = OverlayCspBuilder.DeserializeExternalFontUrls(overlay.ExternalFontUrlsJson);
+        _editorReferenceAssetId = overlay.EditorReferenceAssetId;
+        _layers = [.. doc.Layers];
+        _components = [.. doc.Components];
+        _selectedComponentId = _components.FirstOrDefault()?.Id;
+        _undoStack.Clear();
+        _redoStack.Clear();
+        RecomputeCssDiagnostics();
+    }
+
+    /// <summary>
+    /// Saves the current studio draft via HTTP <c>PUT /api/workspaces/{wsId}/overlays/{overlayId}</c> with optimistic <c>Revision</c> checking.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveViaPutAsync()
+    {
+        if (!_canEdit || !_workspaceId.HasValue || _isSaving)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _warningMessage = null;
+        _statusMessage = null;
+        _conflictRevision = null;
+        _isSaving = true;
+
+        try
+        {
+            IJSObjectReference? module = await EnsureStudioModuleAsync();
+            if (module is null)
+            {
+                _errorMessage = "Browser JS interop is unavailable for HTTP PUT save.";
+                return;
+            }
+
+            OverlayDefinitionDocument definition = new()
+            {
+                Layers = [.. _layers],
+                Components = [.. _components],
+                AudioOnlyPreset = _draftAudioOnlyPreset || (_draftWidth == 1 && _draftHeight == 1),
+            };
+
+            string payloadJson = JsonSerializer.Serialize(new
+            {
+                name = _draftName,
+                slug = _draftSlug,
+                width = _draftWidth,
+                height = _draftHeight,
+                scalingMode = _draftScalingMode,
+                expectedRevision = _revision,
+                definition,
+                customCss = _draftCanvasCss,
+                externalFontUrls = _externalFontUrls,
+                editorReferenceAssetId = _editorReferenceAssetId,
+            }, OverlayJson.Default);
+
+            string url = $"/api/workspaces/{_workspaceId.Value:D}/overlays/{OverlayId:D}";
+            OverlayPutFetchResult result = await module.InvokeAsync<OverlayPutFetchResult>("saveOverlayPut", url, payloadJson);
+
+            if (result.Ok)
+            {
+                UpdateRevisionFromResponse(result.BodyText);
+                _statusMessage = $"Saved '{_draftName}' (Rev {_revision}).";
+                return;
+            }
+
+            if (result.Status == 409)
+            {
+                int? serverRev = TryExtractConflictRevision(result.BodyText);
+                _conflictRevision = serverRev;
+                _errorMessage = serverRev.HasValue
+                    ? $"Save conflict (409): server is at revision {serverRev.Value}, while your draft expected revision {_revision}."
+                    : "Save conflict (409): another edit modified this overlay. Reload the latest revision before saving.";
+                return;
+            }
+
+            _errorMessage = $"Save failed (HTTP {result.Status}).";
+        }
+        catch (JSException ex)
+        {
+            _errorMessage = $"Save failed: {ex.Message}";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = $"Save failed: {ex.Message}";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Extracts updated <c>revision</c> and diagnostics from a successful PUT response.
+    /// </summary>
+    /// <param name="bodyText">The raw JSON response body.</param>
+    private void UpdateRevisionFromResponse(string? bodyText)
+    {
+        if (string.IsNullOrWhiteSpace(bodyText))
+        {
+            _revision++;
+            return;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(bodyText);
+            if (doc.RootElement.TryGetProperty("revision", out JsonElement revProp) && revProp.TryGetInt32(out int newRev))
+            {
+                _revision = newRev;
+            }
+            else
+            {
+                _revision++;
+            }
+        }
+        catch (JsonException)
+        {
+            _revision++;
+        }
+    }
+
+    /// <summary>
+    /// Extracts <c>currentRevision</c> from a 409 Conflict JSON body.
+    /// </summary>
+    /// <param name="bodyText">The raw conflict JSON response body.</param>
+    /// <returns>The server revision if present.</returns>
+    private static int? TryExtractConflictRevision(string? bodyText)
+    {
+        if (string.IsNullOrWhiteSpace(bodyText))
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(bodyText);
+            if (doc.RootElement.TryGetProperty("currentRevision", out JsonElement revProp) && revProp.TryGetInt32(out int currentRev))
+            {
+                return currentRev;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Reloads the last persisted revision from <see cref="IWorkspaceOverlayService"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous revert operation.</returns>
+    private async Task RevertToSavedAsync()
+    {
+        if (!_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null)
+        {
+            return;
+        }
+
+        WorkspaceOverlay? latest = await overlayService.GetByIdAsync(_workspaceId.Value, OverlayId);
+        if (latest is null)
+        {
+            _overlayNotFound = true;
+            return;
+        }
+
+        ApplyLoadedOverlay(latest);
+        _errorMessage = null;
+        _statusMessage = $"Reverted studio to saved revision {latest.Revision}.";
+    }
+
+    /// <summary>
+    /// Duplicates the current overlay and navigates to the duplicate studio.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous duplication.</returns>
+    private async Task DuplicateOverlayAsync()
+    {
+        if (!_workspaceId.HasValue || !_canEdit)
+        {
+            return;
+        }
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null)
+        {
+            return;
+        }
+
+        OverlaySaveResult result = await overlayService.DuplicateAsync(_workspaceId.Value, OverlayId);
+        if (!result.Succeeded || result.Overlay is null)
+        {
+            _errorMessage = result.FailureReason ?? "Unable to duplicate overlay.";
+            return;
+        }
+
+        Navigation.NavigateTo($"/overlays/editor/{result.Overlay.Id:D}");
+    }
+
+    /// <summary>
+    /// Exports the persisted overlay as JSON via JS file download.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous export.</returns>
+    private async Task ExportJsonAsync()
+    {
+        if (!_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null)
+        {
+            return;
+        }
+
+        string json = await overlayService.ExportJsonAsync(_workspaceId.Value, OverlayId);
+        IJSObjectReference? module = await EnsureStudioModuleAsync();
+        if (module is not null)
+        {
+            try
+            {
+                await module.InvokeVoidAsync("downloadJson", $"{_draftSlug}.overlay.json", json);
+            }
+            catch (JSException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        _statusMessage = "Exported overlay JSON.";
+    }
+
+    /// <summary>
+    /// Toggles the sandboxed preview iframe and triggers a synthetic test alert inside the preview.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous preview trigger.</returns>
+    private Task TriggerPreviewTestAsync()
+    {
+        string category = _testCategories[RandomNumberGenerator.GetInt32(_testCategories.Length)];
+        string actor = _testActors[RandomNumberGenerator.GetInt32(_testActors.Length)];
+        int amount = RandomNumberGenerator.GetInt32(10, 500);
+        _previewSyntheticAlertText = $"{actor} triggered a preview {category} alert ({amount})!";
+        _showPreviewIframe = true;
+        _statusMessage = "Rendering unsaved draft with synthetic test alert in sandboxed preview.";
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Dispatches a randomized synthetic test alert (<c>IsTest = true</c>) via <c>POST /api/workspaces/{wsId}/overlays/{overlayId}/test</c>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous test alert request.</returns>
+    private async Task SendTestToLiveOverlayAsync()
+    {
+        if (!_workspaceId.HasValue || (!_canEdit && !_canPanic))
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        _warningMessage = null;
+        _statusMessage = null;
+
+        IJSObjectReference? module = await EnsureStudioModuleAsync();
+        if (module is null)
+        {
+            _errorMessage = "Browser JS interop is unavailable for live test dispatch.";
+            return;
+        }
+
+        string category = _testCategories[RandomNumberGenerator.GetInt32(_testCategories.Length)];
+        string payloadJson = JsonSerializer.Serialize(new { eventCategory = category });
+        string url = $"/api/workspaces/{_workspaceId.Value:D}/overlays/{OverlayId:D}/test";
+
+        try
+        {
+            OverlayPutFetchResult response = await module.InvokeAsync<OverlayPutFetchResult>("sendTestAlertPost", url, payloadJson);
+            if (!response.Ok)
+            {
+                _errorMessage = $"Live test dispatch failed (HTTP {response.Status}).";
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(response.BodyText))
+            {
+                using JsonDocument doc = JsonDocument.Parse(response.BodyText);
+                if (doc.RootElement.TryGetProperty("warning", out JsonElement warnEl)
+                    && warnEl.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(warnEl.GetString()))
+                {
+                    _warningMessage = warnEl.GetString();
+                    return;
+                }
+            }
+
+            _statusMessage = $"Dispatched synthetic test {category} alert to live overlay.";
+        }
+        catch (JSException ex)
+        {
+            _errorMessage = $"Live test dispatch failed: {ex.Message}";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = $"Live test dispatch failed: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Generates or rotates an overlay-bound <c>overlay:view</c> token and copies the <c>/overlay/{id}#token=...</c> URL.
+    /// </summary>
+    /// <param name="forceRotate">Whether to rotate an existing overlay-bound token secret.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous URL operation.</returns>
+    private async Task IssueOverlayUrlAsync(bool forceRotate)
+    {
+        _errorMessage = null;
+        _statusMessage = null;
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null || !_workspaceId.HasValue || !_canViewUrl)
+        {
+            return;
+        }
+
+        IReadOnlyList<VerifierTokenSummary> existingTokens = await tokenService.ListTokensAsync(_workspaceId.Value);
+        VerifierTokenSummary? existing = existingTokens.FirstOrDefault(t =>
+            t.OverlayId == OverlayId
+            && t.Scopes.Contains(VerifierTokenScopes.OverlayView, StringComparer.OrdinalIgnoreCase));
+
+        EffectiveVerifierTokenPolicy policy = await tokenService.GetEffectivePolicyAsync(_workspaceId.Value);
+        DateTimeOffset? expiresAt = policy.EffectiveRequireExpiry
+            ? DateTimeOffset.UtcNow.AddDays(Math.Clamp(policy.EffectiveMaxLifetimeDays ?? 30, 1, 365))
+            : null;
+
+        VerifierTokenCreationResult result = existing is not null
+            ? await tokenService.RotateTokenAsync(new RotateVerifierTokenRequest(_workspaceId.Value, existing.Id, ExpiresAtUtc: expiresAt))
+            : await tokenService.CreateTokenAsync(new CreateVerifierTokenRequest(_workspaceId.Value, $"Overlay View: {_draftSlug}", [VerifierTokenScopes.OverlayView], OverlayId: OverlayId, ExpiresAtUtc: expiresAt));
+
+        string fullUrl = $"{Navigation.BaseUri.TrimEnd('/')}/overlay/{OverlayId:D}#token={result.RawToken}";
+        _revealedOverlayUrl = fullUrl;
+
+        IJSObjectReference? module = await EnsureStudioModuleAsync();
+        bool copied = false;
+        if (module is not null)
+        {
+            try
+            {
+                copied = await module.InvokeAsync<bool>("copyText", fullUrl);
+            }
+            catch (JSException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        _statusMessage = forceRotate
+            ? (copied ? "Rotated overlay token and copied URL." : "Rotated overlay token.")
+            : (copied ? "Generated and copied overlay URL." : "Generated overlay URL.");
+    }
+
+    /// <summary>
+    /// Dismisses the revealed one-time URL banner.
+    /// </summary>
+    private void ClearRevealedUrl() => _revealedOverlayUrl = null;
+
+    /// <summary>
+    /// Toggles the layers sidebar visibility.
+    /// </summary>
+    private void ToggleLayersSidebar() => _showLayersSidebar = !_showLayersSidebar;
+
+    /// <summary>
+    /// Toggles the properties sidebar visibility.
+    /// </summary>
+    private void TogglePropertiesSidebar() => _showPropertiesSidebar = !_showPropertiesSidebar;
+
+    /// <summary>
+    /// Toggles between the interactive 60fps canvas and the sandboxed preview iframe.
+    /// </summary>
+    private void TogglePreviewIframe() => _showPreviewIframe = !_showPreviewIframe;
+
+    /// <summary>
+    /// Adds a new layer group to the studio draft.
+    /// </summary>
+    private void AddLayerGroup()
+    {
+        if (!_canEdit)
+        {
+            return;
+        }
+
+        PushUndoSnapshot();
+        int nextZ = _layers.Count == 0 ? 10 : _layers.Max(static l => l.ZIndex) + 10;
+        _layers.Add(new OverlayLayerGroup
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Layer {_layers.Count + 1}",
+            ZIndex = nextZ,
+            IsVisible = true,
+            IsLocked = false,
+            IsExpanded = true,
+        });
+    }
+
+    /// <summary>
+    /// Toggles expanded state of a layer group.
+    /// </summary>
+    private void ToggleLayerExpanded(Guid layerId)
+    {
+        int idx = _layers.FindIndex(l => l.Id == layerId);
+        if (idx >= 0)
+        {
+            _layers[idx] = _layers[idx] with { IsExpanded = !_layers[idx].IsExpanded };
+        }
+    }
+
+    /// <summary>
+    /// Toggles visibility of a layer group.
+    /// </summary>
+    private void ToggleLayerVisible(Guid layerId)
+    {
+        int idx = _layers.FindIndex(l => l.Id == layerId);
+        if (idx >= 0 && _canEdit)
+        {
+            PushUndoSnapshot();
+            _layers[idx] = _layers[idx] with { IsVisible = !_layers[idx].IsVisible };
+        }
+    }
+
+    /// <summary>
+    /// Toggles editor-only lock state of a layer group.
+    /// </summary>
+    private void ToggleLayerLocked(Guid layerId)
+    {
+        int idx = _layers.FindIndex(l => l.Id == layerId);
+        if (idx >= 0 && _canEdit)
+        {
+            PushUndoSnapshot();
+            _layers[idx] = _layers[idx] with { IsLocked = !_layers[idx].IsLocked };
+        }
+    }
+
+    /// <summary>
+    /// Deletes a layer group and ungroups its components.
+    /// </summary>
+    private void DeleteLayerGroup(Guid layerId)
+    {
+        if (!_canEdit)
+        {
+            return;
+        }
+
+        PushUndoSnapshot();
+        _ = _layers.RemoveAll(l => l.Id == layerId);
+        for (int i = 0; i < _components.Count; i++)
+        {
+            if (_components[i].LayerGroupId == layerId)
+            {
+                _components[i] = _components[i] with { LayerGroupId = null };
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds a new component instance from <paramref name="descriptor"/> centered on the canvas.
+    /// </summary>
+    /// <param name="descriptor">The catalog component descriptor.</param>
+    private void AddComponent(OverlayComponentDescriptor descriptor)
+    {
+        if (!_canEdit)
+        {
+            return;
+        }
+
+        PushUndoSnapshot();
+        double w = Math.Max(16, descriptor.DefaultWidth);
+        double h = Math.Max(16, descriptor.DefaultHeight);
+        double x = Math.Max(0, Math.Round((_draftWidth - w) / 2.0));
+        double y = Math.Max(0, Math.Round((_draftHeight - h) / 2.0));
+        int nextZ = _components.Count == 0 ? 1 : _components.Max(static c => c.ZIndex) + 1;
+
+        OverlayComponentDefinition created = new()
+        {
+            Id = Guid.CreateVersion7(),
+            ComponentType = descriptor.ComponentId,
+            Name = descriptor.DisplayName,
+            X = x,
+            Y = y,
+            Width = w,
+            Height = h,
+            Opacity = 1.0,
+            ZIndex = nextZ,
+            IsVisible = true,
+            IsLocked = false,
+            ConfigJson = string.IsNullOrWhiteSpace(descriptor.DefaultConfigJson) ? "{}" : descriptor.DefaultConfigJson,
+            TextTemplate = BuildDefaultTemplate(descriptor),
+            TextLayout = new OverlayTextLayout(),
+        };
+
+        _components.Add(created);
+        _selectedComponentId = created.Id;
+    }
+
+    /// <summary>
+    /// Selects a component on the canvas and updates JS controller selection state.
+    /// </summary>
+    private async Task SelectComponentAsync(Guid componentId)
+    {
+        _selectedComponentId = componentId;
+        await SyncCanvasOptionsAsync();
+    }
+
+    /// <summary>
+    /// Toggles visibility of an individual component.
+    /// </summary>
+    private void ToggleComponentVisible(Guid componentId)
+    {
+        int idx = _components.FindIndex(c => c.Id == componentId);
+        if (idx >= 0 && _canEdit)
+        {
+            PushUndoSnapshot();
+            _components[idx] = _components[idx] with { IsVisible = !_components[idx].IsVisible };
+        }
+    }
+
+    /// <summary>
+    /// Toggles editor-only lock of an individual component.
+    /// </summary>
+    private void ToggleComponentLocked(Guid componentId)
+    {
+        int idx = _components.FindIndex(c => c.Id == componentId);
+        if (idx >= 0 && _canEdit)
+        {
+            PushUndoSnapshot();
+            _components[idx] = _components[idx] with { IsLocked = !_components[idx].IsLocked };
+        }
+    }
+
+    /// <summary>
+    /// Adjusts the selected component's stacking z-index.
+    /// </summary>
+    private void AdjustSelectedZIndex(int delta) =>
+        UpdateSelected(c => c with { ZIndex = c.ZIndex + delta });
+
+    /// <summary>
+    /// Deletes the currently selected component from the canvas.
+    /// </summary>
+    private void DeleteSelectedComponent()
+    {
+        if (!_canEdit || !_selectedComponentId.HasValue)
+        {
+            return;
+        }
+
+        PushUndoSnapshot();
+        _ = _components.RemoveAll(c => c.Id == _selectedComponentId.Value);
+        _selectedComponentId = _components.FirstOrDefault()?.Id;
+        RecomputeCssDiagnostics();
+    }
+
+    /// <summary>
+    /// Updates the selected component using <paramref name="updater"/> and pushes an undo snapshot.
+    /// </summary>
+    private void UpdateSelected(Func<OverlayComponentDefinition, OverlayComponentDefinition> updater)
+    {
+        if (!_canEdit || !_selectedComponentId.HasValue)
+        {
+            return;
+        }
+
+        int idx = _components.FindIndex(c => c.Id == _selectedComponentId.Value);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        PushUndoSnapshot();
+        _components[idx] = updater(_components[idx]);
+    }
+
+    /// <summary>
+    /// Updates a numeric property on the selected component.
+    /// </summary>
+    private void UpdateSelectedDouble(ChangeEventArgs args, Func<OverlayComponentDefinition, double, OverlayComponentDefinition> updater)
+    {
+        if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
+        {
+            UpdateSelected(c => updater(c, parsed));
+        }
+    }
+
+    /// <summary>
+    /// Updates the selected component's <see cref="OverlayTextLayout"/>.
+    /// </summary>
+    private void UpdateSelectedTextLayout(Func<OverlayTextLayout, OverlayTextLayout> updater) =>
+        UpdateSelected(c => c with { TextLayout = updater(c.TextLayout ?? new OverlayTextLayout()) });
+
+    /// <summary>
+    /// Updates text position on the selected component.
+    /// </summary>
+    private void OnLayoutPositionChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<OverlayTextPosition>(args.Value?.ToString(), out OverlayTextPosition pos))
+        {
+            UpdateSelectedTextLayout(l => l with { Position = pos });
+        }
+    }
+
+    /// <summary>
+    /// Updates media fit mode on the selected component.
+    /// </summary>
+    private void OnLayoutMediaFitChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<OverlayMediaFitMode>(args.Value?.ToString(), out OverlayMediaFitMode fit))
+        {
+            UpdateSelectedTextLayout(l => l with { MediaFitMode = fit });
+        }
+    }
+
+    /// <summary>
+    /// Updates text horizontal offset on the selected component.
+    /// </summary>
+    private void OnLayoutOffsetXChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { OffsetX = ParseDoubleOr(args.Value, l.OffsetX) });
+
+    /// <summary>
+    /// Updates text vertical offset on the selected component.
+    /// </summary>
+    private void OnLayoutOffsetYChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { OffsetY = ParseDoubleOr(args.Value, l.OffsetY) });
+
+    /// <summary>
+    /// Updates text reveal delay on the selected component.
+    /// </summary>
+    private void OnLayoutRevealDelayChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { TextRevealDelayMs = Math.Max(0, ParseIntOr(args.Value, l.TextRevealDelayMs)) });
+
+    /// <summary>
+    /// Updates hold duration on the selected component.
+    /// </summary>
+    private void OnLayoutHoldDurationChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { HoldDurationMs = Math.Max(100, ParseIntOr(args.Value, l.HoldDurationMs)) });
+
+    /// <summary>
+    /// Updates entry animation on the selected component.
+    /// </summary>
+    private void OnLayoutEntryAnimChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { EntryAnimation = args.Value?.ToString() ?? "fade" });
+
+    /// <summary>
+    /// Updates exit animation on the selected component.
+    /// </summary>
+    private void OnLayoutExitAnimChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { ExitAnimation = args.Value?.ToString() ?? "fade" });
+
+    /// <summary>
+    /// Updates volume on the selected component.
+    /// </summary>
+    private void OnLayoutVolumeChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { Volume = Math.Clamp(ParseDoubleOr(args.Value, l.Volume), 0, 1) });
+
+    /// <summary>
+    /// Updates mute flag on the selected component.
+    /// </summary>
+    private void OnLayoutMutedChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { IsMuted = args.Value is bool b && b });
+
+    /// <summary>
+    /// Updates loop flag on the selected component.
+    /// </summary>
+    private void OnLayoutLoopChanged(ChangeEventArgs args) =>
+        UpdateSelectedTextLayout(l => l with { Loop = args.Value is bool b && b });
+
+    /// <summary>
+    /// Updates a string property inside the selected component's <c>ConfigJson</c>.
+    /// </summary>
+    private void UpdateSelectedConfig(string propertyName, string? value) =>
+        UpdateSelected(c =>
+        {
+            JsonObject obj = ParseConfigObject(c.ConfigJson);
+            obj[propertyName] = string.IsNullOrWhiteSpace(value) ? null : JsonValue.Create(value.Trim());
+            return c with { ConfigJson = obj.ToJsonString(OverlayJson.Default) };
+        });
+
+    /// <summary>
+    /// Updates a boolean property inside the selected component's <c>ConfigJson</c>.
+    /// </summary>
+    private void UpdateSelectedConfigBool(string propertyName, ChangeEventArgs args)
+    {
+        bool flag = args.Value is bool b && b;
+        UpdateSelected(c =>
+        {
+            JsonObject obj = ParseConfigObject(c.ConfigJson);
+            obj[propertyName] = JsonValue.Create(flag);
+            return c with { ConfigJson = obj.ToJsonString(OverlayJson.Default) };
+        });
+    }
+
+    /// <summary>
+    /// Updates an integer property inside the selected component's <c>ConfigJson</c>.
+    /// </summary>
+    private void UpdateSelectedConfigInt(string propertyName, ChangeEventArgs args, int fallback)
+    {
+        int parsed = ParseIntOr(args.Value, fallback);
+        UpdateSelected(c =>
+        {
+            JsonObject obj = ParseConfigObject(c.ConfigJson);
+            obj[propertyName] = JsonValue.Create(parsed);
+            return c with { ConfigJson = obj.ToJsonString(OverlayJson.Default) };
+        });
+    }
+
+    /// <summary>
+    /// Canonical list of supported Flying Emotes provider identifiers.
+    /// </summary>
+    private static readonly string[] _flyingEmoteProviderIds = ["twitch", "ffz", "bttv", "7tv"];
+
+    /// <summary>
+    /// Determines whether an emote provider is enabled inside a <c>flying_emotes</c> component configuration.
+    /// </summary>
+    /// <param name="obj">The parsed component configuration object.</param>
+    /// <param name="providerId">The provider identifier (<c>twitch</c>, <c>ffz</c>, <c>bttv</c>, or <c>7tv</c>).</param>
+    /// <returns><see langword="true"/> if enabled; otherwise <see langword="false"/>.</returns>
+    private static bool IsFlyingEmoteProviderEnabled(JsonObject obj, string providerId) =>
+        GetConfiguredFlyingEmoteProviders(obj).Contains(providerId);
+
+    /// <summary>
+    /// Toggles an emote provider inside the selected <c>flying_emotes</c> component's <c>allowedProviders</c> array.
+    /// </summary>
+    /// <param name="providerId">The provider identifier to toggle.</param>
+    /// <param name="args">The checkbox change event arguments.</param>
+    private void ToggleFlyingEmoteProvider(string providerId, ChangeEventArgs args)
+    {
+        bool enabled = args.Value is bool b && b;
+        UpdateSelected(c =>
+        {
+            JsonObject obj = ParseConfigObject(c.ConfigJson);
+            HashSet<string> providers = GetConfiguredFlyingEmoteProviders(obj);
+            if (enabled)
+            {
+                _ = providers.Add(providerId);
+            }
+            else
+            {
+                _ = providers.Remove(providerId);
+            }
+
+            JsonArray nextArray = [];
+            foreach (string known in _flyingEmoteProviderIds)
+            {
+                if (providers.Contains(known))
+                {
+                    nextArray.Add(JsonValue.Create(known));
+                }
+            }
+
+            foreach (string extra in providers)
+            {
+                if (!_flyingEmoteProviderIds.Contains(extra, StringComparer.OrdinalIgnoreCase))
+                {
+                    nextArray.Add(JsonValue.Create(extra));
+                }
+            }
+
+            obj["allowedProviders"] = nextArray;
+            return c with { ConfigJson = obj.ToJsonString(OverlayJson.Default) };
+        });
+    }
+
+    /// <summary>
+    /// Reads the configured provider identifiers for a <c>flying_emotes</c> component, defaulting to all supported providers when unspecified.
+    /// </summary>
+    /// <param name="obj">The parsed component configuration object.</param>
+    /// <returns>A case-insensitive set of enabled provider identifiers.</returns>
+    private static HashSet<string> GetConfiguredFlyingEmoteProviders(JsonObject obj)
+    {
+        JsonNode? arrayNode = obj.TryGetPropertyValue("allowedProviders", out JsonNode? allowedNode) && allowedNode is JsonArray
+            ? allowedNode
+            : obj.TryGetPropertyValue("providers", out JsonNode? providersNode) && providersNode is JsonArray
+                ? providersNode
+                : null;
+
+        if (arrayNode is not JsonArray array)
+        {
+            return new HashSet<string>(_flyingEmoteProviderIds, StringComparer.OrdinalIgnoreCase);
+        }
+
+        HashSet<string> result = new(StringComparer.OrdinalIgnoreCase);
+        foreach (JsonNode? item in array)
+        {
+            if (item is JsonValue val && val.TryGetValue(out string? raw))
+            {
+                string value = raw.Trim();
+                if (!string.IsNullOrEmpty(value))
+                {
+                    _ = result.Add(value);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Appends a token or formatting snippet to the selected component's <c>TextTemplate</c>.
+    /// </summary>
+    private void AppendToSelectedTemplate(string snippet) =>
+        UpdateSelected(c => c with { TextTemplate = string.IsNullOrEmpty(c.TextTemplate) ? snippet : $"{c.TextTemplate} {snippet}" });
+
+    /// <summary>
+    /// Updates the selected component's <c>TextTemplate</c> from WYSIWYG or AST input.
+    /// </summary>
+    private void OnSelectedTemplateChanged(ChangeEventArgs args) =>
+        UpdateSelected(c => c with { TextTemplate = args.Value?.ToString() });
+
+    /// <summary>
+    /// Adds a new variation rule to the selected component.
+    /// </summary>
+    private void AddVariationRule() =>
+        UpdateSelected(c =>
+        {
+            List<OverlayVariationRule> next =
+            [
+                .. c.Variations,
+                new OverlayVariationRule
+                {
+                    Id = Guid.CreateVersion7(),
+                    Name = $"Variation {c.Variations.Count + 1}",
+                    TriggerEventType = "cheer",
+                    ConditionMode = OverlayVariationConditionMode.Minimum,
+                    MinAmount = 100,
+                },
+            ];
+            return c with { Variations = next };
+        });
+
+    /// <summary>
+    /// Updates an existing variation rule on the selected component.
+    /// </summary>
+    private void UpdateVariation(Guid ruleId, Func<OverlayVariationRule, OverlayVariationRule> updater) =>
+        UpdateSelected(c => c with
+        {
+            Variations = [.. c.Variations.Select(r => r.Id == ruleId ? updater(r) : r)],
+        });
+
+    /// <summary>
+    /// Updates the threshold or exact amount on a variation rule.
+    /// </summary>
+    private void UpdateVariationThreshold(Guid ruleId, object? rawValue)
+    {
+        if (!decimal.TryParse(rawValue?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal amount))
+        {
+            return;
+        }
+
+        UpdateVariation(ruleId, r => r.ConditionMode == OverlayVariationConditionMode.Minimum
+            ? r with { MinAmount = amount }
+            : r with { ExactAmount = amount });
+    }
+
+    /// <summary>
+    /// Removes a variation rule from the selected component.
+    /// </summary>
+    private void RemoveVariationRule(Guid ruleId) =>
+        UpdateSelected(c => c with { Variations = [.. c.Variations.Where(r => r.Id != ruleId)] });
+
+    /// <summary>
+    /// Updates selected component custom CSS and refreshes live sanitizer diagnostics.
+    /// </summary>
+    private void OnComponentCssChanged(ChangeEventArgs args)
+    {
+        if (!_canEditCss)
+        {
+            return;
+        }
+
+        UpdateSelected(c => c with { CustomCss = args.Value?.ToString() });
+        RecomputeCssDiagnostics();
+    }
+
+    /// <summary>
+    /// Updates canvas custom CSS and refreshes live sanitizer diagnostics.
+    /// </summary>
+    private void OnCanvasCssChanged(ChangeEventArgs args)
+    {
+        if (!_canEditCss)
+        {
+            return;
+        }
+
+        _draftCanvasCss = args.Value?.ToString();
+        RecomputeCssDiagnostics();
+    }
+
+    /// <summary>
+    /// Runs <see cref="OverlayCssSanitizer"/> across canvas and selected component CSS to surface blocked diagnostics immediately.
+    /// </summary>
+    private void RecomputeCssDiagnostics()
+    {
+        List<string> diagnostics = [];
+        if (!string.IsNullOrWhiteSpace(_draftCanvasCss))
+        {
+            CssSanitizationResult canvasRes = _cssSanitizer.SanitizeCanvasCss(_draftCanvasCss, _allowExternalFonts);
+            diagnostics.AddRange(canvasRes.BlockedDiagnostics);
+        }
+
+        if (SelectedComponent is OverlayComponentDefinition selected && !string.IsNullOrWhiteSpace(selected.CustomCss))
+        {
+            CssSanitizationResult compRes = _cssSanitizer.SanitizeAndScopeComponentCss(selected.Id, selected.CustomCss, _allowExternalFonts);
+            diagnostics.AddRange(compRes.BlockedDiagnostics);
+        }
+
+        _cssDiagnostics = diagnostics;
+    }
+
+    /// <summary>
+    /// Pushes current layers and components onto the undo stack.
+    /// </summary>
+    private void PushUndoSnapshot()
+    {
+        _undoStack.Push(new OverlayDraftSnapshot([.. _layers], [.. _components]));
+        _redoStack.Clear();
+    }
+
+    /// <summary>
+    /// Restores the most recent snapshot from <see cref="_undoStack"/>.
+    /// </summary>
+    private Task UndoAsync()
+    {
+        if (!_canEdit || _undoStack.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        _redoStack.Push(new OverlayDraftSnapshot([.. _layers], [.. _components]));
+        OverlayDraftSnapshot prev = _undoStack.Pop();
+        _layers = [.. prev.Layers];
+        _components = [.. prev.Components];
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Reapplies the most recent snapshot from <see cref="_redoStack"/>.
+    /// </summary>
+    private Task RedoAsync()
+    {
+        if (!_canEdit || _redoStack.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        _undoStack.Push(new OverlayDraftSnapshot([.. _layers], [.. _components]));
+        OverlayDraftSnapshot next = _redoStack.Pop();
+        _layers = [.. next.Layers];
+        _components = [.. next.Components];
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Builds a completely isolated pure-HTML+CSS document for the sandboxed <c>&lt;iframe sandbox="allow-scripts"&gt;</c> preview.
+    /// </summary>
+    /// <returns>The sanitized <c>srcdoc</c> HTML string.</returns>
+    private string BuildPreviewSrcDoc()
+    {
+        StringBuilder css = new();
+        _ = css.AppendLine("*,*::before,*::after{box-sizing:border-box;}html,body{margin:0;padding:0;width:100%;height:100%;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;overflow:auto;}");
+        _ = css.AppendLine(".preview-stage{position:relative;transform-origin:top left;background:radial-gradient(circle at top,#1e293b,#0f172a);border:1px solid #334155;}");
+        _ = css.AppendLine(".preview-comp{position:absolute;overflow:hidden;border:1px dashed rgba(148,163,184,0.45);padding:6px;border-radius:6px;background:rgba(15,23,42,0.72);}");
+        _ = css.AppendLine(".preview-badge{font-size:11px;opacity:0.75;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;}");
+
+        if (!string.IsNullOrWhiteSpace(_draftCanvasCss))
+        {
+            CssSanitizationResult sanitizedCanvas = _cssSanitizer.SanitizeCanvasCss(_draftCanvasCss, _allowExternalFonts);
+            if (!string.IsNullOrWhiteSpace(sanitizedCanvas.SanitizedCss))
+            {
+                _ = css.AppendLine(sanitizedCanvas.SanitizedCss);
+            }
+        }
+
+        StringBuilder body = new();
+        _ = body.AppendFormat(
+            CultureInfo.InvariantCulture,
+            "<div class=\"preview-stage\" style=\"width:{0}px;height:{1}px;transform:scale({2});\">",
+            _draftWidth,
+            _draftHeight,
+            Math.Min(1.0, 960.0 / Math.Max(1, _draftWidth)).ToString("0.###", CultureInfo.InvariantCulture));
+
+        foreach (OverlayComponentDefinition comp in _components.OrderBy(static c => c.ZIndex))
+        {
+            if (!IsEffectivelyVisible(comp))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(comp.CustomCss))
+            {
+                CssSanitizationResult scoped = _cssSanitizer.SanitizeAndScopeComponentCss(comp.Id, comp.CustomCss, _allowExternalFonts);
+                if (!string.IsNullOrWhiteSpace(scoped.SanitizedCss))
+                {
+                    _ = css.AppendLine(scoped.SanitizedCss);
+                }
+            }
+
+            OverlayComponentDescriptor? descriptor = _componentCatalog?.GetById(comp.ComponentType);
+            string renderedText = RenderTemplatePreviewHtml(comp.TextTemplate, descriptor);
+            if (string.IsNullOrWhiteSpace(renderedText))
+            {
+                renderedText = WebUtility.HtmlEncode(comp.Name);
+            }
+
+            string extra = string.Equals(comp.ComponentType, "alert_box", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(_previewSyntheticAlertText)
+                ? $"<div class=\"preview-alert-test\">{WebUtility.HtmlEncode(_previewSyntheticAlertText)}</div>"
+                : string.Empty;
+
+            _ = body.AppendFormat(
+                CultureInfo.InvariantCulture,
+                "<div class=\"preview-comp\" data-component-id=\"{0:D}\" style=\"left:{1}px;top:{2}px;width:{3}px;height:{4}px;opacity:{5};z-index:{6};transform:rotate({7}deg);\"><div class=\"preview-badge\">{8}</div><div>{9}</div>{10}</div>",
+                comp.Id,
+                comp.X,
+                comp.Y,
+                comp.Width,
+                comp.Height,
+                comp.Opacity.ToString("0.##", CultureInfo.InvariantCulture),
+                comp.ZIndex,
+                comp.RotationDeg.ToString("0.##", CultureInfo.InvariantCulture),
+                WebUtility.HtmlEncode(comp.ComponentType),
+                renderedText,
+                extra);
+        }
+
+        _ = body.Append("</div>");
+        return $"<!DOCTYPE html><html><head><meta charset=\"utf-8\" /><style>{css}</style></head><body>{body}</body></html>";
+    }
+
+    /// <summary>
+    /// Renders a component template against example variable values using <see cref="OverlayTemplateRenderer"/>.
+    /// </summary>
+    private static string RenderTemplatePreviewHtml(string? template, OverlayComponentDescriptor? descriptor)
+    {
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            return string.Empty;
+        }
+
+        Dictionary<string, string> sampleVars = new(StringComparer.OrdinalIgnoreCase);
+        if (descriptor?.SupportedVariables is not null)
+        {
+            foreach (OverlayComponentVariableDescriptor v in descriptor.SupportedVariables)
+            {
+                sampleVars[v.Name] = v.ExampleValue;
+            }
+        }
+
+        return _templateRenderer.RenderHtml(template, sampleVars);
+    }
+
+    /// <summary>
+    /// Validates a component template using <see cref="TemplateParser.ParseOverlayTemplate"/> against component-scoped variables.
+    /// </summary>
+    private static IReadOnlyList<TemplateDiagnostic> ValidateSelectedTemplate(
+        string? template,
+        OverlayComponentDescriptor? descriptor)
+    {
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            return [];
+        }
+
+        HashSet<string>? allowed = descriptor?.SupportedVariables is { Count: > 0 } vars
+            ? [.. vars.Select(static v => v.Name)]
+            : null;
+        return TemplateParser.ParseOverlayTemplate(template, allowed).Diagnostics;
+    }
+
+    /// <summary>
+    /// Updates toolbar overlay name.
+    /// </summary>
+    private void OnNameChanged(ChangeEventArgs args)
+    {
+        string value = args.Value?.ToString() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            _draftName = value.Trim();
+        }
+    }
+
+    /// <summary>
+    /// Updates toolbar canvas width within <c>1..7680</c>.
+    /// </summary>
+    private async Task OnWidthChanged(ChangeEventArgs args)
+    {
+        _draftWidth = Math.Clamp(ParseIntOr(args.Value, _draftWidth), 1, 7680);
+        await SyncCanvasOptionsAsync();
+    }
+
+    /// <summary>
+    /// Updates toolbar canvas height within <c>1..4320</c>.
+    /// </summary>
+    private async Task OnHeightChanged(ChangeEventArgs args)
+    {
+        _draftHeight = Math.Clamp(ParseIntOr(args.Value, _draftHeight), 1, 4320);
+        await SyncCanvasOptionsAsync();
+    }
+
+    /// <summary>
+    /// Updates toolbar scaling mode.
+    /// </summary>
+    private void OnScalingModeChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<OverlayScalingMode>(args.Value?.ToString(), out OverlayScalingMode mode))
+        {
+            _draftScalingMode = mode;
+        }
+    }
+
+    /// <summary>
+    /// Updates editor-only reference background Media VFS asset identifier.
+    /// </summary>
+    private void OnReferenceAssetChanged(ChangeEventArgs args)
+    {
+        _editorReferenceAssetId = Guid.TryParse(args.Value?.ToString(), out Guid parsed) ? parsed : null;
+    }
+
+    /// <summary>
+    /// Updates selected component's layer group.
+    /// </summary>
+    private void OnSelectedLayerChanged(ChangeEventArgs args)
+    {
+        Guid? layerId = Guid.TryParse(args.Value?.ToString(), out Guid parsed) ? parsed : null;
+        UpdateSelected(c => c with { LayerGroupId = layerId });
+    }
+
+    /// <summary>
+    /// Updates snap-to-grid setting on the JS canvas controller.
+    /// </summary>
+    private async Task OnSnapToGridChangedAsync(ChangeEventArgs args)
+    {
+        _snapToGrid = args.Value is bool b && b;
+        await SyncCanvasOptionsAsync();
+    }
+
+    /// <summary>
+    /// Updates canvas zoom level on the JS canvas controller.
+    /// </summary>
+    private async Task OnZoomChangedAsync(ChangeEventArgs args)
+    {
+        _zoomLevel = Math.Clamp(ParseDoubleOr(args.Value, _zoomLevel), 0.15, 2.5);
+        await SyncCanvasOptionsAsync();
+    }
+
+    /// <summary>
+    /// Toggles manual pause from quick actions.
+    /// </summary>
+    private async Task ToggleManualPauseAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canPanic)
+        {
+            return;
+        }
+
+        if (IsManuallyPaused)
+        {
+            await queueService.ClearHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual);
+        }
+        else
+        {
+            await queueService.SetHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual);
+        }
+
+        await RefreshQueueAndPresenceAsync(_workspaceId.Value);
+    }
+
+    /// <summary>
+    /// Skips current announcement from quick actions.
+    /// </summary>
+    private async Task SkipCurrentAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canPanic)
+        {
+            return;
+        }
+
+        _ = await queueService.SkipCurrentAsync(_workspaceId.Value);
+        await RefreshQueueAndPresenceAsync(_workspaceId.Value);
+    }
+
+    /// <summary>
+    /// Toggles TTS mute from quick actions.
+    /// </summary>
+    private async Task ToggleTtsMuteAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canPanic)
+        {
+            return;
+        }
+
+        await queueService.SetTtsMutedAsync(_workspaceId.Value, !_isTtsMuted);
+        await RefreshQueueAndPresenceAsync(_workspaceId.Value);
+    }
+
+    /// <summary>
+    /// Clears a Bits Cup from quick actions.
+    /// </summary>
+    private async Task ClearBitsCupAsync(string cupSlug)
+    {
+        IOverlayCupService? cupService = ServiceProvider.GetService<IOverlayCupService>();
+        if (cupService is null || !_workspaceId.HasValue || (!_canEdit && !_canPanic))
+        {
+            return;
+        }
+
+        _ = await cupService.ClearCupAsync(_workspaceId.Value, cupSlug);
+        _cups = await cupService.ListCupsAsync(_workspaceId.Value);
+        _statusMessage = $"Cleared Bits Cup '{cupSlug}'.";
+    }
+
+    /// <summary>
+    /// Opens the Live Queue Inspector drawer.
+    /// </summary>
+    private void OpenQueueDrawer() => _queueDrawerOpen = true;
+
+    /// <summary>
+    /// Closes the Live Queue Inspector drawer and refreshes queue counts.
+    /// </summary>
+    private async Task CloseQueueDrawer()
+    {
+        _queueDrawerOpen = false;
+        if (_workspaceId.HasValue)
+        {
+            await RefreshQueueAndPresenceAsync(_workspaceId.Value);
+        }
+    }
+
+    /// <summary>
+    /// Lazily imports the <c>overlay-studio.js</c> ES module.
+    /// </summary>
+    private async Task<IJSObjectReference?> EnsureStudioModuleAsync()
+    {
+        if (_studioModule is not null)
+        {
+            return _studioModule;
+        }
+
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            _studioModule = await jsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/overlay-studio.js");
+            return _studioModule;
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Pushes updated zoom, grid, and selection metadata to the active JS canvas controller.
+    /// </summary>
+    private async Task SyncCanvasOptionsAsync()
+    {
+        if (_studioModule is null || _canvasControllerId is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _studioModule.InvokeVoidAsync("updateCanvasOptions", _canvasControllerId, new
+            {
+                zoom = _zoomLevel,
+                snapToGrid = _snapToGrid,
+                gridSize = 10,
+                canvasWidth = _draftWidth,
+                canvasHeight = _draftHeight,
+                selectedComponentId = _selectedComponentId?.ToString("D"),
+            });
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Disposes the active JS canvas controller when leaving edit canvas mode or disposing the page.
+    /// </summary>
+    private async Task DisposeCanvasControllerAsync()
+    {
+        if (_studioModule is null || _canvasControllerId is null)
+        {
+            return;
+        }
+
+        string id = _canvasControllerId;
+        _canvasControllerId = null;
+        try
+        {
+            await _studioModule.InvokeVoidAsync("disposeCanvas", id);
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Computes effective component visibility honoring parent layer group visibility.
+    /// </summary>
+    private bool IsEffectivelyVisible(OverlayComponentDefinition comp)
+    {
+        if (!comp.IsVisible)
+        {
+            return false;
+        }
+
+        if (comp.LayerGroupId.HasValue
+            && _layers.FirstOrDefault(l => l.Id == comp.LayerGroupId.Value) is OverlayLayerGroup group)
+        {
+            return group.IsVisible;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Computes effective editor-only lock state honoring parent layer group lock.
+    /// </summary>
+    private bool IsEffectivelyLocked(OverlayComponentDefinition comp)
+    {
+        if (comp.IsLocked)
+        {
+            return true;
+        }
+
+        if (comp.LayerGroupId.HasValue
+            && _layers.FirstOrDefault(l => l.Id == comp.LayerGroupId.Value) is OverlayLayerGroup group)
+        {
+            return group.IsLocked;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Formats CSS dimensions for the virtual design canvas.
+    /// </summary>
+    private string GetCanvasStyle() =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"width:{_draftWidth}px;height:{_draftHeight}px;transform:scale({_zoomLevel:0.####});");
+
+    /// <summary>
+    /// Formats inline positioning styles for a component box on the canvas.
+    /// </summary>
+    private static string GetComponentBoxStyle(OverlayComponentDefinition comp) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"left:{comp.X}px;top:{comp.Y}px;width:{comp.Width}px;height:{comp.Height}px;opacity:{comp.Opacity:0.##};z-index:{comp.ZIndex};transform:rotate({comp.RotationDeg:0.##}deg);");
+
+    /// <summary>
+    /// Formats a literal curly-brace variable token string for template insertion.
+    /// </summary>
+    private static string BuildVariableToken(string variableName) => $"{{{variableName}}}";
+
+    /// <summary>
+    /// Builds an illustrative default template when adding a component from the catalog.
+    /// </summary>
+    private static string BuildDefaultTemplate(OverlayComponentDescriptor descriptor) =>
+        descriptor.ComponentId switch
+        {
+            "alert_box" => "{bold}{display_name}{/bold} triggered {event_type}! {br}{message}",
+            "countdown_timer" => "{timer_name}: {remaining}",
+            "animated_counter" => "{counter_name}: {value}",
+            "text_label" => "{channel} — {game}",
+            _ => descriptor.SupportedVariables is { Count: > 0 }
+                ? $"{{{descriptor.SupportedVariables[0].Name}}}"
+                : descriptor.DisplayName,
+        };
+
+    /// <summary>
+    /// Safely parses component <c>ConfigJson</c> into a mutable <see cref="JsonObject"/>.
+    /// </summary>
+    private static JsonObject ParseConfigObject(string? configJson)
+    {
+        if (string.IsNullOrWhiteSpace(configJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonNode.Parse(configJson) as JsonObject ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Reads a string property from a component <see cref="JsonObject"/>.
+    /// </summary>
+    private static string GetConfigString(JsonObject obj, string key, string fallback = "") =>
+        obj.TryGetPropertyValue(key, out JsonNode? node) && node is not null
+            ? node.ToString()
+            : fallback;
+
+    /// <summary>
+    /// Reads a boolean property from a component <see cref="JsonObject"/>.
+    /// </summary>
+    private static bool GetConfigBool(JsonObject obj, string key, bool fallback = false) =>
+        obj.TryGetPropertyValue(key, out JsonNode? node) && node is JsonValue val && val.TryGetValue(out bool b)
+            ? b
+            : fallback;
+
+    /// <summary>
+    /// Reads an integer property from a component <see cref="JsonObject"/>.
+    /// </summary>
+    private static int GetConfigInt(JsonObject obj, string key, int fallback) =>
+        obj.TryGetPropertyValue(key, out JsonNode? node) && node is JsonValue val && val.TryGetValue(out int n)
+            ? n
+            : fallback;
+
+    /// <summary>
+    /// Parses a double value with fallback.
+    /// </summary>
+    private static double ParseDoubleOr(object? raw, double fallback) =>
+        double.TryParse(raw?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : fallback;
+
+    /// <summary>
+    /// Parses an integer value with fallback.
+    /// </summary>
+    private static int ParseIntOr(object? raw, int fallback) =>
+        int.TryParse(raw?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : fallback;
+
+    /// <summary>
+    /// Reloads studio state on active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadStudioAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Updates live renderer badge when presence telemetry changes.
+    /// </summary>
+    private void OnPresenceChanged(object? sender, OverlayPresenceChangedEventArgs args)
+    {
+        if (!_workspaceId.HasValue || args.WorkspaceId != _workspaceId.Value || args.OverlayId != OverlayId)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            _visibleRendererCount = args.OverlayVisibleCount;
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Refreshes queue counts when announcement queue state changes.
+    /// </summary>
+    private async ValueTask HandleQueueUpdatedAsync(AnnouncementQueueUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (!_workspaceId.HasValue || evt.WorkspaceId != _workspaceId.Value)
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            await RefreshQueueAndPresenceAsync(_workspaceId.Value);
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Interop result returned by <c>saveOverlayPut</c> and <c>sendTestAlertPost</c>.
+    /// </summary>
+    /// <param name="Ok">Whether the HTTP status code indicates success.</param>
+    /// <param name="Status">The HTTP status code.</param>
+    /// <param name="BodyText">The response body text.</param>
+    internal sealed record OverlayPutFetchResult(bool Ok, int Status, string? BodyText);
+}

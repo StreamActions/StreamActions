@@ -72,7 +72,10 @@ internal sealed class SecurityHeadersMiddleware
 
             if (isOverlay)
             {
-                headers.ContentSecurityPolicy = _overlayCsp;
+                if (string.IsNullOrWhiteSpace(headers.ContentSecurityPolicy.ToString()))
+                {
+                    headers.ContentSecurityPolicy = _overlayCsp;
+                }
             }
             else
             {

@@ -20,12 +20,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamActions.Abstractions.Actions;
 using StreamActions.Abstractions.Messaging;
+using StreamActions.Abstractions.Overlays;
 using StreamActions.Abstractions.Platforms;
 using StreamActions.Abstractions.Plugins;
 using StreamActions.Abstractions.Templates;
 using StreamActions.Twitch.UI.Abstractions;
 using StreamActions.Twitch.UI.Actions;
 using StreamActions.Twitch.UI.EventSub;
+using StreamActions.Twitch.UI.Overlays;
 using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Twitch.UI.Services;
 using StreamActions.Twitch.UI.Templates;
@@ -58,6 +60,10 @@ public sealed class TwitchPluginStartup : IPluginStartup
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IOutboundChatInterceptor, TwitchOutboundChatInterceptor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelPointRedemptionUpdater, TwitchChannelPointRedemptionUpdater>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IRaidShoutoutPlatformProvider, TwitchRaidShoutoutPlatformProvider>());
+        services.TryAddSingleton<TwitchEmoteProvider>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEmoteProvider, TwitchEmoteProvider>(
+            static sp => sp.GetRequiredService<TwitchEmoteProvider>()));
+        services.TryAddSingleton<TwitchCheermoteCatalogService>();
         services.TryAddSingleton<ITwitchStreamHistoryProvider, KeyValueTwitchStreamHistoryProvider>();
 
         services.TryAddSingleton<TwitchEventSubNotificationDispatcher>();

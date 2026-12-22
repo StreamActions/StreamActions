@@ -1,0 +1,910 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/overlays/media"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Overlays
+@using StreamActions.Core.Workspaces
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Overlay Media Library", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="media-library-heading">
+    <div class="sa-mobile-card-header">
+        <div>
+            <h1 id="media-library-heading">Overlay Media Library</h1>
+            @if (_activeWorkspace is not null)
+            {
+                <p class="sa-form-help">
+                    Workspace: <strong>@_activeWorkspace.Workspace.Name</strong>
+                    (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)
+                </p>
+            }
+        </div>
+        @if (_canUpload)
+        {
+            <button type="button"
+                    class="sa-btn sa-btn-primary sa-touch-target"
+                    data-media-open-upload="true"
+                    @onclick="OpenUploadSheet">
+                Upload Media
+            </button>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-media-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-media-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading overlay media library…</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-media-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-media-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>
+                    You do not have permission to access the workspace overlay media library
+                    (<code>@BuiltInPermissionKeys.FeatureOverlays</code> and
+                    <code>@BuiltInPermissionKeys.UiOverlaysMediaManage</code> or
+                    <code>@BuiltInPermissionKeys.UiOverlaysView</code> are required).
+                </p>
+            </div>
+        </div>
+    </div>
+}
+else if (!_hasMediaService)
+{
+    <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-media-service-unavailable="true">
+        <div class="sa-banner-content">Media VFS storage service is unavailable in this host.</div>
+    </div>
+}
+else
+{
+    @if (_storageSummary is not null)
+    {
+        <section class="sa-card sa-page-section sa-media-quota-card" aria-labelledby="media-quota-heading" data-media-quota-card="true">
+            <div class="sa-media-quota-header">
+                <h2 id="media-quota-heading">Storage Quota</h2>
+                <span data-media-quota-summary="true">
+                    @FormatBytes(_storageSummary.UsedBytes) of @FormatBytes(_storageSummary.WorkspaceQuotaBytes) used
+                    (@_storageSummary.AssetCount asset(s), max @FormatBytes(_storageSummary.MaxFileSizeBytes) per file)
+                </span>
+            </div>
+            <div class="sa-progress-bar"
+                 role="progressbar"
+                 aria-valuenow="@QuotaUsagePercent"
+                 aria-valuemin="0"
+                 aria-valuemax="100"
+                 aria-label="Workspace media storage usage">
+                <div class="sa-progress-fill" style="@($"width: {QuotaUsagePercent}%;")"></div>
+            </div>
+        </section>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="media-gallery-heading" data-media-gallery-section="true">
+        <div class="sa-media-toolbar">
+            <h2 id="media-gallery-heading">Uploaded Assets (@FilteredAssets.Count)</h2>
+            <div class="sa-media-search-wrap">
+                <label class="sa-sr-only" for="media-search-input">Filter media assets</label>
+                <input id="media-search-input"
+                       class="sa-input"
+                       type="search"
+                       placeholder="Filter by VFS path, name, or MIME type…"
+                       data-media-search="true"
+                       @bind="_searchQuery"
+                       @bind:event="oninput" />
+            </div>
+        </div>
+
+        @if (FilteredAssets.Count == 0)
+        {
+            <p class="sa-policy-notice" data-media-empty="true">
+                @(_assets.Count == 0 ? "No media assets have been uploaded to this workspace yet." : "No media assets match your filter.")
+            </p>
+        }
+        else
+        {
+            <div class="sa-media-gallery-grid" data-media-gallery-grid="true">
+                @foreach (WorkspaceMediaAsset asset in FilteredAssets)
+                {
+                    <article @key="asset.Id" class="sa-media-asset-card" data-media-asset-card="@asset.VfsPath">
+                        <div class="sa-media-preview-frame">
+                            @if (asset.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <img class="sa-media-preview-img"
+                                     src="@BuildContentUrl(asset.Id)"
+                                     alt="@asset.DisplayName"
+                                     loading="lazy" />
+                            }
+                            else
+                            {
+                                <div class="sa-media-preview-fallback">
+                                    <span class="sa-badge sa-badge-neutral">@FormatMediaKindLabel(asset.MimeType)</span>
+                                    <span>@asset.MimeType</span>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="sa-media-meta">
+                            <div class="sa-media-title" title="@asset.DisplayName">@asset.DisplayName</div>
+                            <code class="sa-media-vfs-path" data-media-asset-path="@asset.Id">@asset.VfsPath</code>
+                            <div class="sa-media-details-row">
+                                <span class="sa-badge sa-badge-neutral">@asset.MimeType</span>
+                                <span>@FormatBytes(asset.SizeBytes)</span>
+                                @if (asset.Width.HasValue && asset.Height.HasValue)
+                                {
+                                    <span>@($"{asset.Width.Value}×{asset.Height.Value}")</span>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="sa-media-card-actions">
+                            <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                               href="@BuildContentUrl(asset.Id)"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               data-media-open-asset="@asset.Id">
+                                Open
+                            </a>
+                            @if (_canManage)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        disabled="@_isDeleting"
+                                        data-media-delete-asset="@asset.Id"
+                                        @onclick="() => RequestDeleteAssetAsync(asset)">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+}
+
+@if (_showUploadSheet && _canUpload)
+{
+    <div class="sa-modal-backdrop" data-media-upload-modal="true">
+        <div class="sa-modal-sheet" role="dialog" aria-modal="true" aria-labelledby="media-upload-sheet-title">
+            <div class="sa-modal-header">
+                <h2 id="media-upload-sheet-title">Upload Media Asset</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                        disabled="@_isUploading"
+                        aria-label="Close upload dialog"
+                        @onclick="CloseUploadSheet">
+                    Close
+                </button>
+            </div>
+            <div class="sa-modal-body">
+                @if (!string.IsNullOrWhiteSpace(_uploadError))
+                {
+                    <div class="sa-banner sa-banner-danger" role="alert" data-media-upload-error="true">
+                        <div class="sa-banner-content">@_uploadError</div>
+                    </div>
+                }
+
+                <div class="sa-form-field">
+                    <label for="media-upload-file">Media File (PNG, JPEG, WebP, GIF, AVIF, WebM, MP4, MP3, OGG, WAV, M4A, FLAC, WOFF2)</label>
+                    <InputFile id="media-upload-file"
+                               class="sa-input"
+                               data-media-upload-file="true"
+                               accept=".png,.jpg,.jpeg,.webp,.gif,.avif,.webm,.mp4,.mp3,.ogg,.wav,.m4a,.flac,.woff2"
+                               OnChange="HandleFileSelected" />
+                    @if (_selectedFile is not null)
+                    {
+                        <span class="sa-form-help">
+                            Selected: <strong>@_selectedFile.Name</strong> (@FormatBytes(_selectedFile.Size))
+                        </span>
+                    }
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="media-upload-vfs-path">VFS Path</label>
+                    <input id="media-upload-vfs-path"
+                           class="sa-input"
+                           type="text"
+                           placeholder="alerts/follow.png"
+                           data-media-upload-path="true"
+                           @bind="_uploadVfsPath" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="media-upload-display-name">Display Name (optional)</label>
+                    <input id="media-upload-display-name"
+                           class="sa-input"
+                           type="text"
+                           placeholder="Follow Alert Graphic"
+                           data-media-upload-name="true"
+                           @bind="_uploadDisplayName" />
+                </div>
+            </div>
+            <div class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        disabled="@_isUploading"
+                        @onclick="CloseUploadSheet">
+                    Cancel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        disabled="@(_isUploading || _selectedFile is null)"
+                        data-media-upload-submit="true"
+                        @onclick="SubmitUploadAsync">
+                    @(_isUploading ? "Uploading…" : "Upload Asset")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_deleteWarningAsset is not null)
+{
+    <div class="sa-modal-backdrop sa-media-warning-backdrop" data-media-delete-warning-modal="true">
+        <div class="sa-modal-sheet" role="alertdialog" aria-modal="true" aria-labelledby="media-delete-warning-title">
+            <div class="sa-modal-header">
+                <h2 id="media-delete-warning-title">Media Asset Referenced by Overlays</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                        disabled="@_isDeleting"
+                        aria-label="Close reference warning"
+                        @onclick="CancelForceDelete">
+                    Close
+                </button>
+            </div>
+            <div class="sa-modal-body">
+                <p>
+                    <strong>@_deleteWarningAsset.DisplayName</strong> (<code>@_deleteWarningAsset.VfsPath</code>)
+                    is currently referenced by @_referencingOverlays.Count overlay(s). Deleting it may break live browser sources.
+                </p>
+                <ul class="sa-compact-list" data-media-referencing-overlays="true">
+                    @foreach (OverlayMediaReference reference in _referencingOverlays)
+                    {
+                        <li @key="reference.OverlayId">
+                            <strong>@reference.OverlayName</strong> (<code>@reference.OverlayId</code>)
+                        </li>
+                    }
+                </ul>
+            </div>
+            <div class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        disabled="@_isDeleting"
+                        data-media-cancel-force-delete="true"
+                        @onclick="CancelForceDelete">
+                    Cancel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        disabled="@_isDeleting"
+                        data-media-confirm-force-delete="true"
+                        @onclick="ConfirmForceDeleteAsync">
+                    @(_isDeleting ? "Deleting…" : "Confirm Force Delete")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// Instance display name used in page titles.
+    /// </summary>
+    private string? _instanceName;
+
+    /// <summary>
+    /// Indicates whether initial page loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Whether the current user can view the workspace media library.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Whether the current user can manage/delete media assets.
+    /// </summary>
+    private bool _canManage;
+
+    /// <summary>
+    /// Whether the current user can upload new media assets.
+    /// </summary>
+    private bool _canUpload;
+
+    /// <summary>
+    /// Whether <see cref="IWorkspaceMediaAssetService"/> is registered in DI.
+    /// </summary>
+    private bool _hasMediaService;
+
+    /// <summary>
+    /// Loaded media assets for the active workspace.
+    /// </summary>
+    private IReadOnlyList<WorkspaceMediaAsset> _assets = [];
+
+    /// <summary>
+    /// Loaded workspace storage quota summary.
+    /// </summary>
+    private WorkspaceMediaStorageSummary? _storageSummary;
+
+    /// <summary>
+    /// Search filter text applied to the media gallery.
+    /// </summary>
+    private string _searchQuery = string.Empty;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Whether the upload sheet modal is visible.
+    /// </summary>
+    private bool _showUploadSheet;
+
+    /// <summary>
+    /// Selected browser file pending upload.
+    /// </summary>
+    private IBrowserFile? _selectedFile;
+
+    /// <summary>
+    /// VFS path input for the pending upload.
+    /// </summary>
+    private string _uploadVfsPath = string.Empty;
+
+    /// <summary>
+    /// Optional display name input for the pending upload.
+    /// </summary>
+    private string _uploadDisplayName = string.Empty;
+
+    /// <summary>
+    /// Validation or service error shown inside the upload sheet.
+    /// </summary>
+    private string? _uploadError;
+
+    /// <summary>
+    /// Indicates whether an upload operation is currently running.
+    /// </summary>
+    private bool _isUploading;
+
+    /// <summary>
+    /// Indicates whether a delete operation is currently running.
+    /// </summary>
+    private bool _isDeleting;
+
+    /// <summary>
+    /// Media asset awaiting force-delete confirmation because overlays still reference it.
+    /// </summary>
+    private WorkspaceMediaAsset? _deleteWarningAsset;
+
+    /// <summary>
+    /// Overlays referencing <see cref="_deleteWarningAsset"/>.
+    /// </summary>
+    private IReadOnlyList<OverlayMediaReference> _referencingOverlays = [];
+
+    /// <summary>
+    /// Gets the filtered asset list matching <see cref="_searchQuery"/>.
+    /// </summary>
+    private IReadOnlyList<WorkspaceMediaAsset> FilteredAssets
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_searchQuery))
+            {
+                return _assets;
+            }
+
+            string needle = _searchQuery.Trim();
+            return
+            [
+                .. _assets.Where(a =>
+                    a.VfsPath.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    || a.DisplayName.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    || a.MimeType.Contains(needle, StringComparison.OrdinalIgnoreCase)),
+            ];
+        }
+    }
+
+    /// <summary>
+    /// Gets the clamped workspace storage usage percentage (0 to 100).
+    /// </summary>
+    private int QuotaUsagePercent
+    {
+        get
+        {
+            if (_storageSummary is null || _storageSummary.WorkspaceQuotaBytes <= 0)
+            {
+                return 0;
+            }
+
+            double ratio = (_storageSummary.UsedBytes * 100.0) / _storageSummary.WorkspaceQuotaBytes;
+            return Math.Clamp((int)Math.Round(ratio), 0, 100);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadMediaLibraryAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose() =>
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+    /// <summary>
+    /// Reloads active workspace permissions, media assets, and storage quota summary.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadMediaLibraryAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        if (accessible is null)
+        {
+            _workspaceId = null;
+            _activeWorkspace = null;
+            _canView = false;
+            _canManage = false;
+            _canUpload = false;
+            _assets = [];
+            _storageSummary = null;
+            _loaded = true;
+            return;
+        }
+
+        Guid workspaceId = accessible.Workspace.Id;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool hasFeatureOverlays = true;
+        bool hasUploadFeature = true;
+        bool canManage = accessible.IsOwner;
+        bool canView = accessible.IsOwner;
+
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                principal,
+                accessible,
+                panelUserStore);
+
+            if (permissionService is not null)
+            {
+                hasFeatureOverlays = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.FeatureOverlays);
+
+                hasUploadFeature = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.FeatureOverlaysMediaUpload);
+
+                canManage = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiOverlaysMediaManage);
+
+                bool canViewOverlays = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiOverlaysView);
+
+                canView = canManage || canViewOverlays;
+            }
+            else if (!canManage)
+            {
+                canView = false;
+            }
+        }
+        else if (permissionService is not null)
+        {
+            PlatformUserIdentity fallbackActor = new(
+                accessible.Workspace.PrimaryPlatformId,
+                workspaceId.ToString("N"),
+                accessible.Workspace.Name,
+                accessible.IsOwner ? PlatformUserDesignations.Broadcaster : PlatformUserDesignations.None);
+
+            hasFeatureOverlays = (await permissionService.EvaluateAsync(workspaceId, fallbackActor, BuiltInPermissionKeys.FeatureOverlays)).IsAllowed;
+            hasUploadFeature = hasFeatureOverlays && (await permissionService.EvaluateAsync(workspaceId, fallbackActor, BuiltInPermissionKeys.FeatureOverlaysMediaUpload)).IsAllowed;
+            canManage = hasFeatureOverlays && (await permissionService.EvaluateAsync(workspaceId, fallbackActor, BuiltInPermissionKeys.UiOverlaysMediaManage)).IsAllowed;
+            bool canViewOverlays = hasFeatureOverlays && (await permissionService.EvaluateAsync(workspaceId, fallbackActor, BuiltInPermissionKeys.UiOverlaysView)).IsAllowed;
+            canView = canManage || canViewOverlays;
+        }
+
+        IWorkspaceMediaAssetService? mediaService = ServiceProvider.GetService<IWorkspaceMediaAssetService>();
+        IReadOnlyList<WorkspaceMediaAsset> loadedAssets = [];
+        WorkspaceMediaStorageSummary? loadedSummary = null;
+
+        if (canView && mediaService is not null)
+        {
+            loadedAssets = await mediaService.ListAsync(workspaceId);
+            loadedSummary = await mediaService.GetStorageSummaryAsync(workspaceId);
+        }
+
+        _workspaceId = workspaceId;
+        _activeWorkspace = accessible;
+        _canView = canView;
+        _canManage = canManage;
+        _canUpload = canManage && hasUploadFeature;
+        _hasMediaService = mediaService is not null;
+        _assets = loadedAssets;
+        _storageSummary = loadedSummary;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Handles active workspace change events from <see cref="IWorkspaceSessionContext"/>.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="e">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs e) =>
+        _ = InvokeAsync(async () =>
+        {
+            _statusMessage = null;
+            _errorMessage = null;
+            _deleteWarningAsset = null;
+            _referencingOverlays = [];
+            await LoadMediaLibraryAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Opens the responsive media upload sheet.
+    /// </summary>
+    private void OpenUploadSheet()
+    {
+        _uploadError = null;
+        _selectedFile = null;
+        _uploadVfsPath = string.Empty;
+        _uploadDisplayName = string.Empty;
+        _showUploadSheet = true;
+    }
+
+    /// <summary>
+    /// Closes the media upload sheet when not actively uploading.
+    /// </summary>
+    private void CloseUploadSheet()
+    {
+        if (_isUploading)
+        {
+            return;
+        }
+
+        _showUploadSheet = false;
+        _uploadError = null;
+        _selectedFile = null;
+    }
+
+    /// <summary>
+    /// Captures the selected <see cref="IBrowserFile"/> and populates default VFS path and display name values.
+    /// </summary>
+    /// <param name="args">The file input change event arguments.</param>
+    private void HandleFileSelected(InputFileChangeEventArgs args)
+    {
+        _uploadError = null;
+        _selectedFile = args.File;
+        if (string.IsNullOrWhiteSpace(_uploadVfsPath))
+        {
+            _uploadVfsPath = args.File.Name;
+        }
+
+        if (string.IsNullOrWhiteSpace(_uploadDisplayName))
+        {
+            _uploadDisplayName = Path.GetFileNameWithoutExtension(args.File.Name);
+        }
+    }
+
+    /// <summary>
+    /// Streams the selected file into <see cref="IWorkspaceMediaAssetService.UploadAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous upload operation.</returns>
+    private async Task SubmitUploadAsync()
+    {
+        _uploadError = null;
+        _statusMessage = null;
+        _errorMessage = null;
+
+        if (_workspaceId is not Guid workspaceId || _selectedFile is null)
+        {
+            _uploadError = "Select a media file before uploading.";
+            return;
+        }
+
+        IWorkspaceMediaAssetService? mediaService = ServiceProvider.GetService<IWorkspaceMediaAssetService>();
+        if (mediaService is null)
+        {
+            _uploadError = "Media VFS storage service is unavailable.";
+            return;
+        }
+
+        _isUploading = true;
+        try
+        {
+            long maxReadBytes = _storageSummary?.MaxFileSizeBytes ?? WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes;
+            if (_selectedFile.Size > maxReadBytes)
+            {
+                _uploadError = $"Selected file ({FormatBytes(_selectedFile.Size)}) exceeds the per-file limit ({FormatBytes(maxReadBytes)}).";
+                return;
+            }
+
+            await using Stream fileStream = _selectedFile.OpenReadStream(maxAllowedSize: maxReadBytes);
+            MediaUploadRequest request = new(
+                WorkspaceId: workspaceId,
+                VfsPath: _uploadVfsPath,
+                DisplayName: _uploadDisplayName,
+                DeclaredMimeType: _selectedFile.ContentType,
+                Content: fileStream,
+                DeclaredLengthBytes: _selectedFile.Size);
+
+            MediaUploadResult result = await mediaService.UploadAsync(request);
+            if (!result.Succeeded || result.Asset is null)
+            {
+                _uploadError = result.FailureReason ?? "Upload failed.";
+                return;
+            }
+
+            _showUploadSheet = false;
+            _selectedFile = null;
+            _statusMessage = $"Uploaded '{result.Asset.VfsPath}' ({FormatBytes(result.Asset.SizeBytes)}).";
+            await LoadMediaLibraryAsync();
+        }
+        catch (IOException ex)
+        {
+            _uploadError = ex.Message;
+        }
+        finally
+        {
+            _isUploading = false;
+        }
+    }
+
+    /// <summary>
+    /// Attempts to delete <paramref name="asset"/>, opening a stacked reference warning modal when overlays reference it.
+    /// </summary>
+    /// <param name="asset">The asset to delete.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete attempt.</returns>
+    private async Task RequestDeleteAssetAsync(WorkspaceMediaAsset asset)
+    {
+        if (_workspaceId is not Guid workspaceId)
+        {
+            return;
+        }
+
+        IWorkspaceMediaAssetService? mediaService = ServiceProvider.GetService<IWorkspaceMediaAssetService>();
+        if (mediaService is null)
+        {
+            _errorMessage = "Media VFS storage service is unavailable.";
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        _isDeleting = true;
+        try
+        {
+            MediaDeleteResult result = await mediaService.DeleteAsync(workspaceId, asset.Id, force: false);
+            if (result.Status == MediaDeleteStatus.ReferencedByOverlays)
+            {
+                _deleteWarningAsset = asset;
+                _referencingOverlays = result.ReferencingOverlays;
+                return;
+            }
+
+            if (!result.Succeeded)
+            {
+                _errorMessage = result.FailureReason ?? "Unable to delete media asset.";
+                return;
+            }
+
+            _statusMessage = $"Deleted '{asset.VfsPath}'.";
+            await LoadMediaLibraryAsync();
+        }
+        finally
+        {
+            _isDeleting = false;
+        }
+    }
+
+    /// <summary>
+    /// Dismisses the stacked overlay reference deletion warning modal.
+    /// </summary>
+    private void CancelForceDelete()
+    {
+        if (_isDeleting)
+        {
+            return;
+        }
+
+        _deleteWarningAsset = null;
+        _referencingOverlays = [];
+    }
+
+    /// <summary>
+    /// Confirms and executes forced deletion of <see cref="_deleteWarningAsset"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous force-delete operation.</returns>
+    private async Task ConfirmForceDeleteAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || _deleteWarningAsset is null)
+        {
+            return;
+        }
+
+        IWorkspaceMediaAssetService? mediaService = ServiceProvider.GetService<IWorkspaceMediaAssetService>();
+        if (mediaService is null)
+        {
+            _errorMessage = "Media VFS storage service is unavailable.";
+            return;
+        }
+
+        WorkspaceMediaAsset target = _deleteWarningAsset;
+        _isDeleting = true;
+        try
+        {
+            MediaDeleteResult result = await mediaService.DeleteAsync(workspaceId, target.Id, force: true);
+            _deleteWarningAsset = null;
+            _referencingOverlays = [];
+
+            if (!result.Succeeded)
+            {
+                _errorMessage = result.FailureReason ?? "Unable to delete media asset.";
+                return;
+            }
+
+            _statusMessage = $"Force-deleted '{target.VfsPath}'.";
+            await LoadMediaLibraryAsync();
+        }
+        finally
+        {
+            _isDeleting = false;
+        }
+    }
+
+    /// <summary>
+    /// Builds the authenticated content serving URL for an uploaded asset.
+    /// </summary>
+    /// <param name="assetId">The media asset identifier.</param>
+    /// <returns>The workspace-scoped content URL.</returns>
+    private string BuildContentUrl(Guid assetId) =>
+        _workspaceId.HasValue
+            ? $"/api/workspaces/{_workspaceId.Value:D}/vfs/media/{assetId:D}/content"
+            : "#";
+
+    /// <summary>
+    /// Formats a non-image MIME type into a concise media kind badge label.
+    /// </summary>
+    /// <param name="mimeType">The asset MIME type.</param>
+    /// <returns>A concise label such as <c>Audio</c>, <c>Video</c>, or <c>Font</c>.</returns>
+    private static string FormatMediaKindLabel(string mimeType)
+    {
+        if (mimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Audio";
+        }
+
+        if (mimeType.StartsWith("video/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Video";
+        }
+
+        if (mimeType.StartsWith("font/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Font";
+        }
+
+        return "Media";
+    }
+
+    /// <summary>
+    /// Formats a byte count into a human-readable B / KiB / MiB / GiB display string.
+    /// </summary>
+    /// <param name="bytes">The byte count.</param>
+    /// <returns>The formatted size string.</returns>
+    private static string FormatBytes(long bytes)
+    {
+        const double kib = 1024d;
+        const double mib = 1024d * 1024d;
+        const double gib = 1024d * 1024d * 1024d;
+
+        if (bytes >= gib)
+        {
+            return $"{(bytes / gib).ToString("0.##", CultureInfo.InvariantCulture)} GiB";
+        }
+
+        if (bytes >= mib)
+        {
+            return $"{(bytes / mib).ToString("0.##", CultureInfo.InvariantCulture)} MiB";
+        }
+
+        if (bytes >= kib)
+        {
+            return $"{(bytes / kib).ToString("0.#", CultureInfo.InvariantCulture)} KiB";
+        }
+
+        return $"{bytes.ToString(CultureInfo.InvariantCulture)} B";
+    }
+}

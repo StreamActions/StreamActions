@@ -376,6 +376,31 @@ public class StreamActionsDbContext : DbContext
     public DbSet<WorkspaceExternalTrigger> WorkspaceExternalTriggers => this.Set<WorkspaceExternalTrigger>();
 
     /// <summary>
+    /// Gets the workspace overlay media VFS assets table.
+    /// </summary>
+    public DbSet<WorkspaceMediaAsset> WorkspaceMediaAssets => this.Set<WorkspaceMediaAsset>();
+
+    /// <summary>
+    /// Gets the unified workspace browser-source overlays table.
+    /// </summary>
+    public DbSet<WorkspaceOverlay> WorkspaceOverlays => this.Set<WorkspaceOverlay>();
+
+    /// <summary>
+    /// Gets the persisted overlay 2D physics cup states table.
+    /// </summary>
+    public DbSet<WorkspaceOverlayCupState> WorkspaceOverlayCupStates => this.Set<WorkspaceOverlayCupState>();
+
+    /// <summary>
+    /// Gets the workspace announcement queue states table.
+    /// </summary>
+    public DbSet<WorkspaceAnnouncementQueueState> WorkspaceAnnouncementQueueStates => this.Set<WorkspaceAnnouncementQueueState>();
+
+    /// <summary>
+    /// Gets the workspace announcement queue items table.
+    /// </summary>
+    public DbSet<WorkspaceAnnouncementQueueItem> WorkspaceAnnouncementQueueItems => this.Set<WorkspaceAnnouncementQueueItem>();
+
+    /// <summary>
     /// Applies the shared StreamActions EF Core defaults (<see cref="QueryTrackingBehavior.NoTracking"/> and snake_case naming)
     /// to a <see cref="DbContextOptionsBuilder"/> without modifying options inside <c>OnConfiguring</c> (preserving pooling).
     /// </summary>

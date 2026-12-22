@@ -1,0 +1,71 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Self-hosted local typography stacks ready for workspace-uploaded .woff2 fonts */
+:root {
+    --sa-overlay-font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Roboto", "Helvetica Neue", Arial, sans-serif;
+    --sa-overlay-font-display: "Poppins", "Montserrat", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --sa-overlay-font-rounded: "Nunito", "Quicksand", "Segoe UI Rounded", system-ui, -apple-system, sans-serif;
+    --sa-overlay-font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sa-overlay-font-serif: "Merriweather", Georgia, "Times New Roman", serif;
+}
+
+@font-face {
+    font-family: "StreamActions Sans";
+    font-style: normal;
+    font-weight: 400 800;
+    font-display: swap;
+    src: local("Inter"), local("Segoe UI"), local("Roboto"), local("Helvetica Neue"), local("Arial");
+}
+
+@font-face {
+    font-family: "StreamActions Display";
+    font-style: normal;
+    font-weight: 600 900;
+    font-display: swap;
+    src: local("Poppins"), local("Montserrat"), local("Segoe UI Semibold"), local("Arial Black");
+}
+
+@font-face {
+    font-family: "StreamActions Mono";
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: local("JetBrains Mono"), local("Cascadia Code"), local("Fira Code"), local("Consolas"), local("Courier New");
+}
+
+.sa-font-sans {
+    font-family: var(--sa-overlay-font-sans);
+}
+
+.sa-font-display {
+    font-family: var(--sa-overlay-font-display);
+}
+
+.sa-font-rounded {
+    font-family: var(--sa-overlay-font-rounded);
+}
+
+.sa-font-mono {
+    font-family: var(--sa-overlay-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+.sa-font-serif {
+    font-family: var(--sa-overlay-font-serif);
+}

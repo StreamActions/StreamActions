@@ -91,12 +91,21 @@ else
                     </p>
                 }
             </div>
-            <a class="sa-btn sa-btn-primary sa-touch-target"
-               href="/workspace/backup/export"
-               download
-               data-backup-export-link="true">
-                Download .sabackup Archive
-            </a>
+            <div class="sa-form-actions">
+                <label class="sa-checkbox-row sa-touch-target" for="backup-include-media-assets">
+                    <input id="backup-include-media-assets"
+                           type="checkbox"
+                           data-backup-include-media="true"
+                           @bind="_includeMediaAssets" />
+                    <span>Include uploaded media assets</span>
+                </label>
+                <a class="sa-btn sa-btn-primary sa-touch-target"
+                   href="@ExportDownloadUrl"
+                   download
+                   data-backup-export-link="true">
+                    Download .sabackup Archive
+                </a>
+            </div>
         </div>
 
         <div class="sa-banner sa-banner-warning" role="note" data-backup-secret-notice="true">
@@ -253,6 +262,18 @@ else
 }
 
 @code {
+    /// <summary>
+    /// Whether to bundle uploaded workspace media asset blobs into the exported <c>.sabackup</c> archive.
+    /// </summary>
+    private bool _includeMediaAssets;
+
+    /// <summary>
+    /// Gets the backup archive download URL reflecting the opt-in media bundling toggle.
+    /// </summary>
+    private string ExportDownloadUrl => _includeMediaAssets
+        ? "/workspace/backup/export?includeMediaAssets=true"
+        : "/workspace/backup/export";
+
     /// <summary>
     /// Maximum allowed size for uploaded <c>.sabackup</c> archives (16 MiB).
     /// </summary>

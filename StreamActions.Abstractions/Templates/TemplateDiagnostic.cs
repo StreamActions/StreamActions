@@ -68,6 +68,26 @@ public enum TemplateDiagnosticCode
     /// A tag name is not registered in the supplied <see cref="ITagRegistry"/>.
     /// </summary>
     UnknownTag = 5,
+
+    /// <summary>
+    /// A paired overlay formatting tag was opened without a matching closing tag.
+    /// </summary>
+    UnclosedPairedTag = 6,
+
+    /// <summary>
+    /// A closing overlay tag appeared without any active paired tag on the stack.
+    /// </summary>
+    UnexpectedClosingTag = 7,
+
+    /// <summary>
+    /// A closing overlay tag did not match the currently open paired tag.
+    /// </summary>
+    MismatchedClosingTag = 8,
+
+    /// <summary>
+    /// A CSS class name specified in a <c>{class "..."}</c> tag failed identifier validation.
+    /// </summary>
+    InvalidCssClassName = 9,
 }
 
 /// <summary>

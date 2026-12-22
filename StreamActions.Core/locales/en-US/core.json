@@ -45,6 +45,8 @@
       "moderation": "Moderation",
       "moderationFilters": "Filters & Shields",
       "overlays": "Overlays & Alerts",
+      "overlayStudio": "Overlay Studio",
+      "mediaLibrary": "Media Library",
       "overlayQueue": "Live Queue",
       "platforms": "Platforms",
       "workspace": "Workspace",
@@ -186,8 +188,39 @@
         "auditLogTitle": "Audit Log & Rollback Help",
         "auditLogSummary": "Review configuration changes by actor and source, inspect before/after diffs, and restore eligible previous snapshots.",
         "backupTitle": "Workspace Backup & Export Help",
-        "backupSummary": "Export portable .sabackup archives with secrets excluded and import backups cleanly with conflict handling."
+        "backupSummary": "Export portable .sabackup archives with secrets excluded and import backups cleanly with conflict handling.",
+        "mediaLibraryTitle": "Overlay Media Library Help",
+        "mediaLibrarySummary": "Upload, browse, and delete Chromium-safe image, audio, video, and WOFF2 font assets within workspace and global media storage quotas.",
+        "overlaysTitle": "Overlays & Live Queue Help",
+        "overlaysSummary": "Manage browser-source overlays, copy private OBS URLs, dispatch isolated test alerts, clear Bits Cups, and monitor live queue holds.",
+        "overlayEditorTitle": "Visual Overlay Studio Help",
+        "overlayEditorSummary": "Arrange components on the 60fps studio canvas, preview drafts in a sandboxed iframe, configure timers/counters/polls, and author paired-tag templates and scoped CSS."
+      },
+      "overlays": {
+        "title": "Overlays & Live Queue Help",
+        "summary": "Manage browser-source overlays, copy private OBS URLs, dispatch isolated test alerts, clear Bits Cups, and monitor live queue holds.",
+        "editorTitle": "Visual Overlay Studio Help",
+        "editorSummary": "Arrange components on the 60fps studio canvas, preview drafts in a sandboxed iframe, configure timers/counters/polls, and author paired-tag templates and scoped CSS."
       }
+    },
+    "overlays": {
+      "title": "Overlays & Alerts",
+      "create": "Create Overlay",
+      "importJson": "Import JSON",
+      "exportJson": "Export JSON",
+      "openStudio": "Open Studio",
+      "copyUrl": "Copy URL",
+      "rotateToken": "Rotate Token",
+      "sendTest": "Send Test to Live Overlay",
+      "previewInEditor": "Preview in Editor",
+      "duplicate": "Duplicate",
+      "delete": "Delete",
+      "save": "Save",
+      "revert": "Revert",
+      "bitsCups": "Bits Cups",
+      "clearBitsCup": "Clear Bits Cup",
+      "liveRenderers": "{0} visible renderer(s)",
+      "noVisibleRenderersWarning": "No visible live renderer is connected for this overlay."
     }
   },
   "responses": {

@@ -1,0 +1,117 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-overlays-strip-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-3);
+}
+
+.sa-overlays-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-3);
+}
+
+.sa-overlays-search-wrap {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+
+.sa-overlays-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+    gap: var(--sa-space-4);
+    min-width: 0;
+}
+
+.sa-overlay-card {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.sa-overlay-card-inner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    min-width: 0;
+    height: 100%;
+}
+
+.sa-overlay-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-overlay-card-title-group {
+    min-width: 0;
+    flex: 1 1 10rem;
+}
+
+.sa-overlay-card-title {
+    margin: 0;
+    font-size: var(--sa-text-lg);
+    overflow-wrap: anywhere;
+}
+
+.sa-overlay-card-actions {
+    margin-top: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-2);
+}
+
+@container (max-width: 340px) {
+    .sa-overlay-card-actions .sa-btn {
+        flex: 1 1 100%;
+    }
+}
+
+.sa-overlays-cups-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    gap: var(--sa-space-3);
+}
+
+.sa-overlays-dim-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sa-space-3);
+}
+
+.sa-overlays-json-textarea {
+    min-height: 12rem;
+    font-family: var(--sa-font-mono);
+    resize: vertical;
+}
+
+@media (max-width: 639px) {
+    .sa-overlays-dim-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

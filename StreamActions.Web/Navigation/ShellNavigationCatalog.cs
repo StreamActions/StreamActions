@@ -75,6 +75,18 @@ internal static class ShellNavigationCatalog
             DefaultExpanded: true,
             CategoryNameKey: "ui.nav.engagement"),
         new UiNavCategory(
+            Id: "overlays",
+            Title: "Overlays & Alerts",
+            Icon: "layers",
+            SortOrder: 25,
+            Items:
+            [
+                new UiNavItem("Overlays", "/overlays", Icon: "layers", RequiredPermission: BuiltInPermissionKeys.UiOverlaysView, SortOrder: 10, TitleKey: "ui.nav.overlays"),
+                new UiNavItem("Media Library", "/overlays/media", Icon: "image", RequiredPermission: BuiltInPermissionKeys.UiOverlaysMediaManage, SortOrder: 20, TitleKey: "ui.nav.mediaLibrary"),
+            ],
+            DefaultExpanded: true,
+            CategoryNameKey: "ui.nav.overlays"),
+        new UiNavCategory(
             Id: "workspace",
             Title: "Workspace",
             Icon: "sliders",

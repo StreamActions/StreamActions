@@ -28,6 +28,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using StreamActions.Abstractions.Actions;
 using StreamActions.Abstractions.Messaging;
+using StreamActions.Abstractions.Overlays;
 using StreamActions.Abstractions.Permissions;
 using StreamActions.Abstractions.Security;
 using StreamActions.Abstractions.Storage;
@@ -42,6 +43,7 @@ using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Http;
 using StreamActions.Core.Loyalty;
 using StreamActions.Core.Moderation;
+using StreamActions.Core.Overlays;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Polls;
 using StreamActions.Core.Queues;
@@ -166,6 +168,50 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     /// Seeded canonical viewer profile identifier for public portal E2E contexts.
     /// </summary>
     private Guid _seededViewerProfileId;
+
+    /// <summary>
+    /// Seeded browser-source overlay for E2E studio and renderer verification.
+    /// </summary>
+    private WorkspaceOverlay? _seededOverlay;
+
+    /// <summary>
+    /// Gets the seeded <see cref="WorkspaceOverlay"/> used by E2E overlay studio and renderer tests.
+    /// </summary>
+    public WorkspaceOverlay SeededOverlay =>
+        this._seededOverlay ?? throw new InvalidOperationException("The E2E overlay has not been seeded.");
+
+    /// <summary>
+    /// Gets the one-time raw <c>overlay:view</c> verifier token bound to <see cref="SeededOverlay"/>.
+    /// </summary>
+    public string SeededOverlayViewRawToken
+    {
+        get =>
+        field ?? throw new InvalidOperationException("The E2E overlay view token has not been seeded."); private set;
+    }
+
+    /// <summary>
+    /// Gets the seeded Bits Cup snapshot for <see cref="SeededWorkspace"/>.
+    /// </summary>
+    public CupStateSnapshot SeededBitsCup
+    {
+        get =>
+        field ?? throw new InvalidOperationException("The E2E Bits Cup has not been seeded."); private set;
+    }
+
+    /// <summary>
+    /// Gets the seeded queued announcement item identifier.
+    /// </summary>
+    public Guid SeededQueuedAnnouncementId { get; private set; }
+
+    /// <summary>
+    /// Gets the seeded pending-review announcement item identifier.
+    /// </summary>
+    public Guid SeededPendingReviewAnnouncementId { get; private set; }
+
+    /// <summary>
+    /// Gets the seeded moderation-held announcement item identifier.
+    /// </summary>
+    public Guid SeededHeldModerationAnnouncementId { get; private set; }
 
     /// <summary>
     /// Gets the configured Playwright browser engine used for E2E test execution.
@@ -887,6 +933,123 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
             AfterJsonRedacted = "{\"trigger\":\"hello\",\"cooldownSeconds\":10}",
             TimestampUtc = now,
         }).ConfigureAwait(false);
+
+        IWorkspaceOverlayService overlayService = this.Services.GetRequiredService<IWorkspaceOverlayService>();
+        Guid alertComponentId = Guid.CreateVersion7();
+        Guid labelComponentId = Guid.CreateVersion7();
+        OverlaySaveResult overlayResult = await overlayService.CreateAsync(new OverlayCreateRequest(
+            WorkspaceId: workspaceId,
+            Name: "E2E Primary Overlay",
+            Slug: "e2e-primary-overlay",
+            Width: 1920,
+            Height: 1080,
+            ScalingMode: OverlayScalingMode.ProportionalFit,
+            Definition: new OverlayDefinitionDocument
+            {
+                Components =
+                [
+                    new OverlayComponentDefinition
+                    {
+                        Id = alertComponentId,
+                        ComponentType = "alert_box",
+                        Name = "Main Alert Box",
+                        X = 640,
+                        Y = 120,
+                        Width = 640,
+                        Height = 280,
+                        ZIndex = 2,
+                        IsVisible = true,
+                        TextTemplate = "{bold}{display_name}{/bold} {message}",
+                    },
+                    new OverlayComponentDefinition
+                    {
+                        Id = labelComponentId,
+                        ComponentType = "text_label",
+                        Name = "Channel Header",
+                        X = 48,
+                        Y = 48,
+                        Width = 420,
+                        Height = 80,
+                        ZIndex = 1,
+                        IsVisible = true,
+                        TextTemplate = "Live on {channel}",
+                    },
+                ],
+            })).ConfigureAwait(false);
+
+        this._seededOverlay = overlayResult.Overlay ?? throw new InvalidOperationException("Failed to seed E2E overlay.");
+
+        VerifierTokenCreationResult overlayToken = await verifierTokenService.CreateTokenAsync(new CreateVerifierTokenRequest(
+            WorkspaceId: workspaceId,
+            Name: "E2E Overlay View Token",
+            Scopes: [VerifierTokenScopes.OverlayView],
+            OverlayId: this._seededOverlay.Id)).ConfigureAwait(false);
+        this.SeededOverlayViewRawToken = overlayToken.RawToken;
+
+        IOverlayCupService cupService = this.Services.GetRequiredService<IOverlayCupService>();
+        _ = await cupService.ConfigureCupAsync(new CupConfigureRequest(
+            WorkspaceId: workspaceId,
+            CupSlugOrId: "e2e-bits-cup",
+            OverlayId: this._seededOverlay.Id,
+            MaxActiveBodies: 120,
+            ContainerPreset: "pint")).ConfigureAwait(false);
+        _ = await cupService.DropTokensAsync(new CupDropRequest(
+            WorkspaceId: workspaceId,
+            CupSlugOrId: "e2e-bits-cup",
+            Tokens: [new CupTokenVisual(ProviderIconKey: "builtin:bit", Label: "100")],
+            ActorDisplayName: "E2ECheerer",
+            Amount: 100,
+            SourcePlatform: "twitch")).ConfigureAwait(false);
+        this.SeededBitsCup = await cupService.GetCupStateAsync(workspaceId, "e2e-bits-cup").ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Failed to seed E2E Bits Cup.");
+
+        IAnnouncementQueueService queueService = this.Services.GetRequiredService<IAnnouncementQueueService>();
+        await queueService.SetHoldReasonAsync(workspaceId, QueuePauseReason.BurstShield).ConfigureAwait(false);
+        await queueService.ConfigureWorkspacePolicyAsync(new AnnouncementQueuePolicy(
+            WorkspaceId: workspaceId,
+            PreAirReviewEnabled: true,
+            PreAirReviewDelaySeconds: 3600,
+            PreAirReviewCategories: ["resub"],
+            ModerationHoldTtlSeconds: 7200,
+            ChannelName: "default")).ConfigureAwait(false);
+
+        AnnouncementEnqueueResult queuedResult = await queueService.EnqueueAsync(new AnnouncementEnqueueRequest(
+            WorkspaceId: workspaceId,
+            PlatformId: "twitch",
+            ChannelId: "e2e-root-twitch-1",
+            EventCategory: "follow",
+            ChannelName: "default",
+            ActorDisplayName: "E2EFollower",
+            OverlayMessage: "E2EFollower followed!",
+            ChatMessageText: "Welcome E2EFollower!")).ConfigureAwait(false);
+        this.SeededQueuedAnnouncementId = queuedResult.ItemId;
+
+        AnnouncementEnqueueResult reviewResult = await queueService.EnqueueAsync(new AnnouncementEnqueueRequest(
+            WorkspaceId: workspaceId,
+            PlatformId: "twitch",
+            ChannelId: "e2e-root-twitch-1",
+            EventCategory: "resub",
+            ChannelName: "default",
+            ActorDisplayName: "E2ESubscriber",
+            ViewerMessageText: "Great stream!",
+            OverlayMessage: "E2ESubscriber resubscribed!")).ConfigureAwait(false);
+        this.SeededPendingReviewAnnouncementId = reviewResult.ItemId;
+
+        AnnouncementEnqueueResult heldResult = await queueService.EnqueueAsync(new AnnouncementEnqueueRequest(
+            WorkspaceId: workspaceId,
+            PlatformId: "twitch",
+            ChannelId: "e2e-root-twitch-1",
+            EventCategory: "cheer",
+            ChannelName: "default",
+            ActorDisplayName: "E2EHeldViewer",
+            ViewerMessageText: "Hold this test message",
+            OverlayMessage: "E2EHeldViewer cheered 100!",
+            IsModerationHeld: true,
+            ModerationHoldReason: "Blocked phrase",
+            MatchedModerationRule: "Sample Phrase Rule",
+            ModerationFilterCategory: "BannedPhrases",
+            NormalizedMatchedText: "test phrase")).ConfigureAwait(false);
+        this.SeededHeldModerationAnnouncementId = heldResult.ItemId;
     }
 
     /// <summary>

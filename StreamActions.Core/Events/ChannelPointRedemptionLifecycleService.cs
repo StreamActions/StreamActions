@@ -206,7 +206,7 @@ public sealed partial class ChannelPointRedemptionLifecycleService : IChannelPoi
     /// <param name="serviceProvider">Optional service provider.</param>
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger.</param>
-    public ChannelPointRedemptionLifecycleService(
+    internal ChannelPointRedemptionLifecycleService(
         IEnumerable<IChannelPointRedemptionUpdater>? updaters,
         IEnumerable<IChannelPointRedemptionHandler>? handlers,
         ITagRegistry? tagRegistry,

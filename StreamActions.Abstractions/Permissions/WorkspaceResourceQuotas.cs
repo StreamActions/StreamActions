@@ -33,11 +33,31 @@ namespace StreamActions.Abstractions.Permissions;
 /// <param name="MaxClearScriptBurstRamBytes">
 /// The optional transient burst V8 heap allowance in bytes permitted above <see cref="MaxClearScriptTotalRamBytes"/> during active execution before post-run garbage collection, or <see langword="null"/> when inheriting the baseline quota.
 /// </param>
+/// <param name="MaxMediaFileSizeBytes">
+/// The maximum size in bytes allowed for a single uploaded workspace media asset, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxWorkspaceMediaStorageBytes">
+/// The maximum total media storage in bytes allowed across all media assets in a workspace, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxOverlaysPerWorkspace">
+/// The maximum number of overlays allowed in a workspace, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxComponentsPerOverlay">
+/// The maximum number of components allowed per overlay, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxQueuedAnnouncementsPerWorkspace">
+/// The maximum number of queued announcements allowed per workspace, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
 public sealed record WorkspaceResourceQuotas(
     long? MaxClearScriptTotalRamBytes = null,
     int? MaxActionBlocksPerFlow = null,
     int? MaxActionBlockFlowRuntimeSeconds = null,
-    long? MaxClearScriptBurstRamBytes = null)
+    long? MaxClearScriptBurstRamBytes = null,
+    long? MaxMediaFileSizeBytes = null,
+    long? MaxWorkspaceMediaStorageBytes = null,
+    int? MaxOverlaysPerWorkspace = null,
+    int? MaxComponentsPerOverlay = null,
+    int? MaxQueuedAnnouncementsPerWorkspace = null)
 {
     /// <summary>
     /// Default ClearScript V8 total workspace RAM quota in bytes (16 MB).
@@ -60,13 +80,43 @@ public sealed record WorkspaceResourceQuotas(
     public const int DefaultMaxActionBlockFlowRuntimeSeconds = 15;
 
     /// <summary>
+    /// Default maximum size in bytes for a single uploaded workspace media file (15 MiB).
+    /// </summary>
+    public const long DefaultMaxMediaFileSizeBytes = 15L * 1024L * 1024L;
+
+    /// <summary>
+    /// Default maximum total media storage quota per workspace in bytes (250 MiB).
+    /// </summary>
+    public const long DefaultMaxWorkspaceMediaStorageBytes = 250L * 1024L * 1024L;
+
+    /// <summary>
+    /// Default maximum number of overlays permitted per workspace (25 overlays).
+    /// </summary>
+    public const int DefaultMaxOverlaysPerWorkspace = 25;
+
+    /// <summary>
+    /// Default maximum number of components permitted per overlay (100 components).
+    /// </summary>
+    public const int DefaultMaxComponentsPerOverlay = 100;
+
+    /// <summary>
+    /// Default maximum number of queued announcements permitted per workspace (250 items).
+    /// </summary>
+    public const int DefaultMaxQueuedAnnouncementsPerWorkspace = 250;
+
+    /// <summary>
     /// Gets the seeded baseline resource quotas used by the <c>Default Workspace Plan</c> and as the fallback when no assigned global group specifies a positive limit.
     /// </summary>
     public static WorkspaceResourceQuotas DefaultBaseline { get; } = new(
         MaxClearScriptTotalRamBytes: DefaultMaxClearScriptTotalRamBytes,
         MaxActionBlocksPerFlow: DefaultMaxActionBlocksPerFlow,
         MaxActionBlockFlowRuntimeSeconds: DefaultMaxActionBlockFlowRuntimeSeconds,
-        MaxClearScriptBurstRamBytes: DefaultMaxClearScriptBurstRamBytes);
+        MaxClearScriptBurstRamBytes: DefaultMaxClearScriptBurstRamBytes,
+        MaxMediaFileSizeBytes: DefaultMaxMediaFileSizeBytes,
+        MaxWorkspaceMediaStorageBytes: DefaultMaxWorkspaceMediaStorageBytes,
+        MaxOverlaysPerWorkspace: DefaultMaxOverlaysPerWorkspace,
+        MaxComponentsPerOverlay: DefaultMaxComponentsPerOverlay,
+        MaxQueuedAnnouncementsPerWorkspace: DefaultMaxQueuedAnnouncementsPerWorkspace);
 
     /// <summary>
     /// Gets the resolved ClearScript total RAM quota in bytes, falling back to <see cref="DefaultMaxClearScriptTotalRamBytes"/> when unset or non-positive.
@@ -93,6 +143,36 @@ public sealed record WorkspaceResourceQuotas(
         this.MaxActionBlockFlowRuntimeSeconds is > 0 ? this.MaxActionBlockFlowRuntimeSeconds.Value : DefaultMaxActionBlockFlowRuntimeSeconds;
 
     /// <summary>
+    /// Gets the resolved single media file size quota in bytes, falling back to <see cref="DefaultMaxMediaFileSizeBytes"/> when unset or non-positive.
+    /// </summary>
+    public long EffectiveMaxMediaFileSizeBytes =>
+        this.MaxMediaFileSizeBytes is > 0 ? this.MaxMediaFileSizeBytes.Value : DefaultMaxMediaFileSizeBytes;
+
+    /// <summary>
+    /// Gets the resolved total workspace media storage quota in bytes, falling back to <see cref="DefaultMaxWorkspaceMediaStorageBytes"/> when unset or non-positive.
+    /// </summary>
+    public long EffectiveMaxWorkspaceMediaStorageBytes =>
+        this.MaxWorkspaceMediaStorageBytes is > 0 ? this.MaxWorkspaceMediaStorageBytes.Value : DefaultMaxWorkspaceMediaStorageBytes;
+
+    /// <summary>
+    /// Gets the resolved maximum overlays per workspace quota, falling back to <see cref="DefaultMaxOverlaysPerWorkspace"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxOverlaysPerWorkspace =>
+        this.MaxOverlaysPerWorkspace is > 0 ? this.MaxOverlaysPerWorkspace.Value : DefaultMaxOverlaysPerWorkspace;
+
+    /// <summary>
+    /// Gets the resolved maximum components per overlay quota, falling back to <see cref="DefaultMaxComponentsPerOverlay"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxComponentsPerOverlay =>
+        this.MaxComponentsPerOverlay is > 0 ? this.MaxComponentsPerOverlay.Value : DefaultMaxComponentsPerOverlay;
+
+    /// <summary>
+    /// Gets the resolved maximum queued announcements per workspace quota, falling back to <see cref="DefaultMaxQueuedAnnouncementsPerWorkspace"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxQueuedAnnouncementsPerWorkspace =>
+        this.MaxQueuedAnnouncementsPerWorkspace is > 0 ? this.MaxQueuedAnnouncementsPerWorkspace.Value : DefaultMaxQueuedAnnouncementsPerWorkspace;
+
+    /// <summary>
     /// Resolves effective workspace resource quotas using the most-permissive (<c>MAX</c>) non-null positive quota independently across all supplied quota sets, falling back to <see cref="DefaultBaseline"/>.
     /// </summary>
     /// <param name="quotas">The quota records from assigned Tier 1 global permission groups.</param>
@@ -105,6 +185,11 @@ public sealed record WorkspaceResourceQuotas(
         long? maxBurstRam = null;
         int? maxBlocks = null;
         int? maxRuntimeSeconds = null;
+        long? maxMediaFileSize = null;
+        long? maxWorkspaceMediaStorage = null;
+        int? maxOverlays = null;
+        int? maxComponents = null;
+        int? maxQueuedAnnouncements = null;
 
         foreach (WorkspaceResourceQuotas quota in quotas)
         {
@@ -140,13 +225,53 @@ public sealed record WorkspaceResourceQuotas(
                     ? Math.Max(maxRuntimeSeconds.Value, quota.MaxActionBlockFlowRuntimeSeconds.Value)
                     : quota.MaxActionBlockFlowRuntimeSeconds.Value;
             }
+
+            if (quota.MaxMediaFileSizeBytes is > 0)
+            {
+                maxMediaFileSize = maxMediaFileSize.HasValue
+                    ? Math.Max(maxMediaFileSize.Value, quota.MaxMediaFileSizeBytes.Value)
+                    : quota.MaxMediaFileSizeBytes.Value;
+            }
+
+            if (quota.MaxWorkspaceMediaStorageBytes is > 0)
+            {
+                maxWorkspaceMediaStorage = maxWorkspaceMediaStorage.HasValue
+                    ? Math.Max(maxWorkspaceMediaStorage.Value, quota.MaxWorkspaceMediaStorageBytes.Value)
+                    : quota.MaxWorkspaceMediaStorageBytes.Value;
+            }
+
+            if (quota.MaxOverlaysPerWorkspace is > 0)
+            {
+                maxOverlays = maxOverlays.HasValue
+                    ? Math.Max(maxOverlays.Value, quota.MaxOverlaysPerWorkspace.Value)
+                    : quota.MaxOverlaysPerWorkspace.Value;
+            }
+
+            if (quota.MaxComponentsPerOverlay is > 0)
+            {
+                maxComponents = maxComponents.HasValue
+                    ? Math.Max(maxComponents.Value, quota.MaxComponentsPerOverlay.Value)
+                    : quota.MaxComponentsPerOverlay.Value;
+            }
+
+            if (quota.MaxQueuedAnnouncementsPerWorkspace is > 0)
+            {
+                maxQueuedAnnouncements = maxQueuedAnnouncements.HasValue
+                    ? Math.Max(maxQueuedAnnouncements.Value, quota.MaxQueuedAnnouncementsPerWorkspace.Value)
+                    : quota.MaxQueuedAnnouncementsPerWorkspace.Value;
+            }
         }
 
         return new WorkspaceResourceQuotas(
             MaxClearScriptTotalRamBytes: maxRam ?? DefaultMaxClearScriptTotalRamBytes,
             MaxActionBlocksPerFlow: maxBlocks ?? DefaultMaxActionBlocksPerFlow,
             MaxActionBlockFlowRuntimeSeconds: maxRuntimeSeconds ?? DefaultMaxActionBlockFlowRuntimeSeconds,
-            MaxClearScriptBurstRamBytes: maxBurstRam ?? DefaultMaxClearScriptBurstRamBytes);
+            MaxClearScriptBurstRamBytes: maxBurstRam ?? DefaultMaxClearScriptBurstRamBytes,
+            MaxMediaFileSizeBytes: maxMediaFileSize ?? DefaultMaxMediaFileSizeBytes,
+            MaxWorkspaceMediaStorageBytes: maxWorkspaceMediaStorage ?? DefaultMaxWorkspaceMediaStorageBytes,
+            MaxOverlaysPerWorkspace: maxOverlays ?? DefaultMaxOverlaysPerWorkspace,
+            MaxComponentsPerOverlay: maxComponents ?? DefaultMaxComponentsPerOverlay,
+            MaxQueuedAnnouncementsPerWorkspace: maxQueuedAnnouncements ?? DefaultMaxQueuedAnnouncementsPerWorkspace);
     }
 }
 

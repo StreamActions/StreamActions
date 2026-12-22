@@ -22,6 +22,7 @@
 @using Microsoft.Extensions.DependencyInjection
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Workspaces
+@using StreamActions.Web.Overlays
 
 @inject IServiceProvider ServiceProvider
 
@@ -75,11 +76,19 @@
                     Held for Moderation: @_heldForModerationCount
                 </span>
             }
+
+            @if (_hasPresenceTracker)
+            {
+                <span class="sa-badge @(_visibleRendererCount > 0 ? "sa-badge-success" : "sa-badge-neutral")"
+                      data-panic-renderers="@_visibleRendererCount">
+                    @_visibleRendererCount @(_visibleRendererCount == 1 ? "renderer" : "renderers")
+                </span>
+            }
         </div>
 
         <div class="sa-panic-actions">
             <button type="button"
-                    class="sa-btn sa-btn-sm @(IsManuallyPaused ? "sa-btn-warning" : "sa-btn-danger")"
+                    class="sa-btn sa-btn-sm sa-touch-target @(IsManuallyPaused ? "sa-btn-warning" : "sa-btn-danger")"
                     data-panic-toggle-pause="true"
                     aria-pressed="@IsManuallyPaused"
                     @onclick="ToggleManualPauseAsync">
@@ -87,14 +96,14 @@
             </button>
 
             <button type="button"
-                    class="sa-btn sa-btn-sm sa-btn-secondary"
+                    class="sa-btn sa-btn-sm sa-btn-secondary sa-touch-target"
                     data-panic-skip="true"
                     @onclick="SkipCurrentAsync">
                 @_skipLabel
             </button>
 
             <button type="button"
-                    class="sa-btn sa-btn-sm @( _isTtsMuted ? "sa-btn-warning" : "sa-btn-secondary")"
+                    class="sa-btn sa-btn-sm sa-touch-target @(_isTtsMuted ? "sa-btn-warning" : "sa-btn-secondary")"
                     data-panic-toggle-tts="true"
                     aria-pressed="@_isTtsMuted"
                     @onclick="ToggleTtsMuteAsync">
@@ -104,7 +113,7 @@
             @if (OnOpenQueueDrawer.HasDelegate)
             {
                 <button type="button"
-                        class="sa-btn sa-btn-sm sa-btn-primary"
+                        class="sa-btn sa-btn-sm sa-btn-primary sa-touch-target"
                         data-open-queue-drawer="true"
                         @onclick="OnOpenQueueDrawer">
                     @_openQueueLabel
@@ -149,6 +158,16 @@
     /// Count of announcement items in <see cref="AnnouncementItemStatus.HeldForModeration"/>.
     /// </summary>
     private int _heldForModerationCount;
+
+    /// <summary>
+    /// Whether <see cref="IOverlayPresenceTracker"/> is registered in DI.
+    /// </summary>
+    private bool _hasPresenceTracker;
+
+    /// <summary>
+    /// Total count of visible live renderers in the active workspace.
+    /// </summary>
+    private int _visibleRendererCount;
 
     /// <summary>
     /// Localized accessible label for the panic bar region.
@@ -196,6 +215,11 @@
     private IWorkspaceSessionContext? _workspaceSession;
 
     /// <summary>
+    /// Optional live overlay presence tracker subscription target.
+    /// </summary>
+    private IOverlayPresenceTracker? _presenceTracker;
+
+    /// <summary>
     /// Gets or sets the callback invoked when the user clicks the button to open the Live Queue drawer.
     /// </summary>
     [Parameter]
@@ -215,6 +239,12 @@
             _workspaceSession.WorkspaceChanged += OnWorkspaceChanged;
         }
 
+        _presenceTracker = ServiceProvider.GetService<IOverlayPresenceTracker>();
+        if (_presenceTracker is not null)
+        {
+            _presenceTracker.PresenceChanged += OnPresenceChanged;
+        }
+
         IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
         if (eventBus is not null)
         {
@@ -232,12 +262,17 @@
             _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
         }
 
+        if (_presenceTracker is not null)
+        {
+            _presenceTracker.PresenceChanged -= OnPresenceChanged;
+        }
+
         _queueUpdatedSubscription?.Dispose();
         _queueUpdatedSubscription = null;
     }
 
     /// <summary>
-    /// Loads permissions, hold flags, TTS mute state, and queue counts for the active workspace.
+    /// Loads permissions, hold flags, TTS mute state, live renderer count, and queue counts for the active workspace.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
     private async Task RefreshStateAsync()
@@ -292,6 +327,7 @@
         int queuedCount = items.Count(static i => i.Status == AnnouncementItemStatus.Queued);
         int pendingReviewCount = items.Count(static i => i.Status == AnnouncementItemStatus.PendingReview);
         int heldCount = items.Count(static i => i.Status == AnnouncementItemStatus.HeldForModeration);
+        int visibleRenderers = _presenceTracker?.GetVisibleRendererCount(workspaceId.Value) ?? 0;
 
         string panicLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.label", "Panic Controls");
         string pauseLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.panic.pauseAll", "Pause Alerts");
@@ -308,6 +344,8 @@
         _queuedCount = queuedCount;
         _pendingReviewCount = pendingReviewCount;
         _heldForModerationCount = heldCount;
+        _hasPresenceTracker = _presenceTracker is not null;
+        _visibleRendererCount = visibleRenderers;
         _panicRegionLabel = panicLabel;
         _pauseLabel = pauseLabel;
         _resumeLabel = resumeLabel;
@@ -391,6 +429,25 @@
         await InvokeAsync(async () =>
         {
             await RefreshStateAsync();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Updates live renderer counts when overlay presence changes in the active workspace.
+    /// </summary>
+    /// <param name="sender">The presence tracker.</param>
+    /// <param name="args">The presence change arguments.</param>
+    private void OnPresenceChanged(object? sender, OverlayPresenceChangedEventArgs args)
+    {
+        if (!_workspaceId.HasValue || args.WorkspaceId != _workspaceId.Value)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            _visibleRendererCount = args.WorkspaceVisibleCount;
             StateHasChanged();
         });
     }

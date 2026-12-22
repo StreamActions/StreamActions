@@ -27,16 +27,20 @@ namespace StreamActions.Abstractions.Overlays;
 /// <param name="ImageUrl">The CDN image URI for rendering the emote.</param>
 /// <param name="IsAnimated">A value indicating whether the emote is animated.</param>
 /// <param name="SetId">Optional emote set identifier.</param>
+/// <param name="IsGlobal">A value indicating whether the emote is a global catalog emote rather than channel-specific.</param>
+/// <param name="StaticImageUrl">Optional static (non-animated) CDN image URI used when animated emotes are disabled.</param>
 public sealed record EmoteDescriptor(
     string EmoteId,
     string Code,
     string PlatformId,
     Uri ImageUrl,
     bool IsAnimated = false,
-    string? SetId = null);
+    string? SetId = null,
+    bool IsGlobal = false,
+    Uri? StaticImageUrl = null);
 
 /// <summary>
-/// Resolves available channel emotes for overlay rendering and chat presentation.
+/// Resolves available channel and global emotes for overlay rendering and chat presentation.
 /// </summary>
 public interface IEmoteProvider
 {
@@ -56,5 +60,14 @@ public interface IEmoteProvider
         Guid workspaceId,
         string channelId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves global emotes contributed by this provider.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A read-only list of global <see cref="EmoteDescriptor"/> records.</returns>
+    ValueTask<IReadOnlyList<EmoteDescriptor>> GetGlobalEmotesAsync(
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<IReadOnlyList<EmoteDescriptor>>([]);
 }
 

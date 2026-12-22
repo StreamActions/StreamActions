@@ -557,6 +557,26 @@ else if (_currentMode == PermissionsPageMode.View)
                         <strong>Max Flow Runtime Seconds:</strong>
                         <span data-quota-view-max-runtime="true">@FormatQuotaIntDisplay(_selectedGroup.MaxActionBlockFlowRuntimeSeconds, WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds, "s")</span>
                     </div>
+                    <div class="sa-form-field">
+                        <strong>Max Media File Size:</strong>
+                        <span data-quota-view-max-media-file="true">@FormatQuotaRamDisplay(_selectedGroup.MaxMediaFileSizeBytes, WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes)</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Workspace Media Storage:</strong>
+                        <span data-quota-view-max-media-storage="true">@FormatQuotaRamDisplay(_selectedGroup.MaxWorkspaceMediaStorageBytes, WorkspaceResourceQuotas.DefaultMaxWorkspaceMediaStorageBytes)</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Overlays per Workspace:</strong>
+                        <span data-quota-view-max-overlays="true">@FormatQuotaIntDisplay(_selectedGroup.MaxOverlaysPerWorkspace, WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace, "overlays")</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Components per Overlay:</strong>
+                        <span data-quota-view-max-components="true">@FormatQuotaIntDisplay(_selectedGroup.MaxComponentsPerOverlay, WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay, "components")</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Queued Announcements:</strong>
+                        <span data-quota-view-max-queued-announcements="true">@FormatQuotaIntDisplay(_selectedGroup.MaxQueuedAnnouncementsPerWorkspace, WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace, "items")</span>
+                    </div>
                 </div>
             </section>
 
@@ -714,6 +734,71 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
                            value="@_pendingQuotaMaxRuntimeSec"
                            @oninput="OnQuotaMaxRuntimeSecChanged"
                            @onchange="OnQuotaMaxRuntimeSecChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-media-file-mib">Max Media File Size (MiB)</label>
+                    <input id="quota-max-media-file-mib"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-media-file-mib="true"
+                           placeholder="Default Baseline (15 MiB)"
+                           value="@_pendingQuotaMaxMediaFileMib"
+                           @oninput="OnQuotaMaxMediaFileChanged"
+                           @onchange="OnQuotaMaxMediaFileChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-media-storage-mib">Max Workspace Media Storage (MiB)</label>
+                    <input id="quota-max-media-storage-mib"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-media-storage-mib="true"
+                           placeholder="Default Baseline (250 MiB)"
+                           value="@_pendingQuotaMaxMediaStorageMib"
+                           @oninput="OnQuotaMaxMediaStorageChanged"
+                           @onchange="OnQuotaMaxMediaStorageChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-overlays">Max Overlays per Workspace</label>
+                    <input id="quota-max-overlays"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-overlays="true"
+                           placeholder="Default Baseline (25)"
+                           value="@_pendingQuotaMaxOverlays"
+                           @oninput="OnQuotaMaxOverlaysChanged"
+                           @onchange="OnQuotaMaxOverlaysChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-components">Max Components per Overlay</label>
+                    <input id="quota-max-components"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-components="true"
+                           placeholder="Default Baseline (100)"
+                           value="@_pendingQuotaMaxComponents"
+                           @oninput="OnQuotaMaxComponentsChanged"
+                           @onchange="OnQuotaMaxComponentsChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-queued-announcements">Max Queued Announcements per Workspace</label>
+                    <input id="quota-max-queued-announcements"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-queued-announcements="true"
+                           placeholder="Default Baseline (250)"
+                           value="@_pendingQuotaMaxQueuedAnnouncements"
+                           @oninput="OnQuotaMaxQueuedAnnouncementsChanged"
+                           @onchange="OnQuotaMaxQueuedAnnouncementsChanged" />
                 </div>
             </div>
         </section>
@@ -1088,6 +1173,56 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     private string _pendingQuotaMaxRuntimeSec = string.Empty;
 
     /// <summary>
+    /// Saved maximum media file size buffer (MiB text) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxMediaFileMib = string.Empty;
+
+    /// <summary>
+    /// Pending maximum media file size buffer (MiB text).
+    /// </summary>
+    private string _pendingQuotaMaxMediaFileMib = string.Empty;
+
+    /// <summary>
+    /// Saved maximum workspace media storage buffer (MiB text) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxMediaStorageMib = string.Empty;
+
+    /// <summary>
+    /// Pending maximum workspace media storage buffer (MiB text).
+    /// </summary>
+    private string _pendingQuotaMaxMediaStorageMib = string.Empty;
+
+    /// <summary>
+    /// Saved maximum overlays per workspace buffer when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxOverlays = string.Empty;
+
+    /// <summary>
+    /// Pending maximum overlays per workspace buffer.
+    /// </summary>
+    private string _pendingQuotaMaxOverlays = string.Empty;
+
+    /// <summary>
+    /// Saved maximum components per overlay buffer when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxComponents = string.Empty;
+
+    /// <summary>
+    /// Pending maximum components per overlay buffer.
+    /// </summary>
+    private string _pendingQuotaMaxComponents = string.Empty;
+
+    /// <summary>
+    /// Saved maximum queued announcements per workspace buffer when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxQueuedAnnouncements = string.Empty;
+
+    /// <summary>
+    /// Pending maximum queued announcements per workspace buffer.
+    /// </summary>
+    private string _pendingQuotaMaxQueuedAnnouncements = string.Empty;
+
+    /// <summary>
     /// Gets the number of staged permission and quota changes that differ from saved state.
     /// </summary>
     private int UnsavedChangesCount
@@ -1127,6 +1262,31 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
             }
 
             if (!string.Equals(_pendingQuotaMaxRuntimeSec.Trim(), _savedQuotaMaxRuntimeSec, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxMediaFileMib.Trim(), _savedQuotaMaxMediaFileMib, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxMediaStorageMib.Trim(), _savedQuotaMaxMediaStorageMib, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxOverlays.Trim(), _savedQuotaMaxOverlays, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxComponents.Trim(), _savedQuotaMaxComponents, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxQueuedAnnouncements.Trim(), _savedQuotaMaxQueuedAnnouncements, StringComparison.Ordinal))
             {
                 count++;
             }
@@ -1371,6 +1531,16 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
         _pendingQuotaMaxBlocks = _savedQuotaMaxBlocks;
         _savedQuotaMaxRuntimeSec = FormatPositiveIntInput(group?.MaxActionBlockFlowRuntimeSeconds);
         _pendingQuotaMaxRuntimeSec = _savedQuotaMaxRuntimeSec;
+        _savedQuotaMaxMediaFileMib = FormatBytesToMibInput(group?.MaxMediaFileSizeBytes);
+        _pendingQuotaMaxMediaFileMib = _savedQuotaMaxMediaFileMib;
+        _savedQuotaMaxMediaStorageMib = FormatBytesToMibInput(group?.MaxWorkspaceMediaStorageBytes);
+        _pendingQuotaMaxMediaStorageMib = _savedQuotaMaxMediaStorageMib;
+        _savedQuotaMaxOverlays = FormatPositiveIntInput(group?.MaxOverlaysPerWorkspace);
+        _pendingQuotaMaxOverlays = _savedQuotaMaxOverlays;
+        _savedQuotaMaxComponents = FormatPositiveIntInput(group?.MaxComponentsPerOverlay);
+        _pendingQuotaMaxComponents = _savedQuotaMaxComponents;
+        _savedQuotaMaxQueuedAnnouncements = FormatPositiveIntInput(group?.MaxQueuedAnnouncementsPerWorkspace);
+        _pendingQuotaMaxQueuedAnnouncements = _savedQuotaMaxQueuedAnnouncements;
     }
 
     /// <summary>
@@ -1562,7 +1732,12 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
         bool quotasChanged = !string.Equals(_pendingQuotaBaseRamMib.Trim(), _savedQuotaBaseRamMib, StringComparison.Ordinal)
             || !string.Equals(_pendingQuotaBurstRamMib.Trim(), _savedQuotaBurstRamMib, StringComparison.Ordinal)
             || !string.Equals(_pendingQuotaMaxBlocks.Trim(), _savedQuotaMaxBlocks, StringComparison.Ordinal)
-            || !string.Equals(_pendingQuotaMaxRuntimeSec.Trim(), _savedQuotaMaxRuntimeSec, StringComparison.Ordinal);
+            || !string.Equals(_pendingQuotaMaxRuntimeSec.Trim(), _savedQuotaMaxRuntimeSec, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxMediaFileMib.Trim(), _savedQuotaMaxMediaFileMib, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxMediaStorageMib.Trim(), _savedQuotaMaxMediaStorageMib, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxOverlays.Trim(), _savedQuotaMaxOverlays, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxComponents.Trim(), _savedQuotaMaxComponents, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxQueuedAnnouncements.Trim(), _savedQuotaMaxQueuedAnnouncements, StringComparison.Ordinal);
 
         if (changedGrants.Count == 0 && !quotasChanged)
         {
@@ -1573,13 +1748,23 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
         long? parsedBurstRamBytes = null;
         int? parsedMaxBlocks = null;
         int? parsedMaxRuntimeSec = null;
+        long? parsedMaxMediaFileBytes = null;
+        long? parsedMaxMediaStorageBytes = null;
+        int? parsedMaxOverlays = null;
+        int? parsedMaxComponents = null;
+        int? parsedMaxQueuedAnnouncements = null;
 
         if (quotasChanged)
         {
             if (!TryParseOptionalMibToBytes(_pendingQuotaBaseRamMib, out parsedBaseRamBytes)
                 || !TryParseOptionalMibToBytes(_pendingQuotaBurstRamMib, out parsedBurstRamBytes)
                 || !TryParseOptionalPositiveInt(_pendingQuotaMaxBlocks, out parsedMaxBlocks)
-                || !TryParseOptionalPositiveInt(_pendingQuotaMaxRuntimeSec, out parsedMaxRuntimeSec))
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxRuntimeSec, out parsedMaxRuntimeSec)
+                || !TryParseOptionalMibToBytes(_pendingQuotaMaxMediaFileMib, out parsedMaxMediaFileBytes)
+                || !TryParseOptionalMibToBytes(_pendingQuotaMaxMediaStorageMib, out parsedMaxMediaStorageBytes)
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxOverlays, out parsedMaxOverlays)
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxComponents, out parsedMaxComponents)
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxQueuedAnnouncements, out parsedMaxQueuedAnnouncements))
             {
                 _statusMessage = "Tier-1 Resource Quotas must be positive whole numbers or blank for Default Baseline.";
                 return;
@@ -1620,6 +1805,11 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
                 MaxClearScriptBurstRamBytes = parsedBurstRamBytes,
                 MaxActionBlocksPerFlow = parsedMaxBlocks,
                 MaxActionBlockFlowRuntimeSeconds = parsedMaxRuntimeSec,
+                MaxMediaFileSizeBytes = parsedMaxMediaFileBytes,
+                MaxWorkspaceMediaStorageBytes = parsedMaxMediaStorageBytes,
+                MaxOverlaysPerWorkspace = parsedMaxOverlays,
+                MaxComponentsPerOverlay = parsedMaxComponents,
+                MaxQueuedAnnouncementsPerWorkspace = parsedMaxQueuedAnnouncements,
             };
 
             PermissionGroup persistedGroup = await PermissionStore.UpsertGroupAsync(updatedGroup);
@@ -1632,6 +1822,16 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
             _pendingQuotaMaxBlocks = _savedQuotaMaxBlocks;
             _savedQuotaMaxRuntimeSec = FormatPositiveIntInput(persistedGroup.MaxActionBlockFlowRuntimeSeconds);
             _pendingQuotaMaxRuntimeSec = _savedQuotaMaxRuntimeSec;
+            _savedQuotaMaxMediaFileMib = FormatBytesToMibInput(persistedGroup.MaxMediaFileSizeBytes);
+            _pendingQuotaMaxMediaFileMib = _savedQuotaMaxMediaFileMib;
+            _savedQuotaMaxMediaStorageMib = FormatBytesToMibInput(persistedGroup.MaxWorkspaceMediaStorageBytes);
+            _pendingQuotaMaxMediaStorageMib = _savedQuotaMaxMediaStorageMib;
+            _savedQuotaMaxOverlays = FormatPositiveIntInput(persistedGroup.MaxOverlaysPerWorkspace);
+            _pendingQuotaMaxOverlays = _savedQuotaMaxOverlays;
+            _savedQuotaMaxComponents = FormatPositiveIntInput(persistedGroup.MaxComponentsPerOverlay);
+            _pendingQuotaMaxComponents = _savedQuotaMaxComponents;
+            _savedQuotaMaxQueuedAnnouncements = FormatPositiveIntInput(persistedGroup.MaxQueuedAnnouncementsPerWorkspace);
+            _pendingQuotaMaxQueuedAnnouncements = _savedQuotaMaxQueuedAnnouncements;
         }
 
         _showUnsavedNavigationPrompt = false;
@@ -1672,6 +1872,41 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     /// <param name="args">The change event arguments.</param>
     private void OnQuotaMaxRuntimeSecChanged(ChangeEventArgs args) =>
         _pendingQuotaMaxRuntimeSec = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum media file size buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxMediaFileChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxMediaFileMib = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum workspace media storage buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxMediaStorageChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxMediaStorageMib = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum overlays per workspace buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxOverlaysChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxOverlays = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum components per overlay buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxComponentsChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxComponents = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum queued announcements per workspace buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxQueuedAnnouncementsChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxQueuedAnnouncements = args.Value?.ToString() ?? string.Empty;
 
     /// <summary>
     /// Formats a byte quota for View mode display, falling back to a Default Baseline label.

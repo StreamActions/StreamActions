@@ -17,6 +17,7 @@
  *@
 
 @implements IAsyncDisposable
+@using System.Globalization
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.DependencyInjection
@@ -29,14 +30,22 @@
 {
     <div class="sa-drawer-backdrop" data-live-queue-backdrop="true" @onclick="CloseAsync">
         <aside id="sa-live-queue-drawer"
-               class="sa-drawer"
+               class="sa-drawer sa-live-queue-drawer"
                role="dialog"
                aria-modal="true"
                aria-labelledby="sa-live-queue-title"
                data-live-queue-drawer="true"
                @onclick:stopPropagation="true">
             <header class="sa-drawer-header">
-                <h2 id="sa-live-queue-title">@_drawerTitle</h2>
+                <div>
+                    <h2 id="sa-live-queue-title">@_drawerTitle</h2>
+                    @if (_activeHolds != QueuePauseReason.None)
+                    {
+                        <div class="sa-queue-hold-summary" data-queue-active-holds="@_activeHolds">
+                            <span class="sa-badge sa-badge-danger">Paused: @_activeHolds</span>
+                        </div>
+                    }
+                </div>
                 <button type="button"
                         class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
                         data-queue-drawer-close="true"
@@ -47,107 +56,303 @@
             </header>
 
             <div class="sa-drawer-body">
-                @if (_canModerate && _heldForModerationItems.Count > 0)
+                <div class="sa-queue-toolbar">
+                    <div class="sa-form-field">
+                        <label class="sa-pref-label" for="sa-queue-channel-select">Channel</label>
+                        <select id="sa-queue-channel-select"
+                                class="sa-select sa-touch-target"
+                                data-queue-channel-filter="true"
+                                value="@_selectedChannel"
+                                @onchange="OnChannelFilterChangedAsync">
+                            <option value="">All Channels</option>
+                            @foreach (string channel in _availableChannels)
+                            {
+                                <option value="@channel">@channel</option>
+                            }
+                        </select>
+                    </div>
+
+                    @if (_canManage)
+                    {
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                data-queue-resume-flush="true"
+                                @onclick="ResumeAndFlushAsync">
+                            Resume / Flush
+                        </button>
+                    }
+                </div>
+
+                <div class="sa-tabs" role="tablist" aria-label="Queue sections" data-queue-tabs="true">
+                    <button type="button"
+                            role="tab"
+                            class="sa-tab sa-touch-target @(_activeTab == "all" ? "sa-tab-active" : null)"
+                            aria-selected="@(_activeTab == "all")"
+                            data-queue-tab="all"
+                            @onclick='() => SetActiveTab("all")'>
+                        All (@(FilteredHeldItems.Count + FilteredPendingReviewItems.Count + FilteredQueuedItems.Count + FilteredCompletedItems.Count))
+                    </button>
+                    @if (_canManage)
+                    {
+                        <button type="button"
+                                role="tab"
+                                class="sa-tab sa-touch-target @(_activeTab == "queued" ? "sa-tab-active" : null)"
+                                aria-selected="@(_activeTab == "queued")"
+                                data-queue-tab="queued"
+                                @onclick='() => SetActiveTab("queued")'>
+                            Playable Queue (@FilteredQueuedItems.Count)
+                        </button>
+                    }
+                    @if (_canModerate)
+                    {
+                        <button type="button"
+                                role="tab"
+                                class="sa-tab sa-touch-target @(_activeTab == "pending-review" ? "sa-tab-active" : null)"
+                                aria-selected="@(_activeTab == "pending-review")"
+                                data-queue-tab="pending-review"
+                                @onclick='() => SetActiveTab("pending-review")'>
+                            Pre-Air Review (@FilteredPendingReviewItems.Count)
+                        </button>
+                        <button type="button"
+                                role="tab"
+                                class="sa-tab sa-touch-target @(_activeTab == "held-moderation" ? "sa-tab-active" : null)"
+                                aria-selected="@(_activeTab == "held-moderation")"
+                                data-queue-tab="held-moderation"
+                                @onclick='() => SetActiveTab("held-moderation")'>
+                            Moderation Hold (@FilteredHeldItems.Count)
+                        </button>
+                    }
+                    @if (_canManage)
+                    {
+                        <button type="button"
+                                role="tab"
+                                class="sa-tab sa-touch-target @(_activeTab == "completed" ? "sa-tab-active" : null)"
+                                aria-selected="@(_activeTab == "completed")"
+                                data-queue-tab="completed"
+                                @onclick='() => SetActiveTab("completed")'>
+                            Recent History (@FilteredCompletedItems.Count)
+                        </button>
+                    }
+                </div>
+
+                @if (_canModerate && (_activeTab == "all" || _activeTab == "held-moderation") && (FilteredHeldItems.Count > 0 || _activeTab == "held-moderation"))
                 {
                     <section class="sa-queue-section" data-queue-section="held-moderation">
-                        <h3>@_heldForModerationTitle (@_heldForModerationItems.Count)</h3>
-                        @foreach (AnnouncementQueueItem item in _heldForModerationItems)
+                        <h3>@_heldForModerationTitle (@FilteredHeldItems.Count)</h3>
+                        @if (FilteredHeldItems.Count == 0)
                         {
-                            <article class="sa-queue-item" data-queue-item="@item.ItemId">
-                                <div>
-                                    <strong>@FormatItemSummary(item)</strong>
-                                    @if (!string.IsNullOrWhiteSpace(item.ModerationHoldReason))
+                            <p class="sa-policy-notice">No items currently held for moderation.</p>
+                        }
+                        else
+                        {
+                            @foreach (AnnouncementQueueItem item in FilteredHeldItems)
+                            {
+                                <article @key="item.ItemId" class="sa-queue-item" data-queue-item="@item.ItemId">
+                                    <div class="sa-queue-item-header">
+                                        <strong>@FormatItemSummary(item)</strong>
+                                        <div class="sa-chip-list">
+                                            @if (!string.IsNullOrWhiteSpace(item.ChannelName))
+                                            {
+                                                <span class="sa-badge sa-badge-neutral">@item.ChannelName</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.ModerationHoldReason))
+                                            {
+                                                <span class="sa-badge sa-badge-danger">@item.ModerationHoldReason</span>
+                                            }
+                                            @if (item.ModerationExpiresAtUtc.HasValue)
+                                            {
+                                                <span class="sa-badge sa-badge-warning" data-queue-moderation-ttl="@item.ItemId">
+                                                    Expires in @FormatRemainingSeconds(item.ModerationExpiresAtUtc.Value)s
+                                                </span>
+                                            }
+                                        </div>
+                                    </div>
+
+                                    <dl class="sa-queue-moderation-details" data-queue-moderation-details="@item.ItemId">
+                                        @if (!string.IsNullOrWhiteSpace(item.MatchedModerationRule))
+                                        {
+                                            <div>
+                                                <dt>Matched Rule</dt>
+                                                <dd data-queue-matched-rule="@item.ItemId">@item.MatchedModerationRule</dd>
+                                            </div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.ModerationFilterCategory))
+                                        {
+                                            <div>
+                                                <dt>Filter Category</dt>
+                                                <dd data-queue-filter-category="@item.ItemId">@item.ModerationFilterCategory</dd>
+                                            </div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.NormalizedMatchedText))
+                                        {
+                                            <div>
+                                                <dt>Normalized Match</dt>
+                                                <dd><code class="sa-code-wrap" data-queue-matched-text="@item.ItemId">@item.NormalizedMatchedText</code></dd>
+                                            </div>
+                                        }
+                                    </dl>
+
+                                    @if (!string.IsNullOrWhiteSpace(item.ViewerMessageText))
                                     {
-                                        <span class="sa-badge sa-badge-danger">@item.ModerationHoldReason</span>
+                                        <p class="sa-queue-viewer-message">@item.ViewerMessageText</p>
                                     }
-                                </div>
-                                @if (!string.IsNullOrWhiteSpace(item.ViewerMessageText))
-                                {
-                                    <p>@item.ViewerMessageText</p>
-                                }
-                                <div class="sa-queue-item-actions">
-                                    <button type="button"
-                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
-                                            data-queue-override-approve="@item.ItemId"
-                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: false)">
-                                        Override &amp; Approve
-                                    </button>
-                                    <button type="button"
-                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
-                                            data-queue-approve-clean="@item.ItemId"
-                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: true)">
-                                        Approve Without Viewer Message
-                                    </button>
-                                    <button type="button"
-                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
-                                            data-queue-reject="@item.ItemId"
-                                            @onclick="() => RejectItemAsync(item.ItemId)">
-                                        @_rejectLabel
-                                    </button>
-                                </div>
-                            </article>
+
+                                    <div class="sa-form-field">
+                                        <label class="sa-form-help" for="@($"redact-{item.ItemId:N}")">Optional Redacted Message Override</label>
+                                        <input id="@($"redact-{item.ItemId:N}")"
+                                               class="sa-input"
+                                               type="text"
+                                               placeholder="Leave blank to keep or strip…"
+                                               data-queue-redacted-input="@item.ItemId"
+                                               value="@GetRedactedOverride(item.ItemId)"
+                                               @oninput="e => SetRedactedOverride(item.ItemId, e.Value?.ToString())" />
+                                    </div>
+
+                                    <div class="sa-queue-item-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                data-queue-override-approve="@item.ItemId"
+                                                @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: false)">
+                                            Override &amp; Approve
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-queue-approve-clean="@item.ItemId"
+                                                @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: true)">
+                                            Approve Without Viewer Message
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-queue-reject="@item.ItemId"
+                                                @onclick="() => RejectItemAsync(item.ItemId)">
+                                            @_rejectLabel
+                                        </button>
+                                    </div>
+                                </article>
+                            }
                         }
                     </section>
                 }
 
-                @if (_canModerate && _pendingReviewItems.Count > 0)
+                @if (_canModerate && (_activeTab == "all" || _activeTab == "pending-review") && (FilteredPendingReviewItems.Count > 0 || _activeTab == "pending-review"))
                 {
                     <section class="sa-queue-section" data-queue-section="pending-review">
-                        <h3>@_pendingReviewTitle (@_pendingReviewItems.Count)</h3>
-                        @foreach (AnnouncementQueueItem item in _pendingReviewItems)
+                        <h3>@_pendingReviewTitle (@FilteredPendingReviewItems.Count)</h3>
+                        @if (FilteredPendingReviewItems.Count == 0)
                         {
-                            <article class="sa-queue-item" data-queue-item="@item.ItemId">
-                                <div>
-                                    <strong>@FormatItemSummary(item)</strong>
-                                </div>
-                                @if (!string.IsNullOrWhiteSpace(item.ViewerMessageText))
-                                {
-                                    <p>@item.ViewerMessageText</p>
-                                }
-                                <div class="sa-queue-item-actions">
-                                    <button type="button"
-                                            class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
-                                            data-queue-approve="@item.ItemId"
-                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: false)">
-                                        Approve Now
-                                    </button>
-                                    <button type="button"
-                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
-                                            data-queue-approve-clean="@item.ItemId"
-                                            @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: true)">
-                                        Approve Without Viewer Message
-                                    </button>
-                                    <button type="button"
-                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
-                                            data-queue-reject="@item.ItemId"
-                                            @onclick="() => RejectItemAsync(item.ItemId)">
-                                        @_rejectLabel
-                                    </button>
-                                </div>
-                            </article>
+                            <p class="sa-policy-notice">No announcements awaiting pre-air review.</p>
+                        }
+                        else
+                        {
+                            @foreach (AnnouncementQueueItem item in FilteredPendingReviewItems)
+                            {
+                                <article @key="item.ItemId" class="sa-queue-item" data-queue-item="@item.ItemId">
+                                    <div class="sa-queue-item-header">
+                                        <strong>@FormatItemSummary(item)</strong>
+                                        <div class="sa-chip-list">
+                                            @if (!string.IsNullOrWhiteSpace(item.ChannelName))
+                                            {
+                                                <span class="sa-badge sa-badge-neutral">@item.ChannelName</span>
+                                            }
+                                            @if (item.ReviewExpiresAtUtc.HasValue)
+                                            {
+                                                <span class="sa-badge sa-badge-info" data-queue-review-countdown="@item.ItemId">
+                                                    Auto-approving in @FormatRemainingSeconds(item.ReviewExpiresAtUtc.Value)s
+                                                </span>
+                                            }
+                                        </div>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(item.ViewerMessageText))
+                                    {
+                                        <p class="sa-queue-viewer-message">@item.ViewerMessageText</p>
+                                    }
+
+                                    <div class="sa-form-field">
+                                        <label class="sa-form-help" for="@($"review-redact-{item.ItemId:N}")">Optional Redacted Message Override</label>
+                                        <input id="@($"review-redact-{item.ItemId:N}")"
+                                               class="sa-input"
+                                               type="text"
+                                               placeholder="Leave blank to keep or strip…"
+                                               data-queue-redacted-input="@item.ItemId"
+                                               value="@GetRedactedOverride(item.ItemId)"
+                                               @oninput="e => SetRedactedOverride(item.ItemId, e.Value?.ToString())" />
+                                    </div>
+
+                                    <div class="sa-queue-item-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                data-queue-approve="@item.ItemId"
+                                                @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: false)">
+                                            Approve Now
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-queue-approve-clean="@item.ItemId"
+                                                @onclick="() => ApproveItemAsync(item.ItemId, stripViewerMessage: true)">
+                                            Approve Without Viewer Message
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                data-queue-reject="@item.ItemId"
+                                                @onclick="() => RejectItemAsync(item.ItemId)">
+                                            @_rejectLabel
+                                        </button>
+                                    </div>
+                                </article>
+                            }
                         }
                     </section>
                 }
 
-                @if (_canManage)
+                @if (_canManage && (_activeTab == "all" || _activeTab == "queued"))
                 {
                     <section class="sa-queue-section" data-queue-section="queued">
-                        <h3>@_queuedTitle (@_queuedItems.Count)</h3>
-                        @if (_queuedItems.Count == 0)
+                        <h3>@_queuedTitle (@FilteredQueuedItems.Count)</h3>
+                        @if (FilteredQueuedItems.Count == 0)
                         {
                             <p>@_emptyLabel</p>
                         }
                         else
                         {
-                            @for (int idx = 0; idx < _queuedItems.Count; idx++)
+                            @for (int idx = 0; idx < FilteredQueuedItems.Count; idx++)
                             {
-                                AnnouncementQueueItem item = _queuedItems[idx];
+                                AnnouncementQueueItem item = FilteredQueuedItems[idx];
                                 int currentIndex = idx;
-                                <article class="sa-queue-item" data-queue-item="@item.ItemId">
-                                    <div>
+                                <article @key="item.ItemId"
+                                         class="sa-queue-item"
+                                         draggable="true"
+                                         data-queue-item="@item.ItemId"
+                                         @ondragstart="() => HandleDragStart(item.ItemId)"
+                                         @ondragover:preventDefault="true"
+                                         @ondrop="() => HandleDropAsync(currentIndex)">
+                                    <div class="sa-queue-item-header">
                                         <strong>@FormatItemSummary(item)</strong>
+                                        <div class="sa-chip-list">
+                                            <span class="sa-badge sa-badge-neutral">@item.EventCategory</span>
+                                            @if (!string.IsNullOrWhiteSpace(item.ChannelName))
+                                            {
+                                                <span class="sa-badge sa-badge-neutral">@item.ChannelName</span>
+                                            }
+                                            <span class="sa-badge sa-badge-neutral" data-queue-age-ttl="@item.ItemId">
+                                                @FormatAgeAndTtl(item)
+                                            </span>
+                                        </div>
                                     </div>
+                                    @if (!string.IsNullOrWhiteSpace(item.ChatMessageText))
+                                    {
+                                        <p class="sa-queue-chat-preview" data-queue-chat-preview="@item.ItemId">
+                                            <span class="sa-badge sa-badge-info">@item.ChatSyncMode</span>
+                                            @item.ChatMessageText
+                                        </p>
+                                    }
                                     <div class="sa-queue-item-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                data-queue-move-top="@item.ItemId"
+                                                disabled="@(currentIndex == 0)"
+                                                @onclick="() => ReorderItemAsync(item.ItemId, 0)">
+                                            Move to Top
+                                        </button>
                                         <button type="button"
                                                 class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                                 data-queue-move-up="@item.ItemId"
@@ -158,7 +363,7 @@
                                         <button type="button"
                                                 class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
                                                 data-queue-move-down="@item.ItemId"
-                                                disabled="@(currentIndex >= _queuedItems.Count - 1)"
+                                                disabled="@(currentIndex >= FilteredQueuedItems.Count - 1)"
                                                 @onclick="() => ReorderItemAsync(item.ItemId, currentIndex + 1)">
                                             Down
                                         </button>
@@ -179,16 +384,27 @@
                             }
                         }
                     </section>
+                }
 
-                    @if (_completedItems.Count > 0)
-                    {
-                        <section class="sa-queue-section" data-queue-section="completed">
-                            <h3>@_completedTitle (@_completedItems.Count)</h3>
-                            @foreach (AnnouncementQueueItem item in _completedItems)
+                @if (_canManage && (_activeTab == "all" || _activeTab == "completed") && (FilteredCompletedItems.Count > 0 || _activeTab == "completed"))
+                {
+                    <section class="sa-queue-section" data-queue-section="completed">
+                        <h3>@_completedTitle (@FilteredCompletedItems.Count)</h3>
+                        @if (FilteredCompletedItems.Count == 0)
+                        {
+                            <p class="sa-policy-notice">No recently completed announcements.</p>
+                        }
+                        else
+                        {
+                            @foreach (AnnouncementQueueItem item in FilteredCompletedItems)
                             {
-                                <article class="sa-queue-item" data-queue-item="@item.ItemId">
-                                    <div>
+                                <article @key="item.ItemId" class="sa-queue-item" data-queue-item="@item.ItemId">
+                                    <div class="sa-queue-item-header">
                                         <strong>@FormatItemSummary(item)</strong>
+                                        @if (!string.IsNullOrWhiteSpace(item.ChannelName))
+                                        {
+                                            <span class="sa-badge sa-badge-neutral">@item.ChannelName</span>
+                                        }
                                     </div>
                                     <div class="sa-queue-item-actions">
                                         <button type="button"
@@ -200,8 +416,8 @@
                                     </div>
                                 </article>
                             }
-                        </section>
-                    }
+                        }
+                    </section>
                 }
             </div>
 
@@ -211,9 +427,9 @@
                     <button type="button"
                             class="sa-btn sa-btn-danger sa-touch-target"
                             data-queue-clear-all="true"
-                            disabled="@(_queuedItems.Count == 0)"
+                            disabled="@(FilteredQueuedItems.Count == 0)"
                             @onclick="ClearQueuedAsync">
-                        @_clearQueuedLabel
+                        @(string.IsNullOrWhiteSpace(_selectedChannel) ? _clearQueuedLabel : $"Clear {_selectedChannel}")
                     </button>
                 }
 
@@ -243,6 +459,46 @@
     /// Whether the current user holds <see cref="BuiltInPermissionKeys.UiOverlaysQueueModerate"/>.
     /// </summary>
     private bool _canModerate;
+
+    /// <summary>
+    /// Current panel user identifier for audit attribution.
+    /// </summary>
+    private Guid? _moderatorPanelUserId;
+
+    /// <summary>
+    /// Current panel user display name for audit attribution.
+    /// </summary>
+    private string? _moderatorDisplayName;
+
+    /// <summary>
+    /// Active queue hold reasons bitmask for the workspace or selected channel.
+    /// </summary>
+    private QueuePauseReason _activeHolds = QueuePauseReason.None;
+
+    /// <summary>
+    /// Configured and observed channel queue names for filtering.
+    /// </summary>
+    private IReadOnlyList<string> _availableChannels = [];
+
+    /// <summary>
+    /// Selected channel filter (empty string means all channels).
+    /// </summary>
+    private string _selectedChannel = string.Empty;
+
+    /// <summary>
+    /// Active tab pill identifier (<c>all</c>, <c>queued</c>, <c>pending-review</c>, <c>held-moderation</c>, or <c>completed</c>).
+    /// </summary>
+    private string _activeTab = "all";
+
+    /// <summary>
+    /// Optional per-item redacted message overrides entered by moderators.
+    /// </summary>
+    private readonly Dictionary<Guid, string> _redactedOverrides = [];
+
+    /// <summary>
+    /// Item identifier currently being dragged in the playable queue.
+    /// </summary>
+    private Guid? _draggedItemId;
 
     /// <summary>
     /// Queued announcement items ready for playback.
@@ -335,6 +591,16 @@
     private DotNetObjectReference<LiveQueueDrawer>? _dotNetRef;
 
     /// <summary>
+    /// Cancellation source controlling the 1-second countdown refresh loop.
+    /// </summary>
+    private CancellationTokenSource? _countdownCts;
+
+    /// <summary>
+    /// Background countdown refresh loop task.
+    /// </summary>
+    private Task? _countdownTask;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the Live Queue drawer is open.
     /// </summary>
     [Parameter]
@@ -345,6 +611,26 @@
     /// </summary>
     [Parameter]
     public EventCallback OnClose { get; set; }
+
+    /// <summary>
+    /// Gets queued items filtered by <see cref="_selectedChannel"/>.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> FilteredQueuedItems => FilterByChannel(_queuedItems);
+
+    /// <summary>
+    /// Gets pending-review items filtered by <see cref="_selectedChannel"/>.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> FilteredPendingReviewItems => FilterByChannel(_pendingReviewItems);
+
+    /// <summary>
+    /// Gets moderation-held items filtered by <see cref="_selectedChannel"/>.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> FilteredHeldItems => FilterByChannel(_heldForModerationItems);
+
+    /// <summary>
+    /// Gets completed history items filtered by <see cref="_selectedChannel"/>.
+    /// </summary>
+    private IReadOnlyList<AnnouncementQueueItem> FilteredCompletedItems => FilterByChannel(_completedItems);
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
@@ -370,6 +656,11 @@
         if (IsOpen)
         {
             await RefreshQueueAsync();
+            EnsureCountdownLoop();
+        }
+        else
+        {
+            await StopCountdownLoopAsync();
         }
     }
 
@@ -430,6 +721,8 @@
         _queueUpdatedSubscription?.Dispose();
         _queueUpdatedSubscription = null;
 
+        await StopCountdownLoopAsync();
+
         if (_focusTrapId is not null)
         {
             IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
@@ -458,7 +751,7 @@
     }
 
     /// <summary>
-    /// Loads queue items and evaluates queue manage/moderate permissions for the active workspace.
+    /// Loads queue items, channel policies, active holds, and permissions for the active workspace.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous refresh operation.</returns>
     private async Task RefreshQueueAsync()
@@ -515,6 +808,27 @@
         }
 
         IReadOnlyList<AnnouncementQueueItem> allItems = await queueService.GetItemsAsync(workspaceId.Value);
+        IReadOnlyList<AnnouncementQueuePolicy> channelPolicies = await queueService.GetChannelPoliciesAsync(workspaceId.Value);
+        QueuePauseReason activeHolds = string.IsNullOrWhiteSpace(_selectedChannel)
+            ? await queueService.GetActiveHoldReasonsAsync(workspaceId.Value)
+            : await queueService.GetActiveHoldReasonsAsync(workspaceId.Value, AnnouncementHoldScope.Channel, _selectedChannel);
+
+        HashSet<string> channelSet = new(StringComparer.OrdinalIgnoreCase);
+        foreach (AnnouncementQueuePolicy policy in channelPolicies)
+        {
+            if (!string.IsNullOrWhiteSpace(policy.ChannelName))
+            {
+                _ = channelSet.Add(policy.ChannelName);
+            }
+        }
+
+        foreach (AnnouncementQueueItem item in allItems)
+        {
+            if (!string.IsNullOrWhiteSpace(item.ChannelName))
+            {
+                _ = channelSet.Add(item.ChannelName);
+            }
+        }
 
         List<AnnouncementQueueItem> queued = [.. allItems.Where(static i => i.Status == AnnouncementItemStatus.Queued)];
         List<AnnouncementQueueItem> pendingReview = [.. allItems.Where(static i => i.Status == AnnouncementItemStatus.PendingReview)];
@@ -535,6 +849,10 @@
         _workspaceId = workspaceId;
         _canManage = canManage;
         _canModerate = canModerate;
+        _moderatorPanelUserId = AuthClaims.GetPanelUserId(user);
+        _moderatorDisplayName = user.Identity?.Name;
+        _activeHolds = activeHolds;
+        _availableChannels = [.. channelSet.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)];
         _queuedItems = queued;
         _pendingReviewItems = pendingReview;
         _heldForModerationItems = held;
@@ -552,7 +870,49 @@
     }
 
     /// <summary>
-    /// Approves a pending-review or moderation-held item.
+    /// Updates the selected channel filter and refreshes hold state.
+    /// </summary>
+    /// <param name="args">Change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task OnChannelFilterChangedAsync(ChangeEventArgs args)
+    {
+        _selectedChannel = args.Value?.ToString() ?? string.Empty;
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Switches the active queue section tab filter.
+    /// </summary>
+    /// <param name="tab">The tab identifier.</param>
+    private void SetActiveTab(string tab) => _activeTab = tab;
+
+    /// <summary>
+    /// Clears manual hold for the workspace or selected channel and flushes due items.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous resume and flush operation.</returns>
+    private async Task ResumeAndFlushAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canManage)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_selectedChannel))
+        {
+            await queueService.ClearHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual);
+        }
+        else
+        {
+            await queueService.ClearHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual, AnnouncementHoldScope.Channel, _selectedChannel);
+        }
+
+        _ = await queueService.ProcessDueItemsAsync(_workspaceId.Value);
+        await RefreshQueueAsync();
+    }
+
+    /// <summary>
+    /// Approves a pending-review or moderation-held item with moderator audit attribution.
     /// </summary>
     /// <param name="itemId">The item identifier.</param>
     /// <param name="stripViewerMessage">Whether to strip the viewer message text before playback.</param>
@@ -565,12 +925,24 @@
             return;
         }
 
-        _ = await queueService.ApproveItemAsync(_workspaceId.Value, itemId, stripViewerMessage);
+        string? redactedOverride = _redactedOverrides.TryGetValue(itemId, out string? rawOverride)
+            && !string.IsNullOrWhiteSpace(rawOverride)
+            ? rawOverride.Trim()
+            : null;
+
+        _ = await queueService.ApproveItemWithAuditAsync(
+            _workspaceId.Value,
+            itemId,
+            stripViewerMessage: stripViewerMessage,
+            redactedMessageOverride: redactedOverride,
+            moderatedByPanelUserId: _moderatorPanelUserId,
+            moderatorDisplayName: _moderatorDisplayName);
+        _ = _redactedOverrides.Remove(itemId);
         await RefreshQueueAsync();
     }
 
     /// <summary>
-    /// Rejects or removes an announcement item from the queue.
+    /// Rejects or removes an announcement item from the queue with moderator audit attribution.
     /// </summary>
     /// <param name="itemId">The item identifier.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
@@ -582,7 +954,12 @@
             return;
         }
 
-        _ = await queueService.RejectItemAsync(_workspaceId.Value, itemId);
+        _ = await queueService.RejectItemWithAuditAsync(
+            _workspaceId.Value,
+            itemId,
+            moderatedByPanelUserId: _moderatorPanelUserId,
+            moderatorDisplayName: _moderatorDisplayName);
+        _ = _redactedOverrides.Remove(itemId);
         await RefreshQueueAsync();
     }
 
@@ -605,6 +982,35 @@
     }
 
     /// <summary>
+    /// Records the dragged item identifier when drag reordering begins.
+    /// </summary>
+    /// <param name="itemId">The dragged item identifier.</param>
+    private void HandleDragStart(Guid itemId) => _draggedItemId = itemId;
+
+    /// <summary>
+    /// Completes drag-and-drop reordering onto <paramref name="targetFilteredIndex"/>.
+    /// </summary>
+    /// <param name="targetFilteredIndex">The target zero-based index in the visible queued list.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous reorder operation.</returns>
+    private async Task HandleDropAsync(int targetFilteredIndex)
+    {
+        if (!_draggedItemId.HasValue || targetFilteredIndex < 0 || targetFilteredIndex >= FilteredQueuedItems.Count)
+        {
+            _draggedItemId = null;
+            return;
+        }
+
+        Guid draggedId = _draggedItemId.Value;
+        _draggedItemId = null;
+        if (FilteredQueuedItems[targetFilteredIndex].ItemId == draggedId)
+        {
+            return;
+        }
+
+        await ReorderItemAsync(draggedId, targetFilteredIndex);
+    }
+
+    /// <summary>
     /// Immediately dispatches a queued item ahead of active holds.
     /// </summary>
     /// <param name="itemId">The item identifier.</param>
@@ -622,7 +1028,7 @@
     }
 
     /// <summary>
-    /// Clears all queued clean items for the active workspace.
+    /// Clears queued clean items for the active workspace or selected channel.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     private async Task ClearQueuedAsync()
@@ -633,7 +1039,22 @@
             return;
         }
 
-        _ = await queueService.ClearQueuedAsync(_workspaceId.Value);
+        if (string.IsNullOrWhiteSpace(_selectedChannel))
+        {
+            _ = await queueService.ClearQueuedAsync(_workspaceId.Value);
+        }
+        else
+        {
+            foreach (AnnouncementQueueItem item in FilteredQueuedItems)
+            {
+                _ = await queueService.RejectItemWithAuditAsync(
+                    _workspaceId.Value,
+                    item.ItemId,
+                    _moderatorPanelUserId,
+                    _moderatorDisplayName);
+            }
+        }
+
         await RefreshQueueAsync();
     }
 
@@ -660,10 +1081,129 @@
     /// <returns>A <see cref="Task"/> representing the asynchronous close callback.</returns>
     private async Task CloseAsync()
     {
+        await StopCountdownLoopAsync();
         if (OnClose.HasDelegate)
         {
             await OnClose.InvokeAsync();
         }
+    }
+
+    /// <summary>
+    /// Filters queue items by <see cref="_selectedChannel"/> when a specific channel is selected.
+    /// </summary>
+    /// <param name="items">The source item list.</param>
+    /// <returns>The filtered item list.</returns>
+    private IReadOnlyList<AnnouncementQueueItem> FilterByChannel(IReadOnlyList<AnnouncementQueueItem> items) =>
+        string.IsNullOrWhiteSpace(_selectedChannel)
+            ? items
+            : [.. items.Where(i => string.Equals(i.ChannelName, _selectedChannel, StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>
+    /// Reads the buffered redacted message override for <paramref name="itemId"/>.
+    /// </summary>
+    /// <param name="itemId">The queue item identifier.</param>
+    /// <returns>The current input value or empty string.</returns>
+    private string GetRedactedOverride(Guid itemId) =>
+        _redactedOverrides.TryGetValue(itemId, out string? value) ? value : string.Empty;
+
+    /// <summary>
+    /// Stores the buffered redacted message override for <paramref name="itemId"/>.
+    /// </summary>
+    /// <param name="itemId">The queue item identifier.</param>
+    /// <param name="value">The input value.</param>
+    private void SetRedactedOverride(Guid itemId, string? value) =>
+        _redactedOverrides[itemId] = value ?? string.Empty;
+
+    /// <summary>
+    /// Starts the 1-second live countdown refresh timer while the drawer is open.
+    /// </summary>
+    private void EnsureCountdownLoop()
+    {
+        if (!IsOpen || _countdownTask is not null)
+        {
+            return;
+        }
+
+        _countdownCts = new CancellationTokenSource();
+        CancellationToken ct = _countdownCts.Token;
+        _countdownTask = RunCountdownLoopAsync(ct);
+    }
+
+    /// <summary>
+    /// Periodically triggers UI re-renders once per second so pre-air review and moderation TTL countdowns stay current.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="Task"/> completing when the timer stops.</returns>
+    private async Task RunCountdownLoopAsync(CancellationToken cancellationToken)
+    {
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                if (_pendingReviewItems.Count > 0 || _heldForModerationItems.Count > 0 || _queuedItems.Count > 0)
+                {
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Cancels and disposes the 1-second countdown refresh timer cleanly.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous cleanup.</returns>
+    private async Task StopCountdownLoopAsync()
+    {
+        CancellationTokenSource? cts = _countdownCts;
+        Task? task = _countdownTask;
+        _countdownCts = null;
+        _countdownTask = null;
+
+        if (cts is not null)
+        {
+            await cts.CancelAsync();
+            if (task is not null)
+            {
+                try
+                {
+                    await task;
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Computes clamped non-negative remaining seconds until <paramref name="expiresAtUtc"/>.
+    /// </summary>
+    /// <param name="expiresAtUtc">The UTC expiration timestamp.</param>
+    /// <returns>Whole remaining seconds.</returns>
+    private static int FormatRemainingSeconds(DateTimeOffset expiresAtUtc) =>
+        Math.Max(0, (int)Math.Ceiling((expiresAtUtc - DateTimeOffset.UtcNow).TotalSeconds));
+
+    /// <summary>
+    /// Formats a concise age and remaining TTL summary for a queued item.
+    /// </summary>
+    /// <param name="item">The queued announcement item.</param>
+    /// <returns>Formatted age and optional TTL text.</returns>
+    private static string FormatAgeAndTtl(AnnouncementQueueItem item)
+    {
+        int ageSeconds = Math.Max(0, (int)Math.Floor((DateTimeOffset.UtcNow - item.EnqueuedAtUtc).TotalSeconds));
+        if (item.ExpiresAtUtc.HasValue)
+        {
+            int ttlSeconds = FormatRemainingSeconds(item.ExpiresAtUtc.Value);
+            return string.Create(CultureInfo.InvariantCulture, $"Age {ageSeconds}s · TTL {ttlSeconds}s");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"Age {ageSeconds}s");
     }
 
     /// <summary>

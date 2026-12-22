@@ -21,6 +21,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Betting;
@@ -33,6 +34,7 @@ using StreamActions.Core.Loyalty;
 using StreamActions.Core.Minigames;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Obs;
+using StreamActions.Core.Overlays;
 using StreamActions.Core.Permissions;
 using StreamActions.Core.Polls;
 using StreamActions.Core.Queues;
@@ -176,9 +178,24 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IBettingStore, BettingStore>();
         services.TryAddSingleton<IMinigameSettingsStore, MinigameSettingsStore>();
         _ = services.Replace(ServiceDescriptor.Singleton<IModerationStore, ModerationStore>());
+        _ = services.Replace(ServiceDescriptor.Singleton<IAnnouncementQueueService>(static sp => new DatabaseAnnouncementQueueService(
+            sp.GetRequiredService<IDbContextFactory<StreamActionsDbContext>>(),
+            sp.GetService<IOverlayAlertDispatcher>(),
+            sp.GetService<IOutboundChatDispatcher>(),
+            moderationService: null,
+            sp.GetService<IAuditLogService>(),
+            sp.GetService<IServiceScopeFactory>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILogger<DatabaseAnnouncementQueueService>>(),
+            sp.GetService<IEventBus>())));
         services.TryAddSingleton<DatabaseMigrationService>();
         services.TryAddSingleton<IInstanceSettingsService, InstanceSettingsService>();
         services.TryAddSingleton<IInstanceOAuthConfigService, InstanceOAuthConfigService>();
+        services.TryAddSingleton<IWorkspaceMediaAssetService, WorkspaceMediaAssetService>();
+        services.TryAddSingleton<WorkspaceOverlayService>();
+        services.TryAddSingleton<IWorkspaceOverlayService>(static sp => sp.GetRequiredService<WorkspaceOverlayService>());
+        services.TryAddSingleton<IOverlayCupService, OverlayCupService>();
+        _ = services.Replace(ServiceDescriptor.Singleton<IOverlayMediaReferenceTracker>(static sp => sp.GetRequiredService<WorkspaceOverlayService>()));
         services.TryAddSingleton<IWorkspacePortableArchiveService, WorkspacePortableArchiveService>();
         services.TryAddSingleton<DatabaseBackupService>();
         services.TryAddSingleton<IDatabaseBackupService>(static sp => sp.GetRequiredService<DatabaseBackupService>());

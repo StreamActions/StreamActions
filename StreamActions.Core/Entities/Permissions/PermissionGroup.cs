@@ -69,4 +69,29 @@ public sealed class PermissionGroup
     /// Gets or sets the optional Tier 1 maximum runtime in seconds per Action Block flow for workspaces assigned to this global group.
     /// </summary>
     public int? MaxActionBlockFlowRuntimeSeconds { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum single media file size in bytes for workspaces assigned to this global group.
+    /// </summary>
+    public long? MaxMediaFileSizeBytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum total workspace media storage in bytes for workspaces assigned to this global group.
+    /// </summary>
+    public long? MaxWorkspaceMediaStorageBytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum number of overlays per workspace for workspaces assigned to this global group.
+    /// </summary>
+    public int? MaxOverlaysPerWorkspace { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum number of components per overlay for workspaces assigned to this global group.
+    /// </summary>
+    public int? MaxComponentsPerOverlay { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum number of queued announcements per workspace for workspaces assigned to this global group.
+    /// </summary>
+    public int? MaxQueuedAnnouncementsPerWorkspace { get; set; }
 }

@@ -193,6 +193,35 @@
         </div>
     </section>
 
+    <section class="sa-card sa-page-section" aria-labelledby="media-storage-limits-heading" data-admin-media-storage-section="true">
+        <h2 id="media-storage-limits-heading">Global Media Storage Limits</h2>
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="admin-media-storage-mib">Global Media Storage Ceiling (MiB, blank = 5 GiB default)</label>
+                <input id="admin-media-storage-mib"
+                       class="sa-input"
+                       type="number"
+                       min="1"
+                       step="1"
+                       data-admin-media-storage-mib="true"
+                       placeholder="Default (5120 MiB / 5 GiB)"
+                       value="@_maxGlobalMediaStorageMibInput"
+                       @oninput="OnMediaStorageMibInput"
+                       @onchange="OnMediaStorageMibInput" />
+                <span class="sa-policy-notice" data-admin-media-storage-bytes-preview="true">@FormatMediaStorageBytesPreview()</span>
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-admin-save-media-storage="true"
+                        @onclick="SaveMediaStorageLimitsAsync">
+                    Save Media Storage Limit
+                </button>
+            </div>
+        </div>
+    </section>
+
     <section class="sa-card sa-page-section" aria-labelledby="http-allowlist-heading" data-admin-allowlist-section="true">
         <h2 id="http-allowlist-heading">Private-Endpoint HTTP Allowlist</h2>
         <p class="sa-policy-notice">
@@ -685,6 +714,11 @@
     private int _clearScriptMemoryPressureHighWatermarkPercent = 85;
 
     /// <summary>
+    /// Global media storage ceiling input in MiB, or empty to use the 5 GiB default.
+    /// </summary>
+    private string _maxGlobalMediaStorageMibInput = string.Empty;
+
+    /// <summary>
     /// Indicates whether <see cref="IExternalHttpAllowlistService"/> is available in DI.
     /// </summary>
     private bool _hasAllowlistService;
@@ -892,6 +926,9 @@
             : string.Empty;
         _maxGlobalClearScriptRamPercent = settings.MaxGlobalClearScriptRamPercent;
         _clearScriptMemoryPressureHighWatermarkPercent = settings.ClearScriptMemoryPressureHighWatermarkPercent;
+        _maxGlobalMediaStorageMibInput = settings.MaxGlobalMediaStorageBytes is > 0
+            ? (settings.MaxGlobalMediaStorageBytes.Value / (double)_bytesPerMib).ToString("0", CultureInfo.InvariantCulture)
+            : string.Empty;
         _workspaces = workspaces;
         _hasAllowlistService = allowlistService is not null;
         _allowlistEntries = allowlistEntries;
@@ -1043,6 +1080,71 @@
 
         await InstanceSettingsService.UpdateAsync(settings);
         _statusMessage = "Saved global ClearScript memory limits.";
+    }
+
+    /// <summary>
+    /// Persists the instance-wide <see cref="InstanceSettings.MaxGlobalMediaStorageBytes"/> ceiling.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveMediaStorageLimitsAsync()
+    {
+        ClearMessages();
+
+        long? mediaStorageBytes = null;
+        if (!string.IsNullOrWhiteSpace(_maxGlobalMediaStorageMibInput))
+        {
+            if (!long.TryParse(_maxGlobalMediaStorageMibInput.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long mib) || mib <= 0)
+            {
+                _errorMessage = "Global media storage ceiling in MiB must be a positive integer or blank for the 5 GiB default.";
+                return;
+            }
+
+            if (mib > long.MaxValue / _bytesPerMib)
+            {
+                _errorMessage = "Global media storage ceiling exceeds maximum supported byte size.";
+                return;
+            }
+
+            mediaStorageBytes = mib * _bytesPerMib;
+        }
+
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.MaxGlobalMediaStorageBytes = mediaStorageBytes;
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _statusMessage = "Saved global media storage limit.";
+    }
+
+    /// <summary>
+    /// Updates the pending global media storage ceiling buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnMediaStorageMibInput(ChangeEventArgs args) =>
+        _maxGlobalMediaStorageMibInput = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Formats a human-readable exact bytes preview for <see cref="_maxGlobalMediaStorageMibInput"/>.
+    /// </summary>
+    /// <returns>The formatted byte preview string.</returns>
+    private string FormatMediaStorageBytesPreview()
+    {
+        if (string.IsNullOrWhiteSpace(_maxGlobalMediaStorageMibInput))
+        {
+            return "Default effective ceiling: 5 GiB (5,120 MiB).";
+        }
+
+        if (!long.TryParse(_maxGlobalMediaStorageMibInput.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long mib) || mib <= 0)
+        {
+            return "Invalid MiB value.";
+        }
+
+        if (mib > long.MaxValue / _bytesPerMib)
+        {
+            return "Exceeds maximum supported byte size.";
+        }
+
+        long bytes = mib * _bytesPerMib;
+        return $"{bytes.ToString("N0", CultureInfo.InvariantCulture)} bytes ({mib.ToString(CultureInfo.InvariantCulture)} MiB)";
     }
 
     /// <summary>

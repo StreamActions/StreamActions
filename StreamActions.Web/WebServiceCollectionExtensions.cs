@@ -38,6 +38,7 @@ using StreamActions.Web.Endpoints;
 using StreamActions.Web.Health;
 using StreamActions.Web.Hubs;
 using StreamActions.Web.Localization;
+using StreamActions.Web.Overlays;
 using StreamActions.Web.Portal;
 using StreamActions.Web.Search;
 using StreamActions.Web.Security;
@@ -164,6 +165,10 @@ public static class WebServiceCollectionExtensions
         _ = services.AddScoped<IPanelWorkspaceContext, PanelWorkspaceContext>();
         services.TryAddSingleton<IViewerPortalRateLimiter, ViewerPortalRateLimiter>();
         services.TryAddSingleton<ViewerSessionCookieHelper>();
+        services.TryAddSingleton<OverlayCspBuilder>();
+        services.TryAddSingleton<OverlaySessionCookieService>();
+        services.TryAddSingleton<IOverlayPresenceTracker, OverlayPresenceTracker>();
+        _ = services.Replace(ServiceDescriptor.Singleton<IOverlayAlertDispatcher, OverlayAlertDispatcher>());
         services.TryAddSingleton<IDpapiBackupBannerDismissalStore, InMemoryDpapiBackupBannerDismissalStore>();
         services.TryAddScoped<IViewerPortalService, ViewerPortalService>();
         _ = services.AddRazorComponents()
@@ -183,10 +188,12 @@ public static class WebServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, CommandsSearchProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, ViewersAndPermissionsSearchProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, DataStoreSearchProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, OverlaysSearchProvider>());
         _ = services.AddHostedService<PermissionHubEventBridge>();
         _ = services.AddHostedService<CommandHubEventBridge>();
         _ = services.AddHostedService<ModerationHubEventBridge>();
         _ = services.AddHostedService<EngagementHubEventBridge>();
+        _ = services.AddHostedService<OverlayHubEventBridge>();
         _ = services.AddRateLimiter(static options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -249,6 +256,9 @@ public static class WebServiceCollectionExtensions
         _ = app.MapMfaEndpoints();
         _ = app.MapUiPreferenceEndpoints();
         _ = app.MapWorkspaceExportEndpoints();
+        _ = app.MapMediaVfsEndpoints();
+        _ = app.MapOverlayEndpoints();
+        _ = app.MapOverlayCupEndpoints();
         _ = app.MapAdminRootKeyEndpoints();
         _ = app.MapExternalTimerTriggerEndpoints();
         _ = app.MapExternalTriggerEndpoints();
@@ -257,6 +267,7 @@ public static class WebServiceCollectionExtensions
         _ = app.MapHub<CommandHub>("/hubs/commands");
         _ = app.MapHub<PermissionHub>("/hubs/permissions");
         _ = app.MapHub<EngagementHub>("/hubs/engagement");
+        _ = app.MapHub<OverlayHub>("/hubs/overlay");
 
         foreach (IPluginEndpointMapper endpointMapper in app.Services.GetServices<IPluginEndpointMapper>())
         {

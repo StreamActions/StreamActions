@@ -175,3 +175,41 @@ public sealed record TagNode(string TagName, IReadOnlyList<TemplateNode> Argumen
     }
 }
 
+/// <summary>
+/// Represents a paired overlay formatting tag <c>{tagName ...}body{/tagName}</c> AST node.
+/// </summary>
+/// <param name="TagName">The formatting tag identifier.</param>
+/// <param name="Arguments">The argument AST nodes passed to the opening tag.</param>
+/// <param name="Body">The inner AST node wrapped by the paired tag.</param>
+public sealed record PairedTagNode(string TagName, IReadOnlyList<TemplateNode> Arguments, TemplateNode Body) : TemplateNode
+{
+    /// <summary>
+    /// Evaluates the inner <see cref="Body"/> gracefully for non-HTML text contexts while enforcing AST nesting depth limits.
+    /// </summary>
+    /// <param name="context">The runtime tag evaluation context.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The evaluated <see cref="TagResult"/> of <see cref="Body"/>.</returns>
+    public override async ValueTask<TagResult> EvaluateAsync(ITagEvaluationContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (context.IsCanceled)
+        {
+            return TagResult.Incomplete;
+        }
+
+        context.EnterTagDepth();
+        try
+        {
+            return this.Body is null
+                ? TagResult.Complete(string.Empty)
+                : await this.Body.EvaluateAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            context.ExitTagDepth();
+        }
+    }
+}
+

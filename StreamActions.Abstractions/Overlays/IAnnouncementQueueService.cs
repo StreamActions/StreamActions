@@ -248,4 +248,107 @@ public interface IAnnouncementQueueService
         Guid workspaceId,
         Guid itemId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Explicitly approves a pending-review or moderation-held announcement item with optional message redaction and moderator audit attribution.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="itemId">The announcement item identifier.</param>
+    /// <param name="stripViewerMessage">Whether to strip viewer-supplied message text prior to queuing or playback.</param>
+    /// <param name="redactedMessageOverride">Optional replacement text overriding the viewer message.</param>
+    /// <param name="moderatedByPanelUserId">Optional panel user identifier of the approving moderator.</param>
+    /// <param name="moderatorDisplayName">Optional display name of the approving moderator for audit attribution.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the item was found in an approvable state and approved; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> ApproveItemWithAuditAsync(
+        Guid workspaceId,
+        Guid itemId,
+        bool stripViewerMessage = false,
+        string? redactedMessageOverride = null,
+        Guid? moderatedByPanelUserId = null,
+        string? moderatorDisplayName = null,
+        CancellationToken cancellationToken = default) =>
+        this.ApproveItemAsync(workspaceId, itemId, stripViewerMessage, cancellationToken);
+
+    /// <summary>
+    /// Explicitly rejects a pending-review, moderation-held, or queued announcement item with moderator audit attribution.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="itemId">The announcement item identifier.</param>
+    /// <param name="moderatedByPanelUserId">Optional panel user identifier of the rejecting moderator.</param>
+    /// <param name="moderatorDisplayName">Optional display name of the rejecting moderator for audit attribution.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the item was found in a rejectable state and rejected; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> RejectItemWithAuditAsync(
+        Guid workspaceId,
+        Guid itemId,
+        Guid? moderatedByPanelUserId = null,
+        string? moderatorDisplayName = null,
+        CancellationToken cancellationToken = default) =>
+        this.RejectItemAsync(workspaceId, itemId, cancellationToken);
+
+    /// <summary>
+    /// Acknowledges that playback of an active announcement item has completed on the overlay renderer.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="itemId">The announcement item identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if an active item transitioned to completed; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> AcknowledgePlaybackCompletedAsync(
+        Guid workspaceId,
+        Guid itemId,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(false);
+
+    /// <summary>
+    /// Applies <see cref="MidPlaybackHidePolicy"/> when the specified overlay renderer hides or disconnects mid-playback.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="overlayId">The overlay identifier that became hidden.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The number of currently playing items handled.</returns>
+    ValueTask<int> HandleMidPlaybackHiddenAsync(
+        Guid workspaceId,
+        Guid overlayId,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(0);
+
+    /// <summary>
+    /// Sets or clears a timed manual pause on the workspace or channel announcement queue.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="resumeAtUtc">The UTC timestamp when the manual pause should automatically clear, or <see langword="null"/> to resume immediately.</param>
+    /// <param name="channelName">Optional channel name when scoping the pause to a specific channel.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous update.</returns>
+    async ValueTask SetManualPauseUntilAsync(
+        Guid workspaceId,
+        DateTimeOffset? resumeAtUtc,
+        string? channelName = null,
+        CancellationToken cancellationToken = default)
+    {
+        AnnouncementHoldScope scope = string.IsNullOrWhiteSpace(channelName)
+            ? AnnouncementHoldScope.All
+            : AnnouncementHoldScope.Channel;
+
+        if (resumeAtUtc is not null)
+        {
+            await this.SetHoldReasonAsync(workspaceId, QueuePauseReason.Manual, scope, channelName, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await this.ClearHoldReasonAsync(workspaceId, QueuePauseReason.Manual, scope, channelName, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Retrieves all configured channel-scoped announcement queue policies for a workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A read-only list of effective <see cref="AnnouncementQueuePolicy"/> entries for the workspace.</returns>
+    async ValueTask<IReadOnlyList<AnnouncementQueuePolicy>> GetChannelPoliciesAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default) =>
+        [await this.GetWorkspacePolicyAsync(workspaceId, cancellationToken).ConfigureAwait(false)];
 }

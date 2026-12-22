@@ -232,6 +232,8 @@ internal static class WorkspaceExportEndpoints
         }
 
         AccessibleWorkspace workspace = auth.Workspace!;
+        bool includeMediaAssets = bool.TryParse(httpContext.Request.Query["includeMediaAssets"].FirstOrDefault(), out bool parsedIncludeMedia)
+            && parsedIncludeMedia;
         string safeSlug = SanitizeFileNameSegment(workspace.Workspace.Slug, "workspace");
         TimeProvider timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
         string timestamp = timeProvider.GetUtcNow().UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
@@ -241,7 +243,7 @@ internal static class WorkspaceExportEndpoints
         try
         {
             await portableArchiveService
-                .ExportGzipAsync(workspace.Workspace.Id, buffer, cancellationToken)
+                .ExportGzipAsync(workspace.Workspace.Id, buffer, includeMediaAssets, cancellationToken)
                 .ConfigureAwait(false);
             buffer.Position = 0;
             return Results.File(buffer, "application/gzip", fileName);

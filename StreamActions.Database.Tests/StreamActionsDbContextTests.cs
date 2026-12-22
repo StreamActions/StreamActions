@@ -56,7 +56,7 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
-        _ = designTimeModel.GetEntityTypes().Should().HaveCount(65);
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(70);
     }
 
     [Theory]
@@ -78,7 +78,7 @@ public sealed class StreamActionsDbContextTests
         _ = validate.Should().NotThrow();
 
         Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
-        _ = mappedClrTypes.Should().HaveCount(65);
+        _ = mappedClrTypes.Should().HaveCount(70);
 
         Type[] expectedEntityTypes =
         [
@@ -147,6 +147,11 @@ public sealed class StreamActionsDbContextTests
             typeof(BlocklistSubscription),
             typeof(WorkspaceObsConnection),
             typeof(WorkspaceExternalTrigger),
+            typeof(WorkspaceMediaAsset),
+            typeof(WorkspaceOverlay),
+            typeof(WorkspaceOverlayCupState),
+            typeof(WorkspaceAnnouncementQueueState),
+            typeof(WorkspaceAnnouncementQueueItem),
         ];
 
         _ = mappedClrTypes.Should().BeEquivalentTo(expectedEntityTypes);
@@ -529,6 +534,50 @@ public sealed class StreamActionsDbContextTests
                 UpdatedAtUtc = DateTimeOffset.UtcNow,
             });
 
+            _ = writeContext.WorkspaceOverlays.Add(new WorkspaceOverlay
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                Name = "Cascade Overlay",
+                Slug = "cascade-overlay",
+                Width = 1920,
+                Height = 1080,
+                Revision = 1,
+                DefinitionJson = "{}",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+
+            _ = writeContext.WorkspaceOverlayCupStates.Add(new WorkspaceOverlayCupState
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                CupSlug = "cascade-cup",
+                TokensJson = "[]",
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+
+            _ = writeContext.WorkspaceAnnouncementQueueStates.Add(new WorkspaceAnnouncementQueueState
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                ChannelName = "default",
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+
+            _ = writeContext.WorkspaceAnnouncementQueueItems.Add(new WorkspaceAnnouncementQueueItem
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                ChannelName = "default",
+                PlatformId = "twitch",
+                PlatformChannelId = "ch1",
+                EventCategory = "follow",
+                Status = AnnouncementItemStatus.Queued,
+                OverlayPayloadJson = "{}",
+                EnqueuedAtUtc = DateTimeOffset.UtcNow,
+            });
+
             _ = await writeContext.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
@@ -569,6 +618,10 @@ public sealed class StreamActionsDbContextTests
         _ = (await verifyContext.WorkspaceCountdownTimerHistoryEntries.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
         _ = (await verifyContext.WorkspaceObsConnections.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
         _ = (await verifyContext.WorkspaceExternalTriggers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceOverlays.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceOverlayCupStates.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceAnnouncementQueueStates.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _ = (await verifyContext.WorkspaceAnnouncementQueueItems.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
     }
 
     private static StreamActionsDbContext CreateProviderContext(DatabaseProvider provider) => provider switch

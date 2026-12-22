@@ -17,6 +17,7 @@
  */
 
 using StreamActions.Core.Commands;
+using StreamActions.Core.Overlays;
 
 namespace StreamActions.Core.Workspaces;
 
@@ -94,6 +95,21 @@ public sealed class WorkspacePortableArchive
     /// Gets or sets the exported secret metadata (names and host patterns only; never raw secret values).
     /// </summary>
     public IReadOnlyList<PortableSecretMetadataDto> SecretMetadata { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the exported workspace media asset metadata records.
+    /// </summary>
+    public IReadOnlyList<PortableMediaAssetDto> MediaAssets { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets optional base64-encoded media blobs keyed by lowercase SHA-256 hex digest when media asset bundling is enabled.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? MediaBlobs { get; set; }
+
+    /// <summary>
+    /// Gets or sets the exported unified workspace overlays.
+    /// </summary>
+    public IReadOnlyList<PortableOverlayDto> Overlays { get; set; } = [];
 }
 
 /// <summary>
@@ -498,4 +514,121 @@ public sealed class PortableSecretMetadataDto
     /// Gets or sets the optional UTC expiration timestamp.
     /// </summary>
     public DateTimeOffset? ExpiresAtUtc { get; set; }
+}
+
+/// <summary>
+/// Portable representation of a workspace media VFS asset in a <see cref="WorkspacePortableArchive"/>.
+/// </summary>
+public sealed class PortableMediaAssetDto
+{
+    /// <summary>
+    /// Gets or sets the original media asset identifier for remapping overlay asset references during import.
+    /// </summary>
+    public Guid OriginalAssetId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the normalized relative VFS path.
+    /// </summary>
+    public string VfsPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the display name for the media asset.
+    /// </summary>
+    public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the server-sniffed MIME content type.
+    /// </summary>
+    public string MimeType { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the file size in bytes.
+    /// </summary>
+    public long SizeBytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the lowercase hexadecimal SHA-256 digest.
+    /// </summary>
+    public string Sha256 { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the optional pixel width.
+    /// </summary>
+    public int? Width { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional pixel height.
+    /// </summary>
+    public int? Height { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional playback duration in milliseconds.
+    /// </summary>
+    public int? DurationMs { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC creation timestamp.
+    /// </summary>
+    public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+/// <summary>
+/// Portable representation of a unified <c>WorkspaceOverlay</c> in a <see cref="WorkspacePortableArchive"/>.
+/// </summary>
+public sealed class PortableOverlayDto
+{
+    /// <summary>
+    /// Gets or sets the overlay display name.
+    /// </summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the normalized overlay slug.
+    /// </summary>
+    public string Slug { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the canvas width in pixels.
+    /// </summary>
+    public int Width { get; set; } = 1920;
+
+    /// <summary>
+    /// Gets or sets the canvas height in pixels.
+    /// </summary>
+    public int Height { get; set; } = 1080;
+
+    /// <summary>
+    /// Gets or sets the viewport scaling mode.
+    /// </summary>
+    public OverlayScalingMode ScalingMode { get; set; } = OverlayScalingMode.ProportionalFit;
+
+    /// <summary>
+    /// Gets or sets the serialized overlay canvas definition JSON.
+    /// </summary>
+    public string DefinitionJson { get; set; } = "{}";
+
+    /// <summary>
+    /// Gets or sets the optional canvas-wide custom CSS.
+    /// </summary>
+    public string? CustomCss { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional serialized JSON array of allowlisted external font URLs.
+    /// </summary>
+    public string? ExternalFontUrlsJson { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional editor reference Media VFS asset identifier.
+    /// </summary>
+    public Guid? EditorReferenceAssetId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC creation timestamp.
+    /// </summary>
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC last-update timestamp.
+    /// </summary>
+    public DateTimeOffset UpdatedAtUtc { get; set; }
 }

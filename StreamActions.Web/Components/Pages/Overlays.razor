@@ -1,0 +1,1691 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/overlays"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using System.Security.Cryptography
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.SignalR
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Features
+@using StreamActions.Core.Overlays
+@using StreamActions.Core.Security
+@using StreamActions.Core.Workspaces
+@using StreamActions.Web.Hubs
+@using StreamActions.Web.Overlays
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject NavigationManager Navigation
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle("Overlays & Alerts", _instanceName)</PageTitle>
+
+<section class="sa-page-section" aria-labelledby="overlays-heading">
+    <div class="sa-mobile-card-header">
+        <div>
+            <h1 id="overlays-heading">Overlays &amp; Alerts</h1>
+            @if (_activeWorkspace is not null)
+            {
+                <p class="sa-form-help">
+                    Workspace: <strong>@_activeWorkspace.Workspace.Name</strong>
+                    (<code class="sa-code-wrap">@_activeWorkspace.Workspace.PrimaryPlatformId</code>)
+                </p>
+            }
+        </div>
+        @if (_canEdit && _hasOverlayService)
+        {
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-overlays-open-create="true"
+                        @onclick="OpenCreateModal">
+                    Create Overlay
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        data-overlays-open-import="true"
+                        @onclick="OpenImportModal">
+                    Import JSON
+                </button>
+                <a href="/overlays/media"
+                   class="sa-btn sa-btn-secondary sa-touch-target"
+                   data-overlays-media-link="true">
+                    Media Library
+                </a>
+            </div>
+        }
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-overlays-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_warningMessage))
+{
+    <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-overlays-warning="true">
+        <div class="sa-banner-content">@_warningMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-overlays-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading overlays…</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-overlays-no-workspace="true">
+        <div class="sa-banner-content">No accessible workspace is currently selected.</div>
+    </div>
+}
+else if (!_canView)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-overlays-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>
+                    You do not have permission to view overlays for this workspace
+                    (<code class="sa-code-wrap">@BuiltInPermissionKeys.FeatureOverlays</code> and
+                    <code class="sa-code-wrap">@BuiltInPermissionKeys.UiOverlaysView</code> are required).
+                </p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section sa-overlays-strip" aria-labelledby="overlays-live-strip-heading" data-overlays-panic-strip="true">
+        <div class="sa-overlays-strip-header">
+            <div>
+                <h2 id="overlays-live-strip-heading">Live Queue &amp; Panic Status</h2>
+                <div class="sa-chip-list">
+                    @if (_activeHolds != QueuePauseReason.None)
+                    {
+                        <span class="sa-badge sa-badge-danger" data-overlays-paused-summary="true">
+                            Paused · @_queuedCount queued
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="sa-badge sa-badge-neutral" data-overlays-queued-summary="true">
+                            @_queuedCount queued
+                        </span>
+                    }
+
+                    @if (_activeHolds.HasFlag(QueuePauseReason.Manual))
+                    {
+                        <span class="sa-badge sa-badge-danger" data-overlays-pause-reason="Manual">Manual</span>
+                    }
+                    @if (_activeHolds.HasFlag(QueuePauseReason.NoVisibleRenderer))
+                    {
+                        <span class="sa-badge sa-badge-warning" data-overlays-pause-reason="OverlayHidden">Overlay Hidden</span>
+                    }
+                    @if (_activeHolds.HasFlag(QueuePauseReason.BurstShield))
+                    {
+                        <span class="sa-badge sa-badge-warning" data-overlays-pause-reason="BurstShield">Burst Shield</span>
+                    }
+                    @if (_activeHolds.HasFlag(QueuePauseReason.SceneRule))
+                    {
+                        <span class="sa-badge sa-badge-info" data-overlays-pause-reason="SceneRule">Scene Rule</span>
+                    }
+
+                    <span class="sa-badge sa-badge-info" data-overlays-pending-review="@_pendingReviewCount">
+                        Pending Review: @_pendingReviewCount
+                    </span>
+                    <span class="sa-badge @(_heldForModerationCount > 0 ? "sa-badge-danger" : "sa-badge-neutral")"
+                          data-overlays-held-moderation="@_heldForModerationCount">
+                        Held for Moderation: @_heldForModerationCount
+                    </span>
+                    <span class="sa-badge @(_workspaceVisibleRenderers > 0 ? "sa-badge-success" : "sa-badge-neutral")"
+                          data-overlays-workspace-renderers="@_workspaceVisibleRenderers">
+                        @_workspaceVisibleRenderers visible @(_workspaceVisibleRenderers == 1 ? "renderer" : "renderers")
+                    </span>
+                </div>
+            </div>
+
+            <div class="sa-form-actions">
+                @if (_canPanic)
+                {
+                    <button type="button"
+                            class="sa-btn sa-touch-target @(IsManuallyPaused ? "sa-btn-warning" : "sa-btn-danger")"
+                            data-overlays-toggle-pause="true"
+                            aria-pressed="@IsManuallyPaused"
+                            @onclick="ToggleManualPauseAsync">
+                        @(IsManuallyPaused ? "Resume" : "Pause")
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-overlays-skip="true"
+                            @onclick="SkipCurrentAsync">
+                        Skip
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-touch-target @(_isTtsMuted ? "sa-btn-warning" : "sa-btn-secondary")"
+                            data-overlays-toggle-tts="true"
+                            aria-pressed="@_isTtsMuted"
+                            @onclick="ToggleTtsMuteAsync">
+                        @(_isTtsMuted ? "Unmute TTS" : "Mute TTS")
+                    </button>
+                }
+
+                @if (_canQueueManage || _canQueueModerate)
+                {
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-overlays-open-queue="true"
+                            @onclick="OpenQueueDrawer">
+                        Live Queue Inspector
+                    </button>
+                }
+            </div>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_revealedOverlayUrl) && _revealedOverlayId.HasValue)
+    {
+        <section class="sa-banner sa-banner-info sa-page-section" role="region" aria-label="Browser-source overlay URL" data-overlay-url-banner="true">
+            <div class="sa-banner-content">
+                <div>
+                    <strong>Browser-Source URL (save securely — token is only shown once):</strong>
+                    <div>
+                        <code class="sa-secret-code" data-overlay-generated-url="@_revealedOverlayId.Value">@_revealedOverlayUrl</code>
+                    </div>
+                </div>
+            </div>
+            <div class="sa-banner-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        @onclick="ClearRevealedUrl">
+                    Dismiss
+                </button>
+            </div>
+        </section>
+    }
+
+    @if (!_hasOverlayService)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-overlays-service-unavailable="true">
+            <div class="sa-banner-content">Workspace overlay service is unavailable in this host.</div>
+        </div>
+    }
+    else
+    {
+        <section class="sa-page-section" aria-labelledby="overlays-list-heading" data-overlays-list-section="true">
+            <div class="sa-overlays-toolbar">
+                <h2 id="overlays-list-heading">Configured Overlays (@FilteredOverlays.Count)</h2>
+                <div class="sa-overlays-search-wrap">
+                    <label class="sa-sr-only" for="overlays-filter-input">Filter overlays</label>
+                    <input id="overlays-filter-input"
+                           class="sa-input sa-touch-target"
+                           type="search"
+                           placeholder="Filter by overlay name or slug…"
+                           data-overlays-filter="true"
+                           @bind="_filterQuery"
+                           @bind:event="oninput" />
+                </div>
+            </div>
+
+            @if (FilteredOverlays.Count == 0)
+            {
+                <div class="sa-card" data-overlays-empty="true">
+                    <p class="sa-policy-notice">
+                        @(_overlays.Count == 0 ? "No overlays have been created in this workspace yet." : "No overlays match your filter.")
+                    </p>
+                </div>
+            }
+            else
+            {
+                <div class="sa-overlays-grid" data-overlays-grid="true">
+                    @foreach (WorkspaceOverlay overlay in FilteredOverlays)
+                    {
+                        int visibleCount = GetOverlayVisibleCount(overlay.Id);
+                        string scalingLabel = FormatScalingLabel(overlay);
+                        <article @key="overlay.Id" class="sa-card sa-overlay-card" data-overlay-card="@overlay.Id">
+                            <div class="sa-overlay-card-inner">
+                                <header class="sa-overlay-card-header">
+                                    <div class="sa-overlay-card-title-group">
+                                        <h3 class="sa-overlay-card-title" data-overlay-name="@overlay.Id">@overlay.Name</h3>
+                                        <code class="sa-code-wrap" data-overlay-slug="@overlay.Id">@overlay.Slug</code>
+                                    </div>
+                                    <span class="sa-badge @(visibleCount > 0 ? "sa-badge-success" : "sa-badge-neutral")"
+                                          data-overlay-renderers="@overlay.Id">
+                                        @visibleCount @(visibleCount == 1 ? "live renderer" : "live renderers")
+                                    </span>
+                                </header>
+
+                                <div class="sa-chip-list">
+                                    <span class="sa-badge sa-badge-neutral" data-overlay-dimensions="@overlay.Id">
+                                        @($"{overlay.Width}×{overlay.Height}")
+                                    </span>
+                                    <span class="sa-badge sa-badge-info" data-overlay-scaling="@overlay.Id">
+                                        @scalingLabel
+                                    </span>
+                                    <span class="sa-badge sa-badge-neutral" data-overlay-revision="@overlay.Id">
+                                        Rev @overlay.Revision
+                                    </span>
+                                </div>
+
+                                <div class="sa-overlay-card-actions">
+                                    <a href="@($"/overlays/editor/{overlay.Id:D}")"
+                                       class="sa-btn sa-btn-primary sa-touch-target"
+                                       data-overlay-open-studio="@overlay.Id">
+                                        Open Studio
+                                    </a>
+
+                                    @if (_canViewUrl)
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-overlay-copy-url="@overlay.Id"
+                                                @onclick="() => CopyOrCreateUrlAsync(overlay)">
+                                            Copy URL
+                                        </button>
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-overlay-rotate-token="@overlay.Id"
+                                                @onclick="() => RotateOverlayTokenAsync(overlay)">
+                                            Rotate Token
+                                        </button>
+                                    }
+
+                                    @if (_canEdit || _canPanic)
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-overlay-send-test="@overlay.Id"
+                                                @onclick="() => SendTestToLiveOverlayAsync(overlay)">
+                                            Send Test to Live Overlay
+                                        </button>
+                                    }
+
+                                    @if (_canEdit)
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                                data-overlay-duplicate="@overlay.Id"
+                                                @onclick="() => DuplicateOverlayAsync(overlay)">
+                                            Duplicate
+                                        </button>
+                                    }
+
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-touch-target"
+                                            data-overlay-export="@overlay.Id"
+                                            @onclick="() => ExportOverlayJsonAsync(overlay)">
+                                        Export JSON
+                                    </button>
+
+                                    @if (_canEdit)
+                                    {
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-touch-target"
+                                                data-overlay-delete="@overlay.Id"
+                                                @onclick="() => RequestDeleteOverlay(overlay)">
+                                            Delete
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+    }
+
+    @if (_hasCupService)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="overlays-cups-heading" data-overlays-cups-panel="true">
+            <div class="sa-mobile-card-header">
+                <div>
+                    <h2 id="overlays-cups-heading">Bits Cups</h2>
+                    <p class="sa-form-help">Inspect persisted physics cup token counts or clear settled bodies between streams.</p>
+                </div>
+            </div>
+
+            @if (_cups.Count == 0)
+            {
+                <p class="sa-policy-notice" data-overlays-cups-empty="true">No Bits Cups have been initialized in this workspace yet.</p>
+            }
+            else
+            {
+                <div class="sa-overlays-cups-grid">
+                    @foreach (CupStateSnapshot cup in _cups)
+                    {
+                        <article @key="cup.CupId" class="sa-session-card" data-overlay-cup-card="@cup.CupSlug">
+                            <div class="sa-mobile-card-header">
+                                <div>
+                                    <strong>@cup.CupSlug</strong>
+                                    <div class="sa-mobile-card-meta">
+                                        <span>Preset: <code>@cup.ContainerPreset</code></span>
+                                        <span data-overlay-cup-count="@cup.CupSlug">@cup.ActiveTokens.Count / @cup.MaxActiveBodies active tokens</span>
+                                    </div>
+                                </div>
+                                @if (_canEdit || _canPanic)
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            data-overlay-clear-cup="@cup.CupSlug"
+                                            @onclick="() => ClearBitsCupAsync(cup.CupSlug)">
+                                        Clear Bits Cup
+                                    </button>
+                                }
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+    }
+}
+
+@if (_showCreateModal)
+{
+    <div class="sa-modal-backdrop" data-overlay-create-modal="true" @onclick="CloseCreateModal">
+        <div class="sa-modal-sheet"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="create-overlay-title"
+             @onclick:stopPropagation="true">
+            <header class="sa-modal-header">
+                <h2 id="create-overlay-title">Create Overlay</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        aria-label="Close create overlay modal"
+                        @onclick="CloseCreateModal">
+                    ✕
+                </button>
+            </header>
+            <div class="sa-modal-body">
+                <div class="sa-form-field">
+                    <label for="create-overlay-name">Overlay Name</label>
+                    <input id="create-overlay-name"
+                           class="sa-input sa-touch-target"
+                           type="text"
+                           data-create-overlay-name="true"
+                           @bind="_createName" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="create-overlay-slug">Slug (optional)</label>
+                    <input id="create-overlay-slug"
+                           class="sa-input sa-touch-target"
+                           type="text"
+                           placeholder="Auto-generated from name"
+                           data-create-overlay-slug="true"
+                           @bind="_createSlug" />
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="create-overlay-preset">Canvas Preset</label>
+                    <select id="create-overlay-preset"
+                            class="sa-select sa-touch-target"
+                            data-create-overlay-preset="true"
+                            value="@_createPreset"
+                            @onchange="OnPresetChanged">
+                        <option value="1920x1080">1920×1080 (1080p Full HD)</option>
+                        <option value="2560x1440">2560×1440 (1440p QHD)</option>
+                        <option value="3840x2160">3840×2160 (4K UHD)</option>
+                        <option value="1080x1920">1080×1920 (Vertical 9:16)</option>
+                        <option value="400x120">400×120 (Compact Bar)</option>
+                        <option value="1x1">1×1 Audio-Only</option>
+                        <option value="custom">Custom Dimensions</option>
+                    </select>
+                </div>
+
+                <div class="sa-overlays-dim-row">
+                    <div class="sa-form-field">
+                        <label for="create-overlay-width">Width (1–7680 px)</label>
+                        <input id="create-overlay-width"
+                               class="sa-input sa-touch-target"
+                               type="number"
+                               min="1"
+                               max="7680"
+                               data-create-overlay-width="true"
+                               @bind="_createWidth" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="create-overlay-height">Height (1–4320 px)</label>
+                        <input id="create-overlay-height"
+                               class="sa-input sa-touch-target"
+                               type="number"
+                               min="1"
+                               max="4320"
+                               data-create-overlay-height="true"
+                               @bind="_createHeight" />
+                    </div>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="create-overlay-scaling">Scaling Mode</label>
+                    <select id="create-overlay-scaling"
+                            class="sa-select sa-touch-target"
+                            data-create-overlay-scaling="true"
+                            @bind="_createScalingMode">
+                        <option value="@OverlayScalingMode.ProportionalFit">Proportional Fit</option>
+                        <option value="@OverlayScalingMode.Native1To1">1:1 Native</option>
+                    </select>
+                </div>
+            </div>
+            <footer class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        @onclick="CloseCreateModal">
+                    Cancel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-create-overlay-submit="true"
+                        @onclick="CreateOverlayAsync">
+                    Create Overlay
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_showImportModal)
+{
+    <div class="sa-modal-backdrop" data-overlay-import-modal="true" @onclick="CloseImportModal">
+        <div class="sa-modal-sheet"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="import-overlay-title"
+             @onclick:stopPropagation="true">
+            <header class="sa-modal-header">
+                <h2 id="import-overlay-title">Import Overlay JSON</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        aria-label="Close import modal"
+                        @onclick="CloseImportModal">
+                    ✕
+                </button>
+            </header>
+            <div class="sa-modal-body">
+                <div class="sa-form-field">
+                    <label for="import-overlay-slug">Optional Slug Override</label>
+                    <input id="import-overlay-slug"
+                           class="sa-input sa-touch-target"
+                           type="text"
+                           placeholder="Leave blank to keep exported slug"
+                           data-import-overlay-slug="true"
+                           @bind="_importSlugOverride" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="import-overlay-json">Overlay Export JSON</label>
+                    <textarea id="import-overlay-json"
+                              class="sa-input sa-overlays-json-textarea"
+                              rows="10"
+                              data-import-overlay-json="true"
+                              @bind="_importJsonText"></textarea>
+                </div>
+            </div>
+            <footer class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        @onclick="CloseImportModal">
+                    Cancel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-import-overlay-submit="true"
+                        @onclick="ImportOverlayAsync">
+                    Import Overlay
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_pendingDeleteOverlay is not null)
+{
+    <div class="sa-modal-backdrop" data-overlay-delete-modal="true" @onclick="CancelDeleteOverlay">
+        <div class="sa-modal-sheet"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="delete-overlay-title"
+             @onclick:stopPropagation="true">
+            <header class="sa-modal-header">
+                <h2 id="delete-overlay-title">Delete Overlay</h2>
+                <button type="button"
+                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                        aria-label="Close delete confirmation"
+                        @onclick="CancelDeleteOverlay">
+                    ✕
+                </button>
+            </header>
+            <div class="sa-modal-body">
+                <p>
+                    Delete overlay <strong>@_pendingDeleteOverlay.Name</strong>
+                    (<code>@_pendingDeleteOverlay.Slug</code>)? Any browser sources using it will stop receiving updates.
+                </p>
+            </div>
+            <footer class="sa-modal-footer">
+                <button type="button"
+                        class="sa-btn sa-btn-secondary sa-touch-target"
+                        @onclick="CancelDeleteOverlay">
+                    Cancel
+                </button>
+                <button type="button"
+                        class="sa-btn sa-btn-danger sa-touch-target"
+                        data-confirm-delete-overlay="true"
+                        @onclick="ConfirmDeleteOverlayAsync">
+                    Delete Overlay
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+<LiveQueueDrawer IsOpen="_queueDrawerOpen" OnClose="CloseQueueDrawer" />
+
+@code {
+    /// <summary>
+    /// Synthetic viewer names used for test alerts.
+    /// </summary>
+    private static readonly string[] _testActors = ["StreamSupporter", "PixelPatron", "ArcadeViewer", "NightOwlFan"];
+
+    /// <summary>
+    /// Synthetic categories used for test alerts.
+    /// </summary>
+    private static readonly string[] _testCategories = ["follow", "subscribe", "cheer", "raid"];
+
+    /// <summary>
+    /// Instance display name for page titles.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Whether initial data loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Whether the user can view overlays in the active workspace.
+    /// </summary>
+    private bool _canView;
+
+    /// <summary>
+    /// Whether the user can create, edit, duplicate, and delete overlays.
+    /// </summary>
+    private bool _canEdit;
+
+    /// <summary>
+    /// Whether the user can view and rotate browser-source overlay URLs.
+    /// </summary>
+    private bool _canViewUrl;
+
+    /// <summary>
+    /// Whether the user can invoke emergency panic controls.
+    /// </summary>
+    private bool _canPanic;
+
+    /// <summary>
+    /// Whether the user can manage the live announcement queue.
+    /// </summary>
+    private bool _canQueueManage;
+
+    /// <summary>
+    /// Whether the user can moderate held or pending-review announcements.
+    /// </summary>
+    private bool _canQueueModerate;
+
+    /// <summary>
+    /// Whether <see cref="IWorkspaceOverlayService"/> is registered.
+    /// </summary>
+    private bool _hasOverlayService;
+
+    /// <summary>
+    /// Whether <see cref="IOverlayCupService"/> is registered.
+    /// </summary>
+    private bool _hasCupService;
+
+    /// <summary>
+    /// Loaded workspace overlays.
+    /// </summary>
+    private IReadOnlyList<WorkspaceOverlay> _overlays = [];
+
+    /// <summary>
+    /// Loaded workspace Bits Cup snapshots.
+    /// </summary>
+    private IReadOnlyList<CupStateSnapshot> _cups = [];
+
+    /// <summary>
+    /// Live visible renderer count keyed by overlay identifier.
+    /// </summary>
+    private Dictionary<Guid, int> _overlayRendererCounts = [];
+
+    /// <summary>
+    /// Total visible renderer count across the active workspace.
+    /// </summary>
+    private int _workspaceVisibleRenderers;
+
+    /// <summary>
+    /// Active queue hold reasons bitmask.
+    /// </summary>
+    private QueuePauseReason _activeHolds = QueuePauseReason.None;
+
+    /// <summary>
+    /// Whether text-to-speech playback is muted.
+    /// </summary>
+    private bool _isTtsMuted;
+
+    /// <summary>
+    /// Count of queued announcement items.
+    /// </summary>
+    private int _queuedCount;
+
+    /// <summary>
+    /// Count of pending-review announcement items.
+    /// </summary>
+    private int _pendingReviewCount;
+
+    /// <summary>
+    /// Count of moderation-held announcement items.
+    /// </summary>
+    private int _heldForModerationCount;
+
+    /// <summary>
+    /// Whether the Live Queue Inspector drawer is open.
+    /// </summary>
+    private bool _queueDrawerOpen;
+
+    /// <summary>
+    /// Filter query for the overlay list.
+    /// </summary>
+    private string _filterQuery = string.Empty;
+
+    /// <summary>
+    /// Informational status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Warning status banner message.
+    /// </summary>
+    private string? _warningMessage;
+
+    /// <summary>
+    /// Error status banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Overlay identifier for the one-time revealed URL banner.
+    /// </summary>
+    private Guid? _revealedOverlayId;
+
+    /// <summary>
+    /// One-time revealed <c>/overlay/{id}#token=...</c> URL.
+    /// </summary>
+    private string? _revealedOverlayUrl;
+
+    /// <summary>
+    /// Whether the Create Overlay modal is open.
+    /// </summary>
+    private bool _showCreateModal;
+
+    /// <summary>
+    /// Draft name in the Create Overlay modal.
+    /// </summary>
+    private string _createName = string.Empty;
+
+    /// <summary>
+    /// Optional draft slug in the Create Overlay modal.
+    /// </summary>
+    private string _createSlug = string.Empty;
+
+    /// <summary>
+    /// Selected canvas preset key in the Create Overlay modal.
+    /// </summary>
+    private string _createPreset = "1920x1080";
+
+    /// <summary>
+    /// Draft canvas width in the Create Overlay modal.
+    /// </summary>
+    private int _createWidth = 1920;
+
+    /// <summary>
+    /// Draft canvas height in the Create Overlay modal.
+    /// </summary>
+    private int _createHeight = 1080;
+
+    /// <summary>
+    /// Draft scaling mode in the Create Overlay modal.
+    /// </summary>
+    private OverlayScalingMode _createScalingMode = OverlayScalingMode.ProportionalFit;
+
+    /// <summary>
+    /// Whether the 1x1 audio-only preset is selected.
+    /// </summary>
+    private bool _createAudioOnly;
+
+    /// <summary>
+    /// Whether the Import JSON modal is open.
+    /// </summary>
+    private bool _showImportModal;
+
+    /// <summary>
+    /// Raw import JSON text in the Import JSON modal.
+    /// </summary>
+    private string _importJsonText = string.Empty;
+
+    /// <summary>
+    /// Optional slug override in the Import JSON modal.
+    /// </summary>
+    private string _importSlugOverride = string.Empty;
+
+    /// <summary>
+    /// Overlay pending delete confirmation.
+    /// </summary>
+    private WorkspaceOverlay? _pendingDeleteOverlay;
+
+    /// <summary>
+    /// Imported <c>overlay-studio.js</c> ES module reference.
+    /// </summary>
+    private IJSObjectReference? _studioModule;
+
+    /// <summary>
+    /// Optional live overlay presence tracker subscription target.
+    /// </summary>
+    private IOverlayPresenceTracker? _presenceTracker;
+
+    /// <summary>
+    /// Event bus subscription for queue updates.
+    /// </summary>
+    private IDisposable? _queueUpdatedSubscription;
+
+    /// <summary>
+    /// Event bus subscription for Bits Cup updates.
+    /// </summary>
+    private IDisposable? _cupUpdatedSubscription;
+
+    /// <summary>
+    /// Gets a value indicating whether manual pause is active.
+    /// </summary>
+    private bool IsManuallyPaused => _activeHolds.HasFlag(QueuePauseReason.Manual);
+
+    /// <summary>
+    /// Gets overlays filtered by <see cref="_filterQuery"/>.
+    /// </summary>
+    private IReadOnlyList<WorkspaceOverlay> FilteredOverlays
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_filterQuery))
+            {
+                return _overlays;
+            }
+
+            string needle = _filterQuery.Trim();
+            return
+            [
+                .. _overlays.Where(o =>
+                    o.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    || o.Slug.Contains(needle, StringComparison.OrdinalIgnoreCase)),
+            ];
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+
+        _presenceTracker = ServiceProvider.GetService<IOverlayPresenceTracker>();
+        if (_presenceTracker is not null)
+        {
+            _presenceTracker.PresenceChanged += OnPresenceChanged;
+        }
+
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _queueUpdatedSubscription = eventBus.Subscribe<AnnouncementQueueUpdatedEvent>(HandleQueueUpdatedAsync);
+            _cupUpdatedSubscription = eventBus.Subscribe<OverlayCupUpdatedEvent>(HandleCupUpdatedAsync);
+        }
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+        if (_presenceTracker is not null)
+        {
+            _presenceTracker.PresenceChanged -= OnPresenceChanged;
+        }
+
+        _queueUpdatedSubscription?.Dispose();
+        _queueUpdatedSubscription = null;
+        _cupUpdatedSubscription?.Dispose();
+        _cupUpdatedSubscription = null;
+
+        if (_studioModule is not null)
+        {
+            try
+            {
+                await _studioModule.DisposeAsync();
+            }
+            catch (JSException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+
+            _studioModule = null;
+        }
+    }
+
+    /// <summary>
+    /// Loads permissions, overlays, live queue state, presence telemetry, and Bits Cups for the active workspace.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        if (accessible is null)
+        {
+            _workspaceId = null;
+            _activeWorkspace = null;
+            _canView = false;
+            _canEdit = false;
+            _canViewUrl = false;
+            _canPanic = false;
+            _canQueueManage = false;
+            _canQueueModerate = false;
+            _overlays = [];
+            _cups = [];
+            _overlayRendererCounts = [];
+            _workspaceVisibleRenderers = 0;
+            _loaded = true;
+            return;
+        }
+
+        Guid workspaceId = accessible.Workspace.Id;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool hasFeatureOverlays = true;
+        bool canView = accessible.IsOwner;
+        bool canEdit = accessible.IsOwner;
+        bool canViewUrl = accessible.IsOwner;
+        bool canPanic = accessible.IsOwner;
+        bool canQueueManage = accessible.IsOwner;
+        bool canQueueModerate = accessible.IsOwner;
+
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                principal,
+                accessible,
+                panelUserStore);
+
+            if (permissionService is not null)
+            {
+                hasFeatureOverlays = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.FeatureOverlays);
+                canView = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysView);
+                canEdit = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysEdit);
+                canViewUrl = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysUrlView);
+                canPanic = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysPanic);
+                canQueueManage = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysQueueManage);
+                canQueueModerate = hasFeatureOverlays && await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId, actors, BuiltInPermissionKeys.UiOverlaysQueueModerate);
+            }
+            else if (!accessible.IsOwner)
+            {
+                canView = false;
+            }
+        }
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        IOverlayCupService? cupService = ServiceProvider.GetService<IOverlayCupService>();
+
+        IReadOnlyList<WorkspaceOverlay> overlays = [];
+        if (canView && overlayService is not null)
+        {
+            overlays = await overlayService.ListAsync(workspaceId);
+        }
+
+        QueuePauseReason activeHolds = QueuePauseReason.None;
+        bool isTtsMuted = false;
+        int queuedCount = 0;
+        int pendingReviewCount = 0;
+        int heldCount = 0;
+
+        if (canView && queueService is not null)
+        {
+            activeHolds = await queueService.GetActiveHoldReasonsAsync(workspaceId);
+            isTtsMuted = await queueService.IsTtsMutedAsync(workspaceId);
+            IReadOnlyList<AnnouncementQueueItem> items = await queueService.GetItemsAsync(workspaceId);
+            queuedCount = items.Count(static i => i.Status == AnnouncementItemStatus.Queued);
+            pendingReviewCount = items.Count(static i => i.Status == AnnouncementItemStatus.PendingReview);
+            heldCount = items.Count(static i => i.Status == AnnouncementItemStatus.HeldForModeration);
+        }
+
+        IReadOnlyList<CupStateSnapshot> cups = [];
+        if (canView && cupService is not null)
+        {
+            cups = await cupService.ListCupsAsync(workspaceId);
+        }
+
+        Dictionary<Guid, int> rendererMap = [];
+        int totalVisible = 0;
+        if (_presenceTracker is not null)
+        {
+            IReadOnlyDictionary<Guid, int> status = _presenceTracker.GetWorkspaceRendererStatus(workspaceId);
+            foreach (KeyValuePair<Guid, int> kv in status)
+            {
+                rendererMap[kv.Key] = kv.Value;
+                totalVisible += kv.Value;
+            }
+        }
+
+        _workspaceId = workspaceId;
+        _activeWorkspace = accessible;
+        _canView = canView;
+        _canEdit = canEdit;
+        _canViewUrl = canViewUrl;
+        _canPanic = canPanic;
+        _canQueueManage = canQueueManage;
+        _canQueueModerate = canQueueModerate;
+        _hasOverlayService = overlayService is not null;
+        _hasCupService = cupService is not null;
+        _overlays = overlays;
+        _cups = cups;
+        _overlayRendererCounts = rendererMap;
+        _workspaceVisibleRenderers = totalVisible;
+        _activeHolds = activeHolds;
+        _isTtsMuted = isTtsMuted;
+        _queuedCount = queuedCount;
+        _pendingReviewCount = pendingReviewCount;
+        _heldForModerationCount = heldCount;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Gets the live visible renderer count for <paramref name="overlayId"/>.
+    /// </summary>
+    /// <param name="overlayId">The overlay identifier.</param>
+    /// <returns>The live visible renderer count.</returns>
+    private int GetOverlayVisibleCount(Guid overlayId) =>
+        _overlayRendererCounts.TryGetValue(overlayId, out int count) ? count : 0;
+
+    /// <summary>
+    /// Formats a human-readable scaling badge label for <paramref name="overlay"/>.
+    /// </summary>
+    /// <param name="overlay">The overlay entity.</param>
+    /// <returns>The scaling label.</returns>
+    private static string FormatScalingLabel(WorkspaceOverlay overlay)
+    {
+        if (overlay.Width == 1 && overlay.Height == 1)
+        {
+            return "1x1 Audio-Only";
+        }
+
+        return overlay.ScalingMode == OverlayScalingMode.Native1To1 ? "1:1 Native" : "Proportional Fit";
+    }
+
+    /// <summary>
+    /// Toggles the manual queue pause flag.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ToggleManualPauseAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canPanic)
+        {
+            return;
+        }
+
+        if (IsManuallyPaused)
+        {
+            await queueService.ClearHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual);
+        }
+        else
+        {
+            await queueService.SetHoldReasonAsync(_workspaceId.Value, QueuePauseReason.Manual);
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Skips the currently playing announcement item.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task SkipCurrentAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canPanic)
+        {
+            return;
+        }
+
+        _ = await queueService.SkipCurrentAsync(_workspaceId.Value);
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Toggles text-to-speech mute state.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ToggleTtsMuteAsync()
+    {
+        IAnnouncementQueueService? queueService = ServiceProvider.GetService<IAnnouncementQueueService>();
+        if (queueService is null || !_workspaceId.HasValue || !_canPanic)
+        {
+            return;
+        }
+
+        await queueService.SetTtsMutedAsync(_workspaceId.Value, !_isTtsMuted);
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Opens the Live Queue Inspector drawer.
+    /// </summary>
+    private void OpenQueueDrawer() => _queueDrawerOpen = true;
+
+    /// <summary>
+    /// Closes the Live Queue Inspector drawer.
+    /// </summary>
+    private async Task CloseQueueDrawer()
+    {
+        _queueDrawerOpen = false;
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Generates or rotates an overlay-bound <c>overlay:view</c> token and copies the <c>/overlay/{id}#token=...</c> URL.
+    /// </summary>
+    /// <param name="overlay">The target overlay.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous URL generation operation.</returns>
+    private async Task CopyOrCreateUrlAsync(WorkspaceOverlay overlay) =>
+        await IssueOverlayUrlAsync(overlay, forceRotate: false);
+
+    /// <summary>
+    /// Rotates the overlay-bound <c>overlay:view</c> token (or creates one if none exists) and copies the new URL.
+    /// </summary>
+    /// <param name="overlay">The target overlay.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous token rotation operation.</returns>
+    private async Task RotateOverlayTokenAsync(WorkspaceOverlay overlay) =>
+        await IssueOverlayUrlAsync(overlay, forceRotate: true);
+
+    /// <summary>
+    /// Issues or rotates an overlay-scoped <c>overlay:view</c> token and reveals the one-time URL.
+    /// </summary>
+    /// <param name="overlay">The target overlay.</param>
+    /// <param name="forceRotate">Whether to rotate an existing token secret.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous token operation.</returns>
+    private async Task IssueOverlayUrlAsync(WorkspaceOverlay overlay, bool forceRotate)
+    {
+        _errorMessage = null;
+        _statusMessage = null;
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null || !_workspaceId.HasValue || !_canViewUrl)
+        {
+            _errorMessage = "Verifier token service is unavailable or permission denied.";
+            return;
+        }
+
+        IReadOnlyList<VerifierTokenSummary> existingTokens = await tokenService.ListTokensAsync(_workspaceId.Value);
+        VerifierTokenSummary? existing = existingTokens.FirstOrDefault(t =>
+            t.OverlayId == overlay.Id
+            && t.Scopes.Contains(VerifierTokenScopes.OverlayView, StringComparer.OrdinalIgnoreCase));
+
+        EffectiveVerifierTokenPolicy policy = await tokenService.GetEffectivePolicyAsync(_workspaceId.Value);
+        DateTimeOffset? expiresAt = policy.EffectiveRequireExpiry
+            ? DateTimeOffset.UtcNow.AddDays(Math.Clamp(policy.EffectiveMaxLifetimeDays ?? 30, 1, 365))
+            : null;
+
+        VerifierTokenCreationResult createdOrRotated;
+        if (existing is not null)
+        {
+            createdOrRotated = await tokenService.RotateTokenAsync(new RotateVerifierTokenRequest(
+                _workspaceId.Value,
+                existing.Id,
+                ExpiresAtUtc: expiresAt));
+        }
+        else
+        {
+            createdOrRotated = await tokenService.CreateTokenAsync(new CreateVerifierTokenRequest(
+                _workspaceId.Value,
+                $"Overlay View: {overlay.Slug}",
+                [VerifierTokenScopes.OverlayView],
+                OverlayId: overlay.Id,
+                ExpiresAtUtc: expiresAt));
+        }
+
+        string baseUri = Navigation.BaseUri.TrimEnd('/');
+        string fullUrl = $"{baseUri}/overlay/{overlay.Id:D}#token={createdOrRotated.RawToken}";
+        _revealedOverlayId = overlay.Id;
+        _revealedOverlayUrl = fullUrl;
+
+        bool copied = await CopyToClipboardAsync(fullUrl);
+        _statusMessage = forceRotate
+            ? (copied ? $"Rotated token and copied URL for '{overlay.Name}'." : $"Rotated token for '{overlay.Name}'.")
+            : (copied ? $"Generated and copied URL for '{overlay.Name}'." : $"Generated URL for '{overlay.Name}'.");
+    }
+
+    /// <summary>
+    /// Dispatches a randomized synthetic test alert (<c>IsTest = true</c>) over <see cref="OverlayHub"/>.
+    /// </summary>
+    /// <param name="overlay">The target overlay.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous dispatch.</returns>
+    private async Task SendTestToLiveOverlayAsync(WorkspaceOverlay overlay)
+    {
+        _errorMessage = null;
+        _warningMessage = null;
+        _statusMessage = null;
+
+        if (!_workspaceId.HasValue || (!_canEdit && !_canPanic))
+        {
+            return;
+        }
+
+        string category = _testCategories[RandomNumberGenerator.GetInt32(_testCategories.Length)];
+        string actor = _testActors[RandomNumberGenerator.GetInt32(_testActors.Length)];
+        int amount = RandomNumberGenerator.GetInt32(10, 500);
+        string message = $"{actor} triggered a test {category} alert ({amount})!";
+
+        OverlayAlertDispatchDto testAlert = new(
+            AlertId: Guid.CreateVersion7(),
+            WorkspaceId: _workspaceId.Value,
+            File: null,
+            DurationSeconds: 5d,
+            Volume: 0.8d,
+            Css: null,
+            Message: message,
+            EventCategory: category,
+            ActorDisplayName: actor,
+            Amount: amount,
+            IsTest: true);
+
+        IHubContext<OverlayHub, IOverlayClient>? hubContext = ServiceProvider.GetService<IHubContext<OverlayHub, IOverlayClient>>();
+        if (hubContext is not null)
+        {
+            await hubContext.Clients
+                .Group(OverlayHub.OverlayGroupName(overlay.Id))
+                .OnOverlayAlertAsync(testAlert);
+        }
+
+        int visibleCount = _presenceTracker?.GetVisibleRendererCount(_workspaceId.Value, overlay.Id) ?? 0;
+        if (visibleCount == 0)
+        {
+            _warningMessage = $"Test alert dispatched for '{overlay.Name}', but 0 live visible renderers are currently connected.";
+        }
+        else
+        {
+            _statusMessage = $"Dispatched synthetic test {category} alert to {visibleCount} visible renderer(s) on '{overlay.Name}'.";
+        }
+    }
+
+    /// <summary>
+    /// Duplicates an existing overlay.
+    /// </summary>
+    /// <param name="overlay">The source overlay.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous duplication operation.</returns>
+    private async Task DuplicateOverlayAsync(WorkspaceOverlay overlay)
+    {
+        _errorMessage = null;
+        _statusMessage = null;
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null || !_workspaceId.HasValue || !_canEdit)
+        {
+            return;
+        }
+
+        OverlaySaveResult result = await overlayService.DuplicateAsync(_workspaceId.Value, overlay.Id);
+        if (!result.Succeeded)
+        {
+            _errorMessage = result.FailureReason ?? "Unable to duplicate overlay.";
+            return;
+        }
+
+        _statusMessage = $"Duplicated '{overlay.Name}' as '{result.Overlay?.Name}'.";
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Exports an overlay as a portable JSON file download.
+    /// </summary>
+    /// <param name="overlay">The target overlay.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous export operation.</returns>
+    private async Task ExportOverlayJsonAsync(WorkspaceOverlay overlay)
+    {
+        _errorMessage = null;
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        string json = await overlayService.ExportJsonAsync(_workspaceId.Value, overlay.Id);
+        IJSObjectReference? module = await EnsureStudioModuleAsync();
+        if (module is not null)
+        {
+            try
+            {
+                await module.InvokeVoidAsync("downloadJson", $"{overlay.Slug}.overlay.json", json);
+            }
+            catch (JSException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        _statusMessage = $"Exported '{overlay.Name}' JSON.";
+    }
+
+    /// <summary>
+    /// Opens delete confirmation for <paramref name="overlay"/>.
+    /// </summary>
+    /// <param name="overlay">The target overlay.</param>
+    private void RequestDeleteOverlay(WorkspaceOverlay overlay) => _pendingDeleteOverlay = overlay;
+
+    /// <summary>
+    /// Cancels overlay deletion.
+    /// </summary>
+    private void CancelDeleteOverlay() => _pendingDeleteOverlay = null;
+
+    /// <summary>
+    /// Confirms deletion of <see cref="_pendingDeleteOverlay"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task ConfirmDeleteOverlayAsync()
+    {
+        WorkspaceOverlay? target = _pendingDeleteOverlay;
+        _pendingDeleteOverlay = null;
+        if (target is null || !_workspaceId.HasValue || !_canEdit)
+        {
+            return;
+        }
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null)
+        {
+            return;
+        }
+
+        bool deleted = await overlayService.DeleteAsync(_workspaceId.Value, target.Id);
+        if (!deleted)
+        {
+            _errorMessage = $"Overlay '{target.Name}' could not be found.";
+            return;
+        }
+
+        _statusMessage = $"Deleted overlay '{target.Name}'.";
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Clears all persisted tokens in the specified Bits Cup.
+    /// </summary>
+    /// <param name="cupSlug">The cup slug.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous clear operation.</returns>
+    private async Task ClearBitsCupAsync(string cupSlug)
+    {
+        IOverlayCupService? cupService = ServiceProvider.GetService<IOverlayCupService>();
+        if (cupService is null || !_workspaceId.HasValue || (!_canEdit && !_canPanic))
+        {
+            return;
+        }
+
+        _ = await cupService.ClearCupAsync(_workspaceId.Value, cupSlug);
+        _statusMessage = $"Cleared Bits Cup '{cupSlug}'.";
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Opens the Create Overlay modal with default 1920x1080 preset values.
+    /// </summary>
+    private void OpenCreateModal()
+    {
+        _createName = string.Empty;
+        _createSlug = string.Empty;
+        _createPreset = "1920x1080";
+        _createWidth = 1920;
+        _createHeight = 1080;
+        _createScalingMode = OverlayScalingMode.ProportionalFit;
+        _createAudioOnly = false;
+        _showCreateModal = true;
+    }
+
+    /// <summary>
+    /// Closes the Create Overlay modal.
+    /// </summary>
+    private void CloseCreateModal() => _showCreateModal = false;
+
+    /// <summary>
+    /// Applies preset dimensions and scaling mode when the user picks a canvas preset.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnPresetChanged(ChangeEventArgs args)
+    {
+        string preset = args.Value?.ToString() ?? "1920x1080";
+        _createPreset = preset;
+        _createAudioOnly = false;
+
+        switch (preset)
+        {
+            case "1920x1080":
+                _createWidth = 1920;
+                _createHeight = 1080;
+                _createScalingMode = OverlayScalingMode.ProportionalFit;
+                break;
+            case "2560x1440":
+                _createWidth = 2560;
+                _createHeight = 1440;
+                _createScalingMode = OverlayScalingMode.ProportionalFit;
+                break;
+            case "3840x2160":
+                _createWidth = 3840;
+                _createHeight = 2160;
+                _createScalingMode = OverlayScalingMode.ProportionalFit;
+                break;
+            case "1080x1920":
+                _createWidth = 1080;
+                _createHeight = 1920;
+                _createScalingMode = OverlayScalingMode.ProportionalFit;
+                break;
+            case "400x120":
+                _createWidth = 400;
+                _createHeight = 120;
+                _createScalingMode = OverlayScalingMode.ProportionalFit;
+                break;
+            case "1x1":
+                _createWidth = 1;
+                _createHeight = 1;
+                _createScalingMode = OverlayScalingMode.Native1To1;
+                _createAudioOnly = true;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Validates and persists a newly created overlay.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous creation operation.</returns>
+    private async Task CreateOverlayAsync()
+    {
+        _errorMessage = null;
+        _statusMessage = null;
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null || !_workspaceId.HasValue || !_canEdit)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_createName))
+        {
+            _errorMessage = "Overlay name is required.";
+            return;
+        }
+
+        OverlayDefinitionDocument definition = new()
+        {
+            AudioOnlyPreset = _createAudioOnly || (_createWidth == 1 && _createHeight == 1),
+        };
+
+        OverlaySaveResult result = await overlayService.CreateAsync(new OverlayCreateRequest(
+            WorkspaceId: _workspaceId.Value,
+            Name: _createName.Trim(),
+            Slug: string.IsNullOrWhiteSpace(_createSlug) ? null : _createSlug.Trim(),
+            Width: _createWidth,
+            Height: _createHeight,
+            ScalingMode: _createScalingMode,
+            Definition: definition));
+
+        if (!result.Succeeded)
+        {
+            _errorMessage = result.FailureReason ?? "Failed to create overlay.";
+            return;
+        }
+
+        _showCreateModal = false;
+        _statusMessage = $"Created overlay '{result.Overlay?.Name}'.";
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Opens the Import JSON modal.
+    /// </summary>
+    private void OpenImportModal()
+    {
+        _importJsonText = string.Empty;
+        _importSlugOverride = string.Empty;
+        _showImportModal = true;
+    }
+
+    /// <summary>
+    /// Closes the Import JSON modal.
+    /// </summary>
+    private void CloseImportModal() => _showImportModal = false;
+
+    /// <summary>
+    /// Imports a portable overlay export JSON payload.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous import operation.</returns>
+    private async Task ImportOverlayAsync()
+    {
+        _errorMessage = null;
+        _statusMessage = null;
+
+        IWorkspaceOverlayService? overlayService = ServiceProvider.GetService<IWorkspaceOverlayService>();
+        if (overlayService is null || !_workspaceId.HasValue || !_canEdit)
+        {
+            return;
+        }
+
+        OverlaySaveResult result = await overlayService.ImportJsonAsync(
+            _workspaceId.Value,
+            _importJsonText,
+            string.IsNullOrWhiteSpace(_importSlugOverride) ? null : _importSlugOverride.Trim());
+
+        if (!result.Succeeded)
+        {
+            _errorMessage = result.FailureReason ?? "Failed to import overlay JSON.";
+            return;
+        }
+
+        _showImportModal = false;
+        _statusMessage = $"Imported overlay '{result.Overlay?.Name}'.";
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Dismisses the revealed one-time overlay URL banner.
+    /// </summary>
+    private void ClearRevealedUrl()
+    {
+        _revealedOverlayId = null;
+        _revealedOverlayUrl = null;
+    }
+
+    /// <summary>
+    /// Lazily imports the <c>overlay-studio.js</c> ES module for clipboard and JSON download helpers.
+    /// </summary>
+    /// <returns>The JS module reference, or <see langword="null"/> if unavailable.</returns>
+    private async Task<IJSObjectReference?> EnsureStudioModuleAsync()
+    {
+        if (_studioModule is not null)
+        {
+            return _studioModule;
+        }
+
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            _studioModule = await jsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/overlay-studio.js");
+            return _studioModule;
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Attempts to copy <paramref name="text"/> to the browser clipboard via JS interop.
+    /// </summary>
+    /// <param name="text">The text to copy.</param>
+    /// <returns><see langword="true"/> if copied; otherwise <see langword="false"/>.</returns>
+    private async Task<bool> CopyToClipboardAsync(string text)
+    {
+        IJSObjectReference? module = await EnsureStudioModuleAsync();
+        if (module is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await module.InvokeAsync<bool>("copyText", text);
+        }
+        catch (JSException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Handles active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Updates live renderer counts when <see cref="IOverlayPresenceTracker.PresenceChanged"/> fires.
+    /// </summary>
+    private void OnPresenceChanged(object? sender, OverlayPresenceChangedEventArgs args)
+    {
+        if (!_workspaceId.HasValue || args.WorkspaceId != _workspaceId.Value)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            _overlayRendererCounts[args.OverlayId] = args.OverlayVisibleCount;
+            _workspaceVisibleRenderers = args.WorkspaceVisibleCount;
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Refreshes queue badge telemetry when <see cref="AnnouncementQueueUpdatedEvent"/> arrives.
+    /// </summary>
+    private async ValueTask HandleQueueUpdatedAsync(AnnouncementQueueUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (!_workspaceId.HasValue || evt.WorkspaceId != _workspaceId.Value)
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Refreshes Bits Cup counts when <see cref="OverlayCupUpdatedEvent"/> arrives.
+    /// </summary>
+    private async ValueTask HandleCupUpdatedAsync(OverlayCupUpdatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (!_workspaceId.HasValue || evt.WorkspaceId != _workspaceId.Value)
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+    }
+}

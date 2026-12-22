@@ -18,13 +18,18 @@
 
 using Microsoft.EntityFrameworkCore;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Permissions;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Overlays;
+using StreamActions.Core.Permissions;
 using StreamActions.Core.Workspaces;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace StreamActions.Database.Services;
 
@@ -52,24 +57,55 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
+    /// Optional content-addressed media blob store for opt-in media archive bundling.
+    /// </summary>
+    private readonly IMediaBlobStore? _mediaBlobStore;
+
+    /// <summary>
+    /// Optional permission store used to check workspace media quotas on import.
+    /// </summary>
+    private readonly IPermissionStore? _permissionStore;
+
+    /// <summary>
+    /// Optional instance settings service used to check global media quotas on import.
+    /// </summary>
+    private readonly IInstanceSettingsService? _instanceSettingsService;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="WorkspacePortableArchiveService"/> class.
     /// </summary>
     /// <param name="contextFactory">The database context factory.</param>
     /// <param name="timeProvider">The time provider.</param>
+    /// <param name="mediaBlobStore">Optional content-addressed media blob store for opt-in media bundling.</param>
+    /// <param name="permissionStore">Optional permission store for quota validation during media import.</param>
+    /// <param name="instanceSettingsService">Optional instance settings service for global quota validation during media import.</param>
     public WorkspacePortableArchiveService(
         IDbContextFactory<StreamActionsDbContext> contextFactory,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IMediaBlobStore? mediaBlobStore = null,
+        IPermissionStore? permissionStore = null,
+        IInstanceSettingsService? instanceSettingsService = null)
     {
         ArgumentNullException.ThrowIfNull(contextFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         this._contextFactory = contextFactory;
         this._timeProvider = timeProvider;
+        this._mediaBlobStore = mediaBlobStore;
+        this._permissionStore = permissionStore;
+        this._instanceSettingsService = instanceSettingsService;
     }
+
+    /// <inheritdoc/>
+    public ValueTask<WorkspacePortableArchive> ExportAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+        => this.ExportAsync(workspaceId, includeMediaAssets: false, cancellationToken);
 
     /// <inheritdoc/>
     public async ValueTask<WorkspacePortableArchive> ExportAsync(
         Guid workspaceId,
+        bool includeMediaAssets,
         CancellationToken cancellationToken = default)
     {
         StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -140,6 +176,39 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                 .OrderBy(static x => x.SecretName)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
+
+            List<WorkspaceMediaAsset> mediaAssets = await dbContext.WorkspaceMediaAssets
+                .Where(x => x.WorkspaceId == workspaceId)
+                .OrderBy(static x => x.VfsPath)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            List<WorkspaceOverlay> overlays = await dbContext.WorkspaceOverlays
+                .Where(x => x.WorkspaceId == workspaceId)
+                .OrderBy(static x => x.Slug)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            Dictionary<string, string>? mediaBlobs = null;
+            if (includeMediaAssets && this._mediaBlobStore is not null && mediaAssets.Count > 0)
+            {
+                mediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (string sha256 in mediaAssets.Select(static a => a.Sha256).Distinct(StringComparer.Ordinal))
+                {
+                    Stream? blobStream = await this._mediaBlobStore.OpenReadAsync(workspaceId, sha256, cancellationToken).ConfigureAwait(false);
+                    if (blobStream is null)
+                    {
+                        continue;
+                    }
+
+                    await using (blobStream.ConfigureAwait(false))
+                    {
+                        using MemoryStream memory = new();
+                        await blobStream.CopyToAsync(memory, cancellationToken).ConfigureAwait(false);
+                        mediaBlobs[sha256] = Convert.ToBase64String(memory.GetBuffer(), 0, (int)memory.Length);
+                    }
+                }
+            }
 
             return new WorkspacePortableArchive
             {
@@ -256,6 +325,34 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     SecretName = s.SecretName,
                     AllowedHostPatternsJson = s.AllowedHostPatternsJson,
                     ExpiresAtUtc = s.ExpiresAtUtc,
+                })],
+                MediaAssets = [.. mediaAssets.Select(static m => new PortableMediaAssetDto
+                {
+                    OriginalAssetId = m.Id,
+                    VfsPath = m.VfsPath,
+                    DisplayName = m.DisplayName,
+                    MimeType = m.MimeType,
+                    SizeBytes = m.SizeBytes,
+                    Sha256 = m.Sha256,
+                    Width = m.Width,
+                    Height = m.Height,
+                    DurationMs = m.DurationMs,
+                    CreatedAtUtc = m.CreatedAtUtc,
+                })],
+                MediaBlobs = mediaBlobs,
+                Overlays = [.. overlays.Select(static o => new PortableOverlayDto
+                {
+                    Name = o.Name,
+                    Slug = o.Slug,
+                    Width = o.Width,
+                    Height = o.Height,
+                    ScalingMode = o.ScalingMode,
+                    DefinitionJson = o.DefinitionJson,
+                    CustomCss = o.CustomCss,
+                    ExternalFontUrlsJson = o.ExternalFontUrlsJson,
+                    EditorReferenceAssetId = o.EditorReferenceAssetId,
+                    CreatedAtUtc = o.CreatedAtUtc,
+                    UpdatedAtUtc = o.UpdatedAtUtc,
                 })],
             };
         }
@@ -459,19 +556,36 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                 });
             }
 
+            Dictionary<Guid, Guid> mediaAssetIdMap = archive.MediaAssets is { Count: > 0 }
+                ? await this.ImportMediaAssetsAsync(dbContext, workspaceId, archive, cancellationToken).ConfigureAwait(false)
+                : [];
+
+            if (archive.Overlays is { Count: > 0 })
+            {
+                this.ImportOverlays(dbContext, workspaceId, archive, mediaAssetIdMap);
+            }
+
             _ = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc/>
+    public ValueTask ExportGzipAsync(
+        Guid workspaceId,
+        Stream destination,
+        CancellationToken cancellationToken = default)
+        => this.ExportGzipAsync(workspaceId, destination, includeMediaAssets: false, cancellationToken);
+
+    /// <inheritdoc/>
     public async ValueTask ExportGzipAsync(
         Guid workspaceId,
         Stream destination,
+        bool includeMediaAssets,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
 
-        WorkspacePortableArchive archive = await this.ExportAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        WorkspacePortableArchive archive = await this.ExportAsync(workspaceId, includeMediaAssets, cancellationToken).ConfigureAwait(false);
         GZipStream gzipStream = new(destination, CompressionLevel.Optimal, leaveOpen: true);
         await using (gzipStream.ConfigureAwait(false))
         {
@@ -503,6 +617,442 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
             await this.ImportAsync(workspaceId, archive, cancellationToken).ConfigureAwait(false);
             return archive;
         }
+    }
+
+    /// <summary>
+    /// Imports portable media asset metadata and optional content-addressed blobs with SHA-256 verification and quota enforcement.
+    /// </summary>
+    /// <param name="dbContext">The active database context.</param>
+    /// <param name="workspaceId">The target workspace identifier.</param>
+    /// <param name="archive">The source portable archive.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A mapping from source archive media asset identifiers to persisted target asset identifiers.</returns>
+    private async ValueTask<Dictionary<Guid, Guid>> ImportMediaAssetsAsync(
+        StreamActionsDbContext dbContext,
+        Guid workspaceId,
+        WorkspacePortableArchive archive,
+        CancellationToken cancellationToken)
+    {
+        WorkspaceResourceQuotas quotas = WorkspaceResourceQuotas.DefaultBaseline;
+        if (this._permissionStore is not null)
+        {
+            IReadOnlyList<PermissionGroup> globalGroups = await this._permissionStore
+                .GetGlobalGroupsForWorkspaceAsync(workspaceId, cancellationToken)
+                .ConfigureAwait(false);
+            quotas = WorkspaceResourceQuotas.ResolveEffective(globalGroups.Select(static g => new WorkspaceResourceQuotas(
+                g.MaxClearScriptTotalRamBytes,
+                g.MaxActionBlocksPerFlow,
+                g.MaxActionBlockFlowRuntimeSeconds,
+                g.MaxClearScriptBurstRamBytes,
+                g.MaxMediaFileSizeBytes,
+                g.MaxWorkspaceMediaStorageBytes,
+                g.MaxOverlaysPerWorkspace,
+                g.MaxComponentsPerOverlay,
+                g.MaxQueuedAnnouncementsPerWorkspace)));
+        }
+
+        long globalQuotaBytes = InstanceSettings.DefaultMaxGlobalMediaStorageBytes;
+        if (this._instanceSettingsService is not null)
+        {
+            InstanceSettings settings = await this._instanceSettingsService.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (settings.MaxGlobalMediaStorageBytes is > 0)
+            {
+                globalQuotaBytes = settings.MaxGlobalMediaStorageBytes.Value;
+            }
+        }
+
+        List<WorkspaceMediaAsset> allExistingAssets = await dbContext.WorkspaceMediaAssets
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        Dictionary<string, Guid> existingWorkspaceAssetsByPath = allExistingAssets
+            .Where(x => x.WorkspaceId == workspaceId)
+            .ToDictionary(static x => x.VfsPath, static x => x.Id, StringComparer.Ordinal);
+        HashSet<string> existingWorkspaceShas = new(
+            allExistingAssets.Where(x => x.WorkspaceId == workspaceId).Select(static x => x.Sha256),
+            StringComparer.Ordinal);
+
+        long workspaceUsedBytes = allExistingAssets
+            .Where(x => x.WorkspaceId == workspaceId)
+            .DistinctBy(static x => x.Sha256, StringComparer.Ordinal)
+            .Sum(static x => x.SizeBytes);
+
+        long globalUsedBytes = allExistingAssets
+            .DistinctBy(static x => (x.WorkspaceId, x.Sha256))
+            .Sum(static x => x.SizeBytes);
+
+        Dictionary<Guid, Guid> mediaAssetIdMap = [];
+
+        foreach (PortableMediaAssetDto dto in archive.MediaAssets)
+        {
+            MediaVfsPathValidationResult pathResult = MediaVfsPathNormalizer.ValidateAndNormalize(dto.VfsPath);
+            if (!pathResult.IsValid)
+            {
+                throw new InvalidDataException($"Archive contains an invalid media VFS path '{dto.VfsPath}': {pathResult.ErrorReason}");
+            }
+
+            if (existingWorkspaceAssetsByPath.TryGetValue(pathResult.NormalizedPath, out Guid existingAssetId))
+            {
+                if (dto.OriginalAssetId != Guid.Empty)
+                {
+                    mediaAssetIdMap[dto.OriginalAssetId] = existingAssetId;
+                }
+
+                continue;
+            }
+
+            string normalizedSha = NormalizeLower(dto.Sha256);
+            byte[]? blobBytes = null;
+            if (archive.MediaBlobs is not null && archive.MediaBlobs.TryGetValue(normalizedSha, out string? base64Payload))
+            {
+                blobBytes = Convert.FromBase64String(base64Payload);
+                string computedSha = Convert.ToHexStringLower(SHA256.HashData(blobBytes));
+                if (!string.Equals(computedSha, normalizedSha, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        $"Media blob SHA-256 verification failed for '{pathResult.NormalizedPath}'. Expected '{normalizedSha}' but computed '{computedSha}'.");
+                }
+
+                MediaSniffResult sniff = MediaFormatSniffer.Sniff(blobBytes, dto.MimeType);
+                if (!sniff.IsValid || string.IsNullOrEmpty(sniff.MimeType))
+                {
+                    throw new InvalidDataException($"Media blob '{pathResult.NormalizedPath}' failed format validation: {sniff.FailureReason}");
+                }
+
+                if (blobBytes.LongLength > quotas.EffectiveMaxMediaFileSizeBytes)
+                {
+                    throw new InvalidOperationException(
+                        $"Imported media asset '{pathResult.NormalizedPath}' ({blobBytes.LongLength} bytes) exceeds MaxMediaFileSizeBytes ({quotas.EffectiveMaxMediaFileSizeBytes}).");
+                }
+
+                bool isNewWorkspaceBlob = existingWorkspaceShas.Add(normalizedSha);
+                long deltaBytes = isNewWorkspaceBlob ? blobBytes.LongLength : 0L;
+                if (workspaceUsedBytes + deltaBytes > quotas.EffectiveMaxWorkspaceMediaStorageBytes)
+                {
+                    throw new InvalidOperationException(
+                        $"Importing media asset '{pathResult.NormalizedPath}' would exceed MaxWorkspaceMediaStorageBytes ({quotas.EffectiveMaxWorkspaceMediaStorageBytes}).");
+                }
+
+                if (globalUsedBytes + deltaBytes > globalQuotaBytes)
+                {
+                    throw new InvalidOperationException(
+                        $"Importing media asset '{pathResult.NormalizedPath}' would exceed MaxGlobalMediaStorageBytes ({globalQuotaBytes}).");
+                }
+
+                if (this._mediaBlobStore is not null)
+                {
+                    using MemoryStream ms = new(blobBytes, writable: false);
+                    await this._mediaBlobStore.WriteIfMissingAsync(workspaceId, normalizedSha, ms, cancellationToken).ConfigureAwait(false);
+                }
+
+                workspaceUsedBytes += deltaBytes;
+                globalUsedBytes += deltaBytes;
+            }
+
+            long persistedSizeBytes = blobBytes?.LongLength ?? dto.SizeBytes;
+            string persistedMimeType = string.IsNullOrWhiteSpace(dto.MimeType) ? "application/octet-stream" : dto.MimeType.Trim();
+            string persistedDisplayName = string.IsNullOrWhiteSpace(dto.DisplayName)
+                ? Path.GetFileName(pathResult.NormalizedPath)
+                : dto.DisplayName.Trim();
+
+            Guid newAssetId = Guid.CreateVersion7();
+            existingWorkspaceAssetsByPath[pathResult.NormalizedPath] = newAssetId;
+            if (dto.OriginalAssetId != Guid.Empty)
+            {
+                mediaAssetIdMap[dto.OriginalAssetId] = newAssetId;
+            }
+
+            _ = dbContext.WorkspaceMediaAssets.Add(new WorkspaceMediaAsset
+            {
+                Id = newAssetId,
+                WorkspaceId = workspaceId,
+                VfsPath = pathResult.NormalizedPath,
+                DisplayName = persistedDisplayName,
+                MimeType = persistedMimeType,
+                SizeBytes = persistedSizeBytes,
+                Sha256 = normalizedSha,
+                Width = dto.Width,
+                Height = dto.Height,
+                DurationMs = dto.DurationMs,
+                CreatedAtUtc = dto.CreatedAtUtc == default ? this._timeProvider.GetUtcNow() : dto.CreatedAtUtc,
+            });
+        }
+
+        return mediaAssetIdMap;
+    }
+
+    /// <summary>
+    /// Imports portable <see cref="WorkspaceOverlay"/> records into <paramref name="workspaceId"/>, remapping imported Media VFS asset GUIDs.
+    /// </summary>
+    /// <param name="dbContext">The active database context.</param>
+    /// <param name="workspaceId">The target workspace identifier.</param>
+    /// <param name="archive">The source portable archive.</param>
+    /// <param name="mediaAssetIdMap">Mapping from exported media asset GUIDs to newly imported target GUIDs.</param>
+    private void ImportOverlays(
+        StreamActionsDbContext dbContext,
+        Guid workspaceId,
+        WorkspacePortableArchive archive,
+        Dictionary<Guid, Guid> mediaAssetIdMap)
+    {
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+
+        foreach (PortableOverlayDto dto in archive.Overlays)
+        {
+            Guid? remappedEditorRef = dto.EditorReferenceAssetId.HasValue
+                && mediaAssetIdMap.TryGetValue(dto.EditorReferenceAssetId.Value, out Guid mappedEditorAsset)
+                    ? mappedEditorAsset
+                    : dto.EditorReferenceAssetId;
+
+            string remappedDefinitionJson = RemapOverlayDefinitionJson(
+                dto.DefinitionJson,
+                archive.SourceWorkspaceId,
+                workspaceId,
+                mediaAssetIdMap);
+
+            string? remappedCanvasCss = RemapMediaReferencesInText(
+                dto.CustomCss,
+                archive.SourceWorkspaceId,
+                workspaceId,
+                mediaAssetIdMap);
+
+            int width = Math.Clamp(dto.Width, 1, WorkspaceOverlayService.MaxCanvasWidth);
+            int height = Math.Clamp(dto.Height, 1, WorkspaceOverlayService.MaxCanvasHeight);
+
+            _ = dbContext.WorkspaceOverlays.Add(new WorkspaceOverlay
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                Name = dto.Name.Length <= 128 ? dto.Name : dto.Name[..128],
+                Slug = NormalizeLower(dto.Slug),
+                Width = width,
+                Height = height,
+                ScalingMode = dto.ScalingMode,
+                Revision = 1,
+                DefinitionJson = remappedDefinitionJson,
+                CustomCss = remappedCanvasCss,
+                ExternalFontUrlsJson = dto.ExternalFontUrlsJson,
+                EditorReferenceAssetId = remappedEditorRef,
+                CreatedAtUtc = dto.CreatedAtUtc == default ? now : dto.CreatedAtUtc,
+                UpdatedAtUtc = dto.UpdatedAtUtc == default ? now : dto.UpdatedAtUtc,
+            });
+        }
+    }
+
+    /// <summary>
+    /// Remaps Media VFS asset GUIDs across component configs, variations, and scoped CSS inside an overlay definition document.
+    /// </summary>
+    /// <param name="definitionJson">The source serialized <see cref="OverlayDefinitionDocument"/>.</param>
+    /// <param name="sourceWorkspaceId">The exported source workspace identifier.</param>
+    /// <param name="targetWorkspaceId">The target workspace identifier.</param>
+    /// <param name="mediaAssetIdMap">Mapping from old asset GUIDs to new asset GUIDs.</param>
+    /// <returns>The remapped definition JSON string.</returns>
+    private static string RemapOverlayDefinitionJson(
+        string? definitionJson,
+        Guid sourceWorkspaceId,
+        Guid targetWorkspaceId,
+        Dictionary<Guid, Guid> mediaAssetIdMap)
+    {
+        if (string.IsNullOrWhiteSpace(definitionJson))
+        {
+            return "{}";
+        }
+
+        if (mediaAssetIdMap.Count == 0 && (sourceWorkspaceId == Guid.Empty || sourceWorkspaceId == targetWorkspaceId))
+        {
+            return definitionJson;
+        }
+
+        OverlayDefinitionDocument doc;
+        try
+        {
+            doc = OverlayJson.DeserializeDefinition(definitionJson);
+        }
+        catch (JsonException)
+        {
+            return definitionJson;
+        }
+
+        List<OverlayComponentDefinition> remappedComponents = new(doc.Components.Count);
+        foreach (OverlayComponentDefinition comp in doc.Components)
+        {
+            List<OverlayVariationRule> remappedVariations = new(comp.Variations.Count);
+            foreach (OverlayVariationRule variation in comp.Variations)
+            {
+                Guid? mediaId = variation.MediaAssetId.HasValue
+                    && mediaAssetIdMap.TryGetValue(variation.MediaAssetId.Value, out Guid mappedMedia)
+                        ? mappedMedia
+                        : variation.MediaAssetId;
+
+                Guid? audioId = variation.AudioAssetId.HasValue
+                    && mediaAssetIdMap.TryGetValue(variation.AudioAssetId.Value, out Guid mappedAudio)
+                        ? mappedAudio
+                        : variation.AudioAssetId;
+
+                remappedVariations.Add(variation with
+                {
+                    MediaAssetId = mediaId,
+                    AudioAssetId = audioId,
+                });
+            }
+
+            string remappedConfig = RemapConfigJsonAssetIds(
+                comp.ConfigJson,
+                sourceWorkspaceId,
+                targetWorkspaceId,
+                mediaAssetIdMap);
+
+            string? remappedComponentCss = RemapMediaReferencesInText(
+                comp.CustomCss,
+                sourceWorkspaceId,
+                targetWorkspaceId,
+                mediaAssetIdMap);
+
+            remappedComponents.Add(comp with
+            {
+                ConfigJson = remappedConfig,
+                CustomCss = remappedComponentCss,
+                Variations = remappedVariations.AsReadOnly(),
+            });
+        }
+
+        return OverlayJson.SerializeDefinition(doc with
+        {
+            Components = remappedComponents.AsReadOnly(),
+        });
+    }
+
+    /// <summary>
+    /// Recursively remaps any <see cref="Guid"/> strings in <paramref name="configJson"/> matching <paramref name="mediaAssetIdMap"/>.
+    /// </summary>
+    /// <param name="configJson">The component config JSON.</param>
+    /// <param name="sourceWorkspaceId">The exported source workspace identifier.</param>
+    /// <param name="targetWorkspaceId">The target workspace identifier.</param>
+    /// <param name="mediaAssetIdMap">Mapping from old asset GUIDs to new asset GUIDs.</param>
+    /// <returns>The remapped config JSON string.</returns>
+    private static string RemapConfigJsonAssetIds(
+        string configJson,
+        Guid sourceWorkspaceId,
+        Guid targetWorkspaceId,
+        Dictionary<Guid, Guid> mediaAssetIdMap)
+    {
+        if (string.IsNullOrWhiteSpace(configJson) || mediaAssetIdMap.Count == 0)
+        {
+            return configJson;
+        }
+
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(configJson);
+        }
+        catch (JsonException)
+        {
+            return configJson;
+        }
+
+        if (root is null)
+        {
+            return configJson;
+        }
+
+        JsonNode remapped = RemapJsonNode(root, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+        return remapped.ToJsonString();
+    }
+
+    /// <summary>
+    /// Recursively rewrites string values in a <see cref="JsonNode"/> tree when they match an exported media asset GUID.
+    /// </summary>
+    /// <param name="node">The JSON node to inspect.</param>
+    /// <param name="sourceWorkspaceId">The source workspace identifier.</param>
+    /// <param name="targetWorkspaceId">The target workspace identifier.</param>
+    /// <param name="mediaAssetIdMap">The asset GUID map.</param>
+    /// <returns>The updated <see cref="JsonNode"/>.</returns>
+    private static JsonNode RemapJsonNode(
+        JsonNode node,
+        Guid sourceWorkspaceId,
+        Guid targetWorkspaceId,
+        Dictionary<Guid, Guid> mediaAssetIdMap)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                List<string> keys = [.. obj.Select(static kvp => kvp.Key)];
+                foreach (string key in keys)
+                {
+                    JsonNode? child = obj[key];
+                    if (child is not null)
+                    {
+                        obj[key] = RemapJsonNode(child, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+                    }
+                }
+
+                return obj;
+
+            case JsonArray array:
+                for (int i = 0; i < array.Count; i++)
+                {
+                    JsonNode? item = array[i];
+                    if (item is not null)
+                    {
+                        array[i] = RemapJsonNode(item, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+                    }
+                }
+
+                return array;
+
+            case JsonValue val when val.TryGetValue(out string? str) && !string.IsNullOrEmpty(str):
+                if (Guid.TryParse(str, out Guid parsed) && mediaAssetIdMap.TryGetValue(parsed, out Guid mapped))
+                {
+                    return (JsonNode?)JsonValue.Create(mapped.ToString("D")) ?? node;
+                }
+
+                string? replaced = RemapMediaReferencesInText(str, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+                return !string.Equals(replaced, str, StringComparison.Ordinal)
+                    ? (JsonNode?)JsonValue.Create(replaced) ?? node
+                    : node;
+
+            default:
+                return node;
+        }
+    }
+
+    /// <summary>
+    /// Replaces workspace and media asset GUID references embedded in CSS or URL text.
+    /// </summary>
+    /// <param name="text">The text to update.</param>
+    /// <param name="sourceWorkspaceId">The source workspace identifier.</param>
+    /// <param name="targetWorkspaceId">The target workspace identifier.</param>
+    /// <param name="mediaAssetIdMap">The asset GUID map.</param>
+    /// <returns>The updated text, or <see langword="null"/> when <paramref name="text"/> is <see langword="null"/>.</returns>
+    private static string? RemapMediaReferencesInText(
+        string? text,
+        Guid sourceWorkspaceId,
+        Guid targetWorkspaceId,
+        Dictionary<Guid, Guid> mediaAssetIdMap)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        string updated = text;
+        if (sourceWorkspaceId != Guid.Empty && sourceWorkspaceId != targetWorkspaceId)
+        {
+            updated = updated.Replace(
+                sourceWorkspaceId.ToString("D"),
+                targetWorkspaceId.ToString("D"),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        foreach (KeyValuePair<Guid, Guid> kvp in mediaAssetIdMap)
+        {
+            updated = updated.Replace(
+                kvp.Key.ToString("D"),
+                kvp.Value.ToString("D"),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        return updated;
     }
 
     /// <summary>

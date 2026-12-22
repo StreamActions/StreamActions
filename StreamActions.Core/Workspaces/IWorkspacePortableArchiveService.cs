@@ -42,6 +42,19 @@ public interface IWorkspacePortableArchiveService
     ValueTask<WorkspacePortableArchive> ExportAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Exports a workspace's configuration and non-secret state into a <see cref="WorkspacePortableArchive"/> with opt-in media asset blob bundling.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier to export.</param>
+    /// <param name="includeMediaAssets">Whether to embed base64-encoded media asset blobs in <see cref="WorkspacePortableArchive.MediaBlobs"/>.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The exported <see cref="WorkspacePortableArchive"/>.</returns>
+    ValueTask<WorkspacePortableArchive> ExportAsync(
+        Guid workspaceId,
+        bool includeMediaAssets,
+        CancellationToken cancellationToken = default)
+        => this.ExportAsync(workspaceId, cancellationToken);
+
+    /// <summary>
     /// Imports a <see cref="WorkspacePortableArchive"/> into the target workspace.
     /// </summary>
     /// <param name="workspaceId">The target workspace identifier.</param>
@@ -61,10 +74,25 @@ public interface IWorkspacePortableArchiveService
         Guid workspaceId,
         Stream destination,
         CancellationToken cancellationToken = default)
+        => await this.ExportGzipAsync(workspaceId, destination, includeMediaAssets: false, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Exports a workspace into a GZip-compressed <c>.sabackup</c> JSON stream with opt-in media blob bundling.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier to export.</param>
+    /// <param name="destination">The writable destination stream.</param>
+    /// <param name="includeMediaAssets">Whether to embed base64-encoded media asset blobs.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous export operation.</returns>
+    async ValueTask ExportGzipAsync(
+        Guid workspaceId,
+        Stream destination,
+        bool includeMediaAssets,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
 
-        WorkspacePortableArchive archive = await this.ExportAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        WorkspacePortableArchive archive = await this.ExportAsync(workspaceId, includeMediaAssets, cancellationToken).ConfigureAwait(false);
         GZipStream gzipStream = new(destination, CompressionLevel.Optimal, leaveOpen: true);
         await using (gzipStream.ConfigureAwait(false))
         {

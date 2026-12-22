@@ -161,9 +161,19 @@ public sealed class InstanceSettings
     public int ClearScriptMaxConcurrencyPerWorkspace { get; set; } = 4;
 
     /// <summary>
+    /// Default instance-wide ceiling in bytes for total uploaded media storage across all workspaces (5 GiB).
+    /// </summary>
+    public const long DefaultMaxGlobalMediaStorageBytes = 5L * 1024L * 1024L * 1024L;
+
+    /// <summary>
     /// Gets or sets the optional global ClearScript V8 RAM cap across all workspaces in bytes; <see langword="null"/> derives the cap from <see cref="MaxGlobalClearScriptRamPercent"/>.
     /// </summary>
     public long? MaxGlobalClearScriptRamBytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional instance-wide ceiling in bytes for total uploaded media storage across all workspaces; <see langword="null"/> defaults to 5 GiB.
+    /// </summary>
+    public long? MaxGlobalMediaStorageBytes { get; set; } = DefaultMaxGlobalMediaStorageBytes;
 
     /// <summary>
     /// Gets or sets the global ClearScript V8 RAM cap expressed as a percentage (1 to 90%) of total available host memory when <see cref="MaxGlobalClearScriptRamBytes"/> is unset.

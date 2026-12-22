@@ -640,6 +640,15 @@ public static class CoreActionBlockCatalogFactory
         new ObsSetTextGdiActionHandler(),
         new OverlayPauseQueueActionHandler(),
         new OverlayResumeQueueActionHandler(),
+        new OverlayShowLayerActionHandler(),
+        new OverlayHideLayerActionHandler(),
+        new OverlayToggleComponentActionHandler(),
+        new OverlayTriggerCustomAlertActionHandler(),
+        new OverlaySkipAlertActionHandler(),
+        new OverlayClearQueueActionHandler(),
+        new OverlayPlayNextQueuedActionHandler(),
+        new OverlayCupDropActionHandler(),
+        new OverlayCupClearActionHandler(),
     ];
 
     /// <summary>

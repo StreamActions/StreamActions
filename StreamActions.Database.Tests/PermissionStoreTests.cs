@@ -108,6 +108,11 @@ public sealed class PermissionStoreTests
         _ = defaultGroup.WorkspaceId.Should().BeNull();
         _ = defaultGroup.MaxClearScriptTotalRamBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes);
         _ = defaultGroup.MaxClearScriptBurstRamBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes);
+        _ = defaultGroup.MaxMediaFileSizeBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes);
+        _ = defaultGroup.MaxWorkspaceMediaStorageBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxWorkspaceMediaStorageBytes);
+        _ = defaultGroup.MaxOverlaysPerWorkspace.Should().Be(WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace);
+        _ = defaultGroup.MaxComponentsPerOverlay.Should().Be(WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay);
+        _ = defaultGroup.MaxQueuedAnnouncementsPerWorkspace.Should().Be(WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace);
 
         PermissionGroup customGlobalGroup = await store.UpsertGroupAsync(new PermissionGroup
         {
@@ -115,18 +120,31 @@ public sealed class PermissionStoreTests
             Name = "Burst Pro Plan",
             MaxClearScriptTotalRamBytes = 32L * 1024L * 1024L,
             MaxClearScriptBurstRamBytes = 12L * 1024L * 1024L,
+            MaxMediaFileSizeBytes = 25L * 1024L * 1024L,
+            MaxWorkspaceMediaStorageBytes = 500L * 1024L * 1024L,
+            MaxOverlaysPerWorkspace = 50,
+            MaxComponentsPerOverlay = 200,
+            MaxQueuedAnnouncementsPerWorkspace = 500,
         }, ct);
         IReadOnlyList<PermissionGroup> persistedGroups = await store.GetGroupsAsync(workspaceId: null, ct);
-        _ = persistedGroups.Should().ContainSingle(g => g.Id == customGlobalGroup.Id)
-            .Which.MaxClearScriptBurstRamBytes.Should().Be(12L * 1024L * 1024L);
+        PermissionGroup persistedCustom = persistedGroups.Should().ContainSingle(g => g.Id == customGlobalGroup.Id).Which;
+        _ = persistedCustom.MaxClearScriptBurstRamBytes.Should().Be(12L * 1024L * 1024L);
+        _ = persistedCustom.MaxMediaFileSizeBytes.Should().Be(25L * 1024L * 1024L);
+        _ = persistedCustom.MaxWorkspaceMediaStorageBytes.Should().Be(500L * 1024L * 1024L);
+        _ = persistedCustom.MaxOverlaysPerWorkspace.Should().Be(50);
+        _ = persistedCustom.MaxComponentsPerOverlay.Should().Be(200);
+        _ = persistedCustom.MaxQueuedAnnouncementsPerWorkspace.Should().Be(500);
 
         IReadOnlyList<PermissionGrant> initialGrants = await store.GetGrantsAsync(defaultGroup.Id, ct);
         IReadOnlyList<PermissionDescriptor> standardGlobal = [.. registry.GetAll().Where(static d => d.IsGloballyGated && !d.IsDangerousGlobalFeature)];
         IReadOnlyList<PermissionDescriptor> dangerousGlobal = [.. registry.GetAll().Where(static d => d.IsGloballyGated && d.IsDangerousGlobalFeature)];
 
-        _ = standardGlobal.Should().HaveCount(13);
+        _ = standardGlobal.Should().HaveCount(15);
         _ = standardGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeaturePublicViewerActions);
-        _ = dangerousGlobal.Should().HaveCount(7);
+        _ = standardGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeatureOverlaysMediaUpload);
+        _ = standardGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeatureOverlaysCustomCss);
+        _ = dangerousGlobal.Should().HaveCount(8);
+        _ = dangerousGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeatureOverlaysExternalFonts);
 
         foreach (PermissionDescriptor standard in standardGlobal)
         {

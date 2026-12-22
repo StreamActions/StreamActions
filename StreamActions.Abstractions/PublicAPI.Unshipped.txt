@@ -8,8 +8,17 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsSetT
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsSwitchScene = "action.obs.switch_scene" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsToggleSource = "action.obs.toggle_source" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionObsTriggerHotkey = "action.obs.trigger_hotkey" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayClearQueue = "action.overlay.clear_queue" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayCupClear = "action.overlay.cup_clear" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayCupDrop = "action.overlay.cup_drop" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayHideLayer = "action.overlay.hide_layer" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayPauseQueue = "action.overlay.pause_queue" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayPlayNextQueued = "action.overlay.play_next_queued" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayResumeQueue = "action.overlay.resume_queue" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayShowLayer = "action.overlay.show_layer" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlaySkipAlert = "action.overlay.skip_alert" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayToggleComponent = "action.overlay.toggle_component" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionOverlayTriggerCustomAlert = "action.overlay.trigger_custom_alert" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionRunCommand = "action.run_command" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionTriggerAlert = "action.trigger_alert" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.ActionTriggerSoundboard = "action.trigger_soundboard" -> string!
@@ -25,6 +34,9 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustom
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureLoyalty = "feature.loyalty" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureModeration = "feature.moderation" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlays = "feature.overlays" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlaysCustomCss = "feature.overlays.custom_css" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlaysExternalFonts = "feature.overlays.external_fonts" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlaysMediaUpload = "feature.overlays.media_upload" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePlugins = "feature.plugins" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicAnonymousAccess = "feature.public.anonymous_access" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicViewerActions = "feature.public.viewer_actions" -> string!
@@ -72,9 +84,13 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiLoyaltyMana
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiLoyaltyView = "ui.loyalty.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiModerationManage = "ui.moderation.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiModerationView = "ui.moderation.view" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysCss = "ui.overlays.css" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysEdit = "ui.overlays.edit" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysMediaManage = "ui.overlays.media.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysPanic = "ui.overlays.panic" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysQueueManage = "ui.overlays.queue.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysQueueModerate = "ui.overlays.queue.moderate" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysUrlView = "ui.overlays.url.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiOverlaysView = "ui.overlays.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPanelAccess = "ui.panel.access" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiPermissionsManage = "ui.permissions.manage" -> string!
@@ -121,6 +137,11 @@ const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxA
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow = 25 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes = 8388608 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes = 16777216 -> long
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay = 100 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes = 15728640 -> long
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace = 25 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace = 250 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxWorkspaceMediaStorageBytes = 262144000 -> long
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiCommandsRead = "api:commands:read" -> string!
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiOverlaysCupDrop = "api:overlays:cup:drop" -> string!
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiQueuesWrite = "api:queues:write" -> string!
@@ -139,6 +160,7 @@ override StreamActions.Abstractions.Actions.SendMessageActionBlock.ExecuteAsync(
 override StreamActions.Abstractions.Actions.SetVariableActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 override StreamActions.Abstractions.Templates.CompositeNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
 override StreamActions.Abstractions.Templates.LiteralNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
+override StreamActions.Abstractions.Templates.PairedTagNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
 override StreamActions.Abstractions.Templates.TagNode.EvaluateAsync(StreamActions.Abstractions.Templates.ITagEvaluationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Templates.TagResult>
 static StreamActions.Abstractions.Actions.ActionBlockJson.CountTotalBlocks(System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Actions.ActionBlock!>? blocks) -> int
 static StreamActions.Abstractions.Actions.ActionBlockJson.Default.get -> System.Text.Json.JsonSerializerOptions!
@@ -1188,7 +1210,7 @@ StreamActions.Abstractions.Overlays.AnnouncementHoldScope.FollowAlerts = 1 -> St
 StreamActions.Abstractions.Overlays.EmoteDescriptor
 StreamActions.Abstractions.Overlays.EmoteDescriptor.Code.get -> string!
 StreamActions.Abstractions.Overlays.EmoteDescriptor.Code.init -> void
-StreamActions.Abstractions.Overlays.EmoteDescriptor.EmoteDescriptor(string! EmoteId, string! Code, string! PlatformId, System.Uri! ImageUrl, bool IsAnimated = false, string? SetId = null) -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.EmoteDescriptor(string! EmoteId, string! Code, string! PlatformId, System.Uri! ImageUrl, bool IsAnimated = false, string? SetId = null, bool IsGlobal = false, System.Uri? StaticImageUrl = null) -> void
 StreamActions.Abstractions.Overlays.EmoteDescriptor.EmoteId.get -> string!
 StreamActions.Abstractions.Overlays.EmoteDescriptor.EmoteId.init -> void
 StreamActions.Abstractions.Overlays.EmoteDescriptor.ImageUrl.get -> System.Uri!
@@ -1206,26 +1228,59 @@ StreamActions.Abstractions.Overlays.IAnnouncementQueueService.SetHoldReasonAsync
 StreamActions.Abstractions.Overlays.IEmoteProvider
 StreamActions.Abstractions.Overlays.IEmoteProvider.GetChannelEmotesAsync(System.Guid workspaceId, string! channelId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.EmoteDescriptor!>!>
 StreamActions.Abstractions.Overlays.IEmoteProvider.PlatformId.get -> string!
+StreamActions.Abstractions.Overlays.IMediaBlobStore
+StreamActions.Abstractions.Overlays.IMediaBlobStore.DeleteIfUnusedAsync(System.Guid workspaceId, string! sha256, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IMediaBlobStore.ExistsAsync(System.Guid workspaceId, string! sha256, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IMediaBlobStore.OpenReadAsync(System.Guid workspaceId, string! sha256, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Stream?>
+StreamActions.Abstractions.Overlays.IMediaBlobStore.WriteIfMissingAsync(System.Guid workspaceId, string! sha256, System.IO.Stream! content, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher
 StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher.DispatchAlertAsync(System.Guid workspaceId, string! file, double durationSeconds = 5, double volume = 1, string? css = null, string? message = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher.DispatchAlertTextAsync(System.Guid workspaceId, string! message, double durationSeconds = 5, string? css = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Overlays.IOverlayAlertDispatcher.DispatchSoundAsync(System.Guid workspaceId, string! hook, double volume = 1, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Overlays.IOverlayComponentProvider
 StreamActions.Abstractions.Overlays.IOverlayComponentProvider.GetOverlayComponents() -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.OverlayComponentDescriptor!>!
+StreamActions.Abstractions.Overlays.IOverlayMediaReferenceTracker
+StreamActions.Abstractions.Overlays.IOverlayMediaReferenceTracker.GetReferencingOverlaysAsync(System.Guid workspaceId, System.Guid mediaAssetId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.OverlayMediaReference!>!>
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Category.get -> string?
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Category.init -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.ComponentId.get -> string!
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.ComponentId.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultConfigJson.get -> string?
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultConfigJson.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultHeight.get -> int
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultHeight.init -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultRoute.get -> string?
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultRoute.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultWidth.get -> int
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DefaultWidth.init -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Description.get -> string!
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Description.init -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DisplayName.get -> string!
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.DisplayName.init -> void
-StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.OverlayComponentDescriptor(string! ComponentId, string! PlatformId, string! DisplayName, string! Description, string? DefaultRoute = null, string? RequiredPermissionKey = null) -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.OverlayComponentDescriptor(string! ComponentId, string! PlatformId, string! DisplayName, string! Description, string? DefaultRoute = null, string? RequiredPermissionKey = null, string? Category = null, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor!>? SupportedVariables = null, string? DefaultConfigJson = null, int DefaultWidth = 400, int DefaultHeight = 120, string? RendererType = null) -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.PlatformId.get -> string!
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.PlatformId.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RendererType.get -> string?
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RendererType.init -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RequiredPermissionKey.get -> string?
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.RequiredPermissionKey.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.SupportedVariables.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor!>?
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.SupportedVariables.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.Description.get -> string!
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.Description.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.ExampleValue.get -> string!
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.ExampleValue.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.Name.get -> string!
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.Name.init -> void
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.OverlayComponentVariableDescriptor(string! Name, string! Description, string! ExampleValue) -> void
+StreamActions.Abstractions.Overlays.OverlayMediaReference
+StreamActions.Abstractions.Overlays.OverlayMediaReference.OverlayId.get -> System.Guid
+StreamActions.Abstractions.Overlays.OverlayMediaReference.OverlayId.init -> void
+StreamActions.Abstractions.Overlays.OverlayMediaReference.OverlayMediaReference(System.Guid OverlayId, string! OverlayName) -> void
+StreamActions.Abstractions.Overlays.OverlayMediaReference.OverlayName.get -> string!
+StreamActions.Abstractions.Overlays.OverlayMediaReference.OverlayName.init -> void
 StreamActions.Abstractions.Overlays.QueuePauseReason
 StreamActions.Abstractions.Overlays.QueuePauseReason.BurstShield = 4 -> StreamActions.Abstractions.Overlays.QueuePauseReason
 StreamActions.Abstractions.Overlays.QueuePauseReason.Manual = 1 -> StreamActions.Abstractions.Overlays.QueuePauseReason
@@ -1329,6 +1384,11 @@ StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActio
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActionBlocksPerFlow.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClearScriptBurstRamBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClearScriptTotalRamBytes.get -> long
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxComponentsPerOverlay.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxMediaFileSizeBytes.get -> long
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxOverlaysPerWorkspace.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxQueuedAnnouncementsPerWorkspace.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxWorkspaceMediaStorageBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlocksPerFlow.get -> int?
@@ -1337,7 +1397,17 @@ StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptBur
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptBurstRamBytes.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTotalRamBytes.get -> long?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTotalRamBytes.init -> void
-StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null, long? MaxClearScriptBurstRamBytes = null) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxComponentsPerOverlay.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxComponentsPerOverlay.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxMediaFileSizeBytes.get -> long?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxMediaFileSizeBytes.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxOverlaysPerWorkspace.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxOverlaysPerWorkspace.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxQueuedAnnouncementsPerWorkspace.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxQueuedAnnouncementsPerWorkspace.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceMediaStorageBytes.get -> long?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceMediaStorageBytes.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null, long? MaxClearScriptBurstRamBytes = null, long? MaxMediaFileSizeBytes = null, long? MaxWorkspaceMediaStorageBytes = null, int? MaxOverlaysPerWorkspace = null, int? MaxComponentsPerOverlay = null, int? MaxQueuedAnnouncementsPerWorkspace = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.ChannelPointRedemptionContext(string! RedemptionId, string! RewardId, string! RewardTitle, long Cost, string! RedeemerUserId, string! RedeemerLogin, string! RedeemerDisplayName, string! Status = "UNFULFILLED", string? RewardPrompt = null, string? UserInput = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Cost.get -> long
@@ -1827,6 +1897,14 @@ StreamActions.Abstractions.Templates.LiteralNode
 StreamActions.Abstractions.Templates.LiteralNode.LiteralNode(string! Text) -> void
 StreamActions.Abstractions.Templates.LiteralNode.Text.get -> string!
 StreamActions.Abstractions.Templates.LiteralNode.Text.init -> void
+StreamActions.Abstractions.Templates.PairedTagNode
+StreamActions.Abstractions.Templates.PairedTagNode.Arguments.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>!
+StreamActions.Abstractions.Templates.PairedTagNode.Arguments.init -> void
+StreamActions.Abstractions.Templates.PairedTagNode.Body.get -> StreamActions.Abstractions.Templates.TemplateNode!
+StreamActions.Abstractions.Templates.PairedTagNode.Body.init -> void
+StreamActions.Abstractions.Templates.PairedTagNode.PairedTagNode(string! TagName, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! Arguments, StreamActions.Abstractions.Templates.TemplateNode! Body) -> void
+StreamActions.Abstractions.Templates.PairedTagNode.TagName.get -> string!
+StreamActions.Abstractions.Templates.PairedTagNode.TagName.init -> void
 StreamActions.Abstractions.Templates.TagEvaluationException
 StreamActions.Abstractions.Templates.TagEvaluationException.Reason.get -> StreamActions.Abstractions.Templates.TagEvaluationFailureReason
 StreamActions.Abstractions.Templates.TagEvaluationException.TagEvaluationException() -> void
@@ -1866,10 +1944,14 @@ StreamActions.Abstractions.Templates.TemplateDiagnostic.Severity.init -> void
 StreamActions.Abstractions.Templates.TemplateDiagnostic.TemplateDiagnostic(StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity Severity, StreamActions.Abstractions.Templates.TemplateDiagnosticCode Code, string! Message, int Position, int Length) -> void
 StreamActions.Abstractions.Templates.TemplateDiagnosticCode
 StreamActions.Abstractions.Templates.TemplateDiagnosticCode.EmptyTag = 3 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.InvalidCssClassName = 9 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
 StreamActions.Abstractions.Templates.TemplateDiagnosticCode.MaxNestingDepthExceeded = 4 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.MismatchedClosingTag = 8 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
 StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnclosedBrace = 0 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnclosedPairedTag = 6 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
 StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnclosedQuote = 2 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
 StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnexpectedClosingBrace = 1 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
+StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnexpectedClosingTag = 7 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
 StreamActions.Abstractions.Templates.TemplateDiagnosticCode.UnknownTag = 5 -> StreamActions.Abstractions.Templates.TemplateDiagnosticCode
 StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity
 StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity.Error = 1 -> StreamActions.Abstractions.Templates.TemplateDiagnosticSeverity
@@ -2034,7 +2116,7 @@ StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorDisplayName.
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorDisplayName.init -> void
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorUserId.get -> string?
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ActorUserId.init -> void
-StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.AnnouncementEnqueueRequest(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! EventCategory, string? ChannelName = null, string? ActorUserId = null, string? ActorDisplayName = null, string? ViewerMessageText = null, string? OverlayMessage = null, string? OverlayFile = null, double OverlayDurationSeconds = 5, double OverlayVolume = 1, string? OverlayCss = null, string? ChatMessageText = null, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode? ChatSyncMode = null, string? IndependentChatChannelId = null, bool IsModerationHeld = false, string? ModerationHoldReason = null, string? MatchedModerationRule = null, bool KeepAcrossStreams = false, System.DateTimeOffset? OccurredAtUtc = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.AnnouncementEnqueueRequest(System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string! EventCategory, string? ChannelName = null, string? ActorUserId = null, string? ActorDisplayName = null, string? ViewerMessageText = null, string? OverlayMessage = null, string? OverlayFile = null, double OverlayDurationSeconds = 5, double OverlayVolume = 1, string? OverlayCss = null, string? ChatMessageText = null, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode? ChatSyncMode = null, string? IndependentChatChannelId = null, bool IsModerationHeld = false, string? ModerationHoldReason = null, string? MatchedModerationRule = null, bool KeepAcrossStreams = false, System.DateTimeOffset? OccurredAtUtc = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null, string? SourcePluginId = null, System.Collections.Generic.IReadOnlyList<System.Guid>? TargetOverlayIds = null, string? ModerationFilterCategory = null, string? NormalizedMatchedText = null, bool IsTest = false, bool BypassManualPauseOnTest = false) -> void
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChannelId.get -> string!
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChannelId.init -> void
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ChannelName.get -> string?
@@ -2103,7 +2185,7 @@ StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorDisplayName.get -
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorDisplayName.init -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorUserId.get -> string?
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ActorUserId.init -> void
-StreamActions.Abstractions.Overlays.AnnouncementQueueItem.AnnouncementQueueItem(System.Guid ItemId, System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string? ChannelName, string! EventCategory, StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode ChatSyncMode, string? IndependentChatChannelId, string? ActorUserId, string? ActorDisplayName, string? ViewerMessageText, string? OverlayMessage, string? OverlayFile, double OverlayDurationSeconds, double OverlayVolume, string? OverlayCss, string? ChatMessageText, bool IsModerationHeld, string? ModerationHoldReason, string? MatchedModerationRule, bool KeepAcrossStreams, System.DateTimeOffset EnqueuedAtUtc, System.DateTimeOffset? ReviewExpiresAtUtc = null, System.DateTimeOffset? ModerationExpiresAtUtc = null, System.DateTimeOffset? OfflineGraceExpiresAtUtc = null, System.DateTimeOffset? DispatchedAtUtc = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.AnnouncementQueueItem(System.Guid ItemId, System.Guid WorkspaceId, string! PlatformId, string! ChannelId, string? ChannelName, string! EventCategory, StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode ChatSyncMode, string? IndependentChatChannelId, string? ActorUserId, string? ActorDisplayName, string? ViewerMessageText, string? OverlayMessage, string? OverlayFile, double OverlayDurationSeconds, double OverlayVolume, string? OverlayCss, string? ChatMessageText, bool IsModerationHeld, string? ModerationHoldReason, string? MatchedModerationRule, bool KeepAcrossStreams, System.DateTimeOffset EnqueuedAtUtc, System.DateTimeOffset? ReviewExpiresAtUtc = null, System.DateTimeOffset? ModerationExpiresAtUtc = null, System.DateTimeOffset? OfflineGraceExpiresAtUtc = null, System.DateTimeOffset? DispatchedAtUtc = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null, string? SourcePluginId = null, System.Collections.Generic.IReadOnlyList<System.Guid>? TargetOverlayIds = null, string? ModerationFilterCategory = null, string? NormalizedMatchedText = null, string? RedactedMessageOverride = null, System.Guid? ModeratedByPanelUserId = null, System.DateTimeOffset? ExpiresAtUtc = null, bool IsReplay = false, int SortOrder = 0) -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChannelId.get -> string!
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChannelId.init -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ChannelName.get -> string?
@@ -2157,7 +2239,7 @@ StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ViewerMessageText.init
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.WorkspaceId.init -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy
-StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.AnnouncementQueuePolicy(System.Guid WorkspaceId, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode DefaultChatSyncMode = StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode.Coupled, StreamActions.Abstractions.Overlays.StreamOfflinePolicy StreamOfflinePolicy = StreamActions.Abstractions.Overlays.StreamOfflinePolicy.ExpireAfterPostStreamGrace, bool PreAirReviewEnabled = false, int PreAirReviewDelaySeconds = 0, System.Collections.Generic.IReadOnlyList<string!>? PreAirReviewCategories = null, int ModerationHoldTtlSeconds = 1800, int MaxQueuedItemsPerWorkspace = 250, int MaxModerationHeldItemsPerWorkspace = 100) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.AnnouncementQueuePolicy(System.Guid WorkspaceId, StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode DefaultChatSyncMode = StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode.Coupled, StreamActions.Abstractions.Overlays.StreamOfflinePolicy StreamOfflinePolicy = StreamActions.Abstractions.Overlays.StreamOfflinePolicy.ExpireAfterPostStreamGrace, bool PreAirReviewEnabled = false, int PreAirReviewDelaySeconds = 0, System.Collections.Generic.IReadOnlyList<string!>? PreAirReviewCategories = null, int ModerationHoldTtlSeconds = 1800, int MaxQueuedItemsPerWorkspace = 250, int MaxModerationHeldItemsPerWorkspace = 100, string! ChannelName = "default", bool AutoHoldWhenNoVisibleRenderer = true, StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy MidPlaybackHidePolicy = StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy.RequeueAtHead, int InterAlertDelayMs = 500, StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy OverflowPolicy = StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy.DropOldest, int ItemTtlSeconds = 3600, System.Collections.Generic.IReadOnlyDictionary<string!, int>? PerCategoryReviewDelaySeconds = null) -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.DefaultChatSyncMode.get -> StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.DefaultChatSyncMode.init -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.MaxModerationHeldItemsPerWorkspace.get -> int
@@ -2380,23 +2462,29 @@ StreamActions.Abstractions.Messaging.WhisperMessage.<Clone>$() -> StreamActions.
 StreamActions.Abstractions.Messaging.WhisperMessage.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! MessageId, out StreamActions.Abstractions.Messaging.IChatUser! Sender, out string! RawText, out System.DateTimeOffset ReceivedAtUtc, out string? TargetPlatformUserId) -> void
 StreamActions.Abstractions.Messaging.WhisperMessage.Equals(StreamActions.Abstractions.Messaging.WhisperMessage? other) -> bool
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest!
-StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! EventCategory, out string? ChannelName, out string? ActorUserId, out string? ActorDisplayName, out string? ViewerMessageText, out string? OverlayMessage, out string? OverlayFile, out double OverlayDurationSeconds, out double OverlayVolume, out string? OverlayCss, out string? ChatMessageText, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode? ChatSyncMode, out string? IndependentChatChannelId, out bool IsModerationHeld, out string? ModerationHoldReason, out string? MatchedModerationRule, out bool KeepAcrossStreams, out System.DateTimeOffset? OccurredAtUtc, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string! EventCategory, out string? ChannelName, out string? ActorUserId, out string? ActorDisplayName, out string? ViewerMessageText, out string? OverlayMessage, out string? OverlayFile, out double OverlayDurationSeconds, out double OverlayVolume, out string? OverlayCss, out string? ChatMessageText, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode? ChatSyncMode, out string? IndependentChatChannelId, out bool IsModerationHeld, out string? ModerationHoldReason, out string? MatchedModerationRule, out bool KeepAcrossStreams, out System.DateTimeOffset? OccurredAtUtc, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata, out string? SourcePluginId, out System.Collections.Generic.IReadOnlyList<System.Guid>? TargetOverlayIds, out string? ModerationFilterCategory, out string? NormalizedMatchedText, out bool IsTest, out bool BypassManualPauseOnTest) -> void
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.Equals(StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest? other) -> bool
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult!
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Deconstruct(out System.Guid ItemId, out StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, out bool WasDropped, out bool DispatchedImmediately, out string? DropReason, out StreamActions.Abstractions.Overlays.AnnouncementQueueItem? Item) -> void
 StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult.Equals(StreamActions.Abstractions.Overlays.AnnouncementEnqueueResult? other) -> bool
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementQueueItem!
-StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Deconstruct(out System.Guid ItemId, out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string? ChannelName, out string! EventCategory, out StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode ChatSyncMode, out string? IndependentChatChannelId, out string? ActorUserId, out string? ActorDisplayName, out string? ViewerMessageText, out string? OverlayMessage, out string? OverlayFile, out double OverlayDurationSeconds, out double OverlayVolume, out string? OverlayCss, out string? ChatMessageText, out bool IsModerationHeld, out string? ModerationHoldReason, out string? MatchedModerationRule, out bool KeepAcrossStreams, out System.DateTimeOffset EnqueuedAtUtc, out System.DateTimeOffset? ReviewExpiresAtUtc, out System.DateTimeOffset? ModerationExpiresAtUtc, out System.DateTimeOffset? OfflineGraceExpiresAtUtc, out System.DateTimeOffset? DispatchedAtUtc, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Deconstruct(out System.Guid ItemId, out System.Guid WorkspaceId, out string! PlatformId, out string! ChannelId, out string? ChannelName, out string! EventCategory, out StreamActions.Abstractions.Overlays.AnnouncementItemStatus Status, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode ChatSyncMode, out string? IndependentChatChannelId, out string? ActorUserId, out string? ActorDisplayName, out string? ViewerMessageText, out string? OverlayMessage, out string? OverlayFile, out double OverlayDurationSeconds, out double OverlayVolume, out string? OverlayCss, out string? ChatMessageText, out bool IsModerationHeld, out string? ModerationHoldReason, out string? MatchedModerationRule, out bool KeepAcrossStreams, out System.DateTimeOffset EnqueuedAtUtc, out System.DateTimeOffset? ReviewExpiresAtUtc, out System.DateTimeOffset? ModerationExpiresAtUtc, out System.DateTimeOffset? OfflineGraceExpiresAtUtc, out System.DateTimeOffset? DispatchedAtUtc, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata, out string? SourcePluginId, out System.Collections.Generic.IReadOnlyList<System.Guid>? TargetOverlayIds, out string? ModerationFilterCategory, out string? NormalizedMatchedText, out string? RedactedMessageOverride, out System.Guid? ModeratedByPanelUserId, out System.DateTimeOffset? ExpiresAtUtc, out bool IsReplay, out int SortOrder) -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueueItem.Equals(StreamActions.Abstractions.Overlays.AnnouncementQueueItem? other) -> bool
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.<Clone>$() -> StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy!
-StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.Deconstruct(out System.Guid WorkspaceId, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode DefaultChatSyncMode, out StreamActions.Abstractions.Overlays.StreamOfflinePolicy StreamOfflinePolicy, out bool PreAirReviewEnabled, out int PreAirReviewDelaySeconds, out System.Collections.Generic.IReadOnlyList<string!>? PreAirReviewCategories, out int ModerationHoldTtlSeconds, out int MaxQueuedItemsPerWorkspace, out int MaxModerationHeldItemsPerWorkspace) -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.Deconstruct(out System.Guid WorkspaceId, out StreamActions.Abstractions.Overlays.AnnouncementChatSyncMode DefaultChatSyncMode, out StreamActions.Abstractions.Overlays.StreamOfflinePolicy StreamOfflinePolicy, out bool PreAirReviewEnabled, out int PreAirReviewDelaySeconds, out System.Collections.Generic.IReadOnlyList<string!>? PreAirReviewCategories, out int ModerationHoldTtlSeconds, out int MaxQueuedItemsPerWorkspace, out int MaxModerationHeldItemsPerWorkspace, out string! ChannelName, out bool AutoHoldWhenNoVisibleRenderer, out StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy MidPlaybackHidePolicy, out int InterAlertDelayMs, out StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy OverflowPolicy, out int ItemTtlSeconds, out System.Collections.Generic.IReadOnlyDictionary<string!, int>? PerCategoryReviewDelaySeconds) -> void
 StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.Equals(StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy? other) -> bool
 StreamActions.Abstractions.Overlays.EmoteDescriptor.<Clone>$() -> StreamActions.Abstractions.Overlays.EmoteDescriptor!
-StreamActions.Abstractions.Overlays.EmoteDescriptor.Deconstruct(out string! EmoteId, out string! Code, out string! PlatformId, out System.Uri! ImageUrl, out bool IsAnimated, out string? SetId) -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.Deconstruct(out string! EmoteId, out string! Code, out string! PlatformId, out System.Uri! ImageUrl, out bool IsAnimated, out string? SetId, out bool IsGlobal, out System.Uri? StaticImageUrl) -> void
 StreamActions.Abstractions.Overlays.EmoteDescriptor.Equals(StreamActions.Abstractions.Overlays.EmoteDescriptor? other) -> bool
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.<Clone>$() -> StreamActions.Abstractions.Overlays.OverlayComponentDescriptor!
-StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Deconstruct(out string! ComponentId, out string! PlatformId, out string! DisplayName, out string! Description, out string? DefaultRoute, out string? RequiredPermissionKey) -> void
+StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Deconstruct(out string! ComponentId, out string! PlatformId, out string! DisplayName, out string! Description, out string? DefaultRoute, out string? RequiredPermissionKey, out string? Category, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor!>? SupportedVariables, out string? DefaultConfigJson, out int DefaultWidth, out int DefaultHeight, out string? RendererType) -> void
 StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Equals(StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? other) -> bool
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.<Clone>$() -> StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor!
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.Deconstruct(out string! Name, out string! Description, out string! ExampleValue) -> void
+StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.Equals(StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor? other) -> bool
+StreamActions.Abstractions.Overlays.OverlayMediaReference.<Clone>$() -> StreamActions.Abstractions.Overlays.OverlayMediaReference!
+StreamActions.Abstractions.Overlays.OverlayMediaReference.Deconstruct(out System.Guid OverlayId, out string! OverlayName) -> void
+StreamActions.Abstractions.Overlays.OverlayMediaReference.Equals(StreamActions.Abstractions.Overlays.OverlayMediaReference? other) -> bool
 StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.<Clone>$() -> StreamActions.Abstractions.Permissions.PermissionAuditBreakdown!
 StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Deconstruct(out StreamActions.Abstractions.Permissions.PermissionDescriptor! Descriptor, out bool IsAllowed, out StreamActions.Abstractions.Permissions.PermissionState EffectiveState, out StreamActions.Abstractions.Permissions.PermissionDeterminingTier DeterminedByTier, out string! DeterminedByDisplay, out string! SummaryReason, out StreamActions.Abstractions.Permissions.PermissionState DefaultState, out string! DefaultStateDisplay, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PermissionContribution!>! Contributions) -> void
 StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Equals(StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? other) -> bool
@@ -2410,7 +2498,7 @@ StreamActions.Abstractions.Permissions.PermissionEvaluationResult.<Clone>$() -> 
 StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Deconstruct(out bool IsAllowed, out StreamActions.Abstractions.Permissions.PermissionState EffectiveState, out string! Reason, out System.Guid? DenyingGroupId, out string? DenyingGroupName) -> void
 StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Equals(StreamActions.Abstractions.Permissions.PermissionEvaluationResult? other) -> bool
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.<Clone>$() -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
-StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Deconstruct(out long? MaxClearScriptTotalRamBytes, out int? MaxActionBlocksPerFlow, out int? MaxActionBlockFlowRuntimeSeconds, out long? MaxClearScriptBurstRamBytes) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Deconstruct(out long? MaxClearScriptTotalRamBytes, out int? MaxActionBlocksPerFlow, out int? MaxActionBlockFlowRuntimeSeconds, out long? MaxClearScriptBurstRamBytes, out long? MaxMediaFileSizeBytes, out long? MaxWorkspaceMediaStorageBytes, out int? MaxOverlaysPerWorkspace, out int? MaxComponentsPerOverlay, out int? MaxQueuedAnnouncementsPerWorkspace) -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Equals(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? other) -> bool
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.<Clone>$() -> StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext!
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Deconstruct(out string! RedemptionId, out string! RewardId, out string! RewardTitle, out long Cost, out string! RedeemerUserId, out string! RedeemerLogin, out string! RedeemerDisplayName, out string! Status, out string? RewardPrompt, out string? UserInput) -> void
@@ -2476,6 +2564,8 @@ StreamActions.Abstractions.Templates.CounterMutationResult.Deconstruct(out strin
 StreamActions.Abstractions.Templates.CounterMutationResult.Equals(StreamActions.Abstractions.Templates.CounterMutationResult? other) -> bool
 StreamActions.Abstractions.Templates.LiteralNode.Deconstruct(out string! Text) -> void
 StreamActions.Abstractions.Templates.LiteralNode.Equals(StreamActions.Abstractions.Templates.LiteralNode? other) -> bool
+StreamActions.Abstractions.Templates.PairedTagNode.Deconstruct(out string! TagName, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! Arguments, out StreamActions.Abstractions.Templates.TemplateNode! Body) -> void
+StreamActions.Abstractions.Templates.PairedTagNode.Equals(StreamActions.Abstractions.Templates.PairedTagNode? other) -> bool
 StreamActions.Abstractions.Templates.TagNode.Deconstruct(out string! TagName, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Templates.TemplateNode!>! Arguments) -> void
 StreamActions.Abstractions.Templates.TagNode.Equals(StreamActions.Abstractions.Templates.TagNode? other) -> bool
 StreamActions.Abstractions.Templates.TagResult.Deconstruct(out string! Value, out bool IsComplete) -> void
@@ -2665,6 +2755,12 @@ override StreamActions.Abstractions.Overlays.EmoteDescriptor.ToString() -> strin
 override StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.GetHashCode() -> int
 override StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.ToString() -> string!
+override StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.ToString() -> string!
+override StreamActions.Abstractions.Overlays.OverlayMediaReference.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.OverlayMediaReference.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.OverlayMediaReference.ToString() -> string!
 override StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.GetHashCode() -> int
 override StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.ToString() -> string!
@@ -2748,6 +2844,10 @@ override StreamActions.Abstractions.Templates.LiteralNode.<Clone>$() -> StreamAc
 override StreamActions.Abstractions.Templates.LiteralNode.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Templates.LiteralNode.GetHashCode() -> int
 override StreamActions.Abstractions.Templates.LiteralNode.ToString() -> string!
+override StreamActions.Abstractions.Templates.PairedTagNode.<Clone>$() -> StreamActions.Abstractions.Templates.PairedTagNode!
+override StreamActions.Abstractions.Templates.PairedTagNode.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Templates.PairedTagNode.GetHashCode() -> int
+override StreamActions.Abstractions.Templates.PairedTagNode.ToString() -> string!
 override StreamActions.Abstractions.Templates.TagNode.<Clone>$() -> StreamActions.Abstractions.Templates.TagNode!
 override StreamActions.Abstractions.Templates.TagNode.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Templates.TagNode.GetHashCode() -> int
@@ -2773,6 +2873,7 @@ override sealed StreamActions.Abstractions.Actions.SendMessageActionBlock.Equals
 override sealed StreamActions.Abstractions.Actions.SetVariableActionBlock.Equals(StreamActions.Abstractions.Actions.ActionBlock? other) -> bool
 override sealed StreamActions.Abstractions.Templates.CompositeNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
 override sealed StreamActions.Abstractions.Templates.LiteralNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
+override sealed StreamActions.Abstractions.Templates.PairedTagNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
 override sealed StreamActions.Abstractions.Templates.TagNode.Equals(StreamActions.Abstractions.Templates.TemplateNode? other) -> bool
 static StreamActions.Abstractions.Actions.ActionBlock.operator !=(StreamActions.Abstractions.Actions.ActionBlock? left, StreamActions.Abstractions.Actions.ActionBlock? right) -> bool
 static StreamActions.Abstractions.Actions.ActionBlock.operator ==(StreamActions.Abstractions.Actions.ActionBlock? left, StreamActions.Abstractions.Actions.ActionBlock? right) -> bool
@@ -2886,6 +2987,10 @@ static StreamActions.Abstractions.Overlays.EmoteDescriptor.operator !=(StreamAct
 static StreamActions.Abstractions.Overlays.EmoteDescriptor.operator ==(StreamActions.Abstractions.Overlays.EmoteDescriptor? left, StreamActions.Abstractions.Overlays.EmoteDescriptor? right) -> bool
 static StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.operator !=(StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? left, StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? right) -> bool
 static StreamActions.Abstractions.Overlays.OverlayComponentDescriptor.operator ==(StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? left, StreamActions.Abstractions.Overlays.OverlayComponentDescriptor? right) -> bool
+static StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.operator !=(StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor? left, StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor? right) -> bool
+static StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor.operator ==(StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor? left, StreamActions.Abstractions.Overlays.OverlayComponentVariableDescriptor? right) -> bool
+static StreamActions.Abstractions.Overlays.OverlayMediaReference.operator !=(StreamActions.Abstractions.Overlays.OverlayMediaReference? left, StreamActions.Abstractions.Overlays.OverlayMediaReference? right) -> bool
+static StreamActions.Abstractions.Overlays.OverlayMediaReference.operator ==(StreamActions.Abstractions.Overlays.OverlayMediaReference? left, StreamActions.Abstractions.Overlays.OverlayMediaReference? right) -> bool
 static StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.operator !=(StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? left, StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? right) -> bool
 static StreamActions.Abstractions.Permissions.PermissionAuditBreakdown.operator ==(StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? left, StreamActions.Abstractions.Permissions.PermissionAuditBreakdown? right) -> bool
 static StreamActions.Abstractions.Permissions.PermissionContribution.operator !=(StreamActions.Abstractions.Permissions.PermissionContribution? left, StreamActions.Abstractions.Permissions.PermissionContribution? right) -> bool
@@ -2940,6 +3045,8 @@ static StreamActions.Abstractions.Templates.CounterMutationResult.operator !=(St
 static StreamActions.Abstractions.Templates.CounterMutationResult.operator ==(StreamActions.Abstractions.Templates.CounterMutationResult? left, StreamActions.Abstractions.Templates.CounterMutationResult? right) -> bool
 static StreamActions.Abstractions.Templates.LiteralNode.operator !=(StreamActions.Abstractions.Templates.LiteralNode? left, StreamActions.Abstractions.Templates.LiteralNode? right) -> bool
 static StreamActions.Abstractions.Templates.LiteralNode.operator ==(StreamActions.Abstractions.Templates.LiteralNode? left, StreamActions.Abstractions.Templates.LiteralNode? right) -> bool
+static StreamActions.Abstractions.Templates.PairedTagNode.operator !=(StreamActions.Abstractions.Templates.PairedTagNode? left, StreamActions.Abstractions.Templates.PairedTagNode? right) -> bool
+static StreamActions.Abstractions.Templates.PairedTagNode.operator ==(StreamActions.Abstractions.Templates.PairedTagNode? left, StreamActions.Abstractions.Templates.PairedTagNode? right) -> bool
 static StreamActions.Abstractions.Templates.TagNode.operator !=(StreamActions.Abstractions.Templates.TagNode? left, StreamActions.Abstractions.Templates.TagNode? right) -> bool
 static StreamActions.Abstractions.Templates.TagNode.operator ==(StreamActions.Abstractions.Templates.TagNode? left, StreamActions.Abstractions.Templates.TagNode? right) -> bool
 static StreamActions.Abstractions.Templates.TagResult.operator !=(StreamActions.Abstractions.Templates.TagResult left, StreamActions.Abstractions.Templates.TagResult right) -> bool
@@ -2960,3 +3067,365 @@ virtual StreamActions.Abstractions.Templates.TemplateNode.PrintMembers(System.Te
 ~override StreamActions.Abstractions.Actions.ActionBlockPredicateResolution.ToString() -> string
 ~override StreamActions.Abstractions.Templates.TagResult.Equals(object obj) -> bool
 ~override StreamActions.Abstractions.Templates.TagResult.ToString() -> string
+
+override StreamActions.Abstractions.Events.OverlayControlEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.OverlayControlEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.OverlayControlEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.OverlayControlEvent.operator !=(StreamActions.Abstractions.Events.OverlayControlEvent? left, StreamActions.Abstractions.Events.OverlayControlEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayControlEvent.operator ==(StreamActions.Abstractions.Events.OverlayControlEvent? left, StreamActions.Abstractions.Events.OverlayControlEvent? right) -> bool
+StreamActions.Abstractions.Events.OverlayControlEvent
+StreamActions.Abstractions.Events.OverlayControlEvent.<Clone>$() -> StreamActions.Abstractions.Events.OverlayControlEvent!
+StreamActions.Abstractions.Events.OverlayControlEvent.ActionType.get -> string!
+StreamActions.Abstractions.Events.OverlayControlEvent.ActionType.init -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.Deconstruct(out System.Guid WorkspaceId, out System.Guid? OverlayId, out string! ActionType, out string? TargetId, out bool? IsVisible, out string? PayloadJson, out bool IsTest, out System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.Equals(StreamActions.Abstractions.Events.OverlayControlEvent? other) -> bool
+StreamActions.Abstractions.Events.OverlayControlEvent.IsTest.get -> bool
+StreamActions.Abstractions.Events.OverlayControlEvent.IsTest.init -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.IsVisible.get -> bool?
+StreamActions.Abstractions.Events.OverlayControlEvent.IsVisible.init -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.OverlayControlEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.OverlayControlEvent(System.Guid WorkspaceId, System.Guid? OverlayId, string! ActionType, string? TargetId, bool? IsVisible, string? PayloadJson, bool IsTest, System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.OverlayId.get -> System.Guid?
+StreamActions.Abstractions.Events.OverlayControlEvent.OverlayId.init -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.PayloadJson.get -> string?
+StreamActions.Abstractions.Events.OverlayControlEvent.PayloadJson.init -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.TargetId.get -> string?
+StreamActions.Abstractions.Events.OverlayControlEvent.TargetId.init -> void
+StreamActions.Abstractions.Events.OverlayControlEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.OverlayControlEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.BypassManualPauseOnTest.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.BypassManualPauseOnTest.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.IsTest.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.IsTest.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ModerationFilterCategory.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.ModerationFilterCategory.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.NormalizedMatchedText.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.NormalizedMatchedText.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.SourcePluginId.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.SourcePluginId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.TargetOverlayIds.get -> System.Collections.Generic.IReadOnlyList<System.Guid>?
+StreamActions.Abstractions.Overlays.AnnouncementEnqueueRequest.TargetOverlayIds.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy
+StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy.CoalesceSummary = 2 -> StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy
+StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy.DropLowestPriority = 1 -> StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy
+StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy.DropOldest = 0 -> StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ExpiresAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ExpiresAtUtc.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.IsReplay.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.IsReplay.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModeratedByPanelUserId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModeratedByPanelUserId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModerationFilterCategory.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.ModerationFilterCategory.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.NormalizedMatchedText.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.NormalizedMatchedText.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.RedactedMessageOverride.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.RedactedMessageOverride.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.SortOrder.get -> int
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.SortOrder.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.SourcePluginId.get -> string?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.SourcePluginId.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.TargetOverlayIds.get -> System.Collections.Generic.IReadOnlyList<System.Guid>?
+StreamActions.Abstractions.Overlays.AnnouncementQueueItem.TargetOverlayIds.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.AutoHoldWhenNoVisibleRenderer.get -> bool
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.AutoHoldWhenNoVisibleRenderer.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.ChannelName.get -> string!
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.ChannelName.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.InterAlertDelayMs.get -> int
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.InterAlertDelayMs.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.ItemTtlSeconds.get -> int
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.ItemTtlSeconds.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.MidPlaybackHidePolicy.get -> StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.MidPlaybackHidePolicy.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.OverflowPolicy.get -> StreamActions.Abstractions.Overlays.AnnouncementOverflowPolicy
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.OverflowPolicy.init -> void
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PerCategoryReviewDelaySeconds.get -> System.Collections.Generic.IReadOnlyDictionary<string!, int>?
+StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy.PerCategoryReviewDelaySeconds.init -> void
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.AcknowledgePlaybackCompletedAsync(System.Guid workspaceId, System.Guid itemId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.ApproveItemWithAuditAsync(System.Guid workspaceId, System.Guid itemId, bool stripViewerMessage = false, string? redactedMessageOverride = null, System.Guid? moderatedByPanelUserId = null, string? moderatorDisplayName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.GetChannelPoliciesAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.AnnouncementQueuePolicy!>!>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.HandleMidPlaybackHiddenAsync(System.Guid workspaceId, System.Guid overlayId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.RejectItemWithAuditAsync(System.Guid workspaceId, System.Guid itemId, System.Guid? moderatedByPanelUserId = null, string? moderatorDisplayName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Overlays.IAnnouncementQueueService.SetManualPauseUntilAsync(System.Guid workspaceId, System.DateTimeOffset? resumeAtUtc, string? channelName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy
+StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy.MarkCompleted = 1 -> StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy
+StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy.RequeueAtHead = 0 -> StreamActions.Abstractions.Overlays.MidPlaybackHidePolicy
+override StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.ToString() -> string!
+override StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.GetHashCode() -> int
+override StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.ToString() -> string!
+override StreamActions.Abstractions.Overlays.CupConfigureRequest.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.CupConfigureRequest.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.CupConfigureRequest.ToString() -> string!
+override StreamActions.Abstractions.Overlays.CupDropRequest.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.CupDropRequest.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.CupDropRequest.ToString() -> string!
+override StreamActions.Abstractions.Overlays.CupDropResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.CupDropResult.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.CupDropResult.ToString() -> string!
+override StreamActions.Abstractions.Overlays.CupStateSnapshot.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.CupStateSnapshot.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.CupStateSnapshot.ToString() -> string!
+override StreamActions.Abstractions.Overlays.CupTokenState.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.CupTokenState.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.CupTokenState.ToString() -> string!
+override StreamActions.Abstractions.Overlays.CupTokenVisual.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Overlays.CupTokenVisual.GetHashCode() -> int
+override StreamActions.Abstractions.Overlays.CupTokenVisual.ToString() -> string!
+static StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.operator !=(StreamActions.Abstractions.Events.OverlayCupUpdatedEvent? left, StreamActions.Abstractions.Events.OverlayCupUpdatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.operator ==(StreamActions.Abstractions.Events.OverlayCupUpdatedEvent? left, StreamActions.Abstractions.Events.OverlayCupUpdatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.operator !=(StreamActions.Abstractions.Events.OverlayEmoteBurstEvent? left, StreamActions.Abstractions.Events.OverlayEmoteBurstEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.operator ==(StreamActions.Abstractions.Events.OverlayEmoteBurstEvent? left, StreamActions.Abstractions.Events.OverlayEmoteBurstEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.operator !=(StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? left, StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? right) -> bool
+static StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.operator ==(StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? left, StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? right) -> bool
+static StreamActions.Abstractions.Overlays.CupConfigureRequest.operator !=(StreamActions.Abstractions.Overlays.CupConfigureRequest? left, StreamActions.Abstractions.Overlays.CupConfigureRequest? right) -> bool
+static StreamActions.Abstractions.Overlays.CupConfigureRequest.operator ==(StreamActions.Abstractions.Overlays.CupConfigureRequest? left, StreamActions.Abstractions.Overlays.CupConfigureRequest? right) -> bool
+static StreamActions.Abstractions.Overlays.CupDropRequest.operator !=(StreamActions.Abstractions.Overlays.CupDropRequest? left, StreamActions.Abstractions.Overlays.CupDropRequest? right) -> bool
+static StreamActions.Abstractions.Overlays.CupDropRequest.operator ==(StreamActions.Abstractions.Overlays.CupDropRequest? left, StreamActions.Abstractions.Overlays.CupDropRequest? right) -> bool
+static StreamActions.Abstractions.Overlays.CupDropResult.operator !=(StreamActions.Abstractions.Overlays.CupDropResult? left, StreamActions.Abstractions.Overlays.CupDropResult? right) -> bool
+static StreamActions.Abstractions.Overlays.CupDropResult.operator ==(StreamActions.Abstractions.Overlays.CupDropResult? left, StreamActions.Abstractions.Overlays.CupDropResult? right) -> bool
+static StreamActions.Abstractions.Overlays.CupStateSnapshot.operator !=(StreamActions.Abstractions.Overlays.CupStateSnapshot? left, StreamActions.Abstractions.Overlays.CupStateSnapshot? right) -> bool
+static StreamActions.Abstractions.Overlays.CupStateSnapshot.operator ==(StreamActions.Abstractions.Overlays.CupStateSnapshot? left, StreamActions.Abstractions.Overlays.CupStateSnapshot? right) -> bool
+static StreamActions.Abstractions.Overlays.CupTokenState.operator !=(StreamActions.Abstractions.Overlays.CupTokenState? left, StreamActions.Abstractions.Overlays.CupTokenState? right) -> bool
+static StreamActions.Abstractions.Overlays.CupTokenState.operator ==(StreamActions.Abstractions.Overlays.CupTokenState? left, StreamActions.Abstractions.Overlays.CupTokenState? right) -> bool
+static StreamActions.Abstractions.Overlays.CupTokenVisual.operator !=(StreamActions.Abstractions.Overlays.CupTokenVisual? left, StreamActions.Abstractions.Overlays.CupTokenVisual? right) -> bool
+static StreamActions.Abstractions.Overlays.CupTokenVisual.operator ==(StreamActions.Abstractions.Overlays.CupTokenVisual? left, StreamActions.Abstractions.Overlays.CupTokenVisual? right) -> bool
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.<Clone>$() -> StreamActions.Abstractions.Events.OverlayCupUpdatedEvent!
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.AddedTokens.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>!
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.AddedTokens.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.ComponentId.get -> System.Guid?
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.ComponentId.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.CupId.get -> System.Guid
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.CupId.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.CupSlug.get -> string!
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.CupSlug.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.Deconstruct(out System.Guid WorkspaceId, out System.Guid CupId, out string! CupSlug, out System.Guid? OverlayId, out System.Guid? ComponentId, out StreamActions.Abstractions.Overlays.CupStateSnapshot! Snapshot, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>! AddedTokens, out bool IsCleared, out bool IsTest, out System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.Equals(StreamActions.Abstractions.Events.OverlayCupUpdatedEvent? other) -> bool
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.IsCleared.get -> bool
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.IsCleared.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.IsTest.get -> bool
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.IsTest.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.OverlayCupUpdatedEvent(System.Guid WorkspaceId, System.Guid CupId, string! CupSlug, System.Guid? OverlayId, System.Guid? ComponentId, StreamActions.Abstractions.Overlays.CupStateSnapshot! Snapshot, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>! AddedTokens, bool IsCleared, bool IsTest, System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.OverlayId.get -> System.Guid?
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.OverlayId.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.Snapshot.get -> StreamActions.Abstractions.Overlays.CupStateSnapshot!
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.Snapshot.init -> void
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.OverlayCupUpdatedEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.<Clone>$() -> StreamActions.Abstractions.Events.OverlayEmoteBurstEvent!
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Deconstruct(out System.Guid WorkspaceId, out System.Guid? OverlayId, out string! PlatformId, out string! ChannelId, out string? SenderDisplayName, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Events.OverlayEmoteBurstParticle!>! Particles, out string! MotionMode, out double Force, out double Gravity, out bool Spin, out int LifetimeMs, out int FadeMs, out int MaxSimultaneousOnScreen, out bool IsTest, out System.DateTimeOffset OccurredAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Equals(StreamActions.Abstractions.Events.OverlayEmoteBurstEvent? other) -> bool
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.FadeMs.get -> int
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.FadeMs.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Force.get -> double
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Force.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Gravity.get -> double
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Gravity.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.IsTest.get -> bool
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.IsTest.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.LifetimeMs.get -> int
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.LifetimeMs.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.MaxSimultaneousOnScreen.get -> int
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.MaxSimultaneousOnScreen.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.MotionMode.get -> string!
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.MotionMode.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.OccurredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.OccurredAtUtc.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.OverlayEmoteBurstEvent(System.Guid WorkspaceId, System.Guid? OverlayId, string! PlatformId, string! ChannelId, string? SenderDisplayName, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Events.OverlayEmoteBurstParticle!>! Particles, string! MotionMode = "center-burst", double Force = 1, double Gravity = 0.25, bool Spin = true, int LifetimeMs = 3500, int FadeMs = 500, int MaxSimultaneousOnScreen = 40, bool IsTest = false, System.DateTimeOffset OccurredAtUtc = default(System.DateTimeOffset)) -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.OverlayId.get -> System.Guid?
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.OverlayId.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Particles.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Events.OverlayEmoteBurstParticle!>!
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Particles.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.SenderDisplayName.get -> string?
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.SenderDisplayName.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Spin.get -> bool
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.Spin.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.WorkspaceId.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.<Clone>$() -> StreamActions.Abstractions.Events.OverlayEmoteBurstParticle!
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.Code.get -> string!
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.Code.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.CssClass.get -> string?
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.CssClass.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.Deconstruct(out string! EmoteId, out string! Code, out string! PlatformId, out System.Uri! ImageUrl, out bool IsAnimated, out int SizePx, out string? CssClass) -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.EmoteId.get -> string!
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.EmoteId.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.Equals(StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? other) -> bool
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.ImageUrl.get -> System.Uri!
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.ImageUrl.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.IsAnimated.get -> bool
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.IsAnimated.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.OverlayEmoteBurstParticle(string! EmoteId, string! Code, string! PlatformId, System.Uri! ImageUrl, bool IsAnimated, int SizePx, string? CssClass = null) -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.PlatformId.get -> string!
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.PlatformId.init -> void
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.SizePx.get -> int
+StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.SizePx.init -> void
+StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode
+StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode.DenominationBreakdown = 1 -> StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode
+StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode.PerCheermoteFragment = 0 -> StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode
+StreamActions.Abstractions.Overlays.CupConfigureRequest
+StreamActions.Abstractions.Overlays.CupConfigureRequest.<Clone>$() -> StreamActions.Abstractions.Overlays.CupConfigureRequest!
+StreamActions.Abstractions.Overlays.CupConfigureRequest.BackgroundAssetId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.BackgroundAssetId.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.ComponentId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.ComponentId.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.ContainerPreset.get -> string?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.ContainerPreset.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.CupConfigureRequest(System.Guid WorkspaceId, string! CupSlugOrId, System.Guid? OverlayId = null, System.Guid? ComponentId = null, int? MaxActiveBodies = null, int? MaxTokensPerDrop = null, StreamActions.Abstractions.Overlays.CupOverflowBehavior? OverflowBehavior = null, string? ContainerPreset = null, System.Guid? BackgroundAssetId = null, System.Guid? ForegroundAssetId = null) -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.CupSlugOrId.get -> string!
+StreamActions.Abstractions.Overlays.CupConfigureRequest.CupSlugOrId.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.Deconstruct(out System.Guid WorkspaceId, out string! CupSlugOrId, out System.Guid? OverlayId, out System.Guid? ComponentId, out int? MaxActiveBodies, out int? MaxTokensPerDrop, out StreamActions.Abstractions.Overlays.CupOverflowBehavior? OverflowBehavior, out string? ContainerPreset, out System.Guid? BackgroundAssetId, out System.Guid? ForegroundAssetId) -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.Equals(StreamActions.Abstractions.Overlays.CupConfigureRequest? other) -> bool
+StreamActions.Abstractions.Overlays.CupConfigureRequest.ForegroundAssetId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.ForegroundAssetId.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.MaxActiveBodies.get -> int?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.MaxActiveBodies.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.MaxTokensPerDrop.get -> int?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.MaxTokensPerDrop.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.OverflowBehavior.get -> StreamActions.Abstractions.Overlays.CupOverflowBehavior?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.OverflowBehavior.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.OverlayId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupConfigureRequest.OverlayId.init -> void
+StreamActions.Abstractions.Overlays.CupConfigureRequest.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Overlays.CupConfigureRequest.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest
+StreamActions.Abstractions.Overlays.CupDropRequest.<Clone>$() -> StreamActions.Abstractions.Overlays.CupDropRequest!
+StreamActions.Abstractions.Overlays.CupDropRequest.ActorDisplayName.get -> string?
+StreamActions.Abstractions.Overlays.CupDropRequest.ActorDisplayName.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.Amount.get -> decimal?
+StreamActions.Abstractions.Overlays.CupDropRequest.Amount.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.CupDropRequest(System.Guid WorkspaceId, string! CupSlugOrId, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenVisual!>! Tokens, string? ActorDisplayName = null, decimal? Amount = null, string? SourcePlatform = null, bool IsTest = false, int? MaxTokensPerDropOverride = null) -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.CupSlugOrId.get -> string!
+StreamActions.Abstractions.Overlays.CupDropRequest.CupSlugOrId.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.Deconstruct(out System.Guid WorkspaceId, out string! CupSlugOrId, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenVisual!>! Tokens, out string? ActorDisplayName, out decimal? Amount, out string? SourcePlatform, out bool IsTest, out int? MaxTokensPerDropOverride) -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.Equals(StreamActions.Abstractions.Overlays.CupDropRequest? other) -> bool
+StreamActions.Abstractions.Overlays.CupDropRequest.IsTest.get -> bool
+StreamActions.Abstractions.Overlays.CupDropRequest.IsTest.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.MaxTokensPerDropOverride.get -> int?
+StreamActions.Abstractions.Overlays.CupDropRequest.MaxTokensPerDropOverride.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.SourcePlatform.get -> string?
+StreamActions.Abstractions.Overlays.CupDropRequest.SourcePlatform.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.Tokens.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenVisual!>!
+StreamActions.Abstractions.Overlays.CupDropRequest.Tokens.init -> void
+StreamActions.Abstractions.Overlays.CupDropRequest.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Overlays.CupDropRequest.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult
+StreamActions.Abstractions.Overlays.CupDropResult.<Clone>$() -> StreamActions.Abstractions.Overlays.CupDropResult!
+StreamActions.Abstractions.Overlays.CupDropResult.Accepted.get -> bool
+StreamActions.Abstractions.Overlays.CupDropResult.Accepted.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult.ActiveBodyCount.get -> int
+StreamActions.Abstractions.Overlays.CupDropResult.ActiveBodyCount.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult.CupDropResult(bool Accepted, System.Guid CupId, string! CupSlug, int DroppedCount, int ActiveBodyCount, bool IsTest, string? RejectionReason = null, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>? DroppedTokens = null) -> void
+StreamActions.Abstractions.Overlays.CupDropResult.CupId.get -> System.Guid
+StreamActions.Abstractions.Overlays.CupDropResult.CupId.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult.CupSlug.get -> string!
+StreamActions.Abstractions.Overlays.CupDropResult.CupSlug.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult.Deconstruct(out bool Accepted, out System.Guid CupId, out string! CupSlug, out int DroppedCount, out int ActiveBodyCount, out bool IsTest, out string? RejectionReason, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>? DroppedTokens) -> void
+StreamActions.Abstractions.Overlays.CupDropResult.DroppedCount.get -> int
+StreamActions.Abstractions.Overlays.CupDropResult.DroppedCount.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult.DroppedTokens.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>?
+StreamActions.Abstractions.Overlays.CupDropResult.DroppedTokens.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult.Equals(StreamActions.Abstractions.Overlays.CupDropResult? other) -> bool
+StreamActions.Abstractions.Overlays.CupDropResult.IsTest.get -> bool
+StreamActions.Abstractions.Overlays.CupDropResult.IsTest.init -> void
+StreamActions.Abstractions.Overlays.CupDropResult.RejectionReason.get -> string?
+StreamActions.Abstractions.Overlays.CupDropResult.RejectionReason.init -> void
+StreamActions.Abstractions.Overlays.CupOverflowBehavior
+StreamActions.Abstractions.Overlays.CupOverflowBehavior.AutoDrainOldest = 1 -> StreamActions.Abstractions.Overlays.CupOverflowBehavior
+StreamActions.Abstractions.Overlays.CupOverflowBehavior.SpillOver = 0 -> StreamActions.Abstractions.Overlays.CupOverflowBehavior
+StreamActions.Abstractions.Overlays.CupStateSnapshot
+StreamActions.Abstractions.Overlays.CupStateSnapshot.<Clone>$() -> StreamActions.Abstractions.Overlays.CupStateSnapshot!
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ActiveTokens.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>!
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ActiveTokens.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.BackgroundAssetId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupStateSnapshot.BackgroundAssetId.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ComponentId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ComponentId.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ContainerPreset.get -> string!
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ContainerPreset.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.CupId.get -> System.Guid
+StreamActions.Abstractions.Overlays.CupStateSnapshot.CupId.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.CupSlug.get -> string!
+StreamActions.Abstractions.Overlays.CupStateSnapshot.CupSlug.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.CupStateSnapshot(System.Guid CupId, System.Guid WorkspaceId, string! CupSlug, System.Guid? OverlayId, System.Guid? ComponentId, int MaxActiveBodies, int MaxTokensPerDrop, StreamActions.Abstractions.Overlays.CupOverflowBehavior OverflowBehavior, string! ContainerPreset, System.Guid? BackgroundAssetId, System.Guid? ForegroundAssetId, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>! ActiveTokens, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.Deconstruct(out System.Guid CupId, out System.Guid WorkspaceId, out string! CupSlug, out System.Guid? OverlayId, out System.Guid? ComponentId, out int MaxActiveBodies, out int MaxTokensPerDrop, out StreamActions.Abstractions.Overlays.CupOverflowBehavior OverflowBehavior, out string! ContainerPreset, out System.Guid? BackgroundAssetId, out System.Guid? ForegroundAssetId, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupTokenState!>! ActiveTokens, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.Equals(StreamActions.Abstractions.Overlays.CupStateSnapshot? other) -> bool
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ForegroundAssetId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupStateSnapshot.ForegroundAssetId.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.MaxActiveBodies.get -> int
+StreamActions.Abstractions.Overlays.CupStateSnapshot.MaxActiveBodies.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.MaxTokensPerDrop.get -> int
+StreamActions.Abstractions.Overlays.CupStateSnapshot.MaxTokensPerDrop.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.OverflowBehavior.get -> StreamActions.Abstractions.Overlays.CupOverflowBehavior
+StreamActions.Abstractions.Overlays.CupStateSnapshot.OverflowBehavior.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.OverlayId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupStateSnapshot.OverlayId.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Overlays.CupStateSnapshot.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Overlays.CupStateSnapshot.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Overlays.CupStateSnapshot.WorkspaceId.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState
+StreamActions.Abstractions.Overlays.CupTokenState.<Clone>$() -> StreamActions.Abstractions.Overlays.CupTokenState!
+StreamActions.Abstractions.Overlays.CupTokenState.CupTokenState(System.Guid Id, System.Guid? MediaAssetId, string? ProviderIconKey, string! ResolvedImageUrl, string? Label, int SizePx, string? TintColor, System.DateTimeOffset DroppedAtUtc) -> void
+StreamActions.Abstractions.Overlays.CupTokenState.Deconstruct(out System.Guid Id, out System.Guid? MediaAssetId, out string? ProviderIconKey, out string! ResolvedImageUrl, out string? Label, out int SizePx, out string? TintColor, out System.DateTimeOffset DroppedAtUtc) -> void
+StreamActions.Abstractions.Overlays.CupTokenState.DroppedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Overlays.CupTokenState.DroppedAtUtc.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState.Equals(StreamActions.Abstractions.Overlays.CupTokenState? other) -> bool
+StreamActions.Abstractions.Overlays.CupTokenState.Id.get -> System.Guid
+StreamActions.Abstractions.Overlays.CupTokenState.Id.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState.Label.get -> string?
+StreamActions.Abstractions.Overlays.CupTokenState.Label.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState.MediaAssetId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupTokenState.MediaAssetId.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState.ProviderIconKey.get -> string?
+StreamActions.Abstractions.Overlays.CupTokenState.ProviderIconKey.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState.ResolvedImageUrl.get -> string!
+StreamActions.Abstractions.Overlays.CupTokenState.ResolvedImageUrl.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState.SizePx.get -> int
+StreamActions.Abstractions.Overlays.CupTokenState.SizePx.init -> void
+StreamActions.Abstractions.Overlays.CupTokenState.TintColor.get -> string?
+StreamActions.Abstractions.Overlays.CupTokenState.TintColor.init -> void
+StreamActions.Abstractions.Overlays.CupTokenVisual
+StreamActions.Abstractions.Overlays.CupTokenVisual.<Clone>$() -> StreamActions.Abstractions.Overlays.CupTokenVisual!
+StreamActions.Abstractions.Overlays.CupTokenVisual.CupTokenVisual(System.Guid? MediaAssetId = null, string? ProviderIconKey = null, string? Label = null, int? SizePx = null, string? TintColor = null) -> void
+StreamActions.Abstractions.Overlays.CupTokenVisual.Deconstruct(out System.Guid? MediaAssetId, out string? ProviderIconKey, out string? Label, out int? SizePx, out string? TintColor) -> void
+StreamActions.Abstractions.Overlays.CupTokenVisual.Equals(StreamActions.Abstractions.Overlays.CupTokenVisual? other) -> bool
+StreamActions.Abstractions.Overlays.CupTokenVisual.Label.get -> string?
+StreamActions.Abstractions.Overlays.CupTokenVisual.Label.init -> void
+StreamActions.Abstractions.Overlays.CupTokenVisual.MediaAssetId.get -> System.Guid?
+StreamActions.Abstractions.Overlays.CupTokenVisual.MediaAssetId.init -> void
+StreamActions.Abstractions.Overlays.CupTokenVisual.ProviderIconKey.get -> string?
+StreamActions.Abstractions.Overlays.CupTokenVisual.ProviderIconKey.init -> void
+StreamActions.Abstractions.Overlays.CupTokenVisual.SizePx.get -> int?
+StreamActions.Abstractions.Overlays.CupTokenVisual.SizePx.init -> void
+StreamActions.Abstractions.Overlays.CupTokenVisual.TintColor.get -> string?
+StreamActions.Abstractions.Overlays.CupTokenVisual.TintColor.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.IsGlobal.get -> bool
+StreamActions.Abstractions.Overlays.EmoteDescriptor.IsGlobal.init -> void
+StreamActions.Abstractions.Overlays.EmoteDescriptor.StaticImageUrl.get -> System.Uri?
+StreamActions.Abstractions.Overlays.EmoteDescriptor.StaticImageUrl.init -> void
+StreamActions.Abstractions.Overlays.IEmoteProvider.GetGlobalEmotesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.EmoteDescriptor!>!>
+StreamActions.Abstractions.Overlays.IOverlayCupIconRegistry
+StreamActions.Abstractions.Overlays.IOverlayCupIconRegistry.RegisterProviderIcon(string! providerIconKey, System.Uri! imageUrl) -> void
+StreamActions.Abstractions.Overlays.IOverlayCupIconRegistry.TryResolveIcon(string? providerIconKey, out string? resolvedImageUrl) -> bool
+StreamActions.Abstractions.Overlays.IOverlayCupService
+StreamActions.Abstractions.Overlays.IOverlayCupService.ClearCupAsync(System.Guid workspaceId, string! cupSlugOrId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.CupStateSnapshot?>
+StreamActions.Abstractions.Overlays.IOverlayCupService.ConfigureCupAsync(StreamActions.Abstractions.Overlays.CupConfigureRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.CupStateSnapshot!>
+StreamActions.Abstractions.Overlays.IOverlayCupService.DropTokensAsync(StreamActions.Abstractions.Overlays.CupDropRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.CupDropResult!>
+StreamActions.Abstractions.Overlays.IOverlayCupService.GetCupStateAsync(System.Guid workspaceId, string! cupSlugOrId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.CupStateSnapshot?>
+StreamActions.Abstractions.Overlays.IOverlayCupService.ListCupsAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupStateSnapshot!>!>
