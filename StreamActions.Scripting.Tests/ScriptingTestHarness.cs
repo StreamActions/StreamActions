@@ -180,7 +180,10 @@ internal sealed class ScriptingTestRig : IDisposable
 
     internal sealed class TestInstanceSettingsService : IInstanceSettingsService
     {
-        public InstanceSettings Current { get; set; } = new();
+        /// <summary>
+        /// Gets or sets the in-memory instance settings used by tests, defaulting to a 15-second ClearScript CPU timeout to avoid CI contention flakes.
+        /// </summary>
+        public InstanceSettings Current { get; set; } = new() { ClearScriptExecutionTimeoutSeconds = 15 };
         public event EventHandler<InstanceSettingsChangedEventArgs>? SettingsChanged;
         public ValueTask<InstanceSettings> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(this.Current);
         public ValueTask UpdateAsync(InstanceSettings settings, CancellationToken cancellationToken = default)

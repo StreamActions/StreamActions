@@ -121,8 +121,10 @@ public sealed class ScriptLifecycleAndTaskManagerTests
 
         using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
 
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = sessionScript.Id }, TestContext.Current.CancellationToken);
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = persistentScript.Id }, TestContext.Current.CancellationToken);
+        ScriptExecutionResult sessionResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = sessionScript.Id }, TestContext.Current.CancellationToken);
+        _ = sessionResult.Succeeded.Should().BeTrue(sessionResult.ErrorMessage);
+        ScriptExecutionResult persistentResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = persistentScript.Id }, TestContext.Current.CancellationToken);
+        _ = persistentResult.Succeeded.Should().BeTrue(persistentResult.ErrorMessage);
         _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().HaveCount(2);
 
         // Stream goes offline -> still within 30m grace window at +20m.
@@ -145,7 +147,8 @@ public sealed class ScriptLifecycleAndTaskManagerTests
             Code = "$.tmpVal = 1;",
         }, TestContext.Current.CancellationToken);
 
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = onDemandScript.Id }, TestContext.Current.CancellationToken);
+        ScriptExecutionResult onDemandResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = onDemandScript.Id }, TestContext.Current.CancellationToken);
+        _ = onDemandResult.Succeeded.Should().BeTrue(onDemandResult.ErrorMessage);
         _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().HaveCount(2);
 
         rig.FakeTime.Advance(TimeSpan.FromMinutes(3).Add(TimeSpan.FromSeconds(1)));
@@ -187,8 +190,10 @@ public sealed class ScriptLifecycleAndTaskManagerTests
 
         using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
 
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = scriptA.Id }, TestContext.Current.CancellationToken);
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = scriptB.Id }, TestContext.Current.CancellationToken);
+        ScriptExecutionResult scriptAResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = scriptA.Id }, TestContext.Current.CancellationToken);
+        _ = scriptAResult.Succeeded.Should().BeTrue(scriptAResult.ErrorMessage);
+        ScriptExecutionResult scriptBResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = scriptB.Id }, TestContext.Current.CancellationToken);
+        _ = scriptBResult.Succeeded.Should().BeTrue(scriptBResult.ErrorMessage);
 
         IReadOnlyList<LoadedScriptInstanceInfo> loadedBefore = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId);
         _ = loadedBefore.Should().HaveCount(2);
@@ -566,9 +571,12 @@ public sealed class ScriptLifecycleAndTaskManagerTests
                 """,
         }, TestContext.Current.CancellationToken);
 
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = t1Small.Id }, TestContext.Current.CancellationToken);
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = t1Large.Id }, TestContext.Current.CancellationToken);
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = t2Persistent.Id }, TestContext.Current.CancellationToken);
+        ScriptExecutionResult t1SmallResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = t1Small.Id }, TestContext.Current.CancellationToken);
+        _ = t1SmallResult.Succeeded.Should().BeTrue(t1SmallResult.ErrorMessage);
+        ScriptExecutionResult t1LargeResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = t1Large.Id }, TestContext.Current.CancellationToken);
+        _ = t1LargeResult.Succeeded.Should().BeTrue(t1LargeResult.ErrorMessage);
+        ScriptExecutionResult t2PersistentResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = t2Persistent.Id }, TestContext.Current.CancellationToken);
+        _ = t2PersistentResult.Succeeded.Should().BeTrue(t2PersistentResult.ErrorMessage);
 
         // Start active Tier 3 script and wait until it is executing inside context.sendChat.
         TaskCompletionSource activeEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -680,8 +688,10 @@ public sealed class ScriptLifecycleAndTaskManagerTests
             Code = "$.s = 1;",
         }, TestContext.Current.CancellationToken);
 
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = big.Id }, TestContext.Current.CancellationToken);
-        _ = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = small.Id }, TestContext.Current.CancellationToken);
+        ScriptExecutionResult bigResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = big.Id }, TestContext.Current.CancellationToken);
+        _ = bigResult.Succeeded.Should().BeTrue(bigResult.ErrorMessage);
+        ScriptExecutionResult smallResult = await runtime.ExecuteScriptAsync(new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = small.Id }, TestContext.Current.CancellationToken);
+        _ = smallResult.Succeeded.Should().BeTrue(smallResult.ErrorMessage);
 
         IReadOnlyList<LoadedScriptInstanceInfo> loaded = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId);
         long bigHeap = loaded.Single(s => s.ScriptId == big.Id).UsedHeapBytes;

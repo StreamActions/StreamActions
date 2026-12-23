@@ -35,6 +35,12 @@ public static class ResponsiveUiAssertions
     private const float _minimumTouchTargetPx = 44.0f;
 
     /// <summary>
+    /// Sub-pixel layout rounding tolerance in CSS pixels to absorb browser engine coordinate quantization
+    /// (for example Gecko's 1/60px <c>nscoord</c> units and IEEE-754 float conversion).
+    /// </summary>
+    private const float _touchTargetSubpixelTolerancePx = 0.05f;
+
+    /// <summary>
     /// WCAG 2.0, 2.1, and 2.2 Level A and Level AA rule tags passed to AxeCore.
     /// </summary>
     private static readonly string[] _wcag22AaTags =
@@ -160,7 +166,8 @@ public static class ResponsiveUiAssertions
     }
 
     /// <summary>
-    /// Asserts that the first visible element matched by <paramref name="locator"/> has a bounding box of at least 44x44 CSS pixels.
+    /// Asserts that the first visible element matched by <paramref name="locator"/> has a bounding box of at least 44x44 CSS pixels
+    /// within a small sub-pixel rounding tolerance.
     /// </summary>
     /// <param name="locator">The Playwright locator identifying the interactive touch target.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous bounding-box assertion.</returns>
@@ -175,12 +182,14 @@ public static class ResponsiveUiAssertions
 
         LocatorBoundingBoxResult? box = await locator.BoundingBoxAsync().ConfigureAwait(false);
         _ = box.Should().NotBeNull("a visible interactive control must produce a layout bounding box");
+
+        float minimumAllowedDimensionPx = _minimumTouchTargetPx - _touchTargetSubpixelTolerancePx;
         _ = box.Width.Should().BeGreaterThanOrEqualTo(
-            _minimumTouchTargetPx,
-            $"touch target width ({box.Width}px) must be at least {_minimumTouchTargetPx}px");
+            minimumAllowedDimensionPx,
+            $"touch target width ({box.Width}px) must be at least {_minimumTouchTargetPx}px (allowing {_touchTargetSubpixelTolerancePx}px sub-pixel rounding tolerance)");
         _ = box.Height.Should().BeGreaterThanOrEqualTo(
-            _minimumTouchTargetPx,
-            $"touch target height ({box.Height}px) must be at least {_minimumTouchTargetPx}px");
+            minimumAllowedDimensionPx,
+            $"touch target height ({box.Height}px) must be at least {_minimumTouchTargetPx}px (allowing {_touchTargetSubpixelTolerancePx}px sub-pixel rounding tolerance)");
     }
 
     /// <summary>

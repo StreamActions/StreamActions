@@ -24,19 +24,32 @@ using StreamActions.Database.Interceptors;
 
 namespace StreamActions.Database.Tests;
 
+/// <summary>
+/// Test <see cref="IDbContextFactory{TContext}"/> backed by an isolated temporary SQLite database file with WAL mode enabled.
+/// </summary>
 internal sealed class TestSqliteContextFactory : IDbContextFactory<StreamActionsDbContext>, IDisposable
 {
-    private readonly SqliteConnection _connection;
+
+    /// <summary>
+    /// Shared Entity Framework Core context options configured for per-context SQLite connections.
+    /// </summary>
     private readonly DbContextOptions<StreamActionsDbContext> _options;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TestSqliteContextFactory"/> class and creates the database schema.
+    /// </summary>
     public TestSqliteContextFactory()
     {
-        this._connection = new SqliteConnection("Data Source=:memory:");
-        this._connection.Open();
+        this.DatabasePath = Path.Combine(Path.GetTempPath(), $"streamactions-test-{Guid.NewGuid():N}.db");
+        SqliteConnectionStringBuilder connectionStringBuilder = new()
+        {
+            DataSource = this.DatabasePath,
+            Pooling = false,
+        };
 
         DbContextOptionsBuilder<StreamActionsDbContext> builder = new();
         _ = StreamActionsDbContext.ConfigureDefaultOptions(builder)
-            .UseSqlite(this._connection)
+            .UseSqlite(connectionStringBuilder.ConnectionString)
             .AddInterceptors(new SqliteConnectionInterceptor());
         this._options = builder.Options;
 
@@ -44,8 +57,19 @@ internal sealed class TestSqliteContextFactory : IDbContextFactory<StreamActions
         _ = dbContext.Database.EnsureCreated();
     }
 
+    /// <summary>
+    /// Gets the temporary SQLite database file path used by this factory.
+    /// </summary>
+    internal string DatabasePath { get; }
+
+    /// <inheritdoc />
     public StreamActionsDbContext CreateDbContext() => new(this._options);
 
+    /// <summary>
+    /// Seeds a root panel user and workspace for integration tests.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The created user and workspace identifiers.</returns>
     public async Task<(Guid UserId, Guid WorkspaceId)> SeedWorkspaceAsync(CancellationToken cancellationToken = default)
     {
         Guid userId = Guid.CreateVersion7();
@@ -79,5 +103,23 @@ internal sealed class TestSqliteContextFactory : IDbContextFactory<StreamActions
         return (userId, workspaceId);
     }
 
-    public void Dispose() => this._connection.Dispose();
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        DeleteFileIfExists(this.DatabasePath);
+        DeleteFileIfExists($"{this.DatabasePath}-wal");
+        DeleteFileIfExists($"{this.DatabasePath}-shm");
+    }
+
+    /// <summary>
+    /// Deletes a temporary database or WAL sidecar file if it exists.
+    /// </summary>
+    /// <param name="path">The file path to delete.</param>
+    private static void DeleteFileIfExists(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
 }
