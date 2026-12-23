@@ -44,7 +44,7 @@ This file contains instructions for Generative AI Agents
 - `/DependencyUpdater`: per-ecosystem dependency updater modules (`.NET`, `Python/uv`, `Docker`, `GitHub Actions`) used by `.github/workflows/update-dependencies.yml`
 
 ## CI
-- `.github/workflows/ci.yml`: `dotnet test` on .NET 10, with timezone (`UTC`, `America/New_York`, `Europe/London`, `Asia/Tokyo`) and OS (Ubuntu, Windows, macOS) matrices, plus `ui-e2e` across OS (`Ubuntu`, `Windows`, `macOS`) and browser (`chromium`, `firefox`, `webkit`) matrices
+- `.github/workflows/ci.yml`: `push` on `main`, `pull_request`, and `workflow_dispatch` running `dotnet test` on .NET 10 with timezone (`UTC` in `test`, plus `America/New_York`, `Europe/London`, `Asia/Tokyo` in `altconditiontest`) and path-gated alternate-OS (`Windows`, `macOS` on .NET/build/CI changes) matrices, plus `ui-e2e` on `Ubuntu` and `Windows` × (`chromium`, `firefox`, `webkit`) with `macos-latest` UI E2E via `workflow_dispatch` only
 - `.github/workflows/codeql-analysis.yml`: CodeQL
 - `.github/workflows/update-dependencies.yml`: scheduled and `workflow_dispatch` dependency updater across `.NET`, `Python/uv`, `Docker`, and `GitHub Actions` (Dependabot handles security updates only)
 - `.github/workflows/update-issues.yml`: scheduled DocParser diff and issue updater (uses `uv`)

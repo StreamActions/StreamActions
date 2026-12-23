@@ -2,7 +2,7 @@ name: CI
 on:
   push:
     branches:
-      - '*'
+      - main
   pull_request:
     branches:
       - '*'
@@ -43,13 +43,14 @@ concurrency:
 
 jobs:
   changes:
-    name: Detect changed paths for UI E2E
+    name: Detect changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       run_e2e: ${{ steps.classify.outputs.run_e2e }}
       e2e_mode: ${{ steps.classify.outputs.e2e_mode }}
       e2e_matrix: ${{ steps.classify.outputs.e2e_matrix }}
+      run_alt_os: ${{ steps.classify.outputs.run_alt_os }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,9 +75,10 @@ jobs:
           import subprocess
           from pathlib import Path
 
-          ALL_OSES = ["ubuntu-latest", "windows-latest", "macos-latest"]
+          AUTO_E2E_OSES = ["ubuntu-latest", "windows-latest"]
+          DISPATCH_ALL_OSES = ["ubuntu-latest", "windows-latest", "macos-latest"]
           ALL_BROWSERS = ["chromium", "firefox", "webkit"]
-          FULL_MATRIX = [{"os": o, "browser": b} for o in ALL_OSES for b in ALL_BROWSERS]
+          FULL_MATRIX = [{"os": o, "browser": b} for o in AUTO_E2E_OSES for b in ALL_BROWSERS]
           SMOKE_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
           PLACEHOLDER_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
           ZERO_SHA = "0" * 40
@@ -104,6 +106,17 @@ jobs:
               "StreamActions.Abstractions/",
               "StreamActions.Common/",
           )
+          DOTNET_ALT_OS_FILES = FULL_FILES | {".config/dotnet-tools.json", "global.json"}
+          DOTNET_ALT_OS_EXTENSIONS = (
+              ".cs",
+              ".csproj",
+              ".razor",
+              ".sln",
+              ".slnx",
+              ".props",
+              ".targets",
+              ".runsettings",
+          )
 
           event_name = os.environ.get("EVENT_NAME", "")
           github_ref = os.environ.get("GITHUB_REF", "")
@@ -129,44 +142,80 @@ jobs:
                   if line.strip()
               ]
 
+          def is_ignored_non_code_file(path: str) -> bool:
+              name = Path(path).name.lower()
+              return (
+                  name.endswith(".md")
+                  or name == "dockerfile"
+                  or name.endswith(".dockerfile")
+                  or name == ".dockerignore"
+              )
+
           def classify_files(
               files: list[str] | None, *, fallback_reason: str
           ) -> tuple[bool, str, list[dict[str, str]], str]:
               if files is None:
                   return True, "full", FULL_MATRIX, fallback_reason
-              if any(path in FULL_FILES or path.startswith(FULL_PREFIXES) for path in files):
+              relevant_files = [path for path in files if not is_ignored_non_code_file(path)]
+              if any(path in FULL_FILES or path.startswith(FULL_PREFIXES) for path in relevant_files):
                   return True, "full", FULL_MATRIX, "Matched UI, Web, Daemon, E2E, build, or dependency paths"
-              if any(path.startswith(BACKEND_PREFIXES) for path in files):
+              if any(path.startswith(BACKEND_PREFIXES) for path in relevant_files):
                   if event_name == "push" and github_ref == "refs/heads/main":
                       return True, "full", FULL_MATRIX, "Matched backend production C# paths on main push"
                   return True, "smoke", SMOKE_MATRIX, "Matched backend production C# paths (Ubuntu + Chromium smoke)"
               return False, "skip", PLACEHOLDER_MATRIX, "No UI, build, dependency, or backend production C# paths changed"
 
+          def classify_alt_os(
+              files: list[str] | None, *, fallback_reason: str
+          ) -> tuple[bool, str]:
+              if files is None:
+                  return True, fallback_reason
+              relevant_files = [path for path in files if not is_ignored_non_code_file(path)]
+              if any(
+                  path in DOTNET_ALT_OS_FILES
+                  or path.startswith("StreamActions.")
+                  or path.lower().endswith(DOTNET_ALT_OS_EXTENSIONS)
+                  for path in relevant_files
+              ):
+                  return True, "Matched .NET, build, or CI paths"
+              return False, "No .NET, build, or CI paths changed"
+
           changed_files: list[str] | None = None
-          if event_name == "workflow_dispatch" and (
-              run_all_tests or e2e_os != "all" or e2e_browser != "all"
-          ):
-              oses = ALL_OSES if e2e_os == "all" else [e2e_os]
-              browsers = ALL_BROWSERS if e2e_browser == "all" else [e2e_browser]
-              run_e2e = True
-              e2e_mode = "full" if (e2e_os == "all" and e2e_browser == "all") else "custom"
-              matrix = [{"os": o, "browser": b} for o in oses for b in browsers]
-              reason = (
-                  f"workflow_dispatch selection (run_all_tests={str(run_all_tests).lower()}, "
-                  f"e2e_os={e2e_os}, e2e_browser={e2e_browser})"
-              )
-          elif event_name == "workflow_dispatch":
-              changed_files = git_diff_names("HEAD~1..HEAD")
-              run_e2e, e2e_mode, matrix, reason = classify_files(
-                  changed_files,
-                  fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to full",
-              )
+          if event_name == "workflow_dispatch":
+              changed_files = git_diff_names("HEAD~1..HEAD") if not run_all_tests else None
+              if run_all_tests or e2e_os != "all" or e2e_browser != "all":
+                  oses = DISPATCH_ALL_OSES if e2e_os == "all" else [e2e_os]
+                  browsers = ALL_BROWSERS if e2e_browser == "all" else [e2e_browser]
+                  run_e2e = True
+                  e2e_mode = "full" if (e2e_os == "all" and e2e_browser == "all") else "custom"
+                  matrix = [{"os": o, "browser": b} for o in oses for b in browsers]
+                  reason = (
+                      f"workflow_dispatch selection (run_all_tests={str(run_all_tests).lower()}, "
+                      f"e2e_os={e2e_os}, e2e_browser={e2e_browser})"
+                  )
+              else:
+                  run_e2e, e2e_mode, matrix, reason = classify_files(
+                      changed_files,
+                      fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to full",
+                  )
+              if run_all_tests:
+                  run_alt_os = True
+                  alt_os_reason = "workflow_dispatch selection (run_all_tests=true)"
+              else:
+                  run_alt_os, alt_os_reason = classify_alt_os(
+                      changed_files,
+                      fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to run",
+                  )
           elif event_name == "pull_request":
               if base_ref:
                   changed_files = git_diff_names(f"origin/{base_ref}...HEAD")
               run_e2e, e2e_mode, matrix, reason = classify_files(
                   changed_files,
                   fallback_reason="Pull request diff unavailable; defaulting to full",
+              )
+              run_alt_os, alt_os_reason = classify_alt_os(
+                  changed_files,
+                  fallback_reason="Pull request diff unavailable; defaulting to run",
               )
           elif event_name == "push":
               if before_sha and before_sha != ZERO_SHA and head_sha:
@@ -175,6 +224,10 @@ jobs:
                   changed_files,
                   fallback_reason="Push diff unavailable or initial push; defaulting to full",
               )
+              run_alt_os, alt_os_reason = classify_alt_os(
+                  changed_files,
+                  fallback_reason="Push diff unavailable or initial push; defaulting to run",
+              )
           else:
               run_e2e, e2e_mode, matrix, reason = (
                   True,
@@ -182,12 +235,17 @@ jobs:
                   FULL_MATRIX,
                   f"Unhandled event '{event_name}'; defaulting to full",
               )
+              run_alt_os, alt_os_reason = (
+                  True,
+                  f"Unhandled event '{event_name}'; defaulting to run",
+              )
 
           matrix_json = json.dumps({"include": matrix}, separators=(",", ":"))
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
               fh.write(f"run_e2e={'true' if run_e2e else 'false'}\n")
               fh.write(f"e2e_mode={e2e_mode}\n")
               fh.write(f"e2e_matrix={matrix_json}\n")
+              fh.write(f"run_alt_os={'true' if run_alt_os else 'false'}\n")
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
@@ -201,6 +259,10 @@ jobs:
                   f"- **Mode**: `{e2e_mode}` (`run_e2e={'true' if run_e2e else 'false'}`)",
                   f"- **Reason**: {reason}",
                   f"- **Matrix cells**: {cells}",
+                  "",
+                  "### Alternate OS Unit/Integration Gate",
+                  f"- **Run**: `run_alt_os={'true' if run_alt_os else 'false'}`",
+                  f"- **Reason**: {alt_os_reason}",
               ]
               if changed_files is not None:
                   lines.append(f"- **Changed files inspected**: {len(changed_files)}")
@@ -273,6 +335,8 @@ jobs:
           if-no-files-found: ignore
   alternateostest:
     name: Run tests on alternate operating systems
+    needs: changes
+    if: needs.changes.outputs.run_alt_os == 'true'
     timeout-minutes: 20
     strategy:
       fail-fast: false
