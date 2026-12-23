@@ -359,6 +359,25 @@ jobs:
           name: blame-sequence-${{ matrix.os }}
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore
+  alt-os-gate:
+    name: Alternate OS Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, alternateostest]
+    if: always()
+    steps:
+      - name: Verify Alternate OS gate status
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          ALT_OS_RESULT: ${{ needs.alternateostest.result }}
+          RUN_ALT_OS: ${{ needs.changes.outputs.run_alt_os }}
+        run: |
+          echo "changes=$CHANGES_RESULT, alternateostest=$ALT_OS_RESULT, run_alt_os=$RUN_ALT_OS"
+          if [ "$CHANGES_RESULT" = "success" ] && { { [ "$RUN_ALT_OS" = "true" ] && [ "$ALT_OS_RESULT" = "success" ]; } || { [ "$RUN_ALT_OS" = "false" ] && [ "$ALT_OS_RESULT" = "skipped" ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Alternate OS gate failed (changes=$CHANGES_RESULT, alternateostest=$ALT_OS_RESULT, run_alt_os=$RUN_ALT_OS)"
+          exit 1
   ui-e2e:
     name: Run UI E2E tests (${{ matrix.os }}, ${{ matrix.browser }})
     needs: changes
