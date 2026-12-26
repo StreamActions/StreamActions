@@ -34,7 +34,10 @@
   <ItemGroup>
     <ProjectReference Include="..\StreamActions.Abstractions\StreamActions.Abstractions.csproj" />
     <ProjectReference Include="..\StreamActions.Daemon\StreamActions.Daemon.csproj" />
+    <ProjectReference Include="..\StreamActions.PluginCli\StreamActions.PluginCli.csproj" />
     <ProjectReference Include="..\StreamActions.Web.Abstractions\StreamActions.Web.Abstractions.csproj" />
+    <ProjectReference Include="..\StreamActions.YouTube.UI\StreamActions.YouTube.UI.csproj" />
+    <ProjectReference Include="..\StreamActions.YouTube\StreamActions.YouTube.csproj" />
   </ItemGroup>
 
 </Project>

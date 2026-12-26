@@ -71,6 +71,11 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
     private readonly ISafeExternalHttpClient? _safeExternalHttpClient;
     private readonly IOutboundChatDispatcher? _outboundChatDispatcher;
     private readonly ITwitchSessionLeaseProvider? _twitchSessionProvider;
+
+    /// <summary>
+    /// Optional YouTube script video provider.
+    /// </summary>
+    private readonly IYouTubeScriptVideoProvider? _youTubeScriptVideoProvider;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger? _logger;
 
@@ -118,6 +123,7 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger.</param>
     /// <param name="burstRamQuotaBytes">Effective Tier 1 transient burst RAM allowance in bytes.</param>
+    /// <param name="youTubeScriptVideoProvider">Optional YouTube script video provider.</param>
     public WorkspaceScriptEnvironment(
         Guid workspaceId,
         IWorkspaceScriptStore scriptStore,
@@ -131,7 +137,8 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
         ITwitchSessionLeaseProvider? twitchSessionProvider = null,
         TimeProvider? timeProvider = null,
         ILogger? logger = null,
-        long burstRamQuotaBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes)
+        long burstRamQuotaBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes,
+        IYouTubeScriptVideoProvider? youTubeScriptVideoProvider = null)
     {
         ArgumentNullException.ThrowIfNull(scriptStore);
         ArgumentNullException.ThrowIfNull(keyValueStore);
@@ -148,6 +155,7 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
         this._safeExternalHttpClient = safeExternalHttpClient;
         this._outboundChatDispatcher = outboundChatDispatcher;
         this._twitchSessionProvider = twitchSessionProvider;
+        this._youTubeScriptVideoProvider = youTubeScriptVideoProvider;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger;
     }
@@ -775,6 +783,10 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
             ? new BoundNamespaceProxy(() => this.AcquireSessionSync(cancellationToken))
             : null;
 
+        YouTubeNamespaceProxy? youTubeProxy = this._youTubeScriptVideoProvider is not null
+            ? new YouTubeNamespaceProxy(this._workspaceId, this._youTubeScriptVideoProvider)
+            : null;
+
         object? RequireSync(string rawPath) => this.RequireLibrarySync(rawPath, lifecycleMode, cancellationToken);
         Task<object?> ImportAsync(string rawPath) => Task.FromResult<object?>(this.RequireLibrarySync(rawPath, lifecycleMode, cancellationToken));
 
@@ -791,7 +803,8 @@ public sealed partial class WorkspaceScriptEnvironment : IAsyncDisposable
             ImportAsync,
             this._timeProvider,
             burstQuota,
-            onTimeout: occurredAtUtc => this._executionTracker.RecordScriptTimeout(this._workspaceId, script.Id, occurredAtUtc));
+            onTimeout: occurredAtUtc => this._executionTracker.RecordScriptTimeout(this._workspaceId, script.Id, occurredAtUtc),
+            youTubeProxy: youTubeProxy);
 
         this._isolates[script.Id] = isolate;
         this._scriptIdsByPath[script.Path] = script.Id;

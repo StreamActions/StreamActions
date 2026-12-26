@@ -1,0 +1,207 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<div class="sa-form-grid" data-youtube-status-widget="true">
+    <div class="sa-mobile-card-header">
+        <div>
+            @if (!string.IsNullOrWhiteSpace(_summary.Broadcast?.ChannelTitle))
+            {
+                <strong>@_summary.Broadcast.ChannelTitle</strong>
+            }
+            else
+            {
+                <span class="sa-policy-notice">YouTube Live</span>
+            }
+        </div>
+        <span class="sa-badge @(_summary.Broadcast?.IsLive == true ? "sa-badge-success" : "sa-badge-neutral")"
+              data-youtube-widget-live="@(_summary.Broadcast?.IsLive == true ? "true" : "false")">
+            @(_summary.Broadcast?.IsLive == true ? _liveLabel : _offlineLabel)
+        </span>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <p class="sa-form-help" role="alert">@_errorMessage</p>
+    }
+    else
+    {
+        <div class="sa-mobile-card-meta" data-youtube-widget-metrics="true">
+            <span>Viewers: <strong>@(_summary.Broadcast?.ConcurrentViewers?.ToString("N0", CultureInfo.InvariantCulture) ?? "0")</strong></span>
+            <span>gRPC Chat: <strong>@(_summary.Broadcast?.ChatConnected == true ? "Connected" : "Idle")</strong></span>
+            <span>Quota: <strong>@_summary.Quota.UnitsUsed / @_summary.Quota.HardCap (@($"{_summary.Quota.PercentUsed:0.#}%"))</strong></span>
+        </div>
+
+        <svg class="sa-poll-chart-bar-svg"
+             viewBox="0 0 100 6"
+             role="progressbar"
+             aria-label="Daily YouTube Quota Gauge"
+             aria-valuemin="0"
+             aria-valuemax="@_summary.Quota.HardCap"
+             aria-valuenow="@_summary.Quota.UnitsUsed">
+            <rect x="0" y="0" width="100" height="6" rx="2" fill="currentColor" opacity="0.15"></rect>
+            <rect x="0" y="0" width="@YouTubeUiHelpers.FormatSvgBarWidth(_summary.Quota.PercentUsed)" height="6" rx="2" fill="currentColor"></rect>
+        </svg>
+    }
+
+    <nav class="sa-form-actions" aria-label="YouTube Quick Links">
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/youtube/live">Live &amp; Chapters</a>
+    </nav>
+</div>
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional YouTube Live management facade resolved from DI.
+    /// </summary>
+    private IYouTubeLiveManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether the widget has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Optional error message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized live badge label.
+    /// </summary>
+    private string _liveLabel = "Live";
+
+    /// <summary>
+    /// Localized offline badge label.
+    /// </summary>
+    private string _offlineLabel = "Offline";
+
+    /// <summary>
+    /// Current workspace summary snapshot.
+    /// </summary>
+    private YouTubeLiveWorkspaceSummary _summary = CreateEmptySummary();
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementService = ServiceProvider.GetService<IYouTubeLiveManagementService>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadSummaryAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads the widget summary when the active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadSummaryAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized status labels and the workspace's YouTube Live summary.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Dashboard widgets must isolate load errors without crashing the dashboard page.")]
+    private async Task LoadSummaryAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string liveLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.common.live", "Live");
+        string offlineLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.common.offline", "Offline");
+
+        YouTubeLiveWorkspaceSummary loadedSummary = CreateEmptySummary();
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _managementService is not null)
+        {
+            try
+            {
+                loadedSummary = await _managementService.GetSummaryAsync(workspaceId.Value);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _liveLabel = liveLabel;
+        _offlineLabel = offlineLabel;
+        _summary = loadedSummary;
+        _errorMessage = errorMessage;
+    }
+
+    /// <summary>
+    /// Creates an empty summary snapshot prior to load.
+    /// </summary>
+    private static YouTubeLiveWorkspaceSummary CreateEmptySummary() => new(
+        IsConnected: false,
+        Broadcast: null,
+        Quota: new YouTubeQuotaSnapshot(
+            ClientId: "__default__",
+            PacificDate: DateOnly.FromDateTime(DateTime.UtcNow),
+            UnitsUsed: 0,
+            SoftCap: YouTubePluginOptions.DefaultDailyQuotaSoftCap,
+            HardCap: YouTubePluginOptions.DefaultDailyQuotaHardCap,
+            PercentUsed: 0,
+            SlowPollBackoffMultiplier: 1.0,
+            IsSoftCapReached: false,
+            IsHardCapReached: false,
+            NextResetUtc: DateTimeOffset.UtcNow),
+        Chapters: [],
+        FormattedChapters: string.Empty,
+        AutoAppendChaptersOnStreamEnd: false,
+        LatestVideos: [],
+        LatestShorts: []);
+}

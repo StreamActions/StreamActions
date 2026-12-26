@@ -48,10 +48,17 @@
     <Compile Include="parsers\twitch\TwitchRevokeParser.py" />
     <Compile Include="parsers\twitch\TwitchScopesParser.py" />
     <Compile Include="parsers\twitch\TwitchValidateParser.py" />
+    <Compile Include="parsers\youtube\YouTubeGenericDocumentationParser.py" />
+    <Compile Include="parsers\youtube\YouTubeMarkdownBaseParser.py" />
+    <Compile Include="parsers\youtube\YouTubeQuotaParser.py" />
+    <Compile Include="parsers\youtube\YouTubeReferenceParser.py" />
+    <Compile Include="parsers\youtube\YouTubeScopesParser.py" />
+    <Compile Include="parsers\youtube\YouTubeStreamingChatParser.py" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="parsers\" />
     <Folder Include="parsers\twitch\" />
+    <Folder Include="parsers\youtube\" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="pyproject.toml" />

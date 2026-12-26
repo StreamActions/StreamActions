@@ -1063,6 +1063,8 @@ StreamActions.Abstractions.Messaging.ICrossPlatformMessageDispatcher.ScheduleMes
 StreamActions.Abstractions.Messaging.ICrossPlatformMessageDispatcher.SendCrossPlatformMessageAsync(System.Guid workspaceId, string! targetPlatformId, string? targetChannel, string! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Messaging.IDelayedCommandScheduler
 StreamActions.Abstractions.Messaging.IDelayedCommandScheduler.ScheduleCommandAsync(StreamActions.Abstractions.Messaging.ICommandInvocation! invocation, System.TimeSpan delay, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Messaging.IInboundChatMessageIngress
+StreamActions.Abstractions.Messaging.IInboundChatMessageIngress.ProcessInboundMessageAsync(StreamActions.Abstractions.Messaging.IChatMessage! message, string? currentGame = null, string? currentTitle = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Messaging.IMessageEnvelope
 StreamActions.Abstractions.Messaging.IMessageEnvelope.MessageId.get -> string!
 StreamActions.Abstractions.Messaging.IMessageEnvelope.PlatformId.get -> string!

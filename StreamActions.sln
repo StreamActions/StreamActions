@@ -99,6 +99,14 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.PluginCli", "
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.PluginCli.Tests", "StreamActions.PluginCli.Tests\StreamActions.PluginCli.Tests.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000017}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.YouTube", "StreamActions.YouTube\StreamActions.YouTube.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000018}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.YouTube.Tests", "StreamActions.YouTube.Tests\StreamActions.YouTube.Tests.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000019}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.YouTube.UI", "StreamActions.YouTube.UI\StreamActions.YouTube.UI.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000020}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "StreamActions.YouTube.UI.Tests", "StreamActions.YouTube.UI.Tests\StreamActions.YouTube.UI.Tests.csproj", "{A1B2C3D4-1111-4A11-8A11-100000000021}"
+EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".agents", ".agents", "{4C41B3BD-4B7D-42C4-8BC6-51026DFEE4F5}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "agents", "agents", "{F18D305E-8320-42B4-9C5D-1A9A54EE02D2}"
@@ -229,6 +237,22 @@ Global
 		{A1B2C3D4-1111-4A11-8A11-100000000017}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000017}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A1B2C3D4-1111-4A11-8A11-100000000017}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000018}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000018}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000018}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000018}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000019}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000019}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000019}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000019}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000020}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000020}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000020}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000020}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000021}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000021}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000021}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-1111-4A11-8A11-100000000021}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

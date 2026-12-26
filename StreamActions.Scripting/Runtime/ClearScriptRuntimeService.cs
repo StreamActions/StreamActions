@@ -55,6 +55,11 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
     private readonly ISafeExternalHttpClient? _safeExternalHttpClient;
     private readonly IOutboundChatDispatcher? _outboundChatDispatcher;
     private readonly ITwitchSessionLeaseProvider? _twitchSessionProvider;
+
+    /// <summary>
+    /// Optional YouTube script video provider.
+    /// </summary>
+    private readonly IYouTubeScriptVideoProvider? _youTubeScriptVideoProvider;
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly IPermissionService? _permissionServiceOverride;
     private readonly TimeProvider _timeProvider;
@@ -90,7 +95,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         ITwitchSessionLeaseProvider? twitchSessionProvider = null,
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
-        ILogger<ClearScriptRuntimeService>? logger = null)
+        ILogger<ClearScriptRuntimeService>? logger = null,
+        IYouTubeScriptVideoProvider? youTubeScriptVideoProvider = null)
         : this(
             scriptStore,
             keyValueStore,
@@ -105,7 +111,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
             scopeFactory,
             timeProvider,
             logger,
-            memorySnapshotProvider: null)
+            memorySnapshotProvider: null,
+            youTubeScriptVideoProvider: youTubeScriptVideoProvider)
     {
     }
 
@@ -126,7 +133,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
         ILogger<ClearScriptRuntimeService>? logger = null,
-        Func<ProcessMemorySnapshot>? memorySnapshotProvider = null)
+        Func<ProcessMemorySnapshot>? memorySnapshotProvider = null,
+        IYouTubeScriptVideoProvider? youTubeScriptVideoProvider = null)
     {
         ArgumentNullException.ThrowIfNull(scriptStore);
         ArgumentNullException.ThrowIfNull(keyValueStore);
@@ -143,6 +151,7 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         this._safeExternalHttpClient = safeExternalHttpClient;
         this._outboundChatDispatcher = outboundChatDispatcher;
         this._twitchSessionProvider = twitchSessionProvider;
+        this._youTubeScriptVideoProvider = youTubeScriptVideoProvider;
         this._scopeFactory = scopeFactory;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger;
@@ -978,7 +987,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
             this._twitchSessionProvider,
             this._timeProvider,
             this._logger,
-            burstQuotaBytes);
+            burstQuotaBytes,
+            this._youTubeScriptVideoProvider);
 
         if (this._environments.TryAdd(workspaceId, created))
         {

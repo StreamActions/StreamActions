@@ -31,7 +31,7 @@ namespace StreamActions.Core.Messaging;
 /// Processes inbound chat messages through <see cref="IModerationService"/> before updating timer/session tracking,
 /// auto-ending lurk state, evaluating keyword listeners, or parsing and dispatching chat commands.
 /// </summary>
-public sealed class ChatMessagePipeline : IChatMessagePipeline
+public sealed class ChatMessagePipeline : IChatMessagePipeline, IInboundChatMessageIngress
 {
     /// <summary>
     /// Automated chat moderation service evaluated first for every inbound message.
@@ -163,6 +163,15 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         this._nodeTopology = nodeTopology;
         this._eventBus = eventBus;
     }
+
+    /// <inheritdoc />
+    public async ValueTask ProcessInboundMessageAsync(
+        IChatMessage message,
+        string? currentGame = null,
+        string? currentTitle = null,
+        CancellationToken cancellationToken = default) =>
+        _ = await this.ProcessChatMessageAsync(message, currentGame, currentTitle, cancellationToken)
+            .ConfigureAwait(false);
 
     /// <inheritdoc />
     public async ValueTask<ChatMessagePipelineResult> ProcessChatMessageAsync(

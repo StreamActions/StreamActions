@@ -1,0 +1,758 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/youtube/live"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-youtube-live-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-youtube-live-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-youtube-live-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-youtube-live-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>@_unauthorizedLabel (<code class="sa-code-wrap">@YouTubeUiPermissions.UiYouTubeView</code> or <code class="sa-code-wrap">@YouTubeUiPermissions.UiYouTubeManage</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    @if (!_summary.IsConnected)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-youtube-live-not-connected="true">
+            <div class="sa-banner-content">@_notConnectedLabel</div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="youtube-broadcast-heading" data-youtube-broadcast-card="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="youtube-broadcast-heading">@_broadcastOverviewHeading</h2>
+                <p class="sa-policy-notice">
+                    Workspace: <strong>@_workspaceName</strong>
+                    @if (!string.IsNullOrWhiteSpace(_summary.Broadcast?.ChannelTitle))
+                    {
+                        <span> · Channel: <strong>@_summary.Broadcast.ChannelTitle</strong></span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_summary.Broadcast?.BroadcastId))
+                    {
+                        <span> (<code class="sa-code-wrap">@_summary.Broadcast.BroadcastId</code>)</span>
+                    }
+                </p>
+            </div>
+            <span class="sa-badge @(_summary.Broadcast?.IsLive == true ? "sa-badge-success" : "sa-badge-neutral")"
+                  data-youtube-broadcast-badge="@(_summary.Broadcast?.IsLive == true ? "live" : "offline")">
+                @(_summary.Broadcast?.IsLive == true ? _liveBadgeLabel : _offlineBadgeLabel)
+            </span>
+        </div>
+
+        <div class="sa-metric-grid" data-youtube-broadcast-metrics="true">
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Stream Title</span>
+                <strong>@(_summary.Broadcast?.IsLive == true && !string.IsNullOrWhiteSpace(_summary.Broadcast.Title) ? _summary.Broadcast.Title : "—")</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Concurrent Viewers</span>
+                <strong>@(_summary.Broadcast?.ConcurrentViewers?.ToString("N0", CultureInfo.InvariantCulture) ?? "0")</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Live Chat Stream</span>
+                <strong>@(_summary.Broadcast?.ChatConnected == true ? "Connected (gRPC)" : "Idle")</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Polling Cadence</span>
+                <strong>@(_summary.Broadcast is not null ? YouTubeUiHelpers.FormatInterval(_summary.Broadcast.CurrentPollInterval) : "5m")</strong>
+            </article>
+        </div>
+
+        <div class="sa-form-actions">
+            <button type="button"
+                    class="sa-btn sa-btn-secondary sa-touch-target"
+                    data-youtube-refresh="true"
+                    disabled="@_busy"
+                    @onclick="RefreshAsync">
+                @_refreshLabel
+            </button>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="youtube-quota-heading" data-youtube-quota-card="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="youtube-quota-heading">@_quotaHeading</h2>
+                <p class="sa-policy-notice">
+                    Client: <code class="sa-code-wrap">@_summary.Quota.ClientId</code> ·
+                    Pacific Date: <strong>@_summary.Quota.PacificDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</strong> ·
+                    Next Reset: <strong>@YouTubeUiHelpers.FormatUtc(_summary.Quota.NextResetUtc)</strong>
+                </p>
+            </div>
+            <span class="sa-badge @(GetQuotaBadgeClass(_summary.Quota))" data-youtube-quota-badge="true">
+                @_summary.Quota.UnitsUsed / @_summary.Quota.HardCap (@($"{_summary.Quota.PercentUsed:0.#}%"))
+            </span>
+        </div>
+
+        <div class="sa-form-grid">
+            <svg class="sa-poll-chart-bar-svg"
+                 viewBox="0 0 100 8"
+                 role="progressbar"
+                 aria-label="Daily YouTube Data API v3 Quota Usage"
+                 aria-valuemin="0"
+                 aria-valuemax="@_summary.Quota.HardCap"
+                 aria-valuenow="@_summary.Quota.UnitsUsed">
+                <rect x="0" y="0" width="100" height="8" rx="2" fill="currentColor" opacity="0.15"></rect>
+                <rect x="0" y="0" width="@YouTubeUiHelpers.FormatSvgBarWidth(_summary.Quota.PercentUsed)" height="8" rx="2" fill="currentColor"></rect>
+            </svg>
+
+            <div class="sa-mobile-card-meta">
+                <span>Soft Cap: <strong>@_summary.Quota.SoftCap</strong></span>
+                <span>Hard Cap: <strong>@_summary.Quota.HardCap</strong></span>
+                <span>Slow-Poll Backoff: <strong>@($"{_summary.Quota.SlowPollBackoffMultiplier:0.#}x")</strong></span>
+            </div>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="youtube-chapters-heading" data-youtube-chapters-card="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="youtube-chapters-heading">@_chaptersHeading</h2>
+                <p class="sa-policy-notice">Timestamped markers from broadcast start (<code class="sa-code-wrap">!marker</code>, Action Blocks, or manual entries).</p>
+            </div>
+            <button type="button"
+                    class="sa-btn sa-btn-secondary sa-touch-target"
+                    data-youtube-copy-chapters="true"
+                    disabled="@(string.IsNullOrWhiteSpace(_summary.FormattedChapters) || _busy)"
+                    @onclick="CopyChaptersAsync">
+                @_copyChaptersLabel
+            </button>
+        </div>
+
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-grid">
+                <div class="sa-form-row">
+                    <div class="sa-form-field">
+                        <label for="yt-marker-label">Chapter Marker Label:</label>
+                        <input id="yt-marker-label"
+                               class="sa-input"
+                               data-youtube-marker-input="true"
+                               type="text"
+                               maxlength="120"
+                               @bind="_newMarkerLabel"
+                               placeholder="Boss Fight / Q&A" />
+                    </div>
+                </div>
+
+                <div class="sa-checkbox-grid">
+                    <label class="sa-toggle-switch" for="yt-auto-append">
+                        <input id="yt-auto-append"
+                               data-youtube-auto-append-toggle="true"
+                               type="checkbox"
+                               checked="@_summary.AutoAppendChaptersOnStreamEnd"
+                               disabled="@_busy"
+                               @onchange="ToggleAutoAppendAsync" />
+                        <span>@_autoAppendLabel</span>
+                    </label>
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-youtube-add-marker="true"
+                            disabled="@(_busy || string.IsNullOrWhiteSpace(_newMarkerLabel))"
+                            @onclick="AddMarkerAsync">
+                        Add Marker
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-danger sa-touch-target"
+                            data-youtube-clear-chapters="true"
+                            disabled="@(_busy || _summary.Chapters.Count == 0)"
+                            @onclick="ClearChaptersAsync">
+                        Clear Markers
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (_summary.Chapters.Count == 0)
+        {
+            <div class="sa-datatable-empty" data-youtube-chapters-empty="true">
+                <p>No chapter markers recorded yet for this broadcast.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                <div class="sa-datatable-table-container">
+                    <table class="sa-datatable-table" aria-label="VOD Chapter Markers">
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Label</th>
+                                <th>Source</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (YouTubeChapterMarker marker in _summary.Chapters)
+                            {
+                                <tr @key="marker.Id" data-youtube-chapter-row="@marker.FormattedTimestamp">
+                                    <td><code class="sa-code-wrap">@marker.FormattedTimestamp</code></td>
+                                    <td>@marker.Label</td>
+                                    <td><span class="sa-badge sa-badge-neutral">@marker.Source</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="sa-datatable-mobile-cards">
+                    @foreach (YouTubeChapterMarker marker in _summary.Chapters)
+                    {
+                        <article class="sa-datatable-mobile-card" @key="marker.Id" data-youtube-chapter-card="@marker.FormattedTimestamp">
+                            <header class="sa-mobile-card-header">
+                                <code class="sa-code-wrap">@marker.FormattedTimestamp</code>
+                                <span class="sa-badge sa-badge-neutral">@marker.Source</span>
+                            </header>
+                            <p>@marker.Label</p>
+                        </article>
+                    }
+                </div>
+            </div>
+
+            <pre class="sa-code-wrap" data-youtube-chapters-block="true">@_summary.FormattedChapters</pre>
+        }
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="youtube-latest-heading" data-youtube-latest-card="true">
+        <h2 id="youtube-latest-heading">@_latestVideosHeading</h2>
+
+        <div class="sa-form-grid">
+            <div>
+                <h3>Videos</h3>
+                @if (_summary.LatestVideos.Count == 0)
+                {
+                    <p class="sa-policy-notice">No recent long-form videos cached.</p>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (Video video in _summary.LatestVideos)
+                        {
+                            <li @key="video.Id" data-youtube-latest-video="@video.Id">
+                                <strong>@(video.Snippet?.Title ?? video.Id)</strong>
+                                @if (!string.IsNullOrWhiteSpace(video.Id))
+                                {
+                                    <span> · <code class="sa-code-wrap">https://www.youtube.com/watch?v=@video.Id</code></span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+
+            <div>
+                <h3>Shorts</h3>
+                @if (_summary.LatestShorts.Count == 0)
+                {
+                    <p class="sa-policy-notice">No recent Shorts cached.</p>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (Video shortVideo in _summary.LatestShorts)
+                        {
+                            <li @key="shortVideo.Id" data-youtube-latest-short="@shortVideo.Id">
+                                <strong>@(shortVideo.Snippet?.Title ?? shortVideo.Id)</strong>
+                                @if (!string.IsNullOrWhiteSpace(shortVideo.Id))
+                                {
+                                    <span> · <code class="sa-code-wrap">https://www.youtube.com/shorts/@shortVideo.Id</code></span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional YouTube Live management facade resolved from DI.
+    /// </summary>
+    private IYouTubeLiveManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Optional JS runtime used for clipboard copy.
+    /// </summary>
+    private IJSRuntime? _jsRuntime;
+
+    /// <summary>
+    /// Indicates whether initial loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether an asynchronous operation is in progress.
+    /// </summary>
+    private bool _busy;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active workspace display name.
+    /// </summary>
+    private string _workspaceName = string.Empty;
+
+    /// <summary>
+    /// Whether the current user has permission to view YouTube Live status.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the current user has permission to manage YouTube Live chapters.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// New chapter marker label bound to the manual input field.
+    /// </summary>
+    private string _newMarkerLabel = string.Empty;
+
+    /// <summary>
+    /// Status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Loaded workspace summary snapshot.
+    /// </summary>
+    private YouTubeLiveWorkspaceSummary _summary = CreateEmptySummary();
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "YouTube Live & Chapters";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading YouTube Live workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view this YouTube Live management page.";
+
+    /// <summary>
+    /// Localized not-connected message.
+    /// </summary>
+    private string _notConnectedLabel = "YouTube is not connected for this workspace. Connect a Google/YouTube account on the OAuth & Bot Account page.";
+
+    /// <summary>
+    /// Localized broadcast overview heading.
+    /// </summary>
+    private string _broadcastOverviewHeading = "Live Broadcast & Polling";
+
+    /// <summary>
+    /// Localized quota card heading.
+    /// </summary>
+    private string _quotaHeading = "Daily Quota Budget";
+
+    /// <summary>
+    /// Localized chapters card heading.
+    /// </summary>
+    private string _chaptersHeading = "VOD Chapters";
+
+    /// <summary>
+    /// Localized latest videos card heading.
+    /// </summary>
+    private string _latestVideosHeading = "Latest Videos & Shorts";
+
+    /// <summary>
+    /// Localized live badge text.
+    /// </summary>
+    private string _liveBadgeLabel = "Live";
+
+    /// <summary>
+    /// Localized offline badge text.
+    /// </summary>
+    private string _offlineBadgeLabel = "Offline";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized copy chapters button label.
+    /// </summary>
+    private string _copyChaptersLabel = "Copy Chapters";
+
+    /// <summary>
+    /// Localized auto-append toggle label.
+    /// </summary>
+    private string _autoAppendLabel = "Auto-Append Chapters to YouTube Video Description on Stream End";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementService = ServiceProvider.GetService<IYouTubeLiveManagementService>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        _jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page data when the active workspace changes.
+    /// </summary>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized strings, permissions, and the current YouTube workspace summary.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors must display a user-friendly alert banner rather than crashing the Blazor circuit.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string workspaceName = _workspaceContext?.ActiveWorkspaceName ?? string.Empty;
+
+        string pageTitle = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.live.title", "YouTube Live & Chapters");
+        string loadingLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.common.loading", "Loading YouTube Live workspace data…");
+        string noWorkspaceLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.common.unauthorized", "You do not have permission to view this YouTube Live management page.");
+        string notConnectedLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.common.notConnected", "YouTube is not connected for this workspace. Connect a Google/YouTube account on the OAuth & Bot Account page.");
+        string refreshLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.common.refresh", "Refresh");
+        string copyLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.chapters.copy", "Copy Chapters");
+        string autoAppendLabel = await YouTubeUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.youtube.chapters.autoAppend", "Auto-Append Chapters to YouTube Video Description on Stream End");
+
+        bool hasView = false;
+        bool hasManage = false;
+        YouTubeLiveWorkspaceSummary summary = CreateEmptySummary();
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _workspaceContext is not null)
+        {
+            hasView = await _workspaceContext.IsPermissionAllowedAsync(YouTubeUiPermissions.UiYouTubeView);
+            hasManage = await _workspaceContext.IsPermissionAllowedAsync(YouTubeUiPermissions.UiYouTubeManage);
+
+            if ((hasView || hasManage) && _managementService is not null)
+            {
+                try
+                {
+                    summary = await _managementService.GetSummaryAsync(workspaceId.Value);
+                }
+                catch (Exception ex)
+                {
+                    errorMessage = ex.Message;
+                }
+            }
+        }
+
+        _workspaceId = workspaceId;
+        _workspaceName = workspaceName;
+        _hasViewPermission = hasView;
+        _hasManagePermission = hasManage;
+        _summary = summary;
+        _errorMessage = errorMessage;
+        _pageTitle = pageTitle;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _unauthorizedLabel = unauthorizedLabel;
+        _notConnectedLabel = notConnectedLabel;
+        _refreshLabel = refreshLabel;
+        _copyChaptersLabel = copyLabel;
+        _autoAppendLabel = autoAppendLabel;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Triggers an immediate broadcast poll and refreshes the summary.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Refresh errors must display in the alert banner without crashing the Blazor circuit.")]
+    private async Task RefreshAsync()
+    {
+        if (_workspaceId is null || _managementService is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            YouTubeLiveWorkspaceSummary refreshed = await _managementService.RefreshBroadcastAsync(_workspaceId.Value);
+            _summary = refreshed;
+            _statusMessage = "YouTube Live status refreshed.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Adds a manual VOD chapter marker and reloads the summary.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Validation and service errors must surface in the alert banner.")]
+    private async Task AddMarkerAsync()
+    {
+        if (_workspaceId is null || _managementService is null || string.IsNullOrWhiteSpace(_newMarkerLabel))
+        {
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            YouTubeChapterMarker added = await _managementService.AddChapterMarkerAsync(_workspaceId.Value, _newMarkerLabel.Trim());
+            YouTubeLiveWorkspaceSummary refreshed = await _managementService.GetSummaryAsync(_workspaceId.Value);
+            _summary = refreshed;
+            _newMarkerLabel = string.Empty;
+            _statusMessage = $"Added chapter marker {added.FormattedTimestamp} {added.Label}.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Updates the auto-append chapters on stream end setting.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Toggle errors must surface in the alert banner.")]
+    private async Task ToggleAutoAppendAsync(ChangeEventArgs args)
+    {
+        if (_workspaceId is null || _managementService is null)
+        {
+            return;
+        }
+
+        bool enabled = args.Value is bool b ? b : string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            await _managementService.SetAutoAppendChaptersAsync(_workspaceId.Value, enabled);
+            YouTubeLiveWorkspaceSummary refreshed = await _managementService.GetSummaryAsync(_workspaceId.Value);
+            _summary = refreshed;
+            _statusMessage = enabled
+                ? "Auto-append VOD chapters on stream end enabled."
+                : "Auto-append VOD chapters on stream end disabled.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Clears all recorded chapter markers for the active workspace.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Clear errors must surface in the alert banner.")]
+    private async Task ClearChaptersAsync()
+    {
+        if (_workspaceId is null || _managementService is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            await _managementService.ClearChaptersAsync(_workspaceId.Value);
+            YouTubeLiveWorkspaceSummary refreshed = await _managementService.GetSummaryAsync(_workspaceId.Value);
+            _summary = refreshed;
+            _statusMessage = "Cleared chapter markers.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Copies the formatted <c>HH:mm:ss</c> chapters block to the browser clipboard.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Clipboard JS interop may be unavailable in headless or bUnit environments.")]
+    private async Task CopyChaptersAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_summary.FormattedChapters))
+        {
+            return;
+        }
+
+        if (_jsRuntime is not null)
+        {
+            try
+            {
+                await _jsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", _summary.FormattedChapters);
+            }
+            catch (Exception)
+            {
+                // Ignore clipboard API unavailability in non-browser/test environments.
+            }
+        }
+
+        _statusMessage = "Chapters copied to clipboard.";
+    }
+
+    /// <summary>
+    /// Selects the CSS badge modifier class corresponding to the current quota percentage.
+    /// </summary>
+    private static string GetQuotaBadgeClass(YouTubeQuotaSnapshot quota) =>
+        quota.IsHardCapReached
+            ? "sa-badge-danger"
+            : quota.IsSoftCapReached
+                ? "sa-badge-warning"
+                : "sa-badge-success";
+
+    /// <summary>
+    /// Creates an empty placeholder summary prior to workspace load.
+    /// </summary>
+    private static YouTubeLiveWorkspaceSummary CreateEmptySummary() => new(
+        IsConnected: false,
+        Broadcast: null,
+        Quota: new YouTubeQuotaSnapshot(
+            ClientId: "__default__",
+            PacificDate: DateOnly.FromDateTime(DateTime.UtcNow),
+            UnitsUsed: 0,
+            SoftCap: YouTubePluginOptions.DefaultDailyQuotaSoftCap,
+            HardCap: YouTubePluginOptions.DefaultDailyQuotaHardCap,
+            PercentUsed: 0,
+            SlowPollBackoffMultiplier: 1.0,
+            IsSoftCapReached: false,
+            IsHardCapReached: false,
+            NextResetUtc: DateTimeOffset.UtcNow),
+        Chapters: [],
+        FormattedChapters: string.Empty,
+        AutoAppendChaptersOnStreamEnd: false,
+        LatestVideos: [],
+        LatestShorts: []);
+}

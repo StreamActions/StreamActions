@@ -257,6 +257,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IRaidBurstShieldService, RaidBurstShieldService>();
         services.TryAddSingleton<IModerationService, ModerationService>();
         services.TryAddSingleton<IChatMessagePipeline, ChatMessagePipeline>();
+        services.TryAddSingleton<IInboundChatMessageIngress>(static sp => (IInboundChatMessageIngress)sp.GetRequiredService<IChatMessagePipeline>());
         services.TryAddSingleton<ClusterChatBridgeHostedService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ClusterChatBridgeHostedService>(static sp => sp.GetRequiredService<ClusterChatBridgeHostedService>()));
         services.TryAddSingleton<ModerationEventSubscriptionHostedService>();

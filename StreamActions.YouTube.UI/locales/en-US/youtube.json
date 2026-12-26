@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "youtube": {
+      "displayName": "YouTube Live",
+      "categories": {
+        "live": "YouTube Live",
+        "connection": "YouTube Connection"
+      },
+      "nav": {
+        "liveAndChapters": "Live & Chapters",
+        "accounts": "OAuth & Bot Account",
+        "commandsAndTags": "YouTube Commands & Tags"
+      },
+      "widgets": {
+        "status": "YouTube Live Status"
+      },
+      "common": {
+        "live": "Live",
+        "offline": "Offline",
+        "connected": "Connected",
+        "disconnected": "Disconnected",
+        "loading": "Loading YouTube Live workspace data…",
+        "noWorkspace": "No accessible workspace is currently selected.",
+        "unauthorized": "You do not have permission to view this YouTube Live management page.",
+        "notConnected": "YouTube is not connected for this workspace. Connect a Google/YouTube account on the OAuth & Bot Account page.",
+        "refresh": "Refresh"
+      },
+      "live": {
+        "title": "YouTube Live & Chapters",
+        "broadcastOverview": "Live Broadcast & Polling",
+        "quotaHeading": "Daily Quota Budget",
+        "latestVideosHeading": "Latest Videos & Shorts"
+      },
+      "chapters": {
+        "heading": "VOD Chapters",
+        "copy": "Copy Chapters",
+        "addMarker": "Add Marker",
+        "clearMarkers": "Clear Markers",
+        "autoAppend": "Auto-Append Chapters to YouTube Video Description on Stream End"
+      }
+    }
+  }
+}

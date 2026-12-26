@@ -137,6 +137,7 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
     /// <param name="workspaceBurstRamQuotaBytes">The workspace transient burst RAM allowance in bytes.</param>
     /// <param name="maxRuntimeStackUsageBytes">Optional maximum V8 stack usage in bytes (defaults to 512 KB).</param>
     /// <param name="onTimeout">Optional callback invoked with the UTC timestamp when a CPU execution timeout occurs.</param>
+    /// <param name="youTubeProxy">Optional <c>youtube</c> API proxy.</param>
     public ScriptIsolateInstance(
         Guid workspaceId,
         WorkspaceScript script,
@@ -151,7 +152,8 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
         TimeProvider timeProvider,
         long workspaceBurstRamQuotaBytes = WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes,
         nuint? maxRuntimeStackUsageBytes = null,
-        Action<DateTimeOffset>? onTimeout = null)
+        Action<DateTimeOffset>? onTimeout = null,
+        YouTubeNamespaceProxy? youTubeProxy = null)
     {
         ArgumentNullException.ThrowIfNull(script);
         ArgumentNullException.ThrowIfNull(dollarProxy);
@@ -189,6 +191,7 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
         this._engine.Script.__sa_dollar = dollarProxy;
         this._engine.Script.__sa_context = contextObject;
         this._engine.Script.__sa_twitch = twitchProxy ?? (object)Undefined.Value;
+        this._engine.Script.__sa_youtube = youTubeProxy ?? (object)Undefined.Value;
         this._engine.Script.__sa_require = requireDelegate;
         this._engine.Script.__sa_importScript = importScriptDelegate;
         this._engine.Script.__sa_registerLocalLookup = new Action<object?>(fn =>
@@ -412,7 +415,7 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
             + "});";
 
         string wrappedCode =
-            "(function(__sa_dollarHost, context, __sa_twitch, __sa_require, __sa_importScript) {\n\"use strict\";\n"
+            "(function(__sa_dollarHost, context, __sa_twitch, __sa_youtube, __sa_require, __sa_importScript) {\n\"use strict\";\n"
             + "const makeDollarProxy = (host) => new Proxy(function() {}, {\n"
             + "  get(_target, prop) {\n"
             + "    if (typeof prop !== 'string' || prop === 'then') { return undefined; }\n"
@@ -435,13 +438,51 @@ internal sealed partial class ScriptIsolateInstance : IDisposable
             + "    return undefined;\n"
             + "  }\n"
             + "});\n"
+            + "const makeYouTubeProxy = (host) => new Proxy(function() {}, {\n"
+            + "  get(_target, prop) {\n"
+            + "    if (typeof prop !== 'string' || prop === 'then') { return undefined; }\n"
+            + "    if (prop === 'getLatestVideos') {\n"
+            + "      return async function(options) {\n"
+            + "        const raw = await host.getLatestVideos(options);\n"
+            + "        if (!raw) { return []; }\n"
+            + "        const result = [];\n"
+            + "        const count = typeof raw.length === 'number' ? raw.length : (typeof raw.Length === 'number' ? raw.Length : 0);\n"
+            + "        for (let i = 0; i < count; i++) {\n"
+            + "          const item = raw[i];\n"
+            + "          const rawTags = item.tags;\n"
+            + "          const tags = [];\n"
+            + "          if (rawTags) {\n"
+            + "            const tagCount = typeof rawTags.length === 'number' ? rawTags.length : (typeof rawTags.Length === 'number' ? rawTags.Length : (typeof rawTags.Count === 'number' ? rawTags.Count : 0));\n"
+            + "            for (let j = 0; j < tagCount; j++) { tags.push(rawTags[j]); }\n"
+            + "          }\n"
+            + "          result.push({\n"
+            + "            videoId: item.videoId,\n"
+            + "            title: item.title,\n"
+            + "            description: item.description,\n"
+            + "            url: item.url,\n"
+            + "            channelId: item.channelId,\n"
+            + "            publishedAtUtc: item.publishedAtUtc,\n"
+            + "            durationSeconds: item.durationSeconds,\n"
+            + "            isShort: item.isShort,\n"
+            + "            isLive: item.isLive,\n"
+            + "            viewCount: item.viewCount ?? null,\n"
+            + "            tags: tags\n"
+            + "          });\n"
+            + "        }\n"
+            + "        return result;\n"
+            + "      };\n"
+            + "    }\n"
+            + "    return undefined;\n"
+            + "  }\n"
+            + "});\n"
             + "const $ = makeDollarProxy(__sa_dollarHost);\n"
             + "const twitch = __sa_twitch ? makeTwitchProxy(__sa_twitch) : undefined;\n"
+            + "const youtube = __sa_youtube ? makeYouTubeProxy(__sa_youtube) : undefined;\n"
             + "const require = (path) => { const lib = __sa_require(path); return lib ? makeDollarProxy(lib) : undefined; };\n"
             + "const importScript = async (path) => { const lib = await __sa_importScript(path); return lib ? makeDollarProxy(lib) : undefined; };\n"
             + (code ?? string.Empty)
             + localLookupFooter
-            + "\n})(__sa_dollar, __sa_context, __sa_twitch, __sa_require, __sa_importScript);";
+            + "\n})(__sa_dollar, __sa_context, __sa_twitch, __sa_youtube, __sa_require, __sa_importScript);";
 
         _ = await this.RunWithInterruptAsync(
             () => this._engine.Evaluate(this.ScriptPath, wrappedCode),

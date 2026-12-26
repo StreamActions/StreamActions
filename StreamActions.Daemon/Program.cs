@@ -40,6 +40,7 @@ using StreamActions.Web;
 using StreamActions.Web.Endpoints;
 using StreamActions.Web.Health;
 using StreamActions.Web.Hubs;
+using StreamActions.YouTube.UI.Plugins;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Security.Authentication;
@@ -134,10 +135,12 @@ public partial class Program
                 [
                     typeof(CorePluginStartup).Assembly,
                     typeof(TwitchPluginStartup).Assembly,
+                    typeof(YouTubePluginStartup).Assembly,
                 ];
                 Assembly[] webPluginAssemblies =
                 [
                     typeof(TwitchPluginStartup).Assembly,
+                    typeof(YouTubePluginStartup).Assembly,
                     .. externalLoadResult.PluginAssemblies,
                 ];
 
@@ -172,6 +175,7 @@ public partial class Program
                     bootstrap,
                     externalLoadResult.StartupEntries);
                 services.TryAddSingleton<ITwitchSessionLeaseProvider, TwitchUiSessionLeaseProvider>();
+                services.TryAddSingleton<IYouTubeScriptVideoProvider, YouTubeUiScriptVideoProvider>();
                 _ = services.AddStreamActionsScripting();
                 _ = services.AddHttpClient();
 
