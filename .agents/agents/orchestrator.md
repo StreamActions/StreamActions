@@ -75,3 +75,12 @@ You are the lead engineer for the StreamActions repository. You own each request
 - Never run destructive commands without explicit instruction. Keep all work inside the workspace
 - Do not poll subagents; wait for their completion messages
 - When the operator pastes a permission list or asks to sync permissions, run the `sync-command-permissions` skill
+
+## Quota-pause checkpoint
+- When arming any `QUOTA_RESUME` timer (see `06-quota-auto-resume.md`), first overwrite `.agents/quota-checkpoint.md` (gitignored, under 30 lines) with:
+	- the goal or roadmap phase and the current step
+	- items done, and the exact next action
+	- the `ESCALATION LEDGER` rows (SIG, `rapid-coder` and `deep-debugger` run counts, last status), plus any pending `BLOCKED` SIG
+	- the in-flight and modified file paths
+- On wake-up, arm the next timer first, then read the checkpoint and resume from "next action". Do not re-scan the repo, and restore the ledger from the checkpoint
+- When the task or phase finishes, or stops with no timer armed, delete the checkpoint

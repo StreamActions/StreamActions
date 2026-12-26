@@ -125,6 +125,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "rules", "rules", "{362E8EAC
 	ProjectSection(SolutionItems) = preProject
 		.agents\rules\00-global-discipline.md = .agents\rules\00-global-discipline.md
 		.agents\rules\05-sandbox-execution.md = .agents\rules\05-sandbox-execution.md
+		.agents\rules\06-quota-auto-resume.md = .agents\rules\06-quota-auto-resume.md
 		.agents\rules\10-csharp-dotnet.md = .agents\rules\10-csharp-dotnet.md
 		.agents\rules\20-python-uv.md = .agents\rules\20-python-uv.md
 	EndProjectSection
