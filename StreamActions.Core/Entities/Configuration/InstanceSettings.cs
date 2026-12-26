@@ -221,6 +221,16 @@ public sealed class InstanceSettings
     public string? DpapiRootKeyBackupFingerprint { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether periodic background plugin repository update scanning is enabled.
+    /// </summary>
+    public bool PluginUpdateAutoScanEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the interval in minutes between background plugin repository update scans.
+    /// </summary>
+    public int PluginUpdateScanIntervalMinutes { get; set; } = 360;
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when settings were last updated.
     /// </summary>
     public DateTimeOffset UpdatedAtUtc { get; set; }

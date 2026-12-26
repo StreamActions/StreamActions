@@ -37,5 +37,15 @@ public enum NodeMode
     /// Sink node handling web UI or auxiliary workloads connected to a source node.
     /// </summary>
     Sink = 2,
+
+    /// <summary>
+    /// Edge node serving the load-balanced Blazor/HTTP web frontend and public APIs/SignalR hubs.
+    /// </summary>
+    Web = 3,
+
+    /// <summary>
+    /// Dedicated cluster SignalR backplane hub node routing events between source, sink, and web nodes.
+    /// </summary>
+    Hub = 4,
 }
 

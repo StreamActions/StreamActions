@@ -56,7 +56,7 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
-        _ = designTimeModel.GetEntityTypes().Should().HaveCount(70);
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(74);
     }
 
     [Theory]
@@ -78,10 +78,12 @@ public sealed class StreamActionsDbContextTests
         _ = validate.Should().NotThrow();
 
         Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
-        _ = mappedClrTypes.Should().HaveCount(70);
+        _ = mappedClrTypes.Should().HaveCount(74);
 
         Type[] expectedEntityTypes =
         [
+            typeof(ClusterNodeEntity),
+            typeof(ClusterPartitionLeaseEntity),
             typeof(PanelUser),
             typeof(PanelUserMfaCredential),
             typeof(PanelUserSession),
@@ -101,6 +103,8 @@ public sealed class StreamActionsDbContextTests
             typeof(WorkspaceGlobalGroupAssignment),
             typeof(PlatformCredential),
             typeof(PluginState),
+            typeof(PluginRepositoryEntity),
+            typeof(PluginTrustedKeyEntity),
             typeof(CustomCommand),
             typeof(WorkspaceCommandGroup),
             typeof(WorkspaceKeyword),

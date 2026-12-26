@@ -30,6 +30,11 @@ namespace StreamActions.Database.Services;
 public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposable
 {
     /// <summary>
+    /// Cluster cache invalidation tag used for <see cref="InstanceSettings"/> updates.
+    /// </summary>
+    public const string CacheTag = "instance:settings";
+
+    /// <summary>
     /// The database context factory.
     /// </summary>
     private readonly IDbContextFactory<StreamActionsDbContext> _contextFactory;
@@ -40,9 +45,24 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
-    /// Optional event bus used to publish <see cref="InstanceBroadcastUpdatedEvent"/> notifications.
+    /// Optional event bus used to publish <see cref="InstanceBroadcastUpdatedEvent"/> and receive <see cref="CacheTagInvalidatedEvent"/> notifications.
     /// </summary>
     private readonly IEventBus? _eventBus;
+
+    /// <summary>
+    /// Optional cluster cache invalidator used to broadcast <see cref="CacheTag"/> invalidations across nodes.
+    /// </summary>
+    private readonly IClusterCacheInvalidator? _clusterCacheInvalidator;
+
+    /// <summary>
+    /// Optional node topology used to filter out self-origin cache invalidation events.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
+    /// Event bus subscription for cross-node <see cref="CacheTagInvalidatedEvent"/> notifications.
+    /// </summary>
+    private readonly IDisposable? _cacheInvalidationSubscription;
 
     /// <summary>
     /// Synchronization gate serializing cache initialization and settings updates.
@@ -59,11 +79,15 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     /// </summary>
     /// <param name="contextFactory">The database context factory.</param>
     /// <param name="timeProvider">The time provider.</param>
-    /// <param name="eventBus">Optional in-process event bus used to publish broadcast banner updates.</param>
+    /// <param name="eventBus">Optional in-process event bus used to publish broadcast banner updates and subscribe to cache invalidation events.</param>
+    /// <param name="clusterCacheInvalidator">Optional cluster cache invalidator for cross-node settings eviction.</param>
+    /// <param name="nodeTopology">Optional active node topology used to suppress self-origin invalidation events.</param>
     public InstanceSettingsService(
         IDbContextFactory<StreamActionsDbContext> contextFactory,
         TimeProvider timeProvider,
-        IEventBus? eventBus = null)
+        IEventBus? eventBus = null,
+        IClusterCacheInvalidator? clusterCacheInvalidator = null,
+        INodeTopology? nodeTopology = null)
     {
         ArgumentNullException.ThrowIfNull(contextFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -71,6 +95,9 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
         this._contextFactory = contextFactory;
         this._timeProvider = timeProvider;
         this._eventBus = eventBus;
+        this._clusterCacheInvalidator = clusterCacheInvalidator;
+        this._nodeTopology = nodeTopology;
+        this._cacheInvalidationSubscription = eventBus?.Subscribe<CacheTagInvalidatedEvent>(this.OnCacheTagInvalidatedAsync);
     }
 
     /// <inheritdoc/>
@@ -204,6 +231,11 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
 
         this.SettingsChanged?.Invoke(this, new InstanceSettingsChangedEventArgs(settings));
 
+        if (this._clusterCacheInvalidator is not null)
+        {
+            await this._clusterCacheInvalidator.InvalidateTagAsync(CacheTag, cancellationToken).ConfigureAwait(false);
+        }
+
         if (broadcastChanged && this._eventBus is not null)
         {
             await this._eventBus.PublishAsync(
@@ -217,7 +249,29 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     }
 
     /// <inheritdoc/>
-    public void Dispose() => this._gate.Dispose();
+    public void Dispose()
+    {
+        this._cacheInvalidationSubscription?.Dispose();
+        this._gate.Dispose();
+    }
+
+    /// <summary>
+    /// Clears the locally cached <see cref="InstanceSettings"/> snapshot when a peer node invalidates <see cref="CacheTag"/>.
+    /// </summary>
+    /// <param name="evt">The cluster cache tag invalidation event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A completed <see cref="ValueTask"/>.</returns>
+    private ValueTask OnCacheTagInvalidatedAsync(CacheTagInvalidatedEvent evt, CancellationToken cancellationToken)
+    {
+        if (string.Equals(evt.Tag, CacheTag, StringComparison.Ordinal)
+            && (this._nodeTopology is null
+                || !string.Equals(evt.OriginInstanceId, this._nodeTopology.InstanceId, StringComparison.Ordinal)))
+        {
+            _ = Interlocked.Exchange(ref this._cachedSettings, null);
+        }
+
+        return ValueTask.CompletedTask;
+    }
 
     /// <summary>
     /// Normalizes branding defaults and clamps ClearScript global memory caps/thresholds into valid ranges.
@@ -244,6 +298,11 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
             : null;
         settings.MaxGlobalClearScriptRamPercent = Math.Clamp(settings.MaxGlobalClearScriptRamPercent, 1, 90);
         settings.ClearScriptMemoryPressureHighWatermarkPercent = Math.Clamp(settings.ClearScriptMemoryPressureHighWatermarkPercent, 50, 95);
+        if (settings.PluginUpdateScanIntervalMinutes <= 0)
+        {
+            settings.PluginUpdateScanIntervalMinutes = 360;
+        }
+
         if (settings.MaxVerifierTokenLifetimeDays.HasValue)
         {
             settings.MaxVerifierTokenLifetimeDays = Math.Clamp(

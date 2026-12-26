@@ -61,6 +61,11 @@ public sealed class BootstrapOptions
     public SecurityBootstrapOptions Security { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the media blob storage bootstrap options.
+    /// </summary>
+    public MediaStorageBootstrapOptions MediaStorage { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the bootstrap log level used before runtime log levels load from the database.
     /// </summary>
     public string BootstrapLogLevel { get; set; } = "Information";
@@ -184,6 +189,67 @@ public sealed class NodeBootstrapOptions
     /// Gets or sets the shared secret authenticating sink nodes to source nodes.
     /// </summary>
     public string? ClusterSharedSecret { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this node also hosts the cluster SignalR backplane hub when running in non-<see cref="NodeMode.Hub"/> modes.
+    /// </summary>
+    public bool HostClusterHub { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether single-shard (<see cref="TotalShards"/> equal to <c>1</c>) <see cref="NodeMode.Source"/> or <see cref="NodeMode.Sink"/> nodes, or <see cref="NodeMode.Hub"/> nodes, co-host the Blazor web frontend unless <c>--no-web</c> is set.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Ignored on multi-shard (<see cref="TotalShards"/> greater than <c>1</c>) <see cref="NodeMode.Source"/> and <see cref="NodeMode.Sink"/> nodes, which remain headless so web traffic is served by dedicated <see cref="NodeMode.Web"/> nodes behind a load balancer.
+    /// </para>
+    /// </remarks>
+    public bool HostWebFrontend { get; set; }
+
+    /// <summary>
+    /// Gets or sets comma- or semicolon-separated SHA-256 X.509 certificate thumbprints trusted for cluster mTLS connections.
+    /// </summary>
+    public string? TrustedClusterCertThumbprints { get; set; }
+
+    /// <summary>
+    /// Gets or sets the cluster workspace shard assignment strategy.
+    /// </summary>
+    public ShardAssignmentMode ShardingMode { get; set; } = ShardAssignmentMode.Static;
+
+    /// <summary>
+    /// Gets or sets the total number of virtual partition buckets used when <see cref="ShardingMode"/> is <see cref="ShardAssignmentMode.DynamicLease"/>.
+    /// </summary>
+    public int VirtualBucketCount { get; set; } = 256;
+
+    /// <summary>
+    /// Gets or sets the virtual partition lease and node heartbeat expiration duration in seconds.
+    /// </summary>
+    public int LeaseDurationSeconds { get; set; } = 15;
+
+    /// <summary>
+    /// Gets or sets the interval in seconds at which active nodes renew heartbeats and partition leases.
+    /// </summary>
+    public int LeaseRenewIntervalSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// Gets or sets the maximum graceful drain timeout in seconds before shutdown forcibly releases remaining leases.
+    /// </summary>
+    public int GracefulDrainTimeoutSeconds { get; set; } = 30;
+
+    /// <summary>
+    /// Gets or sets the optional internal SignalR peer hub URL advertised by this node when hosting the cluster hub.
+    /// </summary>
+    [SuppressMessage("Design", "CA1056:URI-like properties should not be strings", Justification = "Bound from host configuration/environment variables.")]
+    public string? HubPeerUrl { get; set; }
+
+    /// <summary>
+    /// Gets or sets optional comma- or semicolon-separated static peer hub URLs for multi-hub mesh synchronization.
+    /// </summary>
+    public string? PeerHubUrls { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether Prometheus/OpenTelemetry metrics endpoints are exposed by this host.
+    /// </summary>
+    public bool ExposeMetrics { get; set; } = true;
 }
 
 /// <summary>
@@ -238,6 +304,16 @@ public sealed class SecurityBootstrapOptions
     public bool DisableClearScript { get; set; }
 
     /// <summary>
+    /// Gets or sets the cryptographic signature verification policy applied to external plugin packages.
+    /// </summary>
+    public PluginSignaturePolicy PluginSignaturePolicy { get; set; } = PluginSignaturePolicy.PreferPqcWithFallback;
+
+    /// <summary>
+    /// Gets or sets the maximum permitted <c>.saplugin</c> archive size in bytes (defaults to 50 MiB).
+    /// </summary>
+    public long MaxPluginArchiveBytes { get; set; } = 50L * 1024L * 1024L;
+
+    /// <summary>
     /// Gets a value indicating whether unsigned local external plugins are effectively allowed after enforcing <see cref="DisableExternalPlugins"/>.
     /// </summary>
     /// <remarks>
@@ -246,4 +322,66 @@ public sealed class SecurityBootstrapOptions
     /// </para>
     /// </remarks>
     public bool EffectiveAllowUnsignedLocalPlugins => !this.DisableExternalPlugins && this.AllowUnsignedLocalPlugins;
+}
+
+/// <summary>
+/// Supported backing providers for content-addressed workspace overlay media blobs.
+/// </summary>
+public enum MediaStorageProvider
+{
+    /// <summary>
+    /// Local host filesystem storage under <see cref="PathBootstrapOptions.DataDir"/>.
+    /// </summary>
+    Local = 0,
+
+    /// <summary>
+    /// S3- or MinIO-compatible object storage accessed over HTTP/HTTPS with AWS Signature V4.
+    /// </summary>
+    S3 = 1,
+}
+
+/// <summary>
+/// Media blob storage configuration options for <see cref="IMediaBlobStore"/> provider selection.
+/// </summary>
+public sealed class MediaStorageBootstrapOptions
+{
+    /// <summary>
+    /// Gets or sets the active media storage provider.
+    /// </summary>
+    public MediaStorageProvider Provider { get; set; } = MediaStorageProvider.Local;
+
+    /// <summary>
+    /// Gets or sets the S3-compatible HTTP or HTTPS endpoint URL (for example, <c>https://s3.us-east-1.amazonaws.com</c> or <c>http://minio:9000</c>).
+    /// </summary>
+    public string? Endpoint { get; set; }
+
+    /// <summary>
+    /// Gets or sets the target S3 bucket name.
+    /// </summary>
+    public string? Bucket { get; set; }
+
+    /// <summary>
+    /// Gets or sets the AWS signing region (defaults to <c>us-east-1</c>).
+    /// </summary>
+    public string Region { get; set; } = "us-east-1";
+
+    /// <summary>
+    /// Gets or sets the S3 access key identifier.
+    /// </summary>
+    public string? AccessKeyId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the S3 secret access key.
+    /// </summary>
+    public string? SecretAccessKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional object key prefix prepended to <c>{workspaceId:N}/{sha256}</c>.
+    /// </summary>
+    public string? KeyPrefix { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether path-style S3 URLs (<c>{endpoint}/{bucket}/{key}</c>) should be used instead of virtual-host-style URLs.
+    /// </summary>
+    public bool ForcePathStyle { get; set; } = true;
 }

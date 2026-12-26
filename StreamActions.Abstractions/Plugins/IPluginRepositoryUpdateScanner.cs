@@ -56,5 +56,14 @@ public interface IPluginRepositoryUpdateScanner
     /// <returns>The latest <see cref="PluginUpdateAvailabilitySnapshot"/>.</returns>
     ValueTask<PluginUpdateAvailabilitySnapshot> GetLatestSnapshotAsync(
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Triggers an immediate repository scan for plugin updates, falling back to <see cref="GetLatestSnapshotAsync"/> by default.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The latest <see cref="PluginUpdateAvailabilitySnapshot"/>.</returns>
+    ValueTask<PluginUpdateAvailabilitySnapshot> ScanNowAsync(
+        CancellationToken cancellationToken = default) =>
+        this.GetLatestSnapshotAsync(cancellationToken);
 }
 

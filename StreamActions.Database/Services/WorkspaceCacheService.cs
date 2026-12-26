@@ -31,13 +31,22 @@ public sealed class WorkspaceCacheService
     private readonly HybridCache _cache;
 
     /// <summary>
+    /// Optional cluster cache invalidator used to broadcast tag invalidations across nodes.
+    /// </summary>
+    private readonly IClusterCacheInvalidator? _clusterCacheInvalidator;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="WorkspaceCacheService"/> class.
     /// </summary>
     /// <param name="cache">The hybrid cache instance.</param>
-    public WorkspaceCacheService(HybridCache cache)
+    /// <param name="clusterCacheInvalidator">Optional cluster cache invalidator for cross-node tag eviction.</param>
+    public WorkspaceCacheService(
+        HybridCache cache,
+        IClusterCacheInvalidator? clusterCacheInvalidator = null)
     {
         ArgumentNullException.ThrowIfNull(cache);
         this._cache = cache;
+        this._clusterCacheInvalidator = clusterCacheInvalidator;
     }
 
     /// <summary>
@@ -99,6 +108,8 @@ public sealed class WorkspaceCacheService
         CancellationToken cancellationToken = default)
     {
         string tag = GetDomainTag(workspaceId, domain);
-        return this._cache.RemoveByTagAsync(tag, cancellationToken);
+        return this._clusterCacheInvalidator is not null
+            ? this._clusterCacheInvalidator.InvalidateTagAsync(tag, cancellationToken)
+            : this._cache.RemoveByTagAsync(tag, cancellationToken);
     }
 }

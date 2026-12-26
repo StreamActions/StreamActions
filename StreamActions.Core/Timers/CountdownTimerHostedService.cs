@@ -56,18 +56,25 @@ public sealed partial class CountdownTimerHostedService : BackgroundService
     private readonly ILogger<CountdownTimerHostedService> _logger;
 
     /// <summary>
+    /// Optional node topology used to skip timer execution when this node does not run processing sinks.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="CountdownTimerHostedService"/> class.
     /// </summary>
     /// <param name="countdownTimerService">The countdown timer service.</param>
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger.</param>
     /// <param name="pollInterval">Optional polling interval; defaults to <see cref="DefaultPollInterval"/>.</param>
+    /// <param name="nodeTopology">Optional node topology.</param>
     [ActivatorUtilitiesConstructor]
     public CountdownTimerHostedService(
         ICountdownTimerService countdownTimerService,
         TimeProvider? timeProvider = null,
         ILogger<CountdownTimerHostedService>? logger = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null,
+        INodeTopology? nodeTopology = null)
     {
         ArgumentNullException.ThrowIfNull(countdownTimerService);
 
@@ -78,12 +85,18 @@ public sealed partial class CountdownTimerHostedService : BackgroundService
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<CountdownTimerHostedService>.Instance;
         this._pollInterval = effectiveInterval;
+        this._nodeTopology = nodeTopology;
     }
 
     /// <inheritdoc />
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Hosted timer loop must log and survive transient failures across ticks.")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (this._nodeTopology is { RunsProcessingSinks: false })
+        {
+            return;
+        }
+
         using PeriodicTimer timer = new(this._pollInterval, this._timeProvider);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {

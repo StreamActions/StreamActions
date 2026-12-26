@@ -27,6 +27,7 @@ using StreamActions.Core.Plugins;
 using StreamActions.Core.Security;
 using StreamActions.Daemon.Cli;
 using StreamActions.Daemon.Platforms;
+using StreamActions.Daemon.Plugins;
 using StreamActions.Daemon.Security;
 using StreamActions.Daemon.Services;
 using StreamActions.Daemon.Telemetry;
@@ -36,8 +37,12 @@ using StreamActions.Scripting;
 using StreamActions.Scripting.Runtime;
 using StreamActions.Twitch.UI.Plugins;
 using StreamActions.Web;
+using StreamActions.Web.Endpoints;
+using StreamActions.Web.Health;
+using StreamActions.Web.Hubs;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Security.Authentication;
 
 namespace StreamActions.Daemon;
 
@@ -76,12 +81,25 @@ public partial class Program
             preDbRedactor.RegisterSecret(preDbBootstrap.DataProtection.CertificatePassword);
         }
 
+        if (!string.IsNullOrWhiteSpace(preDbBootstrap.Node.ClusterSharedSecret))
+        {
+            preDbRedactor.RegisterSecret(preDbBootstrap.Node.ClusterSharedSecret);
+        }
+
+        if (!string.IsNullOrWhiteSpace(preDbBootstrap.MediaStorage.SecretAccessKey))
+        {
+            preDbRedactor.RegisterSecret(preDbBootstrap.MediaStorage.SecretAccessKey);
+        }
+
         using IDisposable? sentryHandle = SentryBootstrapInitializer.InitializePreDatabase(preDbBootstrap, preDbRedactor);
 
         try
         {
             WebApplicationBuilder builder = WebApplication.CreateBuilder([.. cliOptions.RemainingArgs]);
             DaemonBootstrapConfiguration.ApplyToConfigurationBuilder(builder.Configuration, cliOptions);
+            _ = builder.WebHost.ConfigureKestrel(static kestrelOptions =>
+                kestrelOptions.ConfigureHttpsDefaults(static httpsOptions =>
+                    httpsOptions.SslProtocols = SslProtocols.None));
 
             _ = builder.Host.UseWindowsService();
             _ = builder.Host.UseSystemd();
@@ -96,6 +114,22 @@ public partial class Program
                 _ = services.AddStreamActionsCore(hostContext.Configuration);
                 _ = services.AddStreamActionsDatabase(hostContext.Configuration);
 
+                PluginSignatureService signatureService = new();
+                PluginArchiveValidator archiveValidator = new(signatureService);
+                using PluginTrustedKeyMirror keyMirror = new(Options.Create(bootstrap));
+                StartupPluginLoadResult externalLoadResult = StartupPluginLoader.DiscoverAndLoad(
+                    bootstrap,
+                    signatureService,
+                    archiveValidator,
+                    keyMirror);
+
+                _ = services.Replace(ServiceDescriptor.Singleton(externalLoadResult.RuntimeRegistry));
+                _ = services.Replace(ServiceDescriptor.Singleton<IHostRestartCoordinator, HostApplicationRestartCoordinator>());
+                foreach (PluginManifestMetadata manifestMetadata in externalLoadResult.ManifestMetadata)
+                {
+                    _ = services.AddSingleton(manifestMetadata);
+                }
+
                 Assembly[] pluginStartupAssemblies =
                 [
                     typeof(CorePluginStartup).Assembly,
@@ -104,6 +138,7 @@ public partial class Program
                 Assembly[] webPluginAssemblies =
                 [
                     typeof(TwitchPluginStartup).Assembly,
+                    .. externalLoadResult.PluginAssemblies,
                 ];
 
                 _ = services.AddStreamActionsWeb(webPluginAssemblies);
@@ -115,6 +150,14 @@ public partial class Program
                         locOptions.AdditionalLocalesDirectories.Add(bootstrap.Paths.PluginsDir);
                     }
 
+                    foreach (string localesDir in externalLoadResult.LocalesDirectories)
+                    {
+                        if (!locOptions.AdditionalLocalesDirectories.Contains(localesDir, StringComparer.OrdinalIgnoreCase))
+                        {
+                            locOptions.AdditionalLocalesDirectories.Add(localesDir);
+                        }
+                    }
+
                     foreach (Assembly pluginAssembly in webPluginAssemblies)
                     {
                         if (!locOptions.PluginLocaleAssemblies.Contains(pluginAssembly))
@@ -123,16 +166,29 @@ public partial class Program
                         }
                     }
                 });
-                _ = PluginStartupHost.DiscoverAndConfigure(services, pluginStartupAssemblies, bootstrap);
+                _ = PluginStartupHost.DiscoverAndConfigure(
+                    services,
+                    pluginStartupAssemblies,
+                    bootstrap,
+                    externalLoadResult.StartupEntries);
                 services.TryAddSingleton<ITwitchSessionLeaseProvider, TwitchUiSessionLeaseProvider>();
                 _ = services.AddStreamActionsScripting();
                 _ = services.AddHttpClient();
 
-                _ = DataProtectionKeyRingConfigurator.Configure(services, bootstrap);
+                CryptoPostureOptions postureOptions = DataProtectionKeyRingConfigurator.Configure(services, bootstrap);
+                foreach (string warning in externalLoadResult.Warnings)
+                {
+                    if (!postureOptions.AdditionalWarnings.Contains(warning, StringComparer.Ordinal))
+                    {
+                        postureOptions.AdditionalWarnings.Add(warning);
+                    }
+                }
+
                 services.TryAddSingleton<IRootKeyManagementService, RootKeyManagementService>();
 
                 _ = services.AddHealthChecks()
-                    .AddCheck<DatabaseReadinessHealthCheck>("database", tags: ["ready"]);
+                    .AddCheck<DatabaseReadinessHealthCheck>("database", tags: ["ready"])
+                    .AddCheck<NodeDrainReadinessHealthCheck>("node_drain", tags: ["ready"]);
 
                 services.TryAddSingleton<ConsoleBootstrapTokenService>();
                 services.TryAddSingleton<IBootstrapTokenService>(static sp => sp.GetRequiredService<ConsoleBootstrapTokenService>());
@@ -156,21 +212,51 @@ public partial class Program
             WebApplication app = builder.Build();
 
             BootstrapOptions resolvedBootstrap = app.Services.GetRequiredService<IOptions<BootstrapOptions>>().Value;
+            ISecretRedactor secretRedactor = app.Services.GetRequiredService<ISecretRedactor>();
             if (!string.IsNullOrWhiteSpace(resolvedBootstrap.DataProtection.CertificatePassword))
             {
-                app.Services.GetRequiredService<ISecretRedactor>().RegisterSecret(resolvedBootstrap.DataProtection.CertificatePassword);
+                secretRedactor.RegisterSecret(resolvedBootstrap.DataProtection.CertificatePassword);
+            }
+
+            if (!string.IsNullOrWhiteSpace(resolvedBootstrap.Node.ClusterSharedSecret))
+            {
+                secretRedactor.RegisterSecret(resolvedBootstrap.Node.ClusterSharedSecret);
+            }
+
+            if (!string.IsNullOrWhiteSpace(resolvedBootstrap.MediaStorage.SecretAccessKey))
+            {
+                secretRedactor.RegisterSecret(resolvedBootstrap.MediaStorage.SecretAccessKey);
             }
 
             LogStartupCryptoPosture(app.Services);
+            LogStartupExternalPlugins(app.Services);
+
+            int configuredTotalShards = Math.Max(1, resolvedBootstrap.Node.TotalShards);
+            if (resolvedBootstrap.Node.HostWebFrontend
+                && resolvedBootstrap.Node.Mode is NodeMode.Source or NodeMode.Sink
+                && configuredTotalShards > 1)
+            {
+                ILogger<Program> startupLogger = app.Services.GetRequiredService<ILogger<Program>>();
+                LogHostWebIgnoredForMultiShardNode(
+                    startupLogger,
+                    resolvedBootstrap.Node.Mode,
+                    configuredTotalShards);
+            }
 
             await InitializeDatabaseAsync(app.Services).ConfigureAwait(false);
+            await SyncTrustedKeyMirrorFromDatabaseAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
             await ConfigureAndMigratePluginsAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 
             bool noWeb = cliOptions.NoWeb
                 || app.Configuration.GetValue<bool>("NoWeb")
                 || app.Configuration.GetValue<bool>("Bootstrap:NoWeb");
 
-            if (noWeb)
+            INodeTopology nodeTopology = app.Services.GetRequiredService<INodeTopology>();
+            if (nodeTopology.RunsWebFrontend && !noWeb)
+            {
+                _ = app.MapStreamActionsWeb();
+            }
+            else
             {
                 _ = app.MapHealthChecks("/healthz", new HealthCheckOptions
                 {
@@ -180,10 +266,19 @@ public partial class Program
                 {
                     Predicate = static r => r.Tags.Contains("ready"),
                 });
-            }
-            else
-            {
-                _ = app.MapStreamActionsWeb();
+
+                if (nodeTopology.HostsClusterHub)
+                {
+                    _ = app.UseClusterEventBusAuthentication();
+                    _ = app.UseAuthentication();
+                    _ = app.UseAuthorization();
+                    _ = app.MapClusterEventBusHub();
+                }
+
+                if (resolvedBootstrap.Node.ExposeMetrics)
+                {
+                    _ = app.MapClusterMetrics();
+                }
             }
 
             await app.RunAsync().ConfigureAwait(false);
@@ -324,6 +419,55 @@ public partial class Program
     }
 
     /// <summary>
+    /// Logs the startup external plugin runtime registry status (loaded plugins and any verification or load failures).
+    /// </summary>
+    /// <param name="services">The built application service provider.</param>
+    private static void LogStartupExternalPlugins(IServiceProvider services)
+    {
+        IExternalPluginRuntimeRegistry? registry = services.GetService<IExternalPluginRuntimeRegistry>();
+        if (registry is null || registry.Records.Count == 0)
+        {
+            return;
+        }
+
+        ILogger<Program> logger = services.GetRequiredService<ILogger<Program>>();
+        foreach (LoadedExternalPluginRecord record in registry.Records)
+        {
+            if (record.IsLoaded)
+            {
+                LogExternalPluginStartupLoaded(logger, record.PluginId, record.Version, record.AssemblyName ?? string.Empty, record.IsUnsigned);
+            }
+            else
+            {
+                LogExternalPluginStartupFailed(logger, record.PluginId, record.LoadError ?? "Unknown load failure.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Synchronizes the pre-database public trusted key mirror with persisted trusted keys after database initialization.
+    /// </summary>
+    /// <param name="services">The built application service provider.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A task representing the asynchronous mirror synchronization.</returns>
+    private static async Task SyncTrustedKeyMirrorFromDatabaseAsync(
+        IServiceProvider services,
+        CancellationToken cancellationToken)
+    {
+        IPluginRepositoryStore? repositoryStore = services.GetService<IPluginRepositoryStore>();
+        PluginTrustedKeyMirror? keyMirror = services.GetService<PluginTrustedKeyMirror>();
+        if (repositoryStore is null || keyMirror is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<PluginTrustedKey> keys = await repositoryStore
+            .GetTrustedKeysAsync(cancellationToken)
+            .ConfigureAwait(false);
+        await keyMirror.SyncAsync(keys, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Logs the evaluated startup cryptographic posture summary.
     /// </summary>
     /// <param name="logger">The host logger.</param>
@@ -379,4 +523,50 @@ public partial class Program
         Level = LogLevel.Warning,
         Message = "Cryptographic posture advisory: {Warning}")]
     private static partial void LogCryptoPostureWarning(ILogger logger, string warning);
+
+    /// <summary>
+    /// Logs an external plugin loaded during startup.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    /// <param name="pluginId">The plugin identifier.</param>
+    /// <param name="version">The plugin semantic version.</param>
+    /// <param name="assemblyName">The loaded entry assembly simple name.</param>
+    /// <param name="isUnsigned">Whether the plugin is unsigned.</param>
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Startup loaded external plugin '{PluginId}' v{Version} ({AssemblyName}, Unsigned={IsUnsigned}).")]
+    private static partial void LogExternalPluginStartupLoaded(
+        ILogger logger,
+        string pluginId,
+        string version,
+        string assemblyName,
+        bool isUnsigned);
+
+    /// <summary>
+    /// Logs a warning when <c>--host-web</c> is enabled on a multi-shard Source or Sink node and must be ignored.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    /// <param name="mode">The configured node mode.</param>
+    /// <param name="totalShards">The configured total shard count.</param>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "--host-web is ignored for {Mode} nodes when TotalShards ({TotalShards}) > 1; use dedicated --mode=web nodes behind a load balancer.")]
+    private static partial void LogHostWebIgnoredForMultiShardNode(
+        ILogger logger,
+        NodeMode mode,
+        int totalShards);
+
+    /// <summary>
+    /// Logs an external plugin rejected or failed during startup.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    /// <param name="pluginId">The plugin identifier.</param>
+    /// <param name="reason">The diagnostic failure reason.</param>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Startup rejected external plugin '{PluginId}': {Reason}")]
+    private static partial void LogExternalPluginStartupFailed(
+        ILogger logger,
+        string pluginId,
+        string reason);
 }

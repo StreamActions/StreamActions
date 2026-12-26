@@ -117,7 +117,7 @@
     @if (_isRootOrGlobalAdmin && _availableUpdateCount > 0)
     {
         <div class="sa-nav-update-footer" data-nav-plugin-update-badge="true">
-            <a class="sa-badge sa-badge-warning" href="/admin/auth">
+            <a class="sa-badge sa-badge-warning" href="/admin/plugins">
                 Plugin Update Available (@_availableUpdateCount)
             </a>
         </div>
@@ -453,7 +453,7 @@
                 string? badge = item.BadgeText;
                 if (isRootOrGlobalAdmin
                     && updateCount > 0
-                    && string.Equals(item.Route, "/admin/auth", StringComparison.OrdinalIgnoreCase))
+                    && string.Equals(item.Route, "/admin/plugins", StringComparison.OrdinalIgnoreCase))
                 {
                     badge ??= $"Plugin Update Available ({updateCount})";
                 }

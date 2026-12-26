@@ -101,6 +101,7 @@ internal static class ShellNavigationCatalog
                 new UiNavItem("Audit Log", "/audit-log", Icon: "file-text", RequiredPermission: BuiltInPermissionKeys.UiAuditLogView, SortOrder: 60, TitleKey: "ui.nav.auditLog"),
                 new UiNavItem("Backup & Export", "/workspace/backup", Icon: "archive", RequiredPermission: BuiltInPermissionKeys.UiWorkspaceBackup, SortOrder: 70, TitleKey: "ui.nav.workspaceBackup"),
                 new UiNavItem("Verifier Tokens", "/tokens", Icon: "key", RequiredPermission: BuiltInPermissionKeys.UiTokensManage, SortOrder: 80, TitleKey: "ui.nav.verifierTokens"),
+                new UiNavItem("Plugins", "/admin/plugins", Icon: "package", RequiredPermission: BuiltInPermissionKeys.FeaturePlugins, SortOrder: 90, TitleKey: "ui.nav.plugins"),
             ],
             DefaultExpanded: true,
             CategoryNameKey: "ui.nav.workspace"),
@@ -130,6 +131,7 @@ internal static class ShellNavigationCatalog
             new UiNavItem("Global Permissions", "/admin/global-permissions", Icon: "shield-check", SortOrder: 10, TitleKey: "ui.nav.globalPermissions"),
             new UiNavItem("Auth Settings", "/admin/auth", Icon: "key", SortOrder: 20, TitleKey: "ui.nav.authSettings"),
             new UiNavItem("Instance Settings", "/admin/settings", Icon: "sliders", SortOrder: 30, TitleKey: "ui.nav.instanceSettings"),
+            new UiNavItem("Plugins", "/admin/plugins", Icon: "package", SortOrder: 40, TitleKey: "ui.nav.plugins"),
         ],
         DefaultExpanded: false,
         CategoryNameKey: "ui.nav.instanceAdmin");

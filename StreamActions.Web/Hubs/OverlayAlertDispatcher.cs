@@ -17,6 +17,7 @@
  */
 
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Core.Overlays;
 using StreamActions.Web.Overlays;
 
@@ -24,7 +25,7 @@ namespace StreamActions.Web.Hubs;
 
 /// <summary>
 /// Dispatches live workspace alerts, text banners, and soundboard hooks over <see cref="OverlayHub"/>
-/// via <see cref="IHubContext{OverlayHub, IOverlayClient}"/>.
+/// via <see cref="IHubContext{OverlayHub, IOverlayClient}"/> and broadcasts them to peer web nodes via <see cref="IEventBus"/>.
 /// </summary>
 public sealed class OverlayAlertDispatcher : IOverlayAlertDispatcher
 {
@@ -39,18 +40,35 @@ public sealed class OverlayAlertDispatcher : IOverlayAlertDispatcher
     private readonly OverlayCssSanitizer _cssSanitizer;
 
     /// <summary>
+    /// Optional cluster event bus used to fan out alert dispatches to peer web nodes.
+    /// </summary>
+    private readonly IEventBus? _eventBus;
+
+    /// <summary>
+    /// Optional active node topology providing the originating instance identifier.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="OverlayAlertDispatcher"/> class.
     /// </summary>
     /// <param name="hubContext">The SignalR hub context for <see cref="OverlayHub"/>.</param>
     /// <param name="cssSanitizer">Optional CSS sanitizer; defaults to a new <see cref="OverlayCssSanitizer"/>.</param>
+    /// <param name="eventBus">Optional cluster event bus for cross-web fanout.</param>
+    /// <param name="nodeTopology">Optional node topology for origin instance attribution.</param>
+    [ActivatorUtilitiesConstructor]
     public OverlayAlertDispatcher(
         IHubContext<OverlayHub, IOverlayClient> hubContext,
-        OverlayCssSanitizer? cssSanitizer = null)
+        OverlayCssSanitizer? cssSanitizer = null,
+        IEventBus? eventBus = null,
+        INodeTopology? nodeTopology = null)
     {
         ArgumentNullException.ThrowIfNull(hubContext);
 
         this._hubContext = hubContext;
         this._cssSanitizer = cssSanitizer ?? new OverlayCssSanitizer();
+        this._eventBus = eventBus;
+        this._nodeTopology = nodeTopology;
     }
 
     /// <inheritdoc/>
@@ -88,6 +106,24 @@ public sealed class OverlayAlertDispatcher : IOverlayAlertDispatcher
             .Group(OverlayHub.WorkspaceGroupName(workspaceId))
             .OnOverlayAlertAsync(payload)
             .ConfigureAwait(false);
+
+        if (this._eventBus is not null)
+        {
+            await this._eventBus
+                .PublishAsync(
+                    new ClusterOverlayAlertDispatchEvent(
+                        workspaceId,
+                        Kind: "alert",
+                        File: payload.File,
+                        Message: payload.Message,
+                        Hook: null,
+                        DurationSeconds: payload.DurationSeconds,
+                        Volume: payload.Volume,
+                        Css: payload.Css,
+                        OriginInstanceId: this._nodeTopology?.InstanceId ?? Environment.MachineName),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -122,6 +158,24 @@ public sealed class OverlayAlertDispatcher : IOverlayAlertDispatcher
             .Group(OverlayHub.WorkspaceGroupName(workspaceId))
             .OnOverlayAlertTextAsync(payload)
             .ConfigureAwait(false);
+
+        if (this._eventBus is not null)
+        {
+            await this._eventBus
+                .PublishAsync(
+                    new ClusterOverlayAlertDispatchEvent(
+                        workspaceId,
+                        Kind: "alert_text",
+                        File: null,
+                        Message: payload.Message,
+                        Hook: null,
+                        DurationSeconds: payload.DurationSeconds,
+                        Volume: 1d,
+                        Css: payload.Css,
+                        OriginInstanceId: this._nodeTopology?.InstanceId ?? Environment.MachineName),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -150,5 +204,23 @@ public sealed class OverlayAlertDispatcher : IOverlayAlertDispatcher
             .Group(OverlayHub.WorkspaceGroupName(workspaceId))
             .OnOverlaySoundAsync(payload)
             .ConfigureAwait(false);
+
+        if (this._eventBus is not null)
+        {
+            await this._eventBus
+                .PublishAsync(
+                    new ClusterOverlayAlertDispatchEvent(
+                        workspaceId,
+                        Kind: "sound",
+                        File: null,
+                        Message: null,
+                        Hook: payload.Hook,
+                        DurationSeconds: 0d,
+                        Volume: payload.Volume,
+                        Css: null,
+                        OriginInstanceId: this._nodeTopology?.InstanceId ?? Environment.MachineName),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 }

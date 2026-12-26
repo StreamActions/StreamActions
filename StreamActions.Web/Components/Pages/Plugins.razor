@@ -1,0 +1,2398 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/admin/plugins"
+@page "/plugins"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Security.Claims
+@using System.Security.Cryptography
+@using System.Text
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Options
+@using StreamActions.Abstractions.Localization
+@using StreamActions.Abstractions.Plugins
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Configuration
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
+@using StreamActions.Core.Permissions
+@using StreamActions.Core.Plugins
+@using StreamActions.Core.Workspaces
+@using StreamActions.Web.Abstractions
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_pageTitle, _pageInstanceName)</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <p class="sa-banner sa-banner-info sa-page-section" role="status" data-plugins-status="true">@_statusMessage</p>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-plugins-error="true">@_errorMessage</p>
+}
+
+@if (_hasClassicalFallbackPlugins)
+{
+    <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-plugin-classical-fallback-notice="true">
+        <div class="sa-banner-content">
+            <strong>@_classicalFallbackBadgeLabel:</strong>
+            <span>@_classicalFallbackNoticeText</span>
+        </div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">Loading plugin inventory...</p>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-labelledby="workspace-plugins-heading" data-workspace-plugins-section="true">
+        <h2 id="workspace-plugins-heading">@_workspaceTabTitle</h2>
+        @if (!_hasActiveWorkspace)
+        {
+            <p class="sa-policy-notice" data-plugins-no-workspace="true">No active workspace is currently selected. Select a workspace to manage live plugin toggles.</p>
+        }
+        else if (!_canManageWorkspacePlugins)
+        {
+            <div class="sa-banner sa-banner-info" role="status" data-plugins-workspace-denied="true">
+                <div class="sa-banner-content">
+                    <span>You do not have permission (<code>@BuiltInPermissionKeys.FeaturePlugins</code>) to toggle plugins in workspace <strong>@_activeWorkspaceName</strong>.</span>
+                </div>
+            </div>
+        }
+        else if (_workspacePlugins.Count == 0)
+        {
+            <p class="sa-policy-notice" data-plugins-workspace-empty="true">No active plugins are currently loaded.</p>
+        }
+        else
+        {
+            <p class="sa-policy-notice">
+                Enable or disable loaded plugins live for workspace <strong>@_activeWorkspaceName</strong> without restarting the daemon.
+            </p>
+
+            <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                <div class="sa-datatable-table-container">
+                    <table class="sa-datatable-table">
+                        <thead>
+                            <tr>
+                                <th>Plugin</th>
+                                <th>Version</th>
+                                <th>Type &amp; Trust</th>
+                                <th>Workspace Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (WorkspacePluginRow row in _workspacePlugins)
+                            {
+                                <tr @key="row.Info.Id" data-workspace-plugin-row="@row.Info.Id">
+                                    <td>
+                                        <div><strong>@row.Info.Name</strong></div>
+                                        <div class="sa-policy-notice"><code class="sa-code-wrap">@row.Info.Id</code></div>
+                                    </td>
+                                    <td><code>@row.Info.Version</code></td>
+                                    <td>
+                                        <div class="sa-form-actions">
+                                            <span class="sa-badge @(row.Info.IsBuiltIn ? "sa-badge-info" : "sa-badge-neutral")">
+                                                @(row.Info.IsBuiltIn ? "Built-in" : "External")
+                                            </span>
+                                            @if (!row.Info.IsBuiltIn && row.Info.IsUnsigned)
+                                            {
+                                                <span class="sa-badge sa-badge-warning" data-plugin-unsigned-badge="true">@_unsignedBadgeLabel</span>
+                                            }
+                                            @if (row.Info.UsedClassicalFallback)
+                                            {
+                                                <span class="sa-badge sa-badge-warning" data-plugin-classical-fallback-badge="true">@_classicalFallbackBadgeLabel</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (row.IsLockoutGuarded)
+                                        {
+                                            <span class="sa-badge sa-badge-info" data-plugin-lockout-guard="@row.Info.Id">Always Enabled</span>
+                                        }
+                                        else if (row.CanToggle && _hasStateStore)
+                                        {
+                                            string toggleId = $"ws-plugin-toggle-{SanitizeDomId(row.Info.Id)}";
+                                            <label class="sa-toggle-switch" for="@toggleId">
+                                                <input id="@toggleId"
+                                                       type="checkbox"
+                                                       checked="@row.IsWorkspaceEnabled"
+                                                       data-plugin-workspace-toggle="@row.Info.Id"
+                                                       @onchange="(ChangeEventArgs e) => ToggleWorkspacePluginAsync(row.Info.Id, e)" />
+                                                <span>@(row.IsWorkspaceEnabled ? "Enabled" : "Disabled")</span>
+                                            </label>
+                                        }
+                                        else
+                                        {
+                                            <span class="sa-badge @(row.IsWorkspaceEnabled ? "sa-badge-success" : "sa-badge-neutral")"
+                                                  data-plugin-workspace-readonly="@row.Info.Id">
+                                                @(row.IsWorkspaceEnabled ? "Enabled" : "Disabled")
+                                            </span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="sa-datatable-mobile-cards">
+                    @foreach (WorkspacePluginRow row in _workspacePlugins)
+                    {
+                        <div class="sa-datatable-mobile-card" @key="@($"mobile-ws-{row.Info.Id}")" data-mobile-workspace-plugin-row="@row.Info.Id">
+                            <div class="sa-mobile-card-header">
+                                <strong>@row.Info.Name</strong>
+                                <div class="sa-form-actions">
+                                    <span class="sa-badge @(row.Info.IsBuiltIn ? "sa-badge-info" : "sa-badge-neutral")">
+                                        @(row.Info.IsBuiltIn ? "Built-in" : "External")
+                                    </span>
+                                    @if (!row.Info.IsBuiltIn && row.Info.IsUnsigned)
+                                    {
+                                        <span class="sa-badge sa-badge-warning" data-mobile-plugin-unsigned-badge="true">@_unsignedBadgeLabel</span>
+                                    }
+                                    @if (row.Info.UsedClassicalFallback)
+                                    {
+                                        <span class="sa-badge sa-badge-warning" data-mobile-plugin-classical-fallback-badge="true">@_classicalFallbackBadgeLabel</span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="sa-mobile-card-meta">
+                                <span>ID: <code class="sa-code-wrap">@row.Info.Id</code></span>
+                                <span>Version: <code>@row.Info.Version</code></span>
+                            </div>
+                            <div class="sa-mobile-card-actions">
+                                @if (row.IsLockoutGuarded)
+                                {
+                                    <span class="sa-badge sa-badge-info" data-mobile-plugin-lockout-guard="@row.Info.Id">Always Enabled</span>
+                                }
+                                else if (row.CanToggle && _hasStateStore)
+                                {
+                                    string mobileToggleId = $"mobile-ws-plugin-toggle-{SanitizeDomId(row.Info.Id)}";
+                                    <label class="sa-toggle-switch" for="@mobileToggleId">
+                                        <input id="@mobileToggleId"
+                                               type="checkbox"
+                                               checked="@row.IsWorkspaceEnabled"
+                                               data-mobile-plugin-workspace-toggle="@row.Info.Id"
+                                               @onchange="(ChangeEventArgs e) => ToggleWorkspacePluginAsync(row.Info.Id, e)" />
+                                        <span>@(row.IsWorkspaceEnabled ? "Enabled" : "Disabled")</span>
+                                    </label>
+                                }
+                                else
+                                {
+                                    <span class="sa-badge @(row.IsWorkspaceEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                        @(row.IsWorkspaceEnabled ? "Enabled" : "Disabled")
+                                    </span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </section>
+
+    @if (_isRoot)
+    {
+        <StepUpMfaGuard OperationDescription="Manage external plugins, repositories, and trusted signing keys">
+            @if (_hasPendingRestart)
+            {
+                <div class="sa-banner sa-banner-warning sa-page-section" role="alert" data-plugin-restart-banner="true">
+                    <div class="sa-banner-content">
+                        <strong>Restart Required:</strong>
+                        <span>@_pendingRestartBannerText</span>
+                    </div>
+                    <div class="sa-banner-actions">
+                        @if (!_confirmingRestart)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                    data-plugin-restart-btn="true"
+                                    @onclick="BeginRestartConfirmation">
+                                @_restartDaemonLabel
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="sa-form-actions" data-plugin-restart-confirm-panel="true">
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                        data-plugin-restart-confirm="true"
+                                        @onclick="ConfirmGracefulRestartAsync">
+                                    @_confirmRestartLabel
+                                </button>
+                                <button type="button"
+                                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                        data-plugin-restart-cancel="true"
+                                        @onclick="CancelRestartConfirmation">
+                                    Cancel
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <section class="sa-card sa-page-section" aria-labelledby="host-plugin-policy-heading" data-plugin-host-policy-notices="true">
+                <h2 id="host-plugin-policy-heading">Host Security Policy</h2>
+                <div class="sa-form-actions">
+                    <span class="sa-badge sa-badge-info" data-plugin-signature-policy="true">
+                        Signature Policy: @_signaturePolicy
+                    </span>
+                </div>
+                @if (_disableExternalPlugins)
+                {
+                    <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-plugin-disabled-ceiling="true">
+                        <div class="sa-banner-content">
+                            <strong>External Plugins Disabled:</strong>
+                            <span>External plugin loading, repository staging, and manual package uploads are disabled by host configuration (<code>Bootstrap:Security:DisableExternalPlugins</code>).</span>
+                        </div>
+                    </div>
+                }
+                @if (_allowUnsignedLocalPlugins)
+                {
+                    <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-plugin-unsigned-ceiling="true">
+                        <div class="sa-banner-content">
+                            <strong>Unsigned Local Drop-ins Enabled:</strong>
+                            <span>Local unsigned external plugins are permitted by host configuration (<code>EffectiveAllowUnsignedLocalPlugins</code>). Review every unsigned plugin below before trusting it.</span>
+                        </div>
+                    </div>
+                }
+            </section>
+
+            <section class="sa-card sa-page-section" aria-labelledby="installed-plugins-heading" data-plugins-installed-section="true">
+                <h2 id="installed-plugins-heading">@_installedTabTitle</h2>
+                @if (_installedPlugins.Count == 0)
+                {
+                    <p class="sa-policy-notice">No plugins are installed or staged.</p>
+                }
+                else
+                {
+                    <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                        <div class="sa-datatable-table-container">
+                            <table class="sa-datatable-table">
+                                <thead>
+                                    <tr>
+                                        <th>Plugin</th>
+                                        <th>Version</th>
+                                        <th>Type</th>
+                                        <th>Status</th>
+                                        <th>Verification &amp; Digest</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (InstalledPluginInfo plugin in _installedPlugins)
+                                    {
+                                        <tr @key="@($"inst-{plugin.Id}")" data-installed-plugin-row="@plugin.Id">
+                                            <td>
+                                                <div><strong>@plugin.Name</strong></div>
+                                                <div><code class="sa-code-wrap">@plugin.Id</code></div>
+                                                @if (!string.IsNullOrWhiteSpace(plugin.LoadError))
+                                                {
+                                                    <div class="sa-banner sa-banner-danger" role="alert" data-plugin-load-error="@plugin.Id">
+                                                        <span>@plugin.LoadError</span>
+                                                    </div>
+                                                }
+                                            </td>
+                                            <td>
+                                                <code>@plugin.Version</code>
+                                                @if (!string.IsNullOrWhiteSpace(plugin.PendingVersion)
+                                                    && !string.Equals(plugin.PendingVersion, plugin.Version, StringComparison.Ordinal))
+                                                {
+                                                    <div class="sa-policy-notice">Staged: <code>@plugin.PendingVersion</code></div>
+                                                }
+                                            </td>
+                                            <td>
+                                                <span class="sa-badge @(plugin.IsBuiltIn ? "sa-badge-info" : "sa-badge-neutral")">
+                                                    @(plugin.IsBuiltIn ? "Built-in" : "External")
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div class="sa-form-actions">
+                                                    <span class="sa-badge @GetPluginStatusBadgeClass(plugin)" data-plugin-status-badge="@plugin.Id">
+                                                        @GetPluginStatusLabel(plugin)
+                                                    </span>
+                                                    @if (!plugin.IsBuiltIn && plugin.IsUnsigned)
+                                                    {
+                                                        <span class="sa-badge sa-badge-warning" data-plugin-unsigned-badge="true">@_unsignedBadgeLabel</span>
+                                                    }
+                                                    @if (plugin.UsedClassicalFallback)
+                                                    {
+                                                        <span class="sa-badge sa-badge-warning" data-plugin-classical-fallback-badge="true">@_classicalFallbackBadgeLabel</span>
+                                                    }
+                                                </div>
+                                            </td>
+                                            <td>
+                                                @if (!string.IsNullOrWhiteSpace(plugin.VerifiedAlgorithm))
+                                                {
+                                                    <div>Alg: <code>@plugin.VerifiedAlgorithm</code></div>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(plugin.PublisherKeyId))
+                                                {
+                                                    <div>Key: <code class="sa-code-wrap" title="@plugin.PublisherKeyId">@FormatShortDigest(plugin.PublisherKeyId)</code></div>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(plugin.Sha256))
+                                                {
+                                                    <div>SHA-256: <code class="sa-code-wrap" title="@plugin.Sha256">@FormatShortDigest(plugin.Sha256)</code></div>
+                                                }
+                                            </td>
+                                            <td>
+                                                @if (!plugin.IsBuiltIn
+                                                    && plugin.PendingOperation != StagedPluginOperation.Uninstall
+                                                    && !_disableExternalPlugins
+                                                    && _hasRepositoryManager)
+                                                {
+                                                    <button type="button"
+                                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                            data-plugin-uninstall="@plugin.Id"
+                                                            @onclick="() => StageUninstallAsync(plugin.Id)">
+                                                        @_uninstallLabel
+                                                    </button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="sa-datatable-mobile-cards">
+                            @foreach (InstalledPluginInfo plugin in _installedPlugins)
+                            {
+                                <div class="sa-datatable-mobile-card" @key="@($"mobile-inst-{plugin.Id}")" data-mobile-installed-plugin-row="@plugin.Id">
+                                    <div class="sa-mobile-card-header">
+                                        <strong>@plugin.Name</strong>
+                                        <span class="sa-badge @GetPluginStatusBadgeClass(plugin)">@GetPluginStatusLabel(plugin)</span>
+                                    </div>
+                                    <div class="sa-mobile-card-meta">
+                                        <span>ID: <code class="sa-code-wrap">@plugin.Id</code></span>
+                                        <span>Version: <code>@plugin.Version</code></span>
+                                        <span>Type: @(plugin.IsBuiltIn ? "Built-in" : "External")</span>
+                                        @if (!string.IsNullOrWhiteSpace(plugin.VerifiedAlgorithm))
+                                        {
+                                            <span>Algorithm: <code>@plugin.VerifiedAlgorithm</code></span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(plugin.PublisherKeyId))
+                                        {
+                                            <span>KeyId: <code class="sa-code-wrap">@FormatShortDigest(plugin.PublisherKeyId)</code></span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(plugin.Sha256))
+                                        {
+                                            <span>SHA-256: <code class="sa-code-wrap">@FormatShortDigest(plugin.Sha256)</code></span>
+                                        }
+                                    </div>
+                                    <div class="sa-form-actions">
+                                        @if (!plugin.IsBuiltIn && plugin.IsUnsigned)
+                                        {
+                                            <span class="sa-badge sa-badge-warning" data-mobile-plugin-unsigned-badge="true">@_unsignedBadgeLabel</span>
+                                        }
+                                        @if (plugin.UsedClassicalFallback)
+                                        {
+                                            <span class="sa-badge sa-badge-warning" data-mobile-plugin-classical-fallback-badge="true">@_classicalFallbackBadgeLabel</span>
+                                        }
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(plugin.LoadError))
+                                    {
+                                        <div class="sa-banner sa-banner-danger" role="alert">
+                                            <span>@plugin.LoadError</span>
+                                        </div>
+                                    }
+                                    @if (!plugin.IsBuiltIn
+                                        && plugin.PendingOperation != StagedPluginOperation.Uninstall
+                                        && !_disableExternalPlugins
+                                        && _hasRepositoryManager)
+                                    {
+                                        <div class="sa-mobile-card-actions">
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                                    data-mobile-plugin-uninstall="@plugin.Id"
+                                                    @onclick="() => StageUninstallAsync(plugin.Id)">
+                                                @_uninstallLabel
+                                            </button>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </section>
+
+            <section class="sa-card sa-page-section" aria-labelledby="plugin-repos-heading" data-plugins-repositories-section="true">
+                <h2 id="plugin-repos-heading">@_repositoriesTabTitle</h2>
+
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label class="sa-toggle-switch" for="plugin-autoscan-enabled">
+                            <input id="plugin-autoscan-enabled"
+                                   type="checkbox"
+                                   data-plugin-autoscan-enabled="true"
+                                   @bind="_autoScanEnabled" />
+                            <span>Enable Automatic Background Update Scans</span>
+                        </label>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="plugin-scan-interval">Scan Interval (minutes)</label>
+                        <input id="plugin-scan-interval"
+                               class="sa-input"
+                               type="number"
+                               min="1"
+                               data-plugin-scan-interval="true"
+                               @bind="_scanIntervalMinutes" />
+                    </div>
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-plugin-save-scan-settings="true"
+                                @onclick="SaveUpdateScanSettingsAsync">
+                            Save Scan Settings
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-plugin-check-updates="true"
+                                @onclick="CheckForUpdatesNowAsync">
+                            @_checkNowLabel
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-plugin-fetch-catalog="true"
+                                disabled="@_disableExternalPlugins"
+                                @onclick="FetchCatalogAsync">
+                            Browse Catalog
+                        </button>
+                    </div>
+                </div>
+
+                <p class="sa-policy-notice" data-plugin-last-checked="true">
+                    Last Checked: @(_lastCheckedAtUtc.HasValue ? _lastCheckedAtUtc.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) : "Never")
+                </p>
+
+                <h3>Available Updates</h3>
+                <div data-plugin-updates-list="true">
+                    @if (_availableUpdates.Count == 0)
+                    {
+                        <p class="sa-policy-notice">All installed external plugins are up to date.</p>
+                    }
+                    else
+                    {
+                        <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                            <div class="sa-datatable-table-container">
+                                <table class="sa-datatable-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Plugin ID</th>
+                                            <th>Current</th>
+                                            <th>Available</th>
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (AvailablePluginUpdate update in _availableUpdates)
+                                        {
+                                            <tr @key="@($"upd-{update.PluginId}")" data-plugin-update-row="@update.PluginId">
+                                                <td><code>@update.PluginId</code></td>
+                                                <td><code>@update.CurrentVersion</code></td>
+                                                <td><code>@update.LatestVersion</code></td>
+                                                <td>
+                                                    <div class="sa-form-actions">
+                                                        @if (IsSafeHttpUrl(update.ReleaseNotesUrl))
+                                                        {
+                                                            <a class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                                               href="@update.ReleaseNotesUrl"
+                                                               target="_blank"
+                                                               rel="noopener noreferrer">
+                                                                Release Notes
+                                                            </a>
+                                                        }
+                                                        <button type="button"
+                                                                class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                                data-plugin-update="@update.PluginId"
+                                                                disabled="@_disableExternalPlugins"
+                                                                @onclick="() => StageUpdateAsync(update)">
+                                                            @_updateLabel
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="sa-datatable-mobile-cards">
+                                @foreach (AvailablePluginUpdate update in _availableUpdates)
+                                {
+                                    <div class="sa-datatable-mobile-card" @key="@($"mobile-upd-{update.PluginId}")">
+                                        <div class="sa-mobile-card-header">
+                                            <code>@update.PluginId</code>
+                                            <span class="sa-badge sa-badge-info">@update.CurrentVersion &rarr; @update.LatestVersion</span>
+                                        </div>
+                                        <div class="sa-mobile-card-actions">
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-primary sa-touch-target"
+                                                    data-mobile-plugin-update="@update.PluginId"
+                                                    disabled="@_disableExternalPlugins"
+                                                    @onclick="() => StageUpdateAsync(update)">
+                                                @_updateLabel
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <h3>Configured Repository Sources</h3>
+                <div data-plugin-repos-list="true">
+                    @if (_repositories.Count == 0)
+                    {
+                        <p class="sa-policy-notice">No plugin repositories configured.</p>
+                    }
+                    else
+                    {
+                        <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                            <div class="sa-datatable-table-container">
+                                <table class="sa-datatable-table">
+                                    <thead>
+                                        <tr>
+                                            <th>ID &amp; Name</th>
+                                            <th>Index URL</th>
+                                            <th>Status</th>
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (PluginRepositorySource repo in _repositories)
+                                        {
+                                            <tr @key="@($"repo-{repo.Id}")" data-plugin-repo-row="@repo.Id">
+                                                <td>
+                                                    <div><strong>@repo.Name</strong></div>
+                                                    <div><code>@repo.Id</code></div>
+                                                </td>
+                                                <td><code class="sa-code-wrap">@repo.IndexUrl</code></td>
+                                                <td>
+                                                    <span class="sa-badge @(repo.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                                        @(repo.IsEnabled ? "Enabled" : "Disabled")
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <div class="sa-form-actions">
+                                                        <button type="button"
+                                                                class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                                data-plugin-repo-toggle="@repo.Id"
+                                                                @onclick="() => ToggleRepositoryEnabledAsync(repo)">
+                                                            @(repo.IsEnabled ? "Disable" : "Enable")
+                                                        </button>
+                                                        @if (!repo.IsBuiltIn)
+                                                        {
+                                                            <button type="button"
+                                                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                                    data-plugin-repo-remove="@repo.Id"
+                                                                    @onclick="() => RemoveRepositoryAsync(repo.Id)">
+                                                                Remove
+                                                            </button>
+                                                        }
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="sa-datatable-mobile-cards">
+                                @foreach (PluginRepositorySource repo in _repositories)
+                                {
+                                    <div class="sa-datatable-mobile-card" @key="@($"mobile-repo-{repo.Id}")">
+                                        <div class="sa-mobile-card-header">
+                                            <strong>@repo.Name</strong>
+                                            <span class="sa-badge @(repo.IsEnabled ? "sa-badge-success" : "sa-badge-neutral")">
+                                                @(repo.IsEnabled ? "Enabled" : "Disabled")
+                                            </span>
+                                        </div>
+                                        <div class="sa-mobile-card-meta">
+                                            <span>ID: <code>@repo.Id</code></span>
+                                            <span>URL: <code class="sa-code-wrap">@repo.IndexUrl</code></span>
+                                        </div>
+                                        <div class="sa-mobile-card-actions">
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                                    @onclick="() => ToggleRepositoryEnabledAsync(repo)">
+                                                @(repo.IsEnabled ? "Disable" : "Enable")
+                                            </button>
+                                            @if (!repo.IsBuiltIn)
+                                            {
+                                                <button type="button"
+                                                        class="sa-btn sa-btn-danger sa-touch-target"
+                                                        @onclick="() => RemoveRepositoryAsync(repo.Id)">
+                                                    Remove
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <h4>Add Trusted HTTPS Repository Source</h4>
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label for="plugin-repo-id">Repository ID</label>
+                        <input id="plugin-repo-id"
+                               class="sa-input"
+                               type="text"
+                               placeholder="community"
+                               data-plugin-repo-id="true"
+                               @bind="_newRepoId" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="plugin-repo-name">Display Name</label>
+                        <input id="plugin-repo-name"
+                               class="sa-input"
+                               type="text"
+                               placeholder="Community Plugins"
+                               data-plugin-repo-name="true"
+                               @bind="_newRepoName" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="plugin-repo-url">HTTPS Index URL (index.json)</label>
+                        <input id="plugin-repo-url"
+                               class="sa-input"
+                               type="url"
+                               placeholder="https://plugins.example.com/index.json"
+                               data-plugin-repo-url="true"
+                               @bind="_newRepoUrl" />
+                    </div>
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-plugin-repo-add="true"
+                                @onclick="AddRepositoryAsync">
+                            Save Repository
+                        </button>
+                    </div>
+                </div>
+
+                @if (_catalogIndexes.Count > 0)
+                {
+                    <h3>Repository Catalog</h3>
+                    <div data-plugin-catalog-list="true">
+                        @foreach (PluginRepositoryIndex index in _catalogIndexes)
+                        {
+                            <div class="sa-page-section" @key="@($"cat-{index.RepositoryId}")">
+                                <h4>@index.Name (<code>@index.RepositoryId</code>)</h4>
+                                <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                                    <div class="sa-datatable-table-container">
+                                        <table class="sa-datatable-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Package</th>
+                                                    <th>Author</th>
+                                                    <th>Latest Version</th>
+                                                    <th>Actions</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (PluginRepositoryPackageEntry pkg in index.Packages)
+                                                {
+                                                    string? latestVer = pkg.Versions?.FirstOrDefault()?.Version;
+                                                    <tr @key="@($"pkg-{index.RepositoryId}-{pkg.Id}")" data-plugin-catalog-row="@pkg.Id">
+                                                        <td>
+                                                            <div><strong>@pkg.Name</strong> (<code>@pkg.Id</code>)</div>
+                                                            @if (!string.IsNullOrWhiteSpace(pkg.Description))
+                                                            {
+                                                                <div class="sa-policy-notice">@pkg.Description</div>
+                                                            }
+                                                        </td>
+                                                        <td>@(pkg.Author ?? "-")</td>
+                                                        <td><code>@(latestVer ?? "-")</code></td>
+                                                        <td>
+                                                            <button type="button"
+                                                                    class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                                    data-plugin-catalog-install="@($"{index.RepositoryId}:{pkg.Id}")"
+                                                                    disabled="@_disableExternalPlugins"
+                                                                    @onclick="() => StageInstallFromCatalogAsync(index.RepositoryId, pkg.Id, latestVer)">
+                                                                @_installLabel
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    <div class="sa-datatable-mobile-cards">
+                                        @foreach (PluginRepositoryPackageEntry pkg in index.Packages)
+                                        {
+                                            string? latestVer = pkg.Versions?.FirstOrDefault()?.Version;
+                                            <div class="sa-datatable-mobile-card" @key="@($"mobile-pkg-{index.RepositoryId}-{pkg.Id}")">
+                                                <div class="sa-mobile-card-header">
+                                                    <strong>@pkg.Name</strong>
+                                                    <code>@(latestVer ?? "-")</code>
+                                                </div>
+                                                <div class="sa-mobile-card-meta">
+                                                    <span>ID: <code>@pkg.Id</code></span>
+                                                    @if (!string.IsNullOrWhiteSpace(pkg.Description))
+                                                    {
+                                                        <span>@pkg.Description</span>
+                                                    }
+                                                </div>
+                                                <div class="sa-mobile-card-actions">
+                                                    <button type="button"
+                                                            class="sa-btn sa-btn-primary sa-touch-target"
+                                                            disabled="@_disableExternalPlugins"
+                                                            @onclick="() => StageInstallFromCatalogAsync(index.RepositoryId, pkg.Id, latestVer)">
+                                                        @_installLabel
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="sa-card sa-page-section" aria-labelledby="manual-upload-heading" data-plugins-manual-upload-section="true">
+                <h2 id="manual-upload-heading">@_uploadTabTitle</h2>
+                <p class="sa-policy-notice">
+                    Upload a signed <code>.saplugin</code> package and detached <code>.saplugin.sig</code> envelope for air-gapped or offline deployments without a repository server.
+                </p>
+
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label for="plugin-upload-archive">Plugin Archive (.saplugin)</label>
+                        <InputFile id="plugin-upload-archive"
+                                   accept=".saplugin,.zip"
+                                   data-plugin-upload-archive="true"
+                                   OnChange="OnArchiveFileSelected" />
+                        @if (_selectedArchiveFile is not null)
+                        {
+                            <span class="sa-policy-notice">Selected: <code>@_selectedArchiveFile.Name</code> (@_selectedArchiveFile.Size bytes)</span>
+                        }
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="plugin-upload-sig-file">Optional Detached Signature File (.saplugin.sig)</label>
+                        <InputFile id="plugin-upload-sig-file"
+                                   accept=".sig,.json"
+                                   data-plugin-upload-sig-file="true"
+                                   OnChange="OnSignatureFileSelectedAsync" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="plugin-upload-sig-json">Detached Signature Envelope JSON (.saplugin.sig)</label>
+                        <textarea id="plugin-upload-sig-json"
+                                  class="sa-textarea"
+                                  rows="4"
+                                  placeholder="Paste .saplugin.sig JSON envelope..."
+                                  data-plugin-upload-sig-json="true"
+                                  @bind="_uploadSignatureJson"></textarea>
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="plugin-upload-publisher-id">Optional Publisher ID (when registering publisher.pub alongside upload)</label>
+                        <input id="plugin-upload-publisher-id"
+                               class="sa-input"
+                               type="text"
+                               placeholder="publisher-slug"
+                               data-plugin-upload-publisher-id="true"
+                               @bind="_uploadPublisherId" />
+                    </div>
+
+                    <div class="sa-form-field">
+                        <label for="plugin-upload-pub-pem">Optional Publisher Public Key PEM (publisher.pub)</label>
+                        <textarea id="plugin-upload-pub-pem"
+                                  class="sa-textarea"
+                                  rows="4"
+                                  placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"
+                                  data-plugin-upload-pub-pem="true"
+                                  @bind="_uploadPublicKeyPem"></textarea>
+                    </div>
+
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-plugin-upload-submit="true"
+                                disabled="@_disableExternalPlugins"
+                                @onclick="StageManualUploadAsync">
+                            @_stageUploadLabel
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="sa-card sa-page-section" aria-labelledby="trusted-keys-heading" data-plugins-trusted-keys-section="true">
+                <h2 id="trusted-keys-heading">@_trustedKeysTabTitle</h2>
+
+                @if (_trustedKeys.Count == 0)
+                {
+                    <p class="sa-policy-notice">No trusted publisher signing keys registered.</p>
+                }
+                else
+                {
+                    <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                        <div class="sa-datatable-table-container">
+                            <table class="sa-datatable-table">
+                                <thead>
+                                    <tr>
+                                        <th>Key ID</th>
+                                        <th>Publisher</th>
+                                        <th>Algorithm</th>
+                                        <th>Status</th>
+                                        <th>Added</th>
+                                        <th>Notes</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (PluginTrustedKey key in _trustedKeys)
+                                    {
+                                        <tr @key="@($"key-{key.KeyId}")" data-plugin-key-row="@key.KeyId">
+                                            <td><code class="sa-code-wrap" title="@key.KeyId">@FormatShortDigest(key.KeyId)</code></td>
+                                            <td><strong>@key.PublisherId</strong></td>
+                                            <td><code>@key.Algorithm</code></td>
+                                            <td>
+                                                <span class="sa-badge @(key.IsRevoked ? "sa-badge-danger" : "sa-badge-success")"
+                                                      data-plugin-key-status="@key.KeyId">
+                                                    @(key.IsRevoked ? "Revoked" : "Active")
+                                                </span>
+                                            </td>
+                                            <td>@(key.AddedAtUtc?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture) ?? "-")</td>
+                                            <td>@(key.Notes ?? "-")</td>
+                                            <td>
+                                                <div class="sa-form-actions">
+                                                    @if (!key.IsRevoked)
+                                                    {
+                                                        <button type="button"
+                                                                class="sa-btn sa-btn-warning sa-btn-sm sa-touch-target"
+                                                                data-plugin-key-revoke="@key.KeyId"
+                                                                @onclick="() => RevokeTrustedKeyAsync(key.KeyId)">
+                                                            Revoke
+                                                        </button>
+                                                    }
+                                                    <button type="button"
+                                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                                            data-plugin-key-remove="@key.KeyId"
+                                                            @onclick="() => RemoveTrustedKeyAsync(key.KeyId)">
+                                                        Remove
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="sa-datatable-mobile-cards">
+                            @foreach (PluginTrustedKey key in _trustedKeys)
+                            {
+                                <div class="sa-datatable-mobile-card" @key="@($"mobile-key-{key.KeyId}")">
+                                    <div class="sa-mobile-card-header">
+                                        <strong>@key.PublisherId</strong>
+                                        <span class="sa-badge @(key.IsRevoked ? "sa-badge-danger" : "sa-badge-success")">
+                                            @(key.IsRevoked ? "Revoked" : "Active")
+                                        </span>
+                                    </div>
+                                    <div class="sa-mobile-card-meta">
+                                        <span>KeyId: <code class="sa-code-wrap">@FormatShortDigest(key.KeyId)</code></span>
+                                        <span>Algorithm: <code>@key.Algorithm</code></span>
+                                        <span>Added: @(key.AddedAtUtc?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture) ?? "-")</span>
+                                        @if (!string.IsNullOrWhiteSpace(key.Notes))
+                                        {
+                                            <span>Notes: @key.Notes</span>
+                                        }
+                                    </div>
+                                    <div class="sa-mobile-card-actions">
+                                        @if (!key.IsRevoked)
+                                        {
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-warning sa-touch-target"
+                                                    @onclick="() => RevokeTrustedKeyAsync(key.KeyId)">
+                                                Revoke
+                                            </button>
+                                        }
+                                        <button type="button"
+                                                class="sa-btn sa-btn-danger sa-touch-target"
+                                                @onclick="() => RemoveTrustedKeyAsync(key.KeyId)">
+                                            Remove
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <h3>Register Trusted Publisher SPKI Key</h3>
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label for="plugin-key-publisher-id">Publisher ID</label>
+                        <input id="plugin-key-publisher-id"
+                               class="sa-input"
+                               type="text"
+                               placeholder="streamactions-official"
+                               data-plugin-key-publisher-id="true"
+                               @bind="_newKeyPublisherId" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="plugin-key-pem">SPKI Public Key PEM</label>
+                        <textarea id="plugin-key-pem"
+                                  class="sa-textarea"
+                                  rows="4"
+                                  placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"
+                                  data-plugin-key-pem="true"
+                                  @bind="_newKeyPublicPem"></textarea>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="plugin-key-notes">Notes (optional)</label>
+                        <input id="plugin-key-notes"
+                               class="sa-input"
+                               type="text"
+                               placeholder="Key provenance or rotation notes"
+                               data-plugin-key-notes="true"
+                               @bind="_newKeyNotes" />
+                    </div>
+                    <div class="sa-form-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-plugin-key-add="true"
+                                @onclick="AddTrustedKeyAsync">
+                            Add Trusted Key
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </StepUpMfaGuard>
+    }
+}
+
+@code {
+    /// <summary>
+    /// Built-in commands plugin identifier protected by lockout guard from workspace disablement.
+    /// </summary>
+    private const string _coreCommandsPluginId = "core.commands";
+
+    /// <summary>
+    /// Default maximum archive upload size in bytes (50 MiB).
+    /// </summary>
+    private const long _defaultMaxPluginArchiveBytes = 50L * 1024L * 1024L;
+
+    /// <summary>
+    /// Maximum number of signature envelope bytes accepted from an uploaded detached signature file (1 MiB).
+    /// </summary>
+    private const long _maxSignatureUploadBytes = 1024L * 1024L;
+
+    /// <summary>
+    /// Display model pairing an installed plugin with its per-workspace toggle state and authorization flags.
+    /// </summary>
+    /// <param name="Info">The plugin inventory metadata.</param>
+    /// <param name="IsWorkspaceEnabled">Whether the plugin is currently enabled in the active workspace.</param>
+    /// <param name="CanToggle">Whether the current user is allowed to toggle this specific plugin.</param>
+    /// <param name="IsLockoutGuarded">Whether the plugin is protected against disablement by lockout guard.</param>
+    private sealed record WorkspacePluginRow(
+        InstalledPluginInfo Info,
+        bool IsWorkspaceEnabled,
+        bool CanToggle,
+        bool IsLockoutGuarded);
+
+    /// <summary>
+    /// Tracks whether initial data loading has completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Tracks whether the current user holds the Root role.
+    /// </summary>
+    private bool _isRoot;
+
+    /// <summary>
+    /// Tracks whether an active workspace is currently selected.
+    /// </summary>
+    private bool _hasActiveWorkspace;
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _activeWorkspaceId;
+
+    /// <summary>
+    /// Active workspace display name.
+    /// </summary>
+    private string _activeWorkspaceName = string.Empty;
+
+    /// <summary>
+    /// Whether the current user has <see cref="BuiltInPermissionKeys.FeaturePlugins"/> in the active workspace.
+    /// </summary>
+    private bool _canManageWorkspacePlugins;
+
+    /// <summary>
+    /// Whether an <see cref="IPluginStateStore"/> is registered in DI.
+    /// </summary>
+    private bool _hasStateStore;
+
+    /// <summary>
+    /// Whether an <see cref="IPluginRepositoryManager"/> is registered in DI.
+    /// </summary>
+    private bool _hasRepositoryManager;
+
+    /// <summary>
+    /// Whether external plugins are disabled by host bootstrap configuration.
+    /// </summary>
+    private bool _disableExternalPlugins;
+
+    /// <summary>
+    /// Whether unsigned local plugin drop-ins are enabled by host bootstrap configuration.
+    /// </summary>
+    private bool _allowUnsignedLocalPlugins;
+
+    /// <summary>
+    /// Active host signature verification policy.
+    /// </summary>
+    private PluginSignaturePolicy _signaturePolicy = PluginSignaturePolicy.PreferPqcWithFallback;
+
+    /// <summary>
+    /// Maximum archive upload size permitted by host bootstrap security options.
+    /// </summary>
+    private long _maxPluginArchiveBytes = _defaultMaxPluginArchiveBytes;
+
+    /// <summary>
+    /// Whether staged plugin changes require a graceful host restart.
+    /// </summary>
+    private bool _hasPendingRestart;
+
+    /// <summary>
+    /// Whether the user has opened the inline graceful restart confirmation prompt.
+    /// </summary>
+    private bool _confirmingRestart;
+
+    /// <summary>
+    /// Whether any loaded or installed plugin verified via classical fallback.
+    /// </summary>
+    private bool _hasClassicalFallbackPlugins;
+
+    /// <summary>
+    /// Instance display name used to format the page title.
+    /// </summary>
+    private string _pageInstanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Status feedback banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Error feedback banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Loaded workspace plugin rows for the per-workspace toggle table.
+    /// </summary>
+    private IReadOnlyList<WorkspacePluginRow> _workspacePlugins = [];
+
+    /// <summary>
+    /// Combined installed and staged plugin entries for Root administration.
+    /// </summary>
+    private IReadOnlyList<InstalledPluginInfo> _installedPlugins = [];
+
+    /// <summary>
+    /// Configured plugin repository sources.
+    /// </summary>
+    private IReadOnlyList<PluginRepositorySource> _repositories = [];
+
+    /// <summary>
+    /// Discovered available plugin updates from the latest scan.
+    /// </summary>
+    private IReadOnlyList<AvailablePluginUpdate> _availableUpdates = [];
+
+    /// <summary>
+    /// UTC timestamp of the most recent repository update scan.
+    /// </summary>
+    private DateTimeOffset? _lastCheckedAtUtc;
+
+    /// <summary>
+    /// Fetched repository catalog indexes for package browsing and installation.
+    /// </summary>
+    private IReadOnlyList<PluginRepositoryIndex> _catalogIndexes = [];
+
+    /// <summary>
+    /// Registered trusted publisher signing keys.
+    /// </summary>
+    private IReadOnlyList<PluginTrustedKey> _trustedKeys = [];
+
+    /// <summary>
+    /// Bound automatic repository scan enabled flag.
+    /// </summary>
+    private bool _autoScanEnabled = true;
+
+    /// <summary>
+    /// Bound automatic repository scan interval in minutes.
+    /// </summary>
+    private int _scanIntervalMinutes = 360;
+
+    /// <summary>
+    /// Bound new repository identifier input.
+    /// </summary>
+    private string _newRepoId = string.Empty;
+
+    /// <summary>
+    /// Bound new repository display name input.
+    /// </summary>
+    private string _newRepoName = string.Empty;
+
+    /// <summary>
+    /// Bound new repository HTTPS index URL input.
+    /// </summary>
+    private string _newRepoUrl = string.Empty;
+
+    /// <summary>
+    /// Selected <c>.saplugin</c> browser upload file.
+    /// </summary>
+    private IBrowserFile? _selectedArchiveFile;
+
+    /// <summary>
+    /// Bound detached <c>.saplugin.sig</c> JSON envelope text.
+    /// </summary>
+    private string _uploadSignatureJson = string.Empty;
+
+    /// <summary>
+    /// Optional publisher identifier when registering <c>publisher.pub</c> alongside a manual upload.
+    /// </summary>
+    private string _uploadPublisherId = string.Empty;
+
+    /// <summary>
+    /// Optional SPKI public key PEM (<c>publisher.pub</c>) to trust before staging a manual upload.
+    /// </summary>
+    private string _uploadPublicKeyPem = string.Empty;
+
+    /// <summary>
+    /// Bound new trusted key publisher identifier input.
+    /// </summary>
+    private string _newKeyPublisherId = string.Empty;
+
+    /// <summary>
+    /// Bound new trusted key SPKI public PEM input.
+    /// </summary>
+    private string _newKeyPublicPem = string.Empty;
+
+    /// <summary>
+    /// Bound new trusted key notes input.
+    /// </summary>
+    private string _newKeyNotes = string.Empty;
+
+    /// <summary>
+    /// Optional subscribed workspace session context for change notifications.
+    /// </summary>
+    private IWorkspaceSessionContext? _subscribedSession;
+
+    /// <summary>
+    /// Optional subscribed panel workspace context for change notifications.
+    /// </summary>
+    private IPanelWorkspaceContext? _subscribedPanelContext;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Plugin Management";
+
+    /// <summary>
+    /// Localized workspace plugins section heading.
+    /// </summary>
+    private string _workspaceTabTitle = "Workspace Plugins";
+
+    /// <summary>
+    /// Localized installed and staged plugins section heading.
+    /// </summary>
+    private string _installedTabTitle = "Installed & Staged";
+
+    /// <summary>
+    /// Localized repositories and updates section heading.
+    /// </summary>
+    private string _repositoriesTabTitle = "Repositories & Updates";
+
+    /// <summary>
+    /// Localized manual signed upload section heading.
+    /// </summary>
+    private string _uploadTabTitle = "Manual Signed Upload";
+
+    /// <summary>
+    /// Localized trusted publisher keys section heading.
+    /// </summary>
+    private string _trustedKeysTabTitle = "Trusted Publisher Keys";
+
+    /// <summary>
+    /// Localized unsigned badge label.
+    /// </summary>
+    private string _unsignedBadgeLabel = "Unsigned";
+
+    /// <summary>
+    /// Localized classical fallback badge label.
+    /// </summary>
+    private string _classicalFallbackBadgeLabel = "Classical Fallback";
+
+    /// <summary>
+    /// Localized classical fallback advisory banner message.
+    /// </summary>
+    private string _classicalFallbackNoticeText = "One or more external plugins were verified using a classical fallback signature instead of a post-quantum signature.";
+
+    /// <summary>
+    /// Localized pending restart banner text.
+    /// </summary>
+    private string _pendingRestartBannerText = "Staged plugin changes are awaiting a host restart to take effect.";
+
+    /// <summary>
+    /// Localized restart button label.
+    /// </summary>
+    private string _restartDaemonLabel = "Restart Daemon Gracefully";
+
+    /// <summary>
+    /// Localized confirm restart button label.
+    /// </summary>
+    private string _confirmRestartLabel = "Confirm Restart";
+
+    /// <summary>
+    /// Localized check-now button label.
+    /// </summary>
+    private string _checkNowLabel = "Check Now";
+
+    /// <summary>
+    /// Localized update button label.
+    /// </summary>
+    private string _updateLabel = "Update";
+
+    /// <summary>
+    /// Localized install button label.
+    /// </summary>
+    private string _installLabel = "Install";
+
+    /// <summary>
+    /// Localized uninstall button label.
+    /// </summary>
+    private string _uninstallLabel = "Uninstall";
+
+    /// <summary>
+    /// Localized manual upload button label.
+    /// </summary>
+    private string _stageUploadLabel = "Verify & Stage Upload";
+
+    /// <summary>
+    /// Initializes workspace context, plugin inventory, repository state, and localized strings.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous initialization operation.</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        IPanelWorkspaceContext? panelContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        IWorkspaceSessionContext? sessionContext = ServiceProvider.GetService<IWorkspaceSessionContext>();
+
+        if (panelContext is not null)
+        {
+            _subscribedPanelContext = panelContext;
+            panelContext.WorkspaceChanged += OnWorkspaceChanged;
+        }
+        else if (sessionContext is not null)
+        {
+            _subscribedSession = sessionContext;
+            sessionContext.WorkspaceChanged += OnWorkspaceChanged;
+        }
+
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Releases event subscriptions held by this page.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_subscribedPanelContext is not null)
+        {
+            _subscribedPanelContext.WorkspaceChanged -= OnWorkspaceChanged;
+            _subscribedPanelContext = null;
+        }
+
+        if (_subscribedSession is not null)
+        {
+            _subscribedSession.WorkspaceChanged -= OnWorkspaceChanged;
+            _subscribedSession = null;
+        }
+    }
+
+    /// <summary>
+    /// Reloads workspace and Root plugin state when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadPageStateAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads authentication state, bootstrap ceilings, installed plugins, workspace states,
+    /// repositories, available updates, trusted keys, and localized UI strings into local buffers before updating component fields.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadPageStateAsync()
+    {
+        AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        ClaimsPrincipal? principal = authProvider is not null
+            ? (await authProvider.GetAuthenticationStateAsync()).User
+            : null;
+
+        bool isAuthenticated = principal?.Identity?.IsAuthenticated == true
+            && !AuthClaims.HasTrueClaim(principal, AuthClaims.MfaPendingClaimType);
+        bool isRoot = isAuthenticated && AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+
+        IPanelWorkspaceContext? panelContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        IWorkspaceSessionContext? sessionContext = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        if (panelContext is not null)
+        {
+            await panelContext.InitializeAsync();
+        }
+        else if (sessionContext is not null)
+        {
+            await sessionContext.InitializeAsync();
+        }
+
+        Guid? workspaceId = panelContext?.ActiveWorkspaceId ?? sessionContext?.ActiveWorkspaceId;
+        bool hasWorkspace = workspaceId.HasValue && workspaceId.Value != Guid.Empty;
+        string workspaceName = panelContext?.ActiveWorkspaceName
+            ?? sessionContext?.ActiveWorkspace?.Workspace.Name
+            ?? "Workspace";
+
+        BootstrapOptions? bootstrap = ServiceProvider.GetService<IOptions<BootstrapOptions>>()?.Value;
+        bool disableExternalPlugins = bootstrap?.Security.DisableExternalPlugins ?? false;
+        bool allowUnsignedLocal = bootstrap?.Security.EffectiveAllowUnsignedLocalPlugins ?? false;
+        PluginSignaturePolicy signaturePolicy = bootstrap?.Security.PluginSignaturePolicy ?? PluginSignaturePolicy.PreferPqcWithFallback;
+        long maxArchiveBytes = bootstrap?.Security.MaxPluginArchiveBytes ?? _defaultMaxPluginArchiveBytes;
+
+        string instanceName = AuthPolicyParser.DefaultInstanceName;
+        bool autoScanEnabled = true;
+        int scanIntervalMinutes = 360;
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+            autoScanEnabled = settings.PluginUpdateAutoScanEnabled;
+            scanIntervalMinutes = settings.PluginUpdateScanIntervalMinutes > 0
+                ? settings.PluginUpdateScanIntervalMinutes
+                : 360;
+        }
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        IPluginManager? pluginManager = ServiceProvider.GetService<IPluginManager>();
+        IExternalPluginRuntimeRegistry? runtimeRegistry = ServiceProvider.GetService<IExternalPluginRuntimeRegistry>();
+
+        IReadOnlyList<InstalledPluginInfo> installedPlugins = repositoryManager is not null
+            ? await repositoryManager.GetInstalledPluginsAsync()
+            : BuildFallbackInstalledList(pluginManager, runtimeRegistry);
+
+        IPluginStateStore? stateStore = ServiceProvider.GetService<IPluginStateStore>();
+        Dictionary<string, bool> workspaceStates = new(StringComparer.OrdinalIgnoreCase);
+        if (hasWorkspace && stateStore is not null)
+        {
+            IReadOnlyList<PluginWorkspaceState> storedStates = await stateStore.GetStatesForWorkspaceAsync(workspaceId!.Value);
+            foreach (PluginWorkspaceState entry in storedStates)
+            {
+                workspaceStates[entry.PluginId] = entry.IsEnabled;
+            }
+        }
+
+        bool canManageWorkspacePlugins = hasWorkspace && await IsWorkspacePermissionAllowedAsync(
+            panelContext,
+            sessionContext,
+            principal,
+            workspaceId!.Value,
+            BuiltInPermissionKeys.FeaturePlugins);
+
+        List<WorkspacePluginRow> workspaceRows = [];
+        foreach (InstalledPluginInfo plugin in installedPlugins)
+        {
+            if (!plugin.IsBuiltIn && !plugin.IsLoaded && pluginManager?.GetPlugin(plugin.Id) is null)
+            {
+                continue;
+            }
+
+            bool isLockoutGuarded = string.Equals(plugin.Id, _coreCommandsPluginId, StringComparison.OrdinalIgnoreCase);
+            bool isEnabled = !workspaceStates.TryGetValue(plugin.Id, out bool storedEnabled) || storedEnabled;
+            bool canToggle = canManageWorkspacePlugins
+                && !isLockoutGuarded
+                && await IsWorkspacePermissionAllowedAsync(
+                    panelContext,
+                    sessionContext,
+                    principal,
+                    workspaceId!.Value,
+                    PluginPermissionKeys.ForPlugin(plugin.Id));
+
+            workspaceRows.Add(new WorkspacePluginRow(plugin, isEnabled, canToggle, isLockoutGuarded));
+        }
+
+        IReadOnlyList<PluginRepositorySource> repositories = [];
+        IReadOnlyList<PluginTrustedKey> trustedKeys = [];
+        IReadOnlyList<AvailablePluginUpdate> updates = [];
+        DateTimeOffset? lastCheckedAtUtc = null;
+        bool hasPendingRestart = false;
+
+        if (isRoot)
+        {
+            if (repositoryManager is not null)
+            {
+                hasPendingRestart = repositoryManager.HasPendingRestart;
+                repositories = await repositoryManager.GetRepositoriesAsync();
+                trustedKeys = await repositoryManager.GetTrustedKeysAsync();
+            }
+
+            IPluginRepositoryUpdateScanner? scanner = ServiceProvider.GetService<IPluginRepositoryUpdateScanner>();
+            if (scanner is not null)
+            {
+                PluginUpdateAvailabilitySnapshot snapshot = await scanner.GetLatestSnapshotAsync();
+                updates = snapshot.AvailableUpdates;
+                lastCheckedAtUtc = snapshot.LastCheckedAtUtc;
+            }
+        }
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        string pageTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.title", "Plugin Management");
+        string workspaceTabTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.workspaceTab", "Workspace Plugins");
+        string installedTabTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.installedTab", "Installed & Staged");
+        string repositoriesTabTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.repositoriesTab", "Repositories & Updates");
+        string uploadTabTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.uploadTab", "Manual Signed Upload");
+        string trustedKeysTabTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.trustedKeysTab", "Trusted Publisher Keys");
+        string unsignedBadge = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.unsignedBadge", "Unsigned");
+        string classicalBadge = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.classicalFallbackBadge", "Classical Fallback");
+        string classicalNotice = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.classicalFallbackNotice", "One or more external plugins were verified using a classical fallback signature instead of a post-quantum signature.");
+        string restartBanner = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.pendingRestartBanner", "Staged plugin changes are awaiting a host restart to take effect.");
+        string restartDaemon = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.restartDaemon", "Restart Daemon Gracefully");
+        string confirmRestart = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.confirmRestart", "Confirm Restart");
+        string checkNow = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.checkNow", "Check Now");
+        string updateAction = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.updateAction", "Update");
+        string installAction = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.installAction", "Install");
+        string uninstallAction = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.uninstallAction", "Uninstall");
+        string stageUploadAction = await ResolveUiStringAsync(localizer, workspaceId, "ui.plugins.stageUploadAction", "Verify & Stage Upload");
+
+        _isRoot = isRoot;
+        _hasActiveWorkspace = hasWorkspace;
+        _activeWorkspaceId = workspaceId;
+        _activeWorkspaceName = workspaceName;
+        _canManageWorkspacePlugins = canManageWorkspacePlugins;
+        _hasStateStore = stateStore is not null;
+        _hasRepositoryManager = repositoryManager is not null;
+        _disableExternalPlugins = disableExternalPlugins;
+        _allowUnsignedLocalPlugins = allowUnsignedLocal;
+        _signaturePolicy = signaturePolicy;
+        _maxPluginArchiveBytes = maxArchiveBytes;
+        _pageInstanceName = instanceName;
+        _autoScanEnabled = autoScanEnabled;
+        _scanIntervalMinutes = scanIntervalMinutes;
+        _installedPlugins = installedPlugins;
+        _workspacePlugins = workspaceRows;
+        _hasClassicalFallbackPlugins = installedPlugins.Any(static p => p.UsedClassicalFallback);
+        _hasPendingRestart = hasPendingRestart;
+        _repositories = repositories;
+        _trustedKeys = trustedKeys;
+        _availableUpdates = updates;
+        _lastCheckedAtUtc = lastCheckedAtUtc;
+        _pageTitle = pageTitle;
+        _workspaceTabTitle = workspaceTabTitle;
+        _installedTabTitle = installedTabTitle;
+        _repositoriesTabTitle = repositoriesTabTitle;
+        _uploadTabTitle = uploadTabTitle;
+        _trustedKeysTabTitle = trustedKeysTabTitle;
+        _unsignedBadgeLabel = unsignedBadge;
+        _classicalFallbackBadgeLabel = classicalBadge;
+        _classicalFallbackNoticeText = classicalNotice;
+        _pendingRestartBannerText = restartBanner;
+        _restartDaemonLabel = restartDaemon;
+        _confirmRestartLabel = confirmRestart;
+        _checkNowLabel = checkNow;
+        _updateLabel = updateAction;
+        _installLabel = installAction;
+        _uninstallLabel = uninstallAction;
+        _stageUploadLabel = stageUploadAction;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Toggles a plugin's live enablement state for the active workspace without restarting the daemon.
+    /// </summary>
+    /// <param name="pluginId">The plugin identifier to toggle.</param>
+    /// <param name="args">The checkbox change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous toggle operation.</returns>
+    private async Task ToggleWorkspacePluginAsync(string pluginId, ChangeEventArgs args)
+    {
+        ClearMessages();
+
+        if (!_activeWorkspaceId.HasValue || _activeWorkspaceId.Value == Guid.Empty)
+        {
+            _errorMessage = "Select a workspace before changing plugin enablement.";
+            return;
+        }
+
+        if (string.Equals(pluginId, _coreCommandsPluginId, StringComparison.OrdinalIgnoreCase))
+        {
+            _errorMessage = $"Plugin '{_coreCommandsPluginId}' cannot be disabled.";
+            return;
+        }
+
+        IPluginStateStore? stateStore = ServiceProvider.GetService<IPluginStateStore>();
+        if (stateStore is null)
+        {
+            _errorMessage = "Plugin state persistence is not configured.";
+            return;
+        }
+
+        bool nextEnabled = args.Value switch
+        {
+            bool b => b,
+            string s when bool.TryParse(s, out bool parsed) => parsed,
+            _ => false,
+        };
+
+        await stateStore.SetEnabledAsync(_activeWorkspaceId.Value, pluginId, nextEnabled);
+        _statusMessage = $"Plugin '{pluginId}' has been {(nextEnabled ? "enabled" : "disabled")} for workspace '{_activeWorkspaceName}'.";
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Begins inline confirmation before initiating a graceful daemon restart.
+    /// </summary>
+    private void BeginRestartConfirmation()
+    {
+        ClearMessages();
+        _confirmingRestart = true;
+    }
+
+    /// <summary>
+    /// Cancels the inline graceful daemon restart confirmation prompt.
+    /// </summary>
+    private void CancelRestartConfirmation() => _confirmingRestart = false;
+
+    /// <summary>
+    /// Requests a graceful host restart through <see cref="IHostRestartCoordinator"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous restart request.</returns>
+    private async Task ConfirmGracefulRestartAsync()
+    {
+        ClearMessages();
+        _confirmingRestart = false;
+
+        if (!_isRoot)
+        {
+            _errorMessage = "Only Root operators can restart the daemon.";
+            return;
+        }
+
+        IHostRestartCoordinator? coordinator = ServiceProvider.GetService<IHostRestartCoordinator>();
+        if (coordinator is null)
+        {
+            _errorMessage = "Host restart coordinator is unavailable.";
+            return;
+        }
+
+        await coordinator.RequestGracefulRestartAsync("Graceful host restart requested via Plugin Management UI.");
+        _statusMessage = "Graceful daemon restart has been requested. Staged plugin changes will apply on startup.";
+    }
+
+    /// <summary>
+    /// Stages an installed external plugin for removal on next host restart.
+    /// </summary>
+    /// <param name="pluginId">The external plugin identifier to uninstall.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task StageUninstallAsync(string pluginId)
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        bool staged = await repositoryManager.StageUninstallAsync(pluginId);
+        if (!staged)
+        {
+            _errorMessage = $"Plugin '{pluginId}' could not be staged for uninstall.";
+            return;
+        }
+
+        _statusMessage = $"Plugin '{pluginId}' staged for uninstall. Restart the daemon to complete removal.";
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Saves instance-wide automatic plugin update scan preferences.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveUpdateScanSettingsAsync()
+    {
+        ClearMessages();
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is null)
+        {
+            _errorMessage = "Instance settings service is unavailable.";
+            return;
+        }
+
+        if (_scanIntervalMinutes <= 0)
+        {
+            _errorMessage = "Scan interval must be at least 1 minute.";
+            return;
+        }
+
+        InstanceSettings current = await settingsService.GetAsync();
+        current.PluginUpdateAutoScanEnabled = _autoScanEnabled;
+        current.PluginUpdateScanIntervalMinutes = _scanIntervalMinutes;
+        await settingsService.UpdateAsync(current);
+
+        _statusMessage = "Plugin update scan settings saved.";
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Runs an immediate repository update scan via <see cref="IPluginRepositoryUpdateScanner.ScanNowAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous scan operation.</returns>
+    private async Task CheckForUpdatesNowAsync()
+    {
+        ClearMessages();
+
+        IPluginRepositoryUpdateScanner? scanner = ServiceProvider.GetService<IPluginRepositoryUpdateScanner>();
+        if (scanner is null)
+        {
+            _errorMessage = "Plugin repository update scanner is unavailable.";
+            return;
+        }
+
+        PluginUpdateAvailabilitySnapshot snapshot = await scanner.ScanNowAsync();
+        _availableUpdates = snapshot.AvailableUpdates;
+        _lastCheckedAtUtc = snapshot.LastCheckedAtUtc;
+        _statusMessage = snapshot.AvailableUpdates.Count == 0
+            ? "Repository scan complete. No plugin updates are available."
+            : $"Repository scan complete. {snapshot.AvailableUpdates.Count} plugin update(s) available.";
+    }
+
+    /// <summary>
+    /// Fetches signed catalog indexes from all enabled plugin repositories.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous catalog fetch operation.</returns>
+    private async Task FetchCatalogAsync()
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        IReadOnlyList<PluginRepositoryIndex> indexes = await repositoryManager.FetchCatalogAsync();
+        _catalogIndexes = indexes;
+        _statusMessage = indexes.Count == 0
+            ? "No packages returned from enabled repositories."
+            : $"Loaded {indexes.Count} repository catalog(s).";
+    }
+
+    /// <summary>
+    /// Stages an available plugin update from the matching repository source.
+    /// </summary>
+    /// <param name="update">The available update descriptor.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous staging operation.</returns>
+    private async Task StageUpdateAsync(AvailablePluginUpdate update)
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        string? repositoryId = await ResolveRepositoryIdForPluginAsync(repositoryManager, update.PluginId, update.LatestVersion);
+        if (string.IsNullOrWhiteSpace(repositoryId))
+        {
+            _errorMessage = $"No enabled repository source could be resolved for plugin '{update.PluginId}'.";
+            return;
+        }
+
+        PluginArchiveVerificationResult result = await repositoryManager.StageInstallFromRepositoryAsync(
+            repositoryId,
+            update.PluginId,
+            update.LatestVersion);
+
+        ApplyVerificationOutcome(result, update.PluginId, update.LatestVersion);
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Stages installation of a package selected from the fetched repository catalog.
+    /// </summary>
+    /// <param name="repositoryId">The source repository identifier.</param>
+    /// <param name="pluginId">The plugin identifier to install.</param>
+    /// <param name="version">Optional target version string.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous staging operation.</returns>
+    private async Task StageInstallFromCatalogAsync(string repositoryId, string pluginId, string? version)
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        PluginArchiveVerificationResult result = await repositoryManager.StageInstallFromRepositoryAsync(
+            repositoryId,
+            pluginId,
+            version);
+
+        ApplyVerificationOutcome(result, pluginId, version);
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Adds or updates a trusted HTTPS plugin repository source.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task AddRepositoryAsync()
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_newRepoId) || string.IsNullOrWhiteSpace(_newRepoName) || string.IsNullOrWhiteSpace(_newRepoUrl))
+        {
+            _errorMessage = "Repository ID, display name, and HTTPS index URL are required.";
+            return;
+        }
+
+        try
+        {
+            PluginRepositorySource source = new(
+                _newRepoId.Trim(),
+                _newRepoName.Trim(),
+                _newRepoUrl.Trim(),
+                IsEnabled: true);
+            await repositoryManager.AddOrUpdateRepositoryAsync(source);
+            _newRepoId = string.Empty;
+            _newRepoName = string.Empty;
+            _newRepoUrl = string.Empty;
+            _statusMessage = $"Repository '{source.Id}' saved.";
+            await LoadPageStateAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Toggles the enabled state of a configured repository source.
+    /// </summary>
+    /// <param name="repository">The repository source to toggle.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ToggleRepositoryEnabledAsync(PluginRepositorySource repository)
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        try
+        {
+            PluginRepositorySource updated = repository with { IsEnabled = !repository.IsEnabled };
+            await repositoryManager.AddOrUpdateRepositoryAsync(updated);
+            _statusMessage = $"Repository '{repository.Id}' {(updated.IsEnabled ? "enabled" : "disabled")}.";
+            await LoadPageStateAsync();
+        }
+        catch (ArgumentException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Removes a configured plugin repository source.
+    /// </summary>
+    /// <param name="repositoryId">The repository identifier to remove.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task RemoveRepositoryAsync(string repositoryId)
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        bool removed = await repositoryManager.RemoveRepositoryAsync(repositoryId);
+        if (!removed)
+        {
+            _errorMessage = $"Repository '{repositoryId}' could not be removed.";
+            return;
+        }
+
+        _statusMessage = $"Repository '{repositoryId}' removed.";
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Records the selected <c>.saplugin</c> browser file for manual signed upload.
+    /// </summary>
+    /// <param name="args">The file input change event arguments.</param>
+    private void OnArchiveFileSelected(InputFileChangeEventArgs args)
+    {
+        ClearMessages();
+        _selectedArchiveFile = args.File;
+    }
+
+    /// <summary>
+    /// Reads an uploaded detached <c>.saplugin.sig</c> file into <see cref="_uploadSignatureJson"/>.
+    /// </summary>
+    /// <param name="args">The file input change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous read operation.</returns>
+    private async Task OnSignatureFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        ClearMessages();
+
+        IBrowserFile file = args.File;
+        if (file.Size > _maxSignatureUploadBytes)
+        {
+            _errorMessage = "Detached signature file exceeds the 1 MiB limit.";
+            return;
+        }
+
+        await using Stream stream = file.OpenReadStream(_maxSignatureUploadBytes);
+        using StreamReader reader = new(stream, Encoding.UTF8);
+        _uploadSignatureJson = await reader.ReadToEndAsync();
+    }
+
+    /// <summary>
+    /// Registers an optional <c>publisher.pub</c> SPKI key and verifies/stages a manually uploaded <c>.saplugin</c> archive.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous upload and verification operation.</returns>
+    private async Task StageManualUploadAsync()
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        if (_selectedArchiveFile is null)
+        {
+            _errorMessage = "Select a .saplugin archive file to upload.";
+            return;
+        }
+
+        if (_selectedArchiveFile.Size > _maxPluginArchiveBytes)
+        {
+            _errorMessage = $"Selected archive exceeds the maximum allowed size ({_maxPluginArchiveBytes} bytes).";
+            return;
+        }
+
+        PluginSignatureEnvelope? envelope = null;
+        if (!string.IsNullOrWhiteSpace(_uploadSignatureJson))
+        {
+            try
+            {
+                envelope = JsonSerializer.Deserialize<PluginSignatureEnvelope>(_uploadSignatureJson, PluginStagingLayout.JsonOptions);
+                if (envelope is null)
+                {
+                    _errorMessage = "Detached signature JSON deserialized to null.";
+                    return;
+                }
+            }
+            catch (JsonException ex)
+            {
+                _errorMessage = $"Invalid detached signature JSON: {ex.Message}";
+                return;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(_uploadPublicKeyPem))
+        {
+            if (string.IsNullOrWhiteSpace(_uploadPublisherId))
+            {
+                _errorMessage = "Publisher ID is required when registering a publisher.pub SPKI PEM key.";
+                return;
+            }
+
+            try
+            {
+                PluginSigningKeyMetadata keyMeta = PluginSignatureService.InspectPublicKeyPem(_uploadPublicKeyPem);
+                TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+                PluginTrustedKey trustedKey = new(
+                    keyMeta.KeyId,
+                    _uploadPublisherId.Trim(),
+                    keyMeta.Algorithm,
+                    keyMeta.PublicKeyPem,
+                    IsRevoked: false,
+                    AddedAtUtc: timeProvider.GetUtcNow(),
+                    Notes: "Registered during manual signed plugin upload.");
+
+                await repositoryManager.AddOrUpdateTrustedKeyAsync(trustedKey);
+            }
+            catch (Exception ex) when (ex is CryptographicException or ArgumentException or FormatException or PlatformNotSupportedException)
+            {
+                _errorMessage = $"Invalid publisher public key PEM: {ex.Message}";
+                return;
+            }
+        }
+
+        using MemoryStream archiveBuffer = new();
+        await using (Stream browserStream = _selectedArchiveFile.OpenReadStream(_maxPluginArchiveBytes))
+        {
+            await browserStream.CopyToAsync(archiveBuffer);
+        }
+
+        archiveBuffer.Position = 0;
+        PluginArchiveVerificationResult result = await repositoryManager.StageManualUploadAsync(archiveBuffer, envelope);
+        if (result.IsValid)
+        {
+            _selectedArchiveFile = null;
+            _uploadSignatureJson = string.Empty;
+            _uploadPublisherId = string.Empty;
+            _uploadPublicKeyPem = string.Empty;
+        }
+
+        ApplyVerificationOutcome(result, result.Manifest?.Id ?? "uploaded-plugin", result.Manifest?.Version);
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Validates an SPKI public key PEM via <see cref="PluginSignatureService.InspectPublicKeyPem"/> and registers it as a trusted publisher key.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous key registration operation.</returns>
+    private async Task AddTrustedKeyAsync()
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_newKeyPublisherId) || string.IsNullOrWhiteSpace(_newKeyPublicPem))
+        {
+            _errorMessage = "Publisher ID and SPKI public key PEM are required.";
+            return;
+        }
+
+        try
+        {
+            PluginSigningKeyMetadata keyMeta = PluginSignatureService.InspectPublicKeyPem(_newKeyPublicPem);
+            TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+            PluginTrustedKey key = new(
+                keyMeta.KeyId,
+                _newKeyPublisherId.Trim(),
+                keyMeta.Algorithm,
+                keyMeta.PublicKeyPem,
+                IsRevoked: false,
+                AddedAtUtc: timeProvider.GetUtcNow(),
+                Notes: string.IsNullOrWhiteSpace(_newKeyNotes) ? null : _newKeyNotes.Trim());
+
+            await repositoryManager.AddOrUpdateTrustedKeyAsync(key);
+            _newKeyPublisherId = string.Empty;
+            _newKeyPublicPem = string.Empty;
+            _newKeyNotes = string.Empty;
+            _statusMessage = $"Trusted key '{FormatShortDigest(key.KeyId)}' ({key.Algorithm}) added for publisher '{key.PublisherId}'.";
+            await LoadPageStateAsync();
+        }
+        catch (Exception ex) when (ex is CryptographicException or ArgumentException or FormatException or PlatformNotSupportedException)
+        {
+            _errorMessage = $"Could not register trusted key: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Revokes an active trusted publisher signing key.
+    /// </summary>
+    /// <param name="keyId">The key identifier to revoke.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous revocation operation.</returns>
+    private async Task RevokeTrustedKeyAsync(string keyId)
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        bool revoked = await repositoryManager.RevokeTrustedKeyAsync(keyId);
+        if (!revoked)
+        {
+            _errorMessage = $"Trusted key '{keyId}' could not be revoked.";
+            return;
+        }
+
+        _statusMessage = $"Trusted key '{FormatShortDigest(keyId)}' revoked.";
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Removes a trusted publisher signing key from the trust store.
+    /// </summary>
+    /// <param name="keyId">The key identifier to remove.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous removal operation.</returns>
+    private async Task RemoveTrustedKeyAsync(string keyId)
+    {
+        ClearMessages();
+
+        IPluginRepositoryManager? repositoryManager = ServiceProvider.GetService<IPluginRepositoryManager>();
+        if (repositoryManager is null)
+        {
+            _errorMessage = "Plugin repository manager is unavailable.";
+            return;
+        }
+
+        bool removed = await repositoryManager.RemoveTrustedKeyAsync(keyId);
+        if (!removed)
+        {
+            _errorMessage = $"Trusted key '{keyId}' could not be removed.";
+            return;
+        }
+
+        _statusMessage = $"Trusted key '{FormatShortDigest(keyId)}' removed.";
+        await LoadPageStateAsync();
+    }
+
+    /// <summary>
+    /// Resolves the repository identifier hosting <paramref name="pluginId"/> (preferring <paramref name="version"/>).
+    /// </summary>
+    /// <param name="repositoryManager">The repository manager.</param>
+    /// <param name="pluginId">The plugin identifier to locate.</param>
+    /// <param name="version">Optional target version string.</param>
+    /// <returns>The resolved repository identifier, or <see langword="null"/> if none is configured.</returns>
+    private async ValueTask<string?> ResolveRepositoryIdForPluginAsync(
+        IPluginRepositoryManager repositoryManager,
+        string pluginId,
+        string? version)
+    {
+        if (_catalogIndexes.Count == 0)
+        {
+            IReadOnlyList<PluginRepositoryIndex> fetched = await repositoryManager.FetchCatalogAsync();
+            if (fetched.Count > 0)
+            {
+                _catalogIndexes = fetched;
+            }
+        }
+
+        foreach (PluginRepositoryIndex index in _catalogIndexes)
+        {
+            PluginRepositoryPackageEntry? pkg = index.Packages.FirstOrDefault(
+                p => string.Equals(p.Id, pluginId, StringComparison.OrdinalIgnoreCase));
+            if (pkg is null)
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(version)
+                || pkg.Versions is null
+                || pkg.Versions.Any(v => string.Equals(v.Version, version, StringComparison.Ordinal)))
+            {
+                return index.RepositoryId;
+            }
+        }
+
+        PluginRepositorySource? fallbackRepo = _repositories.FirstOrDefault(static r => r.IsEnabled)
+            ?? _repositories.FirstOrDefault();
+        return fallbackRepo?.Id;
+    }
+
+    /// <summary>
+    /// Populates <see cref="_statusMessage"/> or <see cref="_errorMessage"/> from a <see cref="PluginArchiveVerificationResult"/>.
+    /// </summary>
+    /// <param name="result">The verification and staging outcome.</param>
+    /// <param name="pluginId">The plugin identifier.</param>
+    /// <param name="version">Optional plugin version string.</param>
+    private void ApplyVerificationOutcome(
+        PluginArchiveVerificationResult result,
+        string pluginId,
+        string? version)
+    {
+        if (!result.IsValid)
+        {
+            _errorMessage = result.FailureReason ?? $"Failed to verify and stage plugin '{pluginId}'.";
+            return;
+        }
+
+        string versionSuffix = string.IsNullOrWhiteSpace(version) ? string.Empty : $" v{version}";
+        string warningSuffix = string.IsNullOrWhiteSpace(result.WarningMessage) ? string.Empty : $" ({result.WarningMessage})";
+        _statusMessage = $"Staged plugin '{pluginId}'{versionSuffix} for restart.{warningSuffix}";
+    }
+
+    /// <summary>
+    /// Clears any active status or error feedback messages before executing a new action.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+
+    /// <summary>
+    /// Evaluates whether the current user holds <paramref name="permissionKey"/> in <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="panelContext">Optional decoupled panel workspace context.</param>
+    /// <param name="sessionContext">Optional fallback workspace session context.</param>
+    /// <param name="principal">Current authenticated principal.</param>
+    /// <param name="workspaceId">Target workspace identifier.</param>
+    /// <param name="permissionKey">Permission key to evaluate.</param>
+    /// <returns><see langword="true"/> if allowed; otherwise, <see langword="false"/>.</returns>
+    private async ValueTask<bool> IsWorkspacePermissionAllowedAsync(
+        IPanelWorkspaceContext? panelContext,
+        IWorkspaceSessionContext? sessionContext,
+        ClaimsPrincipal? principal,
+        Guid workspaceId,
+        string permissionKey)
+    {
+        if (panelContext is not null)
+        {
+            return await panelContext.IsPermissionAllowedAsync(permissionKey);
+        }
+
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+            principal,
+            sessionContext?.ActiveWorkspace,
+            panelUserStore);
+
+        return await PanelActorResolver.IsAnyActorAllowedAsync(
+            permissionService,
+            workspaceId,
+            actors,
+            permissionKey);
+    }
+
+    /// <summary>
+    /// Builds a fallback <see cref="InstalledPluginInfo"/> list when <see cref="IPluginRepositoryManager"/> is not registered.
+    /// </summary>
+    /// <param name="pluginManager">Optional runtime plugin manager.</param>
+    /// <param name="runtimeRegistry">Optional startup external plugin runtime registry.</param>
+    /// <returns>The constructed plugin inventory list.</returns>
+    private static IReadOnlyList<InstalledPluginInfo> BuildFallbackInstalledList(
+        IPluginManager? pluginManager,
+        IExternalPluginRuntimeRegistry? runtimeRegistry)
+    {
+        if (pluginManager is null && runtimeRegistry is null)
+        {
+            return [];
+        }
+
+        Dictionary<string, InstalledPluginInfo> entries = new(StringComparer.OrdinalIgnoreCase);
+        IReadOnlyDictionary<string, PluginTrustDecision>? trustMetadata =
+            (pluginManager as PluginManager)?.TrustMetadata;
+
+        if (pluginManager is not null)
+        {
+            foreach (IPlugin plugin in pluginManager.Plugins)
+            {
+                string assemblyName = plugin.GetType().Assembly.GetName().Name ?? string.Empty;
+                bool isBuiltIn = assemblyName.Equals("StreamActions.Core", StringComparison.OrdinalIgnoreCase)
+                    || assemblyName.StartsWith("StreamActions.", StringComparison.OrdinalIgnoreCase);
+                bool isUnsigned = trustMetadata is not null && trustMetadata.TryGetValue(plugin.Id, out PluginTrustDecision? decision)
+                    ? decision.IsUnsigned
+                    : !isBuiltIn;
+
+                LoadedExternalPluginRecord? runtimeRecord = null;
+                _ = runtimeRegistry?.TryGetRecord(plugin.Id, out runtimeRecord);
+
+                entries[plugin.Id] = new InstalledPluginInfo(
+                    Id: plugin.Id,
+                    Name: plugin.Name,
+                    Version: plugin.Version.ToString(),
+                    PluginApiVersion: PluginHostEnvironment.DefaultHostApiVersion.ToString(3),
+                    IsBuiltIn: isBuiltIn,
+                    IsEnabled: runtimeRecord?.IsLoaded ?? true,
+                    IsUnsigned: runtimeRecord?.IsUnsigned ?? isUnsigned,
+                    PublisherKeyId: runtimeRecord?.VerifiedKeyId,
+                    InstallPath: runtimeRecord?.PluginDirectory,
+                    IsLoaded: runtimeRecord?.IsLoaded ?? true,
+                    UsedClassicalFallback: runtimeRecord?.UsedClassicalFallback ?? false,
+                    VerifiedAlgorithm: runtimeRecord?.VerifiedAlgorithm,
+                    Sha256: runtimeRecord?.Sha256,
+                    LoadError: runtimeRecord?.LoadError);
+            }
+        }
+
+        if (runtimeRegistry is not null)
+        {
+            foreach (LoadedExternalPluginRecord runtimeRecord in runtimeRegistry.Records)
+            {
+                if (entries.ContainsKey(runtimeRecord.PluginId))
+                {
+                    continue;
+                }
+
+                entries[runtimeRecord.PluginId] = new InstalledPluginInfo(
+                    Id: runtimeRecord.PluginId,
+                    Name: runtimeRecord.Name,
+                    Version: runtimeRecord.Version,
+                    PluginApiVersion: PluginHostEnvironment.DefaultHostApiVersion.ToString(3),
+                    IsBuiltIn: false,
+                    IsEnabled: runtimeRecord.IsLoaded,
+                    IsUnsigned: runtimeRecord.IsUnsigned,
+                    PublisherKeyId: runtimeRecord.VerifiedKeyId,
+                    InstallPath: runtimeRecord.PluginDirectory,
+                    IsLoaded: runtimeRecord.IsLoaded,
+                    UsedClassicalFallback: runtimeRecord.UsedClassicalFallback,
+                    VerifiedAlgorithm: runtimeRecord.VerifiedAlgorithm,
+                    Sha256: runtimeRecord.Sha256,
+                    LoadError: runtimeRecord.LoadError);
+            }
+        }
+
+        return [.. entries.Values.OrderBy(static p => p.Id, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// Formats a status label for an <see cref="InstalledPluginInfo"/> row.
+    /// </summary>
+    /// <param name="plugin">The plugin inventory entry.</param>
+    /// <returns>The human-readable status label.</returns>
+    private static string GetPluginStatusLabel(InstalledPluginInfo plugin) =>
+        plugin.PendingOperation switch
+        {
+            StagedPluginOperation.Install => "Staged Install",
+            StagedPluginOperation.Update => "Staged Update",
+            StagedPluginOperation.Uninstall => "Staged Uninstall",
+            _ when !string.IsNullOrWhiteSpace(plugin.LoadError) => "Faulted",
+            _ when plugin.IsLoaded => "Loaded",
+            _ => "Installed",
+        };
+
+    /// <summary>
+    /// Selects the badge modifier CSS class for an <see cref="InstalledPluginInfo"/> row status.
+    /// </summary>
+    /// <param name="plugin">The plugin inventory entry.</param>
+    /// <returns>The CSS badge class.</returns>
+    private static string GetPluginStatusBadgeClass(InstalledPluginInfo plugin) =>
+        plugin.PendingOperation switch
+        {
+            StagedPluginOperation.Install or StagedPluginOperation.Update => "sa-badge-info",
+            StagedPluginOperation.Uninstall => "sa-badge-warning",
+            _ when !string.IsNullOrWhiteSpace(plugin.LoadError) => "sa-badge-danger",
+            _ when plugin.IsLoaded => "sa-badge-success",
+            _ => "sa-badge-neutral",
+        };
+
+    /// <summary>
+    /// Formats a hex digest or key identifier to a concise 12-character prefix for compact display.
+    /// </summary>
+    /// <param name="digest">The full hexadecimal digest or identifier.</param>
+    /// <returns>A shortened prefix string.</returns>
+    private static string FormatShortDigest(string digest) =>
+        digest.Length > 12 ? $"{digest[..12]}..." : digest;
+
+    /// <summary>
+    /// Sanitizes an arbitrary plugin identifier into a safe HTML <c>id</c> suffix.
+    /// </summary>
+    /// <param name="value">The raw identifier.</param>
+    /// <returns>An alphanumeric-and-hyphen identifier fragment.</returns>
+    private static string SanitizeDomId(string value)
+    {
+        StringBuilder builder = new(value.Length);
+        foreach (char ch in value)
+        {
+            _ = builder.Append(char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-');
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Validates that an optional external release-notes URL uses HTTP or HTTPS before rendering an anchor link.
+    /// </summary>
+    /// <param name="url">The candidate URL string.</param>
+    /// <returns><see langword="true"/> if safe to render as a link; otherwise, <see langword="false"/>.</returns>
+    private static bool IsSafeHttpUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? parsed)
+        && (string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional active workspace identifier.</param>
+    /// <param name="key">Localization key inside the <c>core</c> module.</param>
+    /// <param name="fallback">Fallback text when key or localizer is unavailable.</param>
+    /// <returns>The resolved or fallback string.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+}

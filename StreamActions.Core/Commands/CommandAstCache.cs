@@ -65,6 +65,11 @@ public sealed class CommandAstCache : IDisposable
     private readonly HybridCache? _hybridCache;
 
     /// <summary>
+    /// Optional cluster cache invalidator used to broadcast tag invalidations across nodes.
+    /// </summary>
+    private readonly IClusterCacheInvalidator? _clusterCacheInvalidator;
+
+    /// <summary>
     /// Event bus subscription for <see cref="CommandsInvalidatedEvent"/>.
     /// </summary>
     private readonly IDisposable? _subscription;
@@ -105,15 +110,18 @@ public sealed class CommandAstCache : IDisposable
     /// <param name="tagRegistry">The tag registry used during template parsing.</param>
     /// <param name="eventBus">Optional event bus for automatic <see cref="CommandsInvalidatedEvent"/> eviction.</param>
     /// <param name="hybridCache">Optional <see cref="HybridCache"/> instance for workspace tag tracking.</param>
+    /// <param name="clusterCacheInvalidator">Optional cluster cache invalidator for cross-node tag eviction.</param>
     public CommandAstCache(
         ITagRegistry tagRegistry,
         IEventBus? eventBus = null,
-        HybridCache? hybridCache = null)
+        HybridCache? hybridCache = null,
+        IClusterCacheInvalidator? clusterCacheInvalidator = null)
     {
         ArgumentNullException.ThrowIfNull(tagRegistry);
 
         this._tagRegistry = tagRegistry;
         this._hybridCache = hybridCache;
+        this._clusterCacheInvalidator = clusterCacheInvalidator;
         this._subscription = eventBus?.Subscribe<CommandsInvalidatedEvent>(this.OnCommandsInvalidatedAsync);
     }
 
@@ -204,11 +212,15 @@ public sealed class CommandAstCache : IDisposable
             }
         }
 
-        if (this._hybridCache is not null)
+        string tag = workspaceId is Guid wsId
+            ? GetWorkspaceCacheTag(wsId)
+            : "commands:ast:all";
+        if (this._clusterCacheInvalidator is not null)
         {
-            string tag = workspaceId is Guid wsId
-                ? GetWorkspaceCacheTag(wsId)
-                : "commands:ast:all";
+            await this._clusterCacheInvalidator.InvalidateTagAsync(tag, cancellationToken).ConfigureAwait(false);
+        }
+        else if (this._hybridCache is not null)
+        {
             await this._hybridCache.RemoveByTagAsync(tag, cancellationToken).ConfigureAwait(false);
         }
 

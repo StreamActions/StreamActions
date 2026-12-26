@@ -95,6 +95,11 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, IL
     private readonly Func<IPluginManager?>? _pluginManagerAccessor;
 
     /// <summary>
+    /// Optional cluster cache invalidator used to broadcast workspace localization tag invalidations across nodes.
+    /// </summary>
+    private readonly IClusterCacheInvalidator? _clusterCacheInvalidator;
+
+    /// <summary>
     /// Lock used to serialize catalog reloads and version increments.
     /// </summary>
     private readonly Lock _reloadLock = new();
@@ -124,6 +129,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, IL
     /// <param name="keyValueStore">The optional workspace key-value store for per-workspace overrides.</param>
     /// <param name="bootstrapOptions">Optional host bootstrap options providing the plugins root directory.</param>
     /// <param name="pluginManagerAccessor">Optional lazy accessor for the plugin manager whose loaded plugin assemblies are scanned for embedded locales.</param>
+    /// <param name="clusterCacheInvalidator">Optional cluster cache invalidator for cross-node tag eviction.</param>
     public StreamActionsLocalizer(
         HybridCache cache,
         IOptions<LocalizationOptions> options,
@@ -131,7 +137,8 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, IL
         IWorkspaceStore? workspaceStore = null,
         IWorkspaceKeyValueStore? keyValueStore = null,
         IOptions<BootstrapOptions>? bootstrapOptions = null,
-        Func<IPluginManager?>? pluginManagerAccessor = null)
+        Func<IPluginManager?>? pluginManagerAccessor = null,
+        IClusterCacheInvalidator? clusterCacheInvalidator = null)
     {
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(options);
@@ -148,6 +155,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, IL
         this._keyValueStore = keyValueStore;
         this._options = resolvedOptions;
         this._pluginManagerAccessor = pluginManagerAccessor;
+        this._clusterCacheInvalidator = clusterCacheInvalidator;
         this._localesDirectoryFullPath = Path.GetFullPath(configuredDirectory);
         this._pluginsDirectoryFullPath = !string.IsNullOrWhiteSpace(bootstrapOptions?.Value.Paths.PluginsDir)
             ? Path.GetFullPath(bootstrapOptions.Value.Paths.PluginsDir)
@@ -403,7 +411,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, IL
         IWorkspaceKeyValueStore keyValueStore = this.RequireKeyValueStore();
 
         await keyValueStore.SetAsync(workspaceId, _i18nTableName, module, key, value, cancellationToken).ConfigureAwait(false);
-        await this._cache.RemoveByTagAsync(GetWorkspaceCacheTag(workspaceId), cancellationToken).ConfigureAwait(false);
+        await this.InvalidateWorkspaceCacheAsync(workspaceId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -417,7 +425,7 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, IL
         IWorkspaceKeyValueStore keyValueStore = this.RequireKeyValueStore();
 
         bool removed = await keyValueStore.DeleteAsync(workspaceId, _i18nTableName, module, key, cancellationToken).ConfigureAwait(false);
-        await this._cache.RemoveByTagAsync(GetWorkspaceCacheTag(workspaceId), cancellationToken).ConfigureAwait(false);
+        await this.InvalidateWorkspaceCacheAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         return removed;
     }
 
@@ -455,11 +463,17 @@ public sealed partial class StreamActionsLocalizer : IStreamActionsLocalizer, IL
             commandId.Trim(),
             serialized,
             cancellationToken).ConfigureAwait(false);
-        await this._cache.RemoveByTagAsync(GetWorkspaceCacheTag(workspaceId), cancellationToken).ConfigureAwait(false);
+        await this.InvalidateWorkspaceCacheAsync(workspaceId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async ValueTask InvalidateWorkspaceCacheAsync(Guid workspaceId, CancellationToken cancellationToken = default) => await this._cache.RemoveByTagAsync(GetWorkspaceCacheTag(workspaceId), cancellationToken).ConfigureAwait(false);
+    public ValueTask InvalidateWorkspaceCacheAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    {
+        string tag = GetWorkspaceCacheTag(workspaceId);
+        return this._clusterCacheInvalidator is not null
+            ? this._clusterCacheInvalidator.InvalidateTagAsync(tag, cancellationToken)
+            : this._cache.RemoveByTagAsync(tag, cancellationToken);
+    }
 
     /// <inheritdoc/>
     public ValueTask<IReadOnlyList<string>> GetAvailableCulturesAsync(CancellationToken cancellationToken = default)

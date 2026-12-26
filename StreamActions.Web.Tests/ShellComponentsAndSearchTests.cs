@@ -661,7 +661,7 @@ public sealed class ShellComponentsAndSearchTests
 
         AngleSharp.Dom.IElement banner = rootLayout.Find("[data-plugin-updates-banner='true']");
         _ = banner.TextContent.Should().Contain("1 plugin update(s) available.");
-        _ = banner.QuerySelector("a[href='/admin/auth']").Should().NotBeNull();
+        _ = banner.QuerySelector("a[href='/admin/plugins']").Should().NotBeNull();
 
         rootLayout.Find("[data-plugin-updates-dismiss='true']").Click();
         _ = rootLayout.FindAll("[data-plugin-updates-banner='true']").Should().BeEmpty();

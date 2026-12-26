@@ -25,14 +25,18 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Auth;
 using StreamActions.Core.Http;
+using StreamActions.Core.Plugins;
 using StreamActions.Core.Workspaces;
+using StreamActions.Web.Cluster;
 using StreamActions.Web.Components;
 using StreamActions.Web.Endpoints;
 using StreamActions.Web.Health;
@@ -181,7 +185,18 @@ public static class WebServiceCollectionExtensions
         _ = services.Replace(ServiceDescriptor.Scoped<AuthenticationStateProvider, RevalidatingPanelAuthenticationStateProvider>(
             static sp => sp.GetRequiredService<RevalidatingPanelAuthenticationStateProvider>()));
         services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, PermissionRevocationCircuitHandler>());
+        services.TryAddSingleton<INodeTopology, DefaultNodeTopology>();
+        services.TryAddSingleton<IWorkspaceShardRouter, DefaultWorkspaceShardRouter>();
+        services.TryAddSingleton<ClusterAuthenticationValidator>();
+        services.TryAddSingleton<ClusterNodeRegistry>();
+        services.TryAddSingleton<SignalRClusterHubMeshBackplane>();
+        services.TryAddSingleton<IClusterHubBackplane>(static sp => sp.GetRequiredService<SignalRClusterHubMeshBackplane>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SignalRClusterHubMeshBackplane>(static sp => sp.GetRequiredService<SignalRClusterHubMeshBackplane>()));
+        services.TryAddSingleton<SignalREventBus>();
+        _ = services.Replace(ServiceDescriptor.Singleton<IEventBus>(static sp => sp.GetRequiredService<SignalREventBus>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OverlayClusterBridgeHostedService>());
         _ = services.AddSignalR(static options => options.MaximumReceiveMessageSize = 32 * 1024);
+        _ = services.Configure<HubOptions<ClusterEventBusHub>>(static options => options.MaximumReceiveMessageSize = 256 * 1024);
         services.TryAddScoped<IGlobalSearchService, GlobalSearchService>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, NavigationSearchProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, SettingsSearchProvider>());
@@ -194,6 +209,7 @@ public static class WebServiceCollectionExtensions
         _ = services.AddHostedService<ModerationHubEventBridge>();
         _ = services.AddHostedService<EngagementHubEventBridge>();
         _ = services.AddHostedService<OverlayHubEventBridge>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SignalREventBus>(static sp => sp.GetRequiredService<SignalREventBus>()));
         _ = services.AddRateLimiter(static options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -228,6 +244,7 @@ public static class WebServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(app);
 
         _ = app.UseMiddleware<SecurityHeadersMiddleware>();
+        _ = app.UseClusterEventBusAuthentication();
         _ = app.UseRateLimiter();
         _ = app.UseAuthentication();
         _ = app.UseMiddleware<UiCultureResolutionMiddleware>();
@@ -236,9 +253,12 @@ public static class WebServiceCollectionExtensions
         _ = app.MapStaticAssets();
 
         BootstrapOptions? bootstrapOptions = app.Services.GetService<IOptions<BootstrapOptions>>()?.Value;
-        if (!string.IsNullOrWhiteSpace(bootstrapOptions?.Paths.PluginsDir))
+        IExternalPluginRuntimeRegistry? runtimeRegistry = app.Services.GetService<IExternalPluginRuntimeRegistry>();
+        IReadOnlyDictionary<string, string>? assetRoots = runtimeRegistry?.GetWwwrootAssetRoots();
+        if (bootstrapOptions?.Security.DisableExternalPlugins != true
+            && (!string.IsNullOrWhiteSpace(bootstrapOptions?.Paths.PluginsDir) || assetRoots is { Count: > 0 }))
         {
-            _ = app.MapPluginStaticAssets(bootstrapOptions.Paths.PluginsDir);
+            _ = app.MapPluginStaticAssets(bootstrapOptions?.Paths.PluginsDir, assetRoots);
         }
 
         _ = app.MapHealthChecks("/healthz", new HealthCheckOptions
@@ -260,6 +280,7 @@ public static class WebServiceCollectionExtensions
         _ = app.MapOverlayEndpoints();
         _ = app.MapOverlayCupEndpoints();
         _ = app.MapAdminRootKeyEndpoints();
+        _ = app.MapAdminPluginEndpoints();
         _ = app.MapExternalTimerTriggerEndpoints();
         _ = app.MapExternalTriggerEndpoints();
         _ = app.MapHub<BotStatusHub>("/hubs/bot-status");
@@ -268,6 +289,17 @@ public static class WebServiceCollectionExtensions
         _ = app.MapHub<PermissionHub>("/hubs/permissions");
         _ = app.MapHub<EngagementHub>("/hubs/engagement");
         _ = app.MapHub<OverlayHub>("/hubs/overlay");
+
+        INodeTopology? nodeTopology = app.Services.GetService<INodeTopology>();
+        if (nodeTopology?.HostsClusterHub == true)
+        {
+            _ = app.MapClusterEventBusHub();
+        }
+
+        if (bootstrapOptions?.Node.ExposeMetrics ?? true)
+        {
+            _ = app.MapClusterMetrics();
+        }
 
         foreach (IPluginEndpointMapper endpointMapper in app.Services.GetServices<IPluginEndpointMapper>())
         {

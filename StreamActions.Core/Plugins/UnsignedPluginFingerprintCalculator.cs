@@ -150,6 +150,23 @@ public static class UnsignedPluginFingerprintCalculator
     }
 
     /// <summary>
+    /// Computes a deterministic lowercase SHA-256 hex digest over active unsigned plugins tracked by <paramref name="pluginManager"/>,
+    /// enriched with startup SHA-256 digests from <paramref name="runtimeRegistry"/>.
+    /// </summary>
+    /// <param name="pluginManager">The active <see cref="PluginManager"/> instance.</param>
+    /// <param name="runtimeRegistry">The startup external plugin runtime registry supplying SHA-256 digests.</param>
+    /// <returns>A 64-character lowercase SHA-256 hex digest, or <see langword="null"/> when no active unsigned plugins are present.</returns>
+    public static string? Compute(
+        PluginManager pluginManager,
+        IExternalPluginRuntimeRegistry runtimeRegistry)
+    {
+        ArgumentNullException.ThrowIfNull(pluginManager);
+        ArgumentNullException.ThrowIfNull(runtimeRegistry);
+
+        return Compute(pluginManager, runtimeRegistry.GetUnsignedPluginDigests());
+    }
+
+    /// <summary>
     /// Canonicalized tuple representation used for deterministic sorting and deduplication.
     /// </summary>
     /// <param name="PluginId">The normalized plugin identifier.</param>

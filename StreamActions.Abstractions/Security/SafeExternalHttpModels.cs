@@ -92,6 +92,7 @@ public enum SafeExternalHttpFailureReason
 /// <param name="ContentType">Optional media type for <paramref name="Body"/> (defaults to <c>text/plain</c> when omitted).</param>
 /// <param name="WorkspaceId">The owning workspace identifier, required when <c>$secret.NAME</c> tokens are present.</param>
 /// <param name="Timeout">Optional request timeout, capped at 5 seconds.</param>
+/// <param name="IfNoneMatch">Optional HTTP <c>If-None-Match</c> ETag header value for conditional requests.</param>
 [SuppressMessage("Design", "CA1054:URI-like parameters should not be strings", Justification = "Raw URL string is required so $secret.NAME tokens (including authority rejection checks) can be inspected prior to Uri construction.")]
 [SuppressMessage("Design", "CA1056:URI-like properties should not be strings", Justification = "Raw URL string is required so $secret.NAME tokens (including authority rejection checks) can be inspected prior to Uri construction.")]
 public sealed record SafeExternalHttpRequest(
@@ -101,7 +102,8 @@ public sealed record SafeExternalHttpRequest(
     string? Body = null,
     string? ContentType = null,
     Guid? WorkspaceId = null,
-    TimeSpan? Timeout = null)
+    TimeSpan? Timeout = null,
+    string? IfNoneMatch = null)
 {
     /// <summary>
     /// Formats record members while redacting header values and request body contents.
@@ -118,6 +120,7 @@ public sealed record SafeExternalHttpRequest(
         _ = builder.Append(", ").Append(nameof(this.ContentType)).Append(" = ").Append(this.ContentType);
         _ = builder.Append(", ").Append(nameof(this.WorkspaceId)).Append(" = ").Append(this.WorkspaceId);
         _ = builder.Append(", ").Append(nameof(this.Timeout)).Append(" = ").Append(this.Timeout);
+        _ = builder.Append(", ").Append(nameof(this.IfNoneMatch)).Append(" = ").Append(this.IfNoneMatch);
         return true;
     }
 }
@@ -136,6 +139,32 @@ public sealed record SafeExternalHttpResponse(
     IReadOnlyDictionary<string, IReadOnlyList<string>> Headers,
     Uri FinalUri,
     int RedirectCount = 0)
+{
+    /// <summary>
+    /// Gets a value indicating whether <see cref="StatusCode"/> represents a 2xx success status.
+    /// </summary>
+    public bool IsSuccessStatusCode => this.StatusCode is >= 200 and <= 299;
+}
+
+/// <summary>
+/// Represents a bounded binary response returned by <see cref="ISafeExternalHttpClient.SendBytesAsync"/>.
+/// </summary>
+/// <param name="StatusCode">The HTTP status code returned by the remote endpoint.</param>
+/// <param name="Content">The raw response payload bytes (empty when <see cref="IsNotModified"/> is <see langword="true"/>).</param>
+/// <param name="IsNotModified">Whether the remote endpoint returned <c>304 Not Modified</c> for a conditional request.</param>
+/// <param name="ETag">The scrubbed <c>ETag</c> response header value, if present.</param>
+/// <param name="ContentType">The scrubbed <c>Content-Type</c> header value, if present.</param>
+/// <param name="Headers">The response headers with all values scrubbed via <see cref="ISecretRedactor"/>.</param>
+/// <param name="ErrorMessage">An optional scrubbed error message when the request did not succeed.</param>
+[SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Transfer record carrying bounded binary HTTP response payload bytes.")]
+public sealed record SafeExternalHttpBytesResponse(
+    int StatusCode,
+    byte[] Content,
+    bool IsNotModified,
+    string? ETag,
+    string? ContentType,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Headers,
+    string? ErrorMessage = null)
 {
     /// <summary>
     /// Gets a value indicating whether <see cref="StatusCode"/> represents a 2xx success status.

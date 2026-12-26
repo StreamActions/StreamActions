@@ -45,6 +45,9 @@ public sealed class CorePluginStartup : IPluginStartup
         services.TryAddSingleton<BotCommandSubCommandHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, BotCommandSubCommandHandler>(
             static sp => sp.GetRequiredService<BotCommandSubCommandHandler>()));
+        services.TryAddSingleton<BotPluginSubCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, BotPluginSubCommandHandler>(
+            static sp => sp.GetRequiredService<BotPluginSubCommandHandler>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlugin, CommandsPlugin>());
 
         services.TryAddSingleton<PermitCommandHandler>();

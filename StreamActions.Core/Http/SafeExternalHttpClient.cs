@@ -36,9 +36,14 @@ namespace StreamActions.Core.Http;
 public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, IDisposable
 {
     /// <summary>
-    /// Maximum hard timeout ceiling applied to every outbound HTTP request.
+    /// Maximum hard timeout ceiling applied to standard text HTTP requests.
     /// </summary>
     public static readonly TimeSpan MaxTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Maximum timeout ceiling permitted when explicitly requested for bounded binary downloads.
+    /// </summary>
+    public static readonly TimeSpan MaxBinaryTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
     /// Maximum number of HTTP redirects followed per request.
@@ -46,9 +51,14 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     public const int MaxRedirects = 3;
 
     /// <summary>
-    /// Maximum number of decompressed response bytes permitted per request (64 KiB).
+    /// Maximum number of decompressed response bytes permitted per standard text request (64 KiB).
     /// </summary>
     public const int MaxResponseBytes = BoundedReadStream.DefaultMaxBytes;
+
+    /// <summary>
+    /// Hard ceiling for bounded binary downloads via <see cref="SendBytesAsync"/> (256 MiB).
+    /// </summary>
+    public const long MaxBinaryResponseBytes = 256L * 1024L * 1024L;
 
     /// <summary>
     /// Prefix identifying workspace secret tokens inside outbound URLs and headers.
@@ -199,14 +209,57 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     }
 
     /// <inheritdoc/>
-    public async ValueTask<SafeExternalHttpResponse> SendAsync(
+    public ValueTask<SafeExternalHttpResponse> SendAsync(
         SafeExternalHttpRequest request,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(this._disposed, this);
         ArgumentNullException.ThrowIfNull(request);
 
-        TimeSpan effectiveTimeout = ResolveEffectiveTimeout(request.Timeout);
+        TimeSpan effectiveTimeout = ResolveEffectiveTimeout(request.Timeout, MaxTimeout);
+        return this.SendCoreAsync(
+            request,
+            effectiveTimeout,
+            this.ReadSafeResponseAsync,
+            cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<SafeExternalHttpBytesResponse> SendBytesAsync(
+        SafeExternalHttpRequest request,
+        long maxResponseBytes,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(this._disposed, this);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxResponseBytes, 0L);
+
+        long effectiveMaxBytes = Math.Min(maxResponseBytes, MaxBinaryResponseBytes);
+        TimeSpan maxAllowedTimeout = request.Timeout.HasValue ? MaxBinaryTimeout : MaxTimeout;
+        TimeSpan effectiveTimeout = ResolveEffectiveTimeout(request.Timeout, maxAllowedTimeout);
+
+        return this.SendCoreAsync(
+            request,
+            effectiveTimeout,
+            (response, _, _, ct) => this.ReadSafeBytesResponseAsync(response, effectiveMaxBytes, ct),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Executes the shared SSRF-validated request and manual redirect loop, delegating final response reading to <paramref name="readResponseAsync"/>.
+    /// </summary>
+    /// <typeparam name="TResponse">The response model type produced by <paramref name="readResponseAsync"/>.</typeparam>
+    /// <param name="request">The outbound HTTP request.</param>
+    /// <param name="effectiveTimeout">The validated effective timeout ceiling.</param>
+    /// <param name="readResponseAsync">Delegate that reads and scrubs the terminal <see cref="HttpResponseMessage"/>.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The scrubbed response instance.</returns>
+    private async ValueTask<TResponse> SendCoreAsync<TResponse>(
+        SafeExternalHttpRequest request,
+        TimeSpan effectiveTimeout,
+        Func<HttpResponseMessage, Uri, int, CancellationToken, ValueTask<TResponse>> readResponseAsync,
+        CancellationToken cancellationToken)
+    {
         Uri initialUri = ParseAndValidateInitialUri(request.Url);
 
         using CancellationTokenSource timeoutCts = new(effectiveTimeout, this._timeProvider);
@@ -227,7 +280,7 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
                 linkedCts.Token).ConfigureAwait(false);
 
             Uri currentUri = SubstituteSecretsInUri(initialUri, resolvedSecrets);
-            List<ActiveHeader> activeHeaders = BuildInitialHeaders(request.Headers, resolvedSecrets);
+            List<ActiveHeader> activeHeaders = BuildInitialHeaders(request.Headers, resolvedSecrets, request.IfNoneMatch);
             HttpMethod currentMethod = request.Method ?? HttpMethod.Get;
             string? currentBody = request.Body;
             string? currentContentType = request.ContentType;
@@ -290,7 +343,7 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
                     continue;
                 }
 
-                return await this.ReadSafeResponseAsync(response, currentUri, redirectCount, linkedCts.Token).ConfigureAwait(false);
+                return await readResponseAsync(response, currentUri, redirectCount, linkedCts.Token).ConfigureAwait(false);
             }
         }
         catch (SafeExternalHttpException)
@@ -352,18 +405,19 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     }
 
     /// <summary>
-    /// Resolves the effective timeout clamped to <see cref="MaxTimeout"/>.
+    /// Resolves the effective timeout clamped to <paramref name="maxAllowedTimeout"/>.
     /// </summary>
     /// <param name="requestedTimeout">The caller-requested timeout, or <see langword="null"/>.</param>
+    /// <param name="maxAllowedTimeout">The maximum permitted timeout ceiling.</param>
     /// <returns>The validated effective timeout.</returns>
-    private static TimeSpan ResolveEffectiveTimeout(TimeSpan? requestedTimeout) =>
+    private static TimeSpan ResolveEffectiveTimeout(TimeSpan? requestedTimeout, TimeSpan maxAllowedTimeout) =>
         !requestedTimeout.HasValue
-            ? MaxTimeout
+            ? maxAllowedTimeout
             : requestedTimeout.Value <= TimeSpan.Zero
             ? throw new SafeExternalHttpException(
                 SafeExternalHttpFailureReason.InvalidRequest,
                 "Request timeout must be a positive duration.")
-            : requestedTimeout.Value > MaxTimeout ? MaxTimeout : requestedTimeout.Value;
+            : requestedTimeout.Value > maxAllowedTimeout ? maxAllowedTimeout : requestedTimeout.Value;
 
     /// <summary>
     /// Parses the initial request URL and enforces scheme and no-secret-in-authority rules.
@@ -618,56 +672,77 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
     }
 
     /// <summary>
-    /// Builds initial active headers after substituting <c>$secret.NAME</c> tokens in header values.
+    /// Builds initial active headers after substituting <c>$secret.NAME</c> tokens in header values and applying <paramref name="ifNoneMatch"/>.
     /// </summary>
     /// <param name="headers">The caller-supplied headers.</param>
     /// <param name="resolvedSecrets">The resolved secrets keyed by normalized secret name.</param>
+    /// <param name="ifNoneMatch">Optional <c>If-None-Match</c> ETag header value.</param>
     /// <returns>The list of active headers for the initial request.</returns>
     [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes secret names to lowercase invariant.")]
     private static List<ActiveHeader> BuildInitialHeaders(
         IReadOnlyDictionary<string, string>? headers,
-        IReadOnlyDictionary<string, ResolvedSecret> resolvedSecrets)
+        IReadOnlyDictionary<string, ResolvedSecret> resolvedSecrets,
+        string? ifNoneMatch)
     {
-        if (headers is null || (headers.Count == 0))
+        List<ActiveHeader> result = new(headers?.Count ?? (0 + 1));
+        bool hasIfNoneMatch = false;
+
+        if (headers is not null && (headers.Count > 0))
         {
-            return [];
+            foreach (KeyValuePair<string, string> entry in headers)
+            {
+                if (string.IsNullOrWhiteSpace(entry.Key)
+                    || ContainsControlOrNewline(entry.Key))
+                {
+                    throw new SafeExternalHttpException(
+                        SafeExternalHttpFailureReason.InvalidRequest,
+                        "Request header name is empty or contains invalid characters.");
+                }
+
+                string trimmedName = entry.Key.Trim();
+                if (string.Equals(trimmedName, "If-None-Match", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasIfNoneMatch = true;
+                }
+
+                string rawValue = entry.Value ?? string.Empty;
+                bool hadSecretToken = false;
+                string resolvedValue = rawValue;
+
+                if (resolvedSecrets.Count > 0)
+                {
+                    resolvedValue = SecretTokenRegex().Replace(
+                        rawValue,
+                        match =>
+                        {
+                            hadSecretToken = true;
+                            string key = match.Groups[1].Value.ToLowerInvariant();
+                            return resolvedSecrets[key].PlaintextValue;
+                        });
+                }
+
+                if (ContainsControlOrNewline(resolvedValue))
+                {
+                    throw new SafeExternalHttpException(
+                        SafeExternalHttpFailureReason.InvalidRequest,
+                        $"Header '{entry.Key}' contains invalid control or newline characters.");
+                }
+
+                result.Add(new(trimmedName, resolvedValue, hadSecretToken));
+            }
         }
 
-        List<ActiveHeader> result = new(headers.Count);
-        foreach (KeyValuePair<string, string> entry in headers)
+        if (!hasIfNoneMatch && !string.IsNullOrWhiteSpace(ifNoneMatch))
         {
-            if (string.IsNullOrWhiteSpace(entry.Key)
-                || ContainsControlOrNewline(entry.Key))
+            string trimmedEtag = ifNoneMatch.Trim();
+            if (ContainsControlOrNewline(trimmedEtag))
             {
                 throw new SafeExternalHttpException(
                     SafeExternalHttpFailureReason.InvalidRequest,
-                    "Request header name is empty or contains invalid characters.");
+                    "If-None-Match header value contains invalid control or newline characters.");
             }
 
-            string rawValue = entry.Value ?? string.Empty;
-            bool hadSecretToken = false;
-            string resolvedValue = rawValue;
-
-            if (resolvedSecrets.Count > 0)
-            {
-                resolvedValue = SecretTokenRegex().Replace(
-                    rawValue,
-                    match =>
-                    {
-                        hadSecretToken = true;
-                        string key = match.Groups[1].Value.ToLowerInvariant();
-                        return resolvedSecrets[key].PlaintextValue;
-                    });
-            }
-
-            if (ContainsControlOrNewline(resolvedValue))
-            {
-                throw new SafeExternalHttpException(
-                    SafeExternalHttpFailureReason.InvalidRequest,
-                    $"Header '{entry.Key}' contains invalid control or newline characters.");
-            }
-
-            result.Add(new(entry.Key.Trim(), resolvedValue, hadSecretToken));
+            result.Add(new("If-None-Match", trimmedEtag, HadSecretToken: false));
         }
 
         return result;
@@ -1146,6 +1221,75 @@ public sealed partial class SafeExternalHttpClient : ISafeExternalHttpClient, ID
             scrubbedHeaders,
             safeFinalUri,
             redirectCount);
+    }
+
+    /// <summary>
+    /// Reads a bounded binary HTTP response payload up to <paramref name="maxResponseBytes"/> and scrubs response headers.
+    /// </summary>
+    /// <param name="response">The HTTP response message.</param>
+    /// <param name="maxResponseBytes">The effective maximum allowed response byte limit.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The bounded <see cref="SafeExternalHttpBytesResponse"/>.</returns>
+    private async ValueTask<SafeExternalHttpBytesResponse> ReadSafeBytesResponseAsync(
+        HttpResponseMessage response,
+        long maxResponseBytes,
+        CancellationToken cancellationToken)
+    {
+        Dictionary<string, IReadOnlyList<string>> scrubbedHeaders = new(StringComparer.OrdinalIgnoreCase);
+        this.CopyScrubbedHeaders(response.Headers, scrubbedHeaders);
+        this.CopyScrubbedHeaders(response.Content.Headers, scrubbedHeaders);
+
+        string? etag = scrubbedHeaders.TryGetValue("ETag", out IReadOnlyList<string>? etagValues) && (etagValues.Count > 0)
+            ? etagValues[0]
+            : null;
+        string? contentType = scrubbedHeaders.TryGetValue("Content-Type", out IReadOnlyList<string>? contentTypeValues) && (contentTypeValues.Count > 0)
+            ? contentTypeValues[0]
+            : null;
+
+        if (response.StatusCode == HttpStatusCode.NotModified)
+        {
+            return new SafeExternalHttpBytesResponse(
+                (int)response.StatusCode,
+                [],
+                IsNotModified: true,
+                etag,
+                contentType,
+                scrubbedHeaders,
+                ErrorMessage: null);
+        }
+
+        if (response.Content.Headers.ContentLength is long contentLength && (contentLength > maxResponseBytes))
+        {
+            throw new SafeExternalHttpException(
+                SafeExternalHttpFailureReason.ResponseTooLarge,
+                $"Response Content-Length exceeds the maximum allowed limit of {maxResponseBytes} bytes.");
+        }
+
+        using MemoryStream memoryStream = new();
+        Stream rawStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using (rawStream.ConfigureAwait(false))
+        {
+            BoundedReadStream boundedStream = new(rawStream, checked((int)maxResponseBytes));
+            await using (boundedStream.ConfigureAwait(false))
+            {
+                await boundedStream.CopyToAsync(memoryStream, 81920, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        byte[] contentBytes = memoryStream.ToArray();
+        int statusCode = (int)response.StatusCode;
+        string? errorMessage = statusCode is >= 200 and <= 299
+            ? null
+            : this._secretRedactor.Redact($"HTTP {statusCode} {response.ReasonPhrase}".Trim());
+
+        return new SafeExternalHttpBytesResponse(
+            statusCode,
+            contentBytes,
+            IsNotModified: false,
+            etag,
+            contentType,
+            scrubbedHeaders,
+            errorMessage);
     }
 
     /// <summary>

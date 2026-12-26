@@ -19,6 +19,11 @@
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using StreamActions.Core.Caching;
+using StreamActions.Core.Configuration;
+using StreamActions.Core.Events;
+using StreamActions.Core.Plugins;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -104,6 +109,36 @@ public sealed class WorkspaceCacheServiceTests
 
         _ = afterInvalidation.Should().Be("v2");
         _ = factoryCalls.Should().Be(2);
+    }
+
+    [Fact]
+    [Trait("Member", "InvalidateAsync")]
+    public async Task InvalidateAsync_WithClusterCacheInvalidator_PublishesCacheTagInvalidatedEvent()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        ServiceCollection services = new();
+        _ = services.AddHybridCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        HybridCache cache = provider.GetRequiredService<HybridCache>();
+
+        using InMemoryEventBus bus = new(NullLogger<InMemoryEventBus>.Instance);
+        DefaultNodeTopology topology = new(new NodeBootstrapOptions { InstanceId = "web-1", Mode = NodeMode.Web });
+        ClusterCacheInvalidator invalidator = new(cache, bus, topology);
+        WorkspaceCacheService cacheService = new(cache, invalidator);
+
+        Guid workspaceId = Guid.CreateVersion7();
+        TaskCompletionSource<CacheTagInvalidatedEvent> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = bus.Subscribe<CacheTagInvalidatedEvent>((evt, cancellationToken) =>
+        {
+            _ = received.TrySetResult(evt);
+            return ValueTask.CompletedTask;
+        });
+
+        await cacheService.InvalidateAsync(workspaceId, "commands", ct);
+
+        CacheTagInvalidatedEvent published = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        _ = published.Tag.Should().Be(WorkspaceCacheService.GetDomainTag(workspaceId, "commands"));
+        _ = published.OriginInstanceId.Should().Be("web-1");
     }
     #endregion
 }

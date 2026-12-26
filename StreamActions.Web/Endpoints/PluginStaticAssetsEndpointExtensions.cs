@@ -53,37 +53,7 @@ public static class PluginStaticAssetsEndpointExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginsDirectory);
 
-        string canonicalPluginsRoot = Path.GetFullPath(pluginsDirectory)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-        return MapCore(endpoints, pluginAssembly =>
-        {
-            if (!Directory.Exists(canonicalPluginsRoot))
-            {
-                return null;
-            }
-
-            string pluginDir = Path.GetFullPath(Path.Combine(canonicalPluginsRoot, pluginAssembly));
-            if (!IsPathWithinRoot(pluginDir, canonicalPluginsRoot, GetPathComparison()))
-            {
-                return null;
-            }
-
-            string wwwroot = Path.GetFullPath(Path.Combine(pluginDir, "wwwroot"));
-            if (!IsPathWithinRoot(wwwroot, canonicalPluginsRoot, GetPathComparison()) || !Directory.Exists(wwwroot))
-            {
-                return null;
-            }
-
-            DirectoryInfo pluginDirInfo = new(pluginDir);
-            if (!IsDirectoryLinkSafe(pluginDirInfo, canonicalPluginsRoot))
-            {
-                return null;
-            }
-
-            DirectoryInfo wwwrootInfo = new(wwwroot);
-            return !IsDirectoryLinkSafe(wwwrootInfo, canonicalPluginsRoot) ? null : wwwroot;
-        });
+        return MapPluginStaticAssets(endpoints, pluginsDirectory, pluginAssetRoots: null);
     }
 
     /// <summary>
@@ -100,20 +70,82 @@ public static class PluginStaticAssetsEndpointExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentNullException.ThrowIfNull(pluginAssetRoots);
 
+        return MapPluginStaticAssets(endpoints, pluginsDirectory: null, pluginAssetRoots);
+    }
+
+    /// <summary>
+    /// Maps read-only (<c>GET</c> and <c>HEAD</c>) static asset serving under <c>/_content/{pluginAssembly}/{**assetPath}</c>,
+    /// resolving explicit assembly-name <c>wwwroot</c> mappings first and falling back to <paramref name="pluginsDirectory"/>.
+    /// </summary>
+    /// <param name="endpoints">The endpoint route builder.</param>
+    /// <param name="pluginsDirectory">The optional host plugins root directory.</param>
+    /// <param name="pluginAssetRoots">Optional mapping from plugin assembly name to its <c>wwwroot</c> directory.</param>
+    /// <returns>The updated <see cref="IEndpointRouteBuilder"/>.</returns>
+    public static IEndpointRouteBuilder MapPluginStaticAssets(
+        this IEndpointRouteBuilder endpoints,
+        string? pluginsDirectory,
+        IReadOnlyDictionary<string, string>? pluginAssetRoots)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        string? canonicalPluginsRoot = string.IsNullOrWhiteSpace(pluginsDirectory)
+            ? null
+            : Path.GetFullPath(pluginsDirectory.Trim())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
         Dictionary<string, string> normalizedRoots = new(StringComparer.OrdinalIgnoreCase);
-        foreach (KeyValuePair<string, string> entry in pluginAssetRoots)
+        if (pluginAssetRoots is not null)
         {
-            if (!string.IsNullOrWhiteSpace(entry.Key) && !string.IsNullOrWhiteSpace(entry.Value))
+            foreach (KeyValuePair<string, string> entry in pluginAssetRoots)
             {
-                normalizedRoots[entry.Key.Trim()] = Path.GetFullPath(entry.Value.Trim())
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!string.IsNullOrWhiteSpace(entry.Key) && !string.IsNullOrWhiteSpace(entry.Value))
+                {
+                    normalizedRoots[entry.Key.Trim()] = Path.GetFullPath(entry.Value.Trim())
+                        .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                }
             }
         }
 
-        return MapCore(endpoints, pluginAssembly =>
-            normalizedRoots.TryGetValue(pluginAssembly, out string? root) && Directory.Exists(root)
-                ? root
+        return MapCore(endpoints, pluginAssembly => normalizedRoots.TryGetValue(pluginAssembly, out string? explicitRoot) && Directory.Exists(explicitRoot)
+                ? explicitRoot
+                : canonicalPluginsRoot is not null
+                ? ResolveFromPluginsDirectory(canonicalPluginsRoot, pluginAssembly)
                 : null);
+    }
+
+    /// <summary>
+    /// Resolves a plugin's <c>wwwroot</c> directory safely beneath <paramref name="canonicalPluginsRoot"/>.
+    /// </summary>
+    /// <param name="canonicalPluginsRoot">The canonical host plugins root directory.</param>
+    /// <param name="pluginAssembly">The validated plugin assembly route segment.</param>
+    /// <returns>The canonical <c>wwwroot</c> path if safe and present; otherwise, <see langword="null"/>.</returns>
+    private static string? ResolveFromPluginsDirectory(string canonicalPluginsRoot, string pluginAssembly)
+    {
+        if (!Directory.Exists(canonicalPluginsRoot))
+        {
+            return null;
+        }
+
+        string pluginDir = Path.GetFullPath(Path.Combine(canonicalPluginsRoot, pluginAssembly));
+        if (!IsPathWithinRoot(pluginDir, canonicalPluginsRoot, GetPathComparison()))
+        {
+            return null;
+        }
+
+        string wwwroot = Path.GetFullPath(Path.Combine(pluginDir, "wwwroot"));
+        if (!IsPathWithinRoot(wwwroot, canonicalPluginsRoot, GetPathComparison()) || !Directory.Exists(wwwroot))
+        {
+            return null;
+        }
+
+        DirectoryInfo pluginDirInfo = new(pluginDir);
+        if (!IsDirectoryLinkSafe(pluginDirInfo, canonicalPluginsRoot))
+        {
+            return null;
+        }
+
+        DirectoryInfo wwwrootInfo = new(wwwroot);
+        return !IsDirectoryLinkSafe(wwwrootInfo, canonicalPluginsRoot) ? null : wwwroot;
     }
 
     /// <summary>

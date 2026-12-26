@@ -64,17 +64,24 @@ public sealed class PanelSessionService : IPanelSessionService
     private readonly IEventBus? _eventBus;
 
     /// <summary>
+    /// Optional cluster cache invalidator used to broadcast tag invalidations across nodes.
+    /// </summary>
+    private readonly IClusterCacheInvalidator? _clusterCacheInvalidator;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="PanelSessionService"/> class.
     /// </summary>
     /// <param name="dbContextFactory">The database context factory.</param>
     /// <param name="cache">The hybrid cache instance.</param>
     /// <param name="timeProvider">The optional time provider (defaults to <see cref="TimeProvider.System"/>).</param>
     /// <param name="eventBus">The optional event bus for publishing <see cref="UserSessionsRevokedEvent"/>.</param>
+    /// <param name="clusterCacheInvalidator">Optional cluster cache invalidator for cross-node tag eviction.</param>
     public PanelSessionService(
         IDbContextFactory<StreamActionsDbContext> dbContextFactory,
         HybridCache cache,
         TimeProvider? timeProvider = null,
-        IEventBus? eventBus = null)
+        IEventBus? eventBus = null,
+        IClusterCacheInvalidator? clusterCacheInvalidator = null)
     {
         ArgumentNullException.ThrowIfNull(dbContextFactory);
         ArgumentNullException.ThrowIfNull(cache);
@@ -83,6 +90,7 @@ public sealed class PanelSessionService : IPanelSessionService
         this._cache = cache;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._eventBus = eventBus;
+        this._clusterCacheInvalidator = clusterCacheInvalidator;
     }
 
     /// <summary>
@@ -267,8 +275,9 @@ public sealed class PanelSessionService : IPanelSessionService
 
             if (session is null)
             {
-                await this._cache.RemoveAsync(GetSessionCacheKey(sessionId), cancellationToken).ConfigureAwait(false);
-                await this._cache.RemoveByTagAsync(GetSessionCacheKey(sessionId), cancellationToken).ConfigureAwait(false);
+                string missingKey = GetSessionCacheKey(sessionId);
+                await this._cache.RemoveAsync(missingKey, cancellationToken).ConfigureAwait(false);
+                await this.InvalidateCacheTagAsync(missingKey, cancellationToken).ConfigureAwait(false);
                 return false;
             }
 
@@ -284,8 +293,8 @@ public sealed class PanelSessionService : IPanelSessionService
         string sessionKey = GetSessionCacheKey(sessionId);
         string userTag = GetUserSessionsCacheTag(panelUserId);
         await this._cache.RemoveAsync(sessionKey, cancellationToken).ConfigureAwait(false);
-        await this._cache.RemoveByTagAsync(sessionKey, cancellationToken).ConfigureAwait(false);
-        await this._cache.RemoveByTagAsync(userTag, cancellationToken).ConfigureAwait(false);
+        await this.InvalidateCacheTagAsync(sessionKey, cancellationToken).ConfigureAwait(false);
+        await this.InvalidateCacheTagAsync(userTag, cancellationToken).ConfigureAwait(false);
 
         if (newlyRevoked && this._eventBus is not null)
         {
@@ -338,11 +347,11 @@ public sealed class PanelSessionService : IPanelSessionService
         {
             string sessionKey = GetSessionCacheKey(id);
             await this._cache.RemoveAsync(sessionKey, cancellationToken).ConfigureAwait(false);
-            await this._cache.RemoveByTagAsync(sessionKey, cancellationToken).ConfigureAwait(false);
+            await this.InvalidateCacheTagAsync(sessionKey, cancellationToken).ConfigureAwait(false);
         }
 
-        await this._cache
-            .RemoveByTagAsync(GetUserSessionsCacheTag(currentUserId), cancellationToken)
+        await this
+            .InvalidateCacheTagAsync(GetUserSessionsCacheTag(currentUserId), cancellationToken)
             .ConfigureAwait(false);
 
         if (this._eventBus is not null)
@@ -395,11 +404,11 @@ public sealed class PanelSessionService : IPanelSessionService
         {
             string sessionKey = GetSessionCacheKey(id);
             await this._cache.RemoveAsync(sessionKey, cancellationToken).ConfigureAwait(false);
-            await this._cache.RemoveByTagAsync(sessionKey, cancellationToken).ConfigureAwait(false);
+            await this.InvalidateCacheTagAsync(sessionKey, cancellationToken).ConfigureAwait(false);
         }
 
-        await this._cache
-            .RemoveByTagAsync(GetUserSessionsCacheTag(targetUserId), cancellationToken)
+        await this
+            .InvalidateCacheTagAsync(GetUserSessionsCacheTag(targetUserId), cancellationToken)
             .ConfigureAwait(false);
 
         if (this._eventBus is not null)
@@ -411,6 +420,17 @@ public sealed class PanelSessionService : IPanelSessionService
 
         return revokedIds.Count;
     }
+
+    /// <summary>
+    /// Invalidates <paramref name="tag"/> locally and across cluster peers when <see cref="IClusterCacheInvalidator"/> is configured.
+    /// </summary>
+    /// <param name="tag">The cache tag to invalidate.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous invalidation.</returns>
+    private ValueTask InvalidateCacheTagAsync(string tag, CancellationToken cancellationToken) =>
+        this._clusterCacheInvalidator is not null
+            ? this._clusterCacheInvalidator.InvalidateTagAsync(tag, cancellationToken)
+            : this._cache.RemoveByTagAsync(tag, cancellationToken);
 
     /// <summary>
     /// Truncates a string to at most <paramref name="maxLength"/> characters.

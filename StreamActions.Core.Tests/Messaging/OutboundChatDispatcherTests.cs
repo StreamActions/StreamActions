@@ -20,9 +20,12 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Events;
 using StreamActions.Core.Messaging;
 using StreamActions.Core.Platforms;
+using StreamActions.Core.Plugins;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using Xunit;
@@ -702,6 +705,128 @@ public sealed class OutboundChatDispatcherTests
     /// <param name="Message">The sent message text.</param>
     /// <param name="ReplyToMessageId">The optional reply message identifier.</param>
     private sealed record RecordedMessage(Guid WorkspaceId, string ChannelId, string Message, string? ReplyToMessageId);
+
+    #region ClusterRouting
+
+    [Theory]
+    [InlineData(NodeMode.Sink)]
+    [InlineData(NodeMode.Web)]
+    [Trait("Member", "EnqueueAsync")]
+    public async Task EnqueueAsyncInSinkOrWebModeForwardsViaClusterOutboundChatDispatchEventWithoutLocalSend(NodeMode mode)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 12, 25, 4, 45, 0, TimeSpan.Zero));
+        RecordingChatPlatform twitch = new("twitch");
+        DefaultStreamStatusProvider statusProvider = new();
+        using InMemoryEventBus bus = new(NullLogger<InMemoryEventBus>.Instance);
+        DefaultNodeTopology topology = new(new NodeBootstrapOptions { InstanceId = "sink-0", Mode = mode });
+        DefaultWorkspaceShardRouter shardRouter = new(topology);
+
+        TaskCompletionSource<ClusterOutboundChatDispatchEvent> forwarded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = bus.Subscribe<ClusterOutboundChatDispatchEvent>((evt, cancellationToken) =>
+        {
+            _ = forwarded.TrySetResult(evt);
+            return ValueTask.CompletedTask;
+        });
+
+        using OutboundChatDispatcher dispatcher = new(
+            [twitch],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance,
+            nodeTopology: topology,
+            shardRouter: shardRouter,
+            eventBus: bus);
+
+        await dispatcher.StartAsync(ct);
+        try
+        {
+            OutboundChatMessage outbound = new(workspaceId, "twitch", "chan1", "from-sink");
+            await dispatcher.EnqueueAsync(outbound, ct);
+
+            ClusterOutboundChatDispatchEvent clusterEvent = await forwarded.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            _ = clusterEvent.Message.Should().Be(outbound);
+            _ = clusterEvent.OriginInstanceId.Should().Be("sink-0");
+            _ = twitch.SentMessages.Should().BeEmpty();
+        }
+        finally
+        {
+            await dispatcher.StopAsync(ct);
+        }
+    }
+
+    [Fact]
+    [Trait("Member", "StartAsync")]
+    public async Task SourceModeDeliversOwnedShardClusterOutboundEventsAndIgnoresUnownedShards()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 12, 25, 4, 45, 0, TimeSpan.Zero));
+        RecordingChatPlatform twitch = new("twitch");
+        DefaultStreamStatusProvider statusProvider = new();
+        using InMemoryEventBus bus = new(NullLogger<InMemoryEventBus>.Instance);
+
+        DefaultNodeTopology sourceTopology = new(new NodeBootstrapOptions
+        {
+            InstanceId = "source-0",
+            Mode = NodeMode.Source,
+            ShardId = 0,
+            TotalShards = 2,
+        });
+        DefaultWorkspaceShardRouter shardRouter = new(sourceTopology);
+
+        Guid ownedWorkspace = FindWorkspaceForShard(shardRouter, 0);
+        Guid unownedWorkspace = FindWorkspaceForShard(shardRouter, 1);
+
+        TaskCompletionSource oneDelivered = twitch.ExpectMessageCount(1);
+
+        using OutboundChatDispatcher sourceDispatcher = new(
+            [twitch],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance,
+            nodeTopology: sourceTopology,
+            shardRouter: shardRouter,
+            eventBus: bus);
+
+        await sourceDispatcher.StartAsync(ct);
+        try
+        {
+            await bus.PublishAsync(
+                new ClusterOutboundChatDispatchEvent(
+                    new OutboundChatMessage(unownedWorkspace, "twitch", "chan-other", "ignore-me"),
+                    "sink-0"),
+                ct);
+            await bus.PublishAsync(
+                new ClusterOutboundChatDispatchEvent(
+                    new OutboundChatMessage(ownedWorkspace, "twitch", "chan-owned", "deliver-me"),
+                    "sink-0"),
+                ct);
+
+            await oneDelivered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            _ = twitch.SentMessages.Should().ContainSingle(static m => m.Message == "deliver-me");
+        }
+        finally
+        {
+            await sourceDispatcher.StopAsync(ct);
+        }
+    }
+
+    private static Guid FindWorkspaceForShard(DefaultWorkspaceShardRouter router, int targetShard)
+    {
+        for (int i = 0; i < 1000; i++)
+        {
+            Guid candidate = Guid.NewGuid();
+            if (router.GetShardForWorkspace(candidate) == targetShard)
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException($"Unable to find workspace for shard {targetShard}.");
+    }
+
+    #endregion
 
     /// <summary>
     /// Recorded outbound whisper captured by <see cref="RecordingChatPlatform"/>.

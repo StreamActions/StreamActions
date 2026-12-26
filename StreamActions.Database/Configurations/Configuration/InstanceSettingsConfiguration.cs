@@ -47,5 +47,7 @@ internal sealed class InstanceSettingsConfiguration : IEntityTypeConfiguration<I
         _ = builder.Property(static x => x.BroadcastExpiresAtUtc);
         _ = builder.Property(static x => x.DismissedUnsignedPluginFingerprint).HasMaxLength(128);
         _ = builder.Property(static x => x.DpapiRootKeyBackupFingerprint).HasMaxLength(128);
+        _ = builder.Property(static x => x.PluginUpdateAutoScanEnabled);
+        _ = builder.Property(static x => x.PluginUpdateScanIntervalMinutes);
     }
 }

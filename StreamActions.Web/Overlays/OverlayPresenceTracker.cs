@@ -148,6 +148,12 @@ public interface IOverlayPresenceTracker
     /// <param name="workspaceId">The workspace identifier.</param>
     /// <returns>A read-only dictionary mapping overlay identifiers to visible renderer counts.</returns>
     IReadOnlyDictionary<Guid, int> GetWorkspaceRendererStatus(Guid workspaceId);
+
+    /// <summary>
+    /// Gets the total count of live, non-editor-preview visible renderers tracked across all workspaces.
+    /// </summary>
+    /// <returns>The total count of live visible connections.</returns>
+    int GetTotalVisibleRendererCount() => 0;
 }
 
 /// <summary>
@@ -212,6 +218,16 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
     private readonly ILogger<OverlayPresenceTracker> _logger;
 
     /// <summary>
+    /// Optional active node topology for cross-node presence synchronization.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
+    /// Active subscription for remote <see cref="ClusterOverlayVisibilityReportEvent"/> updates.
+    /// </summary>
+    private readonly IDisposable? _remoteVisibilitySubscription;
+
+    /// <summary>
     /// Tracks whether this instance has been disposed.
     /// </summary>
     private int _disposed;
@@ -224,18 +240,21 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
     /// <param name="eventBus">Optional in-process event bus.</param>
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="transitionDebounce">Optional debounce delay clamped to <c>1-2s</c> (defaults to <c>1500ms</c>).</param>
+    /// <param name="nodeTopology">Optional node topology enabling cluster visibility synchronization.</param>
     [ActivatorUtilitiesConstructor]
     public OverlayPresenceTracker(
         TimeProvider? timeProvider = null,
         IAnnouncementQueueService? announcementQueueService = null,
         IEventBus? eventBus = null,
         ILogger<OverlayPresenceTracker>? logger = null,
-        TimeSpan? transitionDebounce = null)
+        TimeSpan? transitionDebounce = null,
+        INodeTopology? nodeTopology = null)
     {
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._announcementQueueService = announcementQueueService;
         this._eventBus = eventBus;
         this._logger = logger ?? NullLogger<OverlayPresenceTracker>.Instance;
+        this._nodeTopology = nodeTopology;
 
         TimeSpan requested = transitionDebounce ?? DefaultTransitionDebounce;
         this.TransitionDebounce = requested < MinTransitionDebounce
@@ -243,6 +262,12 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
             : requested > MaxTransitionDebounce
                 ? MaxTransitionDebounce
                 : requested;
+
+        if (this._eventBus is not null && this._nodeTopology is not null)
+        {
+            this._remoteVisibilitySubscription = this._eventBus.Subscribe<ClusterOverlayVisibilityReportEvent>(
+                this.OnRemoteVisibilityReportAsync);
+        }
     }
 
     /// <inheritdoc/>
@@ -315,6 +340,15 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
         if (!isEditorPreview)
         {
             await this.NotifyPresenceChangedAsync(workspaceId, overlayId, newOverlayVisible, newWorkspaceVisible, cancellationToken)
+                .ConfigureAwait(false);
+            await this.PublishRemoteVisibilityReportAsync(
+                    workspaceId,
+                    overlayId,
+                    connectionId,
+                    isConnected: true,
+                    isVisible,
+                    isProgramActive,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
     }
@@ -397,6 +431,15 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
         {
             await this.NotifyPresenceChangedAsync(workspaceId, overlayId, newOverlayVisible, newWorkspaceVisible, cancellationToken)
                 .ConfigureAwait(false);
+            await this.PublishRemoteVisibilityReportAsync(
+                    workspaceId,
+                    overlayId,
+                    connectionId,
+                    isConnected: true,
+                    isVisible,
+                    isProgramActive,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
@@ -450,6 +493,15 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
         {
             await this.NotifyPresenceChangedAsync(workspaceId, overlayId, newOverlayVisible, newWorkspaceVisible, cancellationToken)
                 .ConfigureAwait(false);
+            await this.PublishRemoteVisibilityReportAsync(
+                    workspaceId,
+                    overlayId,
+                    connectionId,
+                    isConnected: false,
+                    isVisible: false,
+                    isProgramActive: false,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
@@ -493,6 +545,24 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
         }
     }
 
+    /// <inheritdoc/>
+    public int GetTotalVisibleRendererCount()
+    {
+        lock (this._lock)
+        {
+            int count = 0;
+            foreach (TrackedConnection connection in this._connections.Values)
+            {
+                if (IsLiveVisible(connection))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
     /// <summary>
     /// Waits for any in-flight asynchronous debounce transition callbacks to complete.
     /// </summary>
@@ -519,6 +589,8 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
         {
             return;
         }
+
+        this._remoteVisibilitySubscription?.Dispose();
 
         List<ITimer> timersToDispose;
         lock (this._lock)
@@ -753,6 +825,161 @@ public sealed partial class OverlayPresenceTracker : IOverlayPresenceTracker, ID
         {
             LogPresenceNotificationError(this._logger, workspaceId, ex);
         }
+    }
+
+    /// <summary>
+    /// Publishes a <see cref="ClusterOverlayVisibilityReportEvent"/> to synchronize overlay presence across cluster nodes.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="overlayId">The overlay identifier.</param>
+    /// <param name="connectionKey">The local SignalR connection key.</param>
+    /// <param name="isConnected">Whether the connection is active.</param>
+    /// <param name="isVisible">Whether the overlay renderer is visible.</param>
+    /// <param name="isProgramActive">Whether the OBS source is active on program output.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous publish operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Cluster visibility telemetry failures must not disrupt local overlay presence tracking.")]
+    private async ValueTask PublishRemoteVisibilityReportAsync(
+        Guid workspaceId,
+        Guid overlayId,
+        string connectionKey,
+        bool isConnected,
+        bool isVisible,
+        bool isProgramActive,
+        CancellationToken cancellationToken)
+    {
+        if (this._eventBus is null || this._nodeTopology is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await this._eventBus
+                .PublishAsync(
+                    new ClusterOverlayVisibilityReportEvent(
+                        workspaceId,
+                        overlayId,
+                        connectionKey,
+                        isConnected,
+                        isVisible,
+                        isProgramActive,
+                        this._nodeTopology.InstanceId,
+                        this._timeProvider.GetUtcNow()),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogPresenceNotificationError(this._logger, workspaceId, ex);
+        }
+    }
+
+    /// <summary>
+    /// Applies a remote <see cref="ClusterOverlayVisibilityReportEvent"/> from a peer web node without re-broadcasting.
+    /// </summary>
+    /// <param name="evt">The remote visibility telemetry event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous presence update.</returns>
+    private async ValueTask OnRemoteVisibilityReportAsync(
+        ClusterOverlayVisibilityReportEvent evt,
+        CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref this._disposed) != 0
+            || evt is null
+            || evt.WorkspaceId == Guid.Empty
+            || evt.OverlayId == Guid.Empty
+            || string.IsNullOrWhiteSpace(evt.ConnectionKey)
+            || string.Equals(evt.OriginInstanceId, this._nodeTopology?.InstanceId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string remoteKey = $"remote:{evt.OriginInstanceId}:{evt.ConnectionKey}";
+        int previousWorkspaceVisible;
+        int newWorkspaceVisible;
+        int newOverlayVisible;
+        ITimer? cancelledTimer = null;
+        ITimer? replacedTimer = null;
+
+        if (!evt.IsConnected)
+        {
+            lock (this._lock)
+            {
+                if (!this._connections.Remove(remoteKey, out TrackedConnection? removed))
+                {
+                    return;
+                }
+
+                previousWorkspaceVisible = this.CountVisibleLocked(evt.WorkspaceId, overlayId: null)
+                    + (IsLiveVisible(removed) ? 1 : 0);
+                newWorkspaceVisible = this.CountVisibleLocked(evt.WorkspaceId, overlayId: null);
+                newOverlayVisible = this.CountVisibleLocked(evt.WorkspaceId, evt.OverlayId);
+
+                if (previousWorkspaceVisible > 0 && newWorkspaceVisible == 0)
+                {
+                    replacedTimer = this.ScheduleDebounceLocked(evt.WorkspaceId, evt.OverlayId);
+                }
+            }
+
+            if (replacedTimer is not null)
+            {
+                await replacedTimer.DisposeAsync().ConfigureAwait(false);
+            }
+
+            await this.NotifyPresenceChangedAsync(evt.WorkspaceId, evt.OverlayId, newOverlayVisible, newWorkspaceVisible, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        lock (this._lock)
+        {
+            previousWorkspaceVisible = this.CountVisibleLocked(evt.WorkspaceId, overlayId: null);
+            this._connections[remoteKey] = new TrackedConnection(
+                remoteKey,
+                evt.WorkspaceId,
+                evt.OverlayId,
+                evt.IsVisible,
+                evt.IsProgramActive,
+                IsEditorPreview: false);
+
+            newWorkspaceVisible = this.CountVisibleLocked(evt.WorkspaceId, overlayId: null);
+            newOverlayVisible = this.CountVisibleLocked(evt.WorkspaceId, evt.OverlayId);
+
+            if (newWorkspaceVisible > 0)
+            {
+                if (this._debounceTimers.Remove(evt.WorkspaceId, out PendingDebounceEntry? existingTimer))
+                {
+                    cancelledTimer = existingTimer.Timer;
+                }
+            }
+            else if (previousWorkspaceVisible > 0 && newWorkspaceVisible == 0)
+            {
+                replacedTimer = this.ScheduleDebounceLocked(evt.WorkspaceId, evt.OverlayId);
+            }
+        }
+
+        if (cancelledTimer is not null)
+        {
+            await cancelledTimer.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (replacedTimer is not null)
+        {
+            await replacedTimer.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (previousWorkspaceVisible == 0 && newWorkspaceVisible > 0)
+        {
+            await this.ClearNoVisibleRendererHoldAsync(evt.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        }
+
+        await this.NotifyPresenceChangedAsync(evt.WorkspaceId, evt.OverlayId, newOverlayVisible, newWorkspaceVisible, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

@@ -93,11 +93,78 @@ internal static class DaemonBootstrapConfiguration
             overrides["Bootstrap:Security:AllowUnsignedLocalPlugins"] = allowUnsigned.Trim();
         }
 
+        string? signaturePolicy = lookup("STREAMACTIONS_PLUGIN_SIGNATURE_POLICY");
+        if (!string.IsNullOrWhiteSpace(signaturePolicy))
+        {
+            overrides["Bootstrap:Security:PluginSignaturePolicy"] = signaturePolicy.Trim();
+        }
+
         return overrides;
     }
 
     /// <summary>
-    /// Applies default path configuration, flat security environment variables, and parsed CLI overrides to the host configuration builder.
+    /// Resolves cluster node topology and media blob storage configuration overrides from flat <c>STREAMACTIONS_*</c> environment variables.
+    /// </summary>
+    /// <param name="getEnvironmentVariable">Optional environment variable lookup delegate used for testing.</param>
+    /// <returns>A dictionary of <c>Bootstrap:Node:*</c> and <c>Bootstrap:MediaStorage:*</c> configuration overrides.</returns>
+    public static IReadOnlyDictionary<string, string?> GetClusterAndMediaEnvironmentConfiguration(
+        Func<string, string?>? getEnvironmentVariable = null)
+    {
+        Func<string, string?> lookup = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
+        Dictionary<string, string?> overrides = new(StringComparer.OrdinalIgnoreCase);
+
+        string? nodeMode = lookup("STREAMACTIONS_NODE_MODE");
+        if (!string.IsNullOrWhiteSpace(nodeMode)
+            && DaemonCliParser.TryParseNodeMode(nodeMode.Trim(), out NodeMode parsedMode))
+        {
+            overrides["Bootstrap:Node:Mode"] = parsedMode.ToString();
+        }
+
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_NODE_INSTANCE_ID", "Bootstrap:Node:InstanceId", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_NODE_SHARD_ID", "Bootstrap:Node:ShardId", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_NODE_TOTAL_SHARDS", "Bootstrap:Node:TotalShards", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_HOST_CLUSTER_HUB", "Bootstrap:Node:HostClusterHub", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_HOST_WEB", "Bootstrap:Node:HostWebFrontend", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_HOST_WEB_FRONTEND", "Bootstrap:Node:HostWebFrontend", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_SIGNALR_BACKPLANE_URL", "Bootstrap:Node:SignalRBackplaneUrl", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_CLUSTER_SHARED_SECRET", "Bootstrap:Node:ClusterSharedSecret", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_TRUSTED_CLUSTER_CERTS", "Bootstrap:Node:TrustedClusterCertThumbprints", overrides);
+
+        string? shardingMode = lookup("STREAMACTIONS_SHARDING_MODE");
+        if (!string.IsNullOrWhiteSpace(shardingMode)
+            && DaemonCliParser.TryParseShardingMode(shardingMode.Trim(), out ShardAssignmentMode parsedShardingMode))
+        {
+            overrides["Bootstrap:Node:ShardingMode"] = parsedShardingMode.ToString();
+        }
+
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_VIRTUAL_BUCKETS", "Bootstrap:Node:VirtualBucketCount", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_LEASE_DURATION_SECONDS", "Bootstrap:Node:LeaseDurationSeconds", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_LEASE_RENEW_SECONDS", "Bootstrap:Node:LeaseRenewIntervalSeconds", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_DRAIN_TIMEOUT_SECONDS", "Bootstrap:Node:GracefulDrainTimeoutSeconds", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_HUB_PEER_URL", "Bootstrap:Node:HubPeerUrl", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_PEER_HUB_URLS", "Bootstrap:Node:PeerHubUrls", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_EXPOSE_METRICS", "Bootstrap:Node:ExposeMetrics", overrides);
+
+        string? mediaProvider = lookup("STREAMACTIONS_MEDIA_STORAGE_PROVIDER");
+        if (!string.IsNullOrWhiteSpace(mediaProvider)
+            && DaemonCliParser.TryParseMediaStorageProvider(mediaProvider.Trim(), out MediaStorageProvider parsedProvider))
+        {
+            overrides["Bootstrap:MediaStorage:Provider"] = parsedProvider.ToString();
+        }
+
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_MEDIA_STORAGE_ENDPOINT", "Bootstrap:MediaStorage:Endpoint", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_MEDIA_STORAGE_BUCKET", "Bootstrap:MediaStorage:Bucket", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_MEDIA_STORAGE_REGION", "Bootstrap:MediaStorage:Region", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_MEDIA_STORAGE_ACCESS_KEY_ID", "Bootstrap:MediaStorage:AccessKeyId", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_MEDIA_STORAGE_SECRET_ACCESS_KEY", "Bootstrap:MediaStorage:SecretAccessKey", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_MEDIA_STORAGE_KEY_PREFIX", "Bootstrap:MediaStorage:KeyPrefix", overrides);
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_MEDIA_STORAGE_FORCE_PATH_STYLE", "Bootstrap:MediaStorage:ForcePathStyle", overrides);
+
+        return overrides;
+    }
+
+    /// <summary>
+    /// Applies default path configuration, flat security/cluster/media environment variables, and parsed CLI overrides to the host configuration builder.
     /// </summary>
     /// <param name="configurationBuilder">The configuration builder to update.</param>
     /// <param name="cliOptions">The parsed CLI options.</param>
@@ -121,6 +188,12 @@ internal static class DaemonBootstrapConfiguration
         if (securityEnv.Count > 0)
         {
             _ = configurationBuilder.AddInMemoryCollection(securityEnv);
+        }
+
+        IReadOnlyDictionary<string, string?> clusterMediaEnv = GetClusterAndMediaEnvironmentConfiguration();
+        if (clusterMediaEnv.Count > 0)
+        {
+            _ = configurationBuilder.AddInMemoryCollection(clusterMediaEnv);
         }
 
         if (cliOptions.ConfigurationOverrides.Count > 0)
@@ -157,6 +230,12 @@ internal static class DaemonBootstrapConfiguration
             _ = configBuilder.AddInMemoryCollection(securityEnv);
         }
 
+        IReadOnlyDictionary<string, string?> clusterMediaEnv = GetClusterAndMediaEnvironmentConfiguration(getEnvironmentVariable);
+        if (clusterMediaEnv.Count > 0)
+        {
+            _ = configBuilder.AddInMemoryCollection(clusterMediaEnv);
+        }
+
         if (cliOptions.ConfigurationOverrides.Count > 0)
         {
             _ = configBuilder.AddInMemoryCollection(cliOptions.ConfigurationOverrides);
@@ -168,5 +247,25 @@ internal static class DaemonBootstrapConfiguration
 
         SentryBootstrapInitializer.ApplyBootstrapFileToOptions(bootstrap, cliOptions.SentryOptIn);
         return bootstrap;
+    }
+
+    /// <summary>
+    /// Copies a non-whitespace environment variable value into <paramref name="overrides"/> under <paramref name="configKey"/>.
+    /// </summary>
+    /// <param name="lookup">The environment variable lookup delegate.</param>
+    /// <param name="envVarName">The environment variable name.</param>
+    /// <param name="configKey">The target configuration key.</param>
+    /// <param name="overrides">The dictionary collecting configuration overrides.</param>
+    private static void AddTrimmedIfPresent(
+        Func<string, string?> lookup,
+        string envVarName,
+        string configKey,
+        Dictionary<string, string?> overrides)
+    {
+        string? value = lookup(envVarName);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            overrides[configKey] = value.Trim();
+        }
     }
 }

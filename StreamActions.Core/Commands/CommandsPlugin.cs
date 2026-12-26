@@ -30,12 +30,14 @@ namespace StreamActions.Core.Commands;
 /// <param name="lurkHandler">Optional <see cref="LurkCommandHandler"/> resolved from DI.</param>
 /// <param name="unlurkHandler">Optional <see cref="UnlurkCommandHandler"/> resolved from DI.</param>
 /// <param name="shoutoutHandler">Optional <see cref="ShoutoutCommandHandler"/> resolved from DI.</param>
+/// <param name="pluginHandler">Optional <see cref="BotPluginSubCommandHandler"/> resolved from DI.</param>
 public sealed class CommandsPlugin(
     BotCommandSubCommandHandler? commandHandler = null,
     GroupCmdCommandHandler? groupCmdHandler = null,
     LurkCommandHandler? lurkHandler = null,
     UnlurkCommandHandler? unlurkHandler = null,
-    ShoutoutCommandHandler? shoutoutHandler = null) : IPlugin
+    ShoutoutCommandHandler? shoutoutHandler = null,
+    BotPluginSubCommandHandler? pluginHandler = null) : IPlugin
 {
     /// <summary>
     /// Optional explicit command management sub-command handler instance.
@@ -62,6 +64,11 @@ public sealed class CommandsPlugin(
     /// </summary>
     private readonly ShoutoutCommandHandler? _shoutoutHandler = shoutoutHandler;
 
+    /// <summary>
+    /// Optional explicit plugin management sub-command handler instance.
+    /// </summary>
+    private readonly BotPluginSubCommandHandler? _pluginHandler = pluginHandler;
+
     /// <inheritdoc/>
     public string Id => "core.commands";
 
@@ -84,6 +91,7 @@ public sealed class CommandsPlugin(
             RegisterIfPresent(registry, this._lurkHandler ?? context.Services.GetService(typeof(LurkCommandHandler)) as LurkCommandHandler);
             RegisterIfPresent(registry, this._unlurkHandler ?? context.Services.GetService(typeof(UnlurkCommandHandler)) as UnlurkCommandHandler);
             RegisterIfPresent(registry, this._shoutoutHandler ?? context.Services.GetService(typeof(ShoutoutCommandHandler)) as ShoutoutCommandHandler);
+            RegisterIfPresent(registry, this._pluginHandler ?? context.Services.GetService(typeof(BotPluginSubCommandHandler)) as BotPluginSubCommandHandler);
         }
 
         return ValueTask.CompletedTask;

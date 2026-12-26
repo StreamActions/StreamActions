@@ -27,6 +27,8 @@ using Microsoft.Extensions.Options;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Betting;
+using StreamActions.Core.Caching;
+using StreamActions.Core.Cluster;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Counters;
@@ -93,9 +95,25 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<StreamLifecycleCoordinatorHostedService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StreamLifecycleCoordinatorHostedService>(static sp => sp.GetRequiredService<StreamLifecycleCoordinatorHostedService>()));
         services.TryAddSingleton<INodeTopology, DefaultNodeTopology>();
+        services.TryAddSingleton<INodeLifecycleState, NodeLifecycleState>();
+        services.TryAddSingleton<IClusterLeaseStore, InMemoryClusterLeaseStore>();
+        services.TryAddSingleton<DynamicPartitionLeaseCoordinator>();
+        services.TryAddSingleton<IPartitionLeaseCoordinator>(static sp => sp.GetRequiredService<DynamicPartitionLeaseCoordinator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, DynamicPartitionLeaseCoordinator>(static sp => sp.GetRequiredService<DynamicPartitionLeaseCoordinator>()));
         services.TryAddSingleton<IWorkspaceShardRouter, DefaultWorkspaceShardRouter>();
         services.TryAddSingleton<IPluginManager, PluginManager>();
-        services.TryAddSingleton<IPluginRepositoryUpdateScanner, NullPluginRepositoryUpdateScanner>();
+        services.TryAddSingleton<IHostRestartCoordinator, NullHostRestartCoordinator>();
+        services.TryAddSingleton<IExternalPluginRuntimeRegistry, ExternalPluginRuntimeRegistry>();
+        services.TryAddSingleton<PluginSignatureService>();
+        services.TryAddSingleton<PluginArchiveValidator>();
+        services.TryAddSingleton<PluginTrustedKeyMirror>();
+        services.TryAddSingleton<IPluginRepositoryStore, InMemoryPluginRepositoryStore>();
+        services.TryAddSingleton<IPluginStateStore, InMemoryPluginStateStore>();
+        services.TryAddSingleton<PluginRepositoryManager>();
+        services.TryAddSingleton<IPluginRepositoryManager>(static sp => sp.GetRequiredService<PluginRepositoryManager>());
+        services.TryAddSingleton<PluginRepositoryUpdateScanner>();
+        services.TryAddSingleton<IPluginRepositoryUpdateScanner>(static sp => sp.GetRequiredService<PluginRepositoryUpdateScanner>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, PluginRepositoryUpdateScanner>(static sp => sp.GetRequiredService<PluginRepositoryUpdateScanner>()));
         services.TryAddSingleton<IPermissionRegistry, PermissionRegistry>();
         services.TryAddScoped<IPermissionService, PermissionService>();
         services.TryAddScoped<IOAuthClientConfigResolver, OAuthClientConfigResolver>();
@@ -114,7 +132,8 @@ public static class ServiceCollectionExtensions
             sp.GetService<IWorkspaceStore>(),
             sp.GetService<IWorkspaceKeyValueStore>(),
             sp.GetService<IOptions<BootstrapOptions>>(),
-            sp.GetService<IPluginManager>));
+            sp.GetService<IPluginManager>,
+            sp.GetService<IClusterCacheInvalidator>()));
         services.TryAddSingleton<IStringLocalizer>(static sp => sp.GetRequiredService<IStreamActionsLocalizer>());
         services.TryAddSingleton<ILocalizationCatalogExplorer>(static sp => (ILocalizationCatalogExplorer)sp.GetRequiredService<IStreamActionsLocalizer>());
         services.TryAddSingleton<IWorkspaceLocalizationArchiveService, WorkspaceLocalizationArchiveService>();
@@ -131,6 +150,9 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IOutboundChatInterceptionEvaluator>(static sp => sp.GetRequiredService<OutboundChatDispatcher>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OutboundChatDispatcher>(static sp => sp.GetRequiredService<OutboundChatDispatcher>()));
         _ = services.AddHybridCache();
+        services.TryAddSingleton<IClusterCacheInvalidator, ClusterCacheInvalidator>();
+        services.TryAddSingleton<ClusterCacheInvalidationHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ClusterCacheInvalidationHostedService>(static sp => sp.GetRequiredService<ClusterCacheInvalidationHostedService>()));
 
         foreach (ICommandTagHandler handler in CoreTagRegistryFactory.CreateDefaultHandlers())
         {
@@ -140,6 +162,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ITagRegistry, TagRegistry>();
         services.TryAddSingleton<BotCommandSubCommandHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, BotCommandSubCommandHandler>(static sp => sp.GetRequiredService<BotCommandSubCommandHandler>()));
+        services.TryAddSingleton<BotPluginSubCommandHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, BotPluginSubCommandHandler>(static sp => sp.GetRequiredService<BotPluginSubCommandHandler>()));
         services.TryAddSingleton<GroupCmdCommandHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, GroupCmdCommandHandler>(static sp => sp.GetRequiredService<GroupCmdCommandHandler>()));
         services.TryAddSingleton<LurkCommandHandler>();
@@ -191,7 +215,16 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ITimedAnnouncementQueueScheduler, TimedAnnouncementQueueScheduler>();
         services.TryAddSingleton<AlertCommandHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBuiltInCommandHandler, AlertCommandHandler>(static sp => sp.GetRequiredService<AlertCommandHandler>()));
-        services.TryAddSingleton<IMediaBlobStore, LocalFileSystemMediaBlobStore>();
+        services.TryAddSingleton<IMediaBlobStore>(static sp =>
+        {
+            IOptions<BootstrapOptions> bootstrapOptions = sp.GetRequiredService<IOptions<BootstrapOptions>>();
+            return bootstrapOptions.Value.MediaStorage.Provider == MediaStorageProvider.S3
+                ? new S3MediaBlobStore(
+                    bootstrapOptions,
+                    sp.GetService<HttpClient>(),
+                    sp.GetService<TimeProvider>())
+                : new LocalFileSystemMediaBlobStore(bootstrapOptions);
+        });
         services.TryAddSingleton<IOverlayMediaReferenceTracker, NullOverlayMediaReferenceTracker>();
         services.TryAddSingleton<OverlayCssSanitizer>();
         services.TryAddSingleton<OverlayTemplateRenderer>();
@@ -224,6 +257,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IRaidBurstShieldService, RaidBurstShieldService>();
         services.TryAddSingleton<IModerationService, ModerationService>();
         services.TryAddSingleton<IChatMessagePipeline, ChatMessagePipeline>();
+        services.TryAddSingleton<ClusterChatBridgeHostedService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ClusterChatBridgeHostedService>(static sp => sp.GetRequiredService<ClusterChatBridgeHostedService>()));
         services.TryAddSingleton<ModerationEventSubscriptionHostedService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ModerationEventSubscriptionHostedService>(static sp => sp.GetRequiredService<ModerationEventSubscriptionHostedService>()));
         services.TryAddSingleton<PermitCommandHandler>();

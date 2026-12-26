@@ -22,10 +22,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core;
+using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
 using StreamActions.Core.Moderation;
+using StreamActions.Core.Plugins;
 using StreamActions.Database.Services;
 using System.Collections.Concurrent;
 using Xunit;
@@ -760,6 +762,119 @@ public sealed class DatabaseAnnouncementQueueServiceTests
         {
         }
     }
+
+    #region ClusterEvents
+
+    [Fact]
+    [Trait("Member", "EnqueueAsync")]
+    public async Task Mutations_PublishClusterAnnouncementQueueChangedEventWithOriginAndChangeKind()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DateTimeOffset now = new(2026, 12, 25, 4, 50, 0, TimeSpan.Zero);
+        FakeTimeProvider fakeTime = new(now);
+        using TestSqliteContextFactory factory = new();
+        (_, Guid workspaceId) = await factory.SeedWorkspaceAsync(ct);
+
+        using InMemoryEventBus bus = new(NullLogger<InMemoryEventBus>.Instance);
+        DefaultNodeTopology topology = new(new NodeBootstrapOptions { InstanceId = "sink-node-1", Mode = NodeMode.Sink });
+
+        RecordingOverlayDispatcher overlay = new();
+        RecordingChatDispatcher chat = new();
+        using DatabaseAnnouncementQueueService service = new(
+            factory,
+            overlay,
+            chat,
+            timeProvider: fakeTime,
+            eventBus: bus,
+            nodeTopology: topology);
+
+        await service.ConfigureWorkspacePolicyAsync(
+            new AnnouncementQueuePolicy(
+                workspaceId,
+                PreAirReviewEnabled: true,
+                PreAirReviewDelaySeconds: 30,
+                PreAirReviewCategories: ["follow"],
+                InterAlertDelayMs: 0),
+            ct);
+
+        ConcurrentQueue<ClusterAnnouncementQueueChangedEvent> events = new();
+        TaskCompletionSource sevenReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = bus.Subscribe<ClusterAnnouncementQueueChangedEvent>((evt, cancellationToken) =>
+        {
+            if (evt.ChangeKind == "policy")
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            events.Enqueue(evt);
+            if (events.Count >= 7)
+            {
+                _ = sevenReceived.TrySetResult();
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        // 1. Pause
+        await service.SetHoldReasonAsync(workspaceId, QueuePauseReason.Manual, cancellationToken: ct);
+
+        // 2. Enqueue held item (PreAirReview holds it)
+        AnnouncementEnqueueResult enqueued1 = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(workspaceId, "twitch", "ch1", "follow", OverlayMessage: "Alert 1"),
+            ct);
+
+        // 3. Approve (while paused so it stays queued)
+        _ = await service.ApproveItemAsync(workspaceId, enqueued1.ItemId, cancellationToken: ct);
+
+        // 4. Clear queued
+        _ = await service.ClearQueuedAsync(workspaceId, ct);
+
+        // 5. Enqueue second item for reject
+        AnnouncementEnqueueResult enqueued2 = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(workspaceId, "twitch", "ch1", "follow", OverlayMessage: "Alert 2"),
+            ct);
+
+        // 6. Reject
+        _ = await service.RejectItemAsync(workspaceId, enqueued2.ItemId, ct);
+
+        // 7. Resume (plus enqueue+skip check)
+        await service.ClearHoldReasonAsync(workspaceId, QueuePauseReason.Manual, cancellationToken: ct);
+
+        await sevenReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        List<ClusterAnnouncementQueueChangedEvent> captured = [.. events];
+        _ = captured.Should().HaveCount(7);
+        _ = captured.Should().OnlyContain(e => e.WorkspaceId == workspaceId && e.OriginInstanceId == "sink-node-1");
+        _ = captured.Select(static e => e.ChangeKind).Should().Equal(
+            "pause",
+            "enqueue",
+            "approve",
+            "clear",
+            "enqueue",
+            "reject",
+            "resume");
+
+        // Also verify skip publishes "skip".
+        TaskCompletionSource skipReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable skipSub = bus.Subscribe<ClusterAnnouncementQueueChangedEvent>((evt, cancellationToken) =>
+        {
+            if (evt.ChangeKind == "skip")
+            {
+                _ = skipReceived.TrySetResult();
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        _ = await service.EnqueueAsync(
+            new AnnouncementEnqueueRequest(workspaceId, "twitch", "ch1", "sub", OverlayMessage: "Now Playing"),
+            ct);
+        bool skipped = await service.SkipCurrentAsync(workspaceId, ct);
+        _ = skipped.Should().BeTrue();
+        await skipReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+    }
+
+    #endregion
 
     private sealed class FixedQuotaPermissionService(int maxQueuedAnnouncements) : IPermissionService
     {

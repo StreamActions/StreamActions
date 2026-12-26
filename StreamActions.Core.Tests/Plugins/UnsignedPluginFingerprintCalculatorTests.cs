@@ -129,7 +129,7 @@ public sealed class UnsignedPluginFingerprintCalculatorTests
 
     [Fact]
     [Trait("Member", "GetLatestSnapshotAsync")]
-    public async Task AddStreamActionsCoreRegistersNullPluginRepositoryUpdateScannerReturningEmptySnapshot()
+    public async Task AddStreamActionsCoreRegistersPluginRepositoryUpdateScannerReturningEmptySnapshot()
     {
         ServiceCollection services = new();
         IConfiguration config = new ConfigurationBuilder().Build();
@@ -139,7 +139,7 @@ public sealed class UnsignedPluginFingerprintCalculatorTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         IPluginRepositoryUpdateScanner scanner = provider.GetRequiredService<IPluginRepositoryUpdateScanner>();
 
-        _ = scanner.Should().BeOfType<NullPluginRepositoryUpdateScanner>();
+        _ = scanner.Should().BeOfType<PluginRepositoryUpdateScanner>();
         PluginUpdateAvailabilitySnapshot snapshot = await scanner.GetLatestSnapshotAsync(TestContext.Current.CancellationToken);
         _ = snapshot.AvailableUpdates.Should().BeEmpty();
         _ = snapshot.LastCheckedAtUtc.Should().BeNull();

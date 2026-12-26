@@ -32,24 +32,61 @@ public sealed class DefaultWorkspaceShardRouter : IWorkspaceShardRouter
     private readonly INodeTopology _nodeTopology;
 
     /// <summary>
+    /// Optional dynamic partition lease coordinator used when <see cref="ShardAssignmentMode.DynamicLease"/> is enabled.
+    /// </summary>
+    private readonly IPartitionLeaseCoordinator? _leaseCoordinator;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="DefaultWorkspaceShardRouter"/> class.
     /// </summary>
     /// <param name="nodeTopology">The active node topology.</param>
-    public DefaultWorkspaceShardRouter(INodeTopology nodeTopology)
+    /// <param name="leaseCoordinator">Optional dynamic partition lease coordinator.</param>
+    public DefaultWorkspaceShardRouter(
+        INodeTopology nodeTopology,
+        IPartitionLeaseCoordinator? leaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(nodeTopology);
         this._nodeTopology = nodeTopology;
+        this._leaseCoordinator = leaseCoordinator;
     }
 
     /// <inheritdoc/>
-    public bool IsWorkspaceOwnedByCurrentNode(Guid workspaceId) =>
-        this.GetShardForWorkspace(workspaceId) == this._nodeTopology.ShardId;
+    public bool IsWorkspaceOwnedByCurrentNode(Guid workspaceId)
+    {
+        if (this.IsDynamicLeaseActive())
+        {
+            string role = this._nodeTopology.Mode == NodeMode.Source ? "source" : "sink";
+            int bucketId = this.GetShardForWorkspace(workspaceId);
+            return this._leaseCoordinator!.IsBucketOwned(role, bucketId);
+        }
+
+        return this.GetShardForWorkspace(workspaceId) == this._nodeTopology.ShardId;
+    }
 
     /// <inheritdoc/>
-    public int GetShardForWorkspace(Guid workspaceId)
+    public int GetShardForWorkspace(Guid workspaceId) =>
+        this.IsDynamicLeaseActive()
+            ? ComputeShardForWorkspace(workspaceId, this._leaseCoordinator!.VirtualBucketCount)
+            : ComputeShardForWorkspace(workspaceId, this._nodeTopology.TotalShards);
+
+    /// <summary>
+    /// Determines whether dynamic virtual bucket leasing applies to the current node.
+    /// </summary>
+    /// <returns><see langword="true"/> when <see cref="ShardAssignmentMode.DynamicLease"/> is active for a source or sink node; otherwise, <see langword="false"/>.</returns>
+    private bool IsDynamicLeaseActive() =>
+        this._leaseCoordinator is { AssignmentMode: ShardAssignmentMode.DynamicLease }
+        && this._nodeTopology.Mode is NodeMode.Source or NodeMode.Sink;
+
+    /// <summary>
+    /// Deterministically computes the zero-based shard index for <paramref name="workspaceId"/> across <paramref name="totalShards"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="totalShards">The total number of shards in the target shard pool.</param>
+    /// <returns>The deterministic zero-based shard index.</returns>
+    public static int ComputeShardForWorkspace(Guid workspaceId, int totalShards)
     {
-        int totalShards = Math.Max(1, this._nodeTopology.TotalShards);
-        if (totalShards == 1)
+        int effectiveTotalShards = Math.Max(1, totalShards);
+        if (effectiveTotalShards == 1)
         {
             return 0;
         }
@@ -59,7 +96,7 @@ public sealed class DefaultWorkspaceShardRouter : IWorkspaceShardRouter
         Span<byte> hash = stackalloc byte[32];
         _ = SHA256.HashData(guidBytes, hash);
         uint partitionKey = BinaryPrimitives.ReadUInt32LittleEndian(hash);
-        return (int)(partitionKey % (uint)totalShards);
+        return (int)(partitionKey % (uint)effectiveTotalShards);
     }
 }
 

@@ -42,5 +42,25 @@ public interface INodeTopology
     /// Gets the total number of shards configured across the cluster.
     /// </summary>
     int TotalShards { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether this node runs platform source connections (for example, Twitch EventSub and IRC).
+    /// </summary>
+    bool RunsPlatformSources => this.Mode is NodeMode.AllInOne or NodeMode.Source;
+
+    /// <summary>
+    /// Gets a value indicating whether this node runs processing sinks (command execution, loyalty, moderation, and triggers).
+    /// </summary>
+    bool RunsProcessingSinks => this.Mode is NodeMode.AllInOne or NodeMode.Sink;
+
+    /// <summary>
+    /// Gets a value indicating whether this node serves the Blazor web frontend and HTTP/SignalR endpoints.
+    /// </summary>
+    bool RunsWebFrontend => this.Mode is NodeMode.AllInOne or NodeMode.Web;
+
+    /// <summary>
+    /// Gets a value indicating whether this node hosts the dedicated cluster SignalR backplane hub.
+    /// </summary>
+    bool HostsClusterHub => this.Mode == NodeMode.Hub;
 }
 

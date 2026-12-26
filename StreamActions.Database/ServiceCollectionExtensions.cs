@@ -25,6 +25,7 @@ using Microsoft.Extensions.Logging;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Betting;
+using StreamActions.Core.Cluster;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Engagement;
@@ -36,6 +37,7 @@ using StreamActions.Core.Moderation;
 using StreamActions.Core.Obs;
 using StreamActions.Core.Overlays;
 using StreamActions.Core.Permissions;
+using StreamActions.Core.Plugins;
 using StreamActions.Core.Polls;
 using StreamActions.Core.Queues;
 using StreamActions.Core.Quotes;
@@ -145,6 +147,9 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IWorkspaceStore, WorkspaceStore>();
         services.TryAddSingleton<IExternalOidcProviderStore, ExternalOidcProviderStore>();
         services.TryAddSingleton<IPlatformCredentialStore, PlatformCredentialStore>();
+        _ = services.Replace(ServiceDescriptor.Singleton<IPluginRepositoryStore, DatabasePluginRepositoryStore>());
+        _ = services.Replace(ServiceDescriptor.Singleton<IPluginStateStore, DatabasePluginStateStore>());
+        _ = services.Replace(ServiceDescriptor.Singleton<IClusterLeaseStore, DatabaseClusterLeaseStore>());
         services.TryAddSingleton<ISecretVault, SecretVault>();
         services.TryAddSingleton<IVerifierTokenStore, VerifierTokenStore>();
         services.TryAddSingleton<IMfaCredentialStore, MfaCredentialStore>();
@@ -187,7 +192,8 @@ public static class ServiceCollectionExtensions
             sp.GetService<IServiceScopeFactory>(),
             sp.GetService<TimeProvider>(),
             sp.GetService<ILogger<DatabaseAnnouncementQueueService>>(),
-            sp.GetService<IEventBus>())));
+            sp.GetService<IEventBus>(),
+            sp.GetService<INodeTopology>())));
         services.TryAddSingleton<DatabaseMigrationService>();
         services.TryAddSingleton<IInstanceSettingsService, InstanceSettingsService>();
         services.TryAddSingleton<IInstanceOAuthConfigService, InstanceOAuthConfigService>();

@@ -19,6 +19,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Common.Net;
+using StreamActions.Core.Configuration;
+using StreamActions.Core.Plugins;
 using StreamActions.Twitch.Api.Common;
 using StreamActions.Twitch.Api.EventSub;
 using StreamActions.Twitch.Api.EventSub.Conditions;
@@ -178,6 +180,88 @@ public sealed class EventSubConnectionPoolTests
             _ = pool.GetShardSnapshots(sessionA).Should().ContainSingle().Which.SessionId.Should().Be("ws-a");
             _ = pool.GetShardSnapshots(sessionB).Should().ContainSingle().Which.SessionId.Should().Be("ws-b");
         }
+    }
+
+    [Fact]
+    [Trait("Member", "SubscribeAsync")]
+    public async Task SubscribeAsyncWhenNonSourceNodeOrUnownedShardSkipsConnection()
+    {
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        StubWebSocketTransport sinkTransport = new();
+        StubSubscriptionApiClient sinkApiClient = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(new RecordingEventCoordinator(), timeProvider: timeProvider);
+
+        DefaultNodeTopology sinkTopology = new(new NodeBootstrapOptions { Mode = NodeMode.Sink, InstanceId = "sink-0" });
+        EventSubConnectionPool sinkPool = new(
+            dispatcher,
+            sinkTransport,
+            sinkApiClient,
+            timeProvider,
+            nodeTopology: sinkTopology,
+            shardRouter: new DefaultWorkspaceShardRouter(sinkTopology));
+        await using (sinkPool.ConfigureAwait(true))
+        {
+            using TwitchSession session = CreateSession("client-a", "token-a");
+            EventSubSubscription skipped = await sinkPool.SubscribeAsync(
+                CreateFollowRequest(Guid.NewGuid(), session),
+                TestContext.Current.CancellationToken);
+
+            _ = skipped.Type.Should().Be("channel.follow");
+            _ = sinkTransport.ConnectCalls.Should().BeEmpty();
+            _ = sinkPool.GetAllShardSnapshots().Should().BeEmpty();
+        }
+
+        DefaultNodeTopology sourceShard0 = new(new NodeBootstrapOptions
+        {
+            Mode = NodeMode.Source,
+            InstanceId = "source-0",
+            ShardId = 0,
+            TotalShards = 2,
+        });
+        DefaultWorkspaceShardRouter router = new(sourceShard0);
+        Guid ownedWs = FindWorkspaceForShard(router, owned: true);
+        Guid unownedWs = FindWorkspaceForShard(router, owned: false);
+
+        StubWebSocketTransport sourceTransport = new();
+        StubSubscriptionApiClient sourceApiClient = new();
+        _ = sourceTransport.EnqueueNextConnection("ws-owned", 30);
+
+        EventSubConnectionPool sourcePool = new(
+            dispatcher,
+            sourceTransport,
+            sourceApiClient,
+            timeProvider,
+            nodeTopology: sourceShard0,
+            shardRouter: router);
+        await using (sourcePool.ConfigureAwait(true))
+        {
+            using TwitchSession session = CreateSession("client-a", "token-a");
+            _ = await sourcePool.SubscribeAsync(
+                CreateFollowRequest(unownedWs, session),
+                TestContext.Current.CancellationToken);
+            _ = sourceTransport.ConnectCalls.Should().BeEmpty();
+
+            _ = await sourcePool.SubscribeAsync(
+                CreateFollowRequest(ownedWs, session),
+                TestContext.Current.CancellationToken);
+            _ = sourceTransport.ConnectCalls.Should().ContainSingle();
+            _ = sourcePool.GetWorkspaceShardSnapshots(ownedWs).Should().ContainSingle();
+            _ = sourcePool.GetWorkspaceShardSnapshots(unownedWs).Should().BeEmpty();
+        }
+    }
+
+    private static Guid FindWorkspaceForShard(DefaultWorkspaceShardRouter router, bool owned)
+    {
+        for (int i = 1; i < 10_000; i++)
+        {
+            Guid candidate = new(i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+            if (router.IsWorkspaceOwnedByCurrentNode(candidate) == owned)
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("Failed to locate test workspace GUID.");
     }
 
     #endregion SubscribeAsync

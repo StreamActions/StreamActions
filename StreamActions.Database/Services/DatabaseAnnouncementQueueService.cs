@@ -98,9 +98,14 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
     private readonly ILogger<DatabaseAnnouncementQueueService> _logger;
 
     /// <summary>
-    /// Optional in-process event bus publishing <see cref="AnnouncementQueueUpdatedEvent"/> and <see cref="ModerationEvent"/> notifications.
+    /// Optional in-process event bus publishing <see cref="AnnouncementQueueUpdatedEvent"/>, <see cref="ClusterAnnouncementQueueChangedEvent"/>, and <see cref="ModerationEvent"/> notifications.
     /// </summary>
     private readonly IEventBus? _eventBus;
+
+    /// <summary>
+    /// Optional node topology providing the instance identifier for <see cref="ClusterAnnouncementQueueChangedEvent"/> notifications.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
 
     /// <summary>
     /// Async synchronization gate serializing queue state mutations and DB writes.
@@ -124,6 +129,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="eventBus">Optional in-process event bus.</param>
+    /// <param name="nodeTopology">Optional active node topology for cross-node change origin tagging.</param>
     public DatabaseAnnouncementQueueService(
         IDbContextFactory<StreamActionsDbContext> dbContextFactory,
         IOverlayAlertDispatcher? overlayDispatcher = null,
@@ -133,7 +139,8 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
         ILogger<DatabaseAnnouncementQueueService>? logger = null,
-        IEventBus? eventBus = null)
+        IEventBus? eventBus = null,
+        INodeTopology? nodeTopology = null)
     {
         ArgumentNullException.ThrowIfNull(dbContextFactory);
 
@@ -146,6 +153,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<DatabaseAnnouncementQueueService>.Instance;
         this._eventBus = eventBus;
+        this._nodeTopology = nodeTopology;
     }
 
     /// <inheritdoc />
@@ -192,7 +200,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
 
         if (changed)
         {
-            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken, "pause", stateKey).ConfigureAwait(false);
         }
     }
 
@@ -275,7 +283,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
 
         if (changed)
         {
-            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken, "resume", stateKey).ConfigureAwait(false);
         }
     }
 
@@ -797,7 +805,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
         await this.PublishModerationEventsAsync(moderationEvents, cancellationToken).ConfigureAwait(false);
         if (!request.IsTest)
         {
-            await this.PublishQueueUpdatedAsync(request.WorkspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(request.WorkspaceId, now, cancellationToken, "enqueue", request.ChannelName).ConfigureAwait(false);
         }
 
         return result;
@@ -893,7 +901,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
             _ = this._gate.Release();
         }
 
-        await this.PublishQueueUpdatedAsync(policy.WorkspaceId, now, cancellationToken).ConfigureAwait(false);
+        await this.PublishQueueUpdatedAsync(policy.WorkspaceId, now, cancellationToken, "policy", policy.ChannelName).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -1299,7 +1307,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
 
         if (approved)
         {
-            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken, "approve").ConfigureAwait(false);
         }
 
         return approved;
@@ -1381,7 +1389,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
 
         if (rejected)
         {
-            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken, "reject").ConfigureAwait(false);
         }
 
         return rejected;
@@ -1519,7 +1527,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
 
         if (skipped)
         {
-            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken, "skip").ConfigureAwait(false);
         }
 
         return skipped;
@@ -1567,7 +1575,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
 
         if (clearedCount > 0)
         {
-            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken, "clear").ConfigureAwait(false);
         }
 
         return clearedCount;
@@ -1972,7 +1980,7 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
 
         if (changed)
         {
-            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken).ConfigureAwait(false);
+            await this.PublishQueueUpdatedAsync(workspaceId, now, cancellationToken, "pause", stateKey).ConfigureAwait(false);
         }
     }
 
@@ -2097,15 +2105,37 @@ public sealed partial class DatabaseAnnouncementQueueService : IAnnouncementQueu
     }
 
     /// <summary>
-    /// Publishes an <see cref="AnnouncementQueueUpdatedEvent"/> when an event bus is configured.
+    /// Publishes an <see cref="AnnouncementQueueUpdatedEvent"/> and <see cref="ClusterAnnouncementQueueChangedEvent"/> when an event bus is configured.
     /// </summary>
-    private ValueTask PublishQueueUpdatedAsync(
+    private async ValueTask PublishQueueUpdatedAsync(
         Guid workspaceId,
         DateTimeOffset updatedAtUtc,
-        CancellationToken cancellationToken) =>
-        this._eventBus is null
-            ? ValueTask.CompletedTask
-            : this._eventBus.PublishAsync(new AnnouncementQueueUpdatedEvent(workspaceId, updatedAtUtc), cancellationToken);
+        CancellationToken cancellationToken,
+        string changeKind = "updated",
+        string? channelName = null)
+    {
+        if (this._eventBus is null)
+        {
+            return;
+        }
+
+        await this._eventBus
+            .PublishAsync(new AnnouncementQueueUpdatedEvent(workspaceId, updatedAtUtc), cancellationToken)
+            .ConfigureAwait(false);
+
+        string originInstanceId = this._nodeTopology?.InstanceId ?? Environment.MachineName;
+        string effectiveChannel = string.IsNullOrWhiteSpace(channelName) ? _defaultChannelName : channelName.Trim();
+        await this._eventBus
+            .PublishAsync(
+                new ClusterAnnouncementQueueChangedEvent(
+                    workspaceId,
+                    effectiveChannel,
+                    changeKind,
+                    originInstanceId,
+                    updatedAtUtc),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Publishes any pending <see cref="ModerationEvent"/> notifications when an event bus is configured.

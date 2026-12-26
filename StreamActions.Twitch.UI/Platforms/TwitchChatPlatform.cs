@@ -20,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Abstractions.Platforms;
+using StreamActions.Abstractions.Plugins;
 using StreamActions.Common.Net;
 using StreamActions.Twitch.Api.Chat;
 using StreamActions.Twitch.Api.Common;
@@ -87,6 +88,16 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// </summary>
     private readonly ILogger<TwitchChatPlatform> _logger;
 
+    /// <summary>
+    /// Optional node topology governing whether platform source connections are enabled on this node.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
+    /// Optional workspace shard router governing per-workspace ownership on source shards.
+    /// </summary>
+    private readonly IWorkspaceShardRouter? _shardRouter;
+
     #endregion Private Fields
 
     #region Public Constructors
@@ -96,15 +107,21 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// </summary>
     /// <param name="scopeFactory">The service scope factory used to create per-operation scopes for <see cref="ITwitchWorkspaceSessionProvider"/>.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
+    /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
     [ActivatorUtilitiesConstructor]
     public TwitchChatPlatform(
         IServiceScopeFactory scopeFactory,
-        ILogger<TwitchChatPlatform>? logger = null)
+        ILogger<TwitchChatPlatform>? logger = null,
+        INodeTopology? nodeTopology = null,
+        IWorkspaceShardRouter? shardRouter = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
 
         this._scopeFactory = scopeFactory;
         this._logger = logger ?? NullLogger<TwitchChatPlatform>.Instance;
+        this._nodeTopology = nodeTopology;
+        this._shardRouter = shardRouter;
     }
 
     #endregion Public Constructors
@@ -116,14 +133,20 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// </summary>
     /// <param name="sessionProvider">The workspace session provider.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
+    /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
     internal TwitchChatPlatform(
         ITwitchWorkspaceSessionProvider sessionProvider,
-        ILogger<TwitchChatPlatform>? logger = null)
+        ILogger<TwitchChatPlatform>? logger = null,
+        INodeTopology? nodeTopology = null,
+        IWorkspaceShardRouter? shardRouter = null)
     {
         ArgumentNullException.ThrowIfNull(sessionProvider);
 
         this._sessionProvider = sessionProvider;
         this._logger = logger ?? NullLogger<TwitchChatPlatform>.Instance;
+        this._nodeTopology = nodeTopology;
+        this._shardRouter = shardRouter;
     }
 
     #endregion Internal Constructors
@@ -156,8 +179,32 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     #region Public Methods
 
     /// <inheritdoc/>
-    public ValueTask ConnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
-        ValueTask.CompletedTask;
+    public ValueTask ConnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    {
+        if (!this.ShouldConnectWorkspace(workspaceId))
+        {
+            LogWorkspaceSkippedForTopology(
+                this._logger,
+                workspaceId,
+                this._nodeTopology?.Mode ?? NodeMode.AllInOne);
+            return ValueTask.CompletedTask;
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Determines whether the current node should connect to Twitch chat sources for <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <returns><see langword="true"/> if this node runs platform sources and owns <paramref name="workspaceId"/>; otherwise, <see langword="false"/>.</returns>
+    internal bool ShouldConnectWorkspace(Guid workspaceId) =>
+        workspaceId != Guid.Empty
+        && (this._nodeTopology is null
+            || (this._nodeTopology.RunsPlatformSources
+                && (this._nodeTopology.Mode != NodeMode.Source
+                    || this._shardRouter is null
+                    || this._shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))));
 
     /// <inheritdoc/>
     public ValueTask DisconnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
@@ -579,6 +626,15 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// <param name="exception">The exception raised during native warning delivery.</param>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Twitch native warning failed for workspace {WorkspaceId}; falling back to chat warning.")]
     private static partial void LogWarnFallbackException(ILogger logger, Guid workspaceId, Exception exception);
+
+    /// <summary>
+    /// Logs when workspace chat connection is skipped because this node does not own platform sources for the workspace.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="mode">The active node mode.</param>
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Skipped Twitch chat connection for workspace {WorkspaceId} under node mode {Mode}.")]
+    private static partial void LogWorkspaceSkippedForTopology(ILogger logger, Guid workspaceId, NodeMode mode);
 
     #endregion Private Methods
 

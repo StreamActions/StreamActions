@@ -17,11 +17,16 @@
  */
 
 using FluentAssertions;
+using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core.Auth;
+using StreamActions.Core.Caching;
+using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Events;
+using StreamActions.Core.Plugins;
 using StreamActions.Core.Workspaces;
 using StreamActions.Database.Services;
 using Xunit;
@@ -171,6 +176,59 @@ public sealed class InstanceSettingsServiceTests
         _ = persisted.DefaultUiCulture.Should().Be("fr-CA");
         _ = persisted.DismissedUnsignedPluginFingerprint.Should().Be("abc123fingerprint");
         _ = persisted.BroadcastMessage.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Member", "UpdateAsync")]
+    public async Task UpdateAsync_And_RemoteCacheTagInvalidatedEvent_CoordinatesInstanceSettingsAcrossNodes()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 12, 25, 4, 55, 0, TimeSpan.Zero));
+        ServiceCollection sc = new();
+        _ = sc.AddHybridCache();
+        await using ServiceProvider sp = sc.BuildServiceProvider();
+        HybridCache cache = sp.GetRequiredService<HybridCache>();
+
+        using InMemoryEventBus bus = new(NullLogger<InMemoryEventBus>.Instance);
+        DefaultNodeTopology nodeA = new(new NodeBootstrapOptions { InstanceId = "node-a", Mode = NodeMode.Web });
+        DefaultNodeTopology nodeB = new(new NodeBootstrapOptions { InstanceId = "node-b", Mode = NodeMode.Sink });
+        ClusterCacheInvalidator invalidatorA = new(cache, bus, nodeA, timeProvider);
+
+        using InstanceSettingsService serviceA = new(factory, timeProvider, bus, invalidatorA, nodeA);
+        using InstanceSettingsService serviceB = new(factory, timeProvider, bus, nodeTopology: nodeB);
+
+        // Warm cache on node B.
+        InstanceSettings initialB = await serviceB.GetAsync(ct);
+        _ = initialB.InstanceName.Should().Be("StreamActions");
+
+        TaskCompletionSource remoteInvalidationObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = bus.Subscribe<CacheTagInvalidatedEvent>((evt, cancellationToken) =>
+        {
+            if (evt.Tag == InstanceSettingsService.CacheTag && evt.OriginInstanceId == "node-a")
+            {
+                _ = remoteInvalidationObserved.TrySetResult();
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        // Update via node A.
+        InstanceSettings updatedA = await serviceA.GetAsync(ct);
+        updatedA.InstanceName = "ClusterPanel";
+        await serviceA.UpdateAsync(updatedA, ct);
+        await remoteInvalidationObserved.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        // Node B must reload the updated settings from DB after its cached snapshot was cleared.
+        InstanceSettings reloadedB = await serviceB.GetAsync(ct);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+        while (reloadedB.InstanceName != "ClusterPanel" && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25, ct);
+            reloadedB = await serviceB.GetAsync(ct);
+        }
+
+        _ = reloadedB.InstanceName.Should().Be("ClusterPanel");
     }
     #endregion
 }

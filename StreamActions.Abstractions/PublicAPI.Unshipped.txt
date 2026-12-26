@@ -1604,8 +1604,12 @@ StreamActions.Abstractions.Platforms.TokenRole.App = 2 -> StreamActions.Abstract
 StreamActions.Abstractions.Platforms.TokenRole.BotChat = 1 -> StreamActions.Abstractions.Platforms.TokenRole
 StreamActions.Abstractions.Platforms.TokenRole.Broadcaster = 0 -> StreamActions.Abstractions.Platforms.TokenRole
 StreamActions.Abstractions.Plugins.INodeTopology
+StreamActions.Abstractions.Plugins.INodeTopology.HostsClusterHub.get -> bool
 StreamActions.Abstractions.Plugins.INodeTopology.InstanceId.get -> string!
 StreamActions.Abstractions.Plugins.INodeTopology.Mode.get -> StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.INodeTopology.RunsPlatformSources.get -> bool
+StreamActions.Abstractions.Plugins.INodeTopology.RunsProcessingSinks.get -> bool
+StreamActions.Abstractions.Plugins.INodeTopology.RunsWebFrontend.get -> bool
 StreamActions.Abstractions.Plugins.INodeTopology.ShardId.get -> int
 StreamActions.Abstractions.Plugins.INodeTopology.TotalShards.get -> int
 StreamActions.Abstractions.Plugins.IPlugin
@@ -1647,6 +1651,7 @@ StreamActions.Abstractions.Plugins.IPluginManager.Plugins.get -> System.Collecti
 StreamActions.Abstractions.Plugins.IPluginManager.ShutdownAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Plugins.IPluginRepositoryUpdateScanner
 StreamActions.Abstractions.Plugins.IPluginRepositoryUpdateScanner.GetLatestSnapshotAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot!>
+StreamActions.Abstractions.Plugins.IPluginRepositoryUpdateScanner.ScanNowAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot!>
 StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot
 StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.AvailableUpdates.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.AvailablePluginUpdate!>!
 StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.AvailableUpdates.init -> void
@@ -1660,8 +1665,10 @@ StreamActions.Abstractions.Plugins.IWorkspaceShardRouter.GetShardForWorkspace(Sy
 StreamActions.Abstractions.Plugins.IWorkspaceShardRouter.IsWorkspaceOwnedByCurrentNode(System.Guid workspaceId) -> bool
 StreamActions.Abstractions.Plugins.NodeMode
 StreamActions.Abstractions.Plugins.NodeMode.AllInOne = 0 -> StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.NodeMode.Hub = 4 -> StreamActions.Abstractions.Plugins.NodeMode
 StreamActions.Abstractions.Plugins.NodeMode.Sink = 2 -> StreamActions.Abstractions.Plugins.NodeMode
 StreamActions.Abstractions.Plugins.NodeMode.Source = 1 -> StreamActions.Abstractions.Plugins.NodeMode
+StreamActions.Abstractions.Plugins.NodeMode.Web = 3 -> StreamActions.Abstractions.Plugins.NodeMode
 StreamActions.Abstractions.Plugins.PluginManifestMetadata
 StreamActions.Abstractions.Plugins.PluginManifestMetadata.EntryAssembly.get -> string!
 StreamActions.Abstractions.Plugins.PluginManifestMetadata.EntryAssembly.init -> void
@@ -1684,6 +1691,7 @@ StreamActions.Abstractions.Plugins.PluginManifestMetadata.Version.get -> System.
 StreamActions.Abstractions.Plugins.PluginManifestMetadata.Version.init -> void
 StreamActions.Abstractions.Security.ISafeExternalHttpClient
 StreamActions.Abstractions.Security.ISafeExternalHttpClient.SendAsync(StreamActions.Abstractions.Security.SafeExternalHttpRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Security.SafeExternalHttpResponse!>
+StreamActions.Abstractions.Security.ISafeExternalHttpClient.SendBytesAsync(StreamActions.Abstractions.Security.SafeExternalHttpRequest! request, long maxResponseBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse!>
 StreamActions.Abstractions.Security.ISecretRedactor
 StreamActions.Abstractions.Security.ISecretRedactor.Redact(string? input) -> string?
 StreamActions.Abstractions.Security.ISecretRedactor.RegisterSecret(string! secretValue) -> void
@@ -1720,9 +1728,11 @@ StreamActions.Abstractions.Security.SafeExternalHttpRequest.ContentType.get -> s
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.ContentType.init -> void
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Headers.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.IfNoneMatch.get -> string?
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.IfNoneMatch.init -> void
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Method.get -> System.Net.Http.HttpMethod?
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Method.init -> void
-StreamActions.Abstractions.Security.SafeExternalHttpRequest.SafeExternalHttpRequest(string! Url, System.Net.Http.HttpMethod? Method = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Headers = null, string? Body = null, string? ContentType = null, System.Guid? WorkspaceId = null, System.TimeSpan? Timeout = null) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.SafeExternalHttpRequest(string! Url, System.Net.Http.HttpMethod? Method = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Headers = null, string? Body = null, string? ContentType = null, System.Guid? WorkspaceId = null, System.TimeSpan? Timeout = null, string? IfNoneMatch = null) -> void
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Timeout.get -> System.TimeSpan?
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Timeout.init -> void
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Url.get -> string!
@@ -2540,7 +2550,7 @@ StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.<Clone>$() -
 StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.Deconstruct(out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.AvailablePluginUpdate!>! AvailableUpdates, out System.DateTimeOffset? LastCheckedAtUtc) -> void
 StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot.Equals(StreamActions.Abstractions.Plugins.PluginUpdateAvailabilitySnapshot? other) -> bool
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.<Clone>$() -> StreamActions.Abstractions.Security.SafeExternalHttpRequest!
-StreamActions.Abstractions.Security.SafeExternalHttpRequest.Deconstruct(out string! Url, out System.Net.Http.HttpMethod? Method, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Headers, out string? Body, out string? ContentType, out System.Guid? WorkspaceId, out System.TimeSpan? Timeout) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpRequest.Deconstruct(out string! Url, out System.Net.Http.HttpMethod? Method, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Headers, out string? Body, out string? ContentType, out System.Guid? WorkspaceId, out System.TimeSpan? Timeout, out string? IfNoneMatch) -> void
 StreamActions.Abstractions.Security.SafeExternalHttpRequest.Equals(StreamActions.Abstractions.Security.SafeExternalHttpRequest? other) -> bool
 StreamActions.Abstractions.Security.SafeExternalHttpResponse.<Clone>$() -> StreamActions.Abstractions.Security.SafeExternalHttpResponse!
 StreamActions.Abstractions.Security.SafeExternalHttpResponse.Deconstruct(out int StatusCode, out string! Body, out System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>! Headers, out System.Uri! FinalUri, out int RedirectCount) -> void
@@ -3429,3 +3439,570 @@ StreamActions.Abstractions.Overlays.IOverlayCupService.ConfigureCupAsync(StreamA
 StreamActions.Abstractions.Overlays.IOverlayCupService.DropTokensAsync(StreamActions.Abstractions.Overlays.CupDropRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.CupDropResult!>
 StreamActions.Abstractions.Overlays.IOverlayCupService.GetCupStateAsync(System.Guid workspaceId, string! cupSlugOrId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Overlays.CupStateSnapshot?>
 StreamActions.Abstractions.Overlays.IOverlayCupService.ListCupsAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Overlays.CupStateSnapshot!>!>
+
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.CompositeMlDsa65Es384 = "Composite-ML-DSA-65-ES384" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.CompositeMlDsa87Es384 = "Composite-ML-DSA-87-ES384" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.Es256 = "ES256" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.Es384 = "ES384" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.MlDsa65 = "ML-DSA-65" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.MlDsa87 = "ML-DSA-87" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.Ps256 = "PS256" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.Ps384 = "PS384" -> string!
+const StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.CurrentSchemaVersion = 2 -> int
+static StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.IsClassical(string? algorithm) -> bool
+static StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.IsPqcOrHybrid(string? algorithm) -> bool
+static StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms.IsSupportedAlgorithmName(string? algorithm) -> bool
+StreamActions.Abstractions.Plugins.InstalledPluginInfo
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.<Clone>$() -> StreamActions.Abstractions.Plugins.InstalledPluginInfo!
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Author.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Author.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Deconstruct(out string! Id, out string! Name, out string! Version, out string! PluginApiVersion, out bool IsBuiltIn, out bool IsEnabled, out bool IsUnsigned, out string? PublisherKeyId, out string? Description, out string? Author, out StreamActions.Abstractions.Plugins.StagedPluginOperation PendingOperation, out string? PendingVersion, out string? InstallPath, out bool IsLoaded, out bool UsedClassicalFallback, out string? VerifiedAlgorithm, out string? Sha256, out string? LoadError) -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Description.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Description.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Equals(StreamActions.Abstractions.Plugins.InstalledPluginInfo? other) -> bool
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Id.get -> string!
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Id.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.InstallPath.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.InstallPath.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.InstalledPluginInfo(string! Id, string! Name, string! Version, string! PluginApiVersion, bool IsBuiltIn, bool IsEnabled, bool IsUnsigned, string? PublisherKeyId = null, string? Description = null, string? Author = null, StreamActions.Abstractions.Plugins.StagedPluginOperation PendingOperation = StreamActions.Abstractions.Plugins.StagedPluginOperation.None, string? PendingVersion = null, string? InstallPath = null, bool IsLoaded = false, bool UsedClassicalFallback = false, string? VerifiedAlgorithm = null, string? Sha256 = null, string? LoadError = null) -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsBuiltIn.get -> bool
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsBuiltIn.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsEnabled.get -> bool
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsEnabled.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsLoaded.get -> bool
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsLoaded.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsUnsigned.get -> bool
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.IsUnsigned.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.LoadError.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.LoadError.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Name.get -> string!
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Name.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PendingOperation.get -> StreamActions.Abstractions.Plugins.StagedPluginOperation
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PendingOperation.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PendingVersion.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PendingVersion.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PluginApiVersion.get -> string!
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PluginApiVersion.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PublisherKeyId.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.PublisherKeyId.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Sha256.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Sha256.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.UsedClassicalFallback.get -> bool
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.UsedClassicalFallback.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.VerifiedAlgorithm.get -> string?
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.VerifiedAlgorithm.init -> void
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Version.get -> string!
+StreamActions.Abstractions.Plugins.InstalledPluginInfo.Version.init -> void
+override StreamActions.Abstractions.Plugins.InstalledPluginInfo.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.InstalledPluginInfo.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.InstalledPluginInfo.ToString() -> string!
+static StreamActions.Abstractions.Plugins.InstalledPluginInfo.operator !=(StreamActions.Abstractions.Plugins.InstalledPluginInfo? left, StreamActions.Abstractions.Plugins.InstalledPluginInfo? right) -> bool
+static StreamActions.Abstractions.Plugins.InstalledPluginInfo.operator ==(StreamActions.Abstractions.Plugins.InstalledPluginInfo? left, StreamActions.Abstractions.Plugins.InstalledPluginInfo? right) -> bool
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.AddOrUpdateRepositoryAsync(StreamActions.Abstractions.Plugins.PluginRepositorySource! repository, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.AddOrUpdateTrustedKeyAsync(StreamActions.Abstractions.Plugins.PluginTrustedKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.FetchCatalogAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositoryIndex!>!>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.GetInstalledPluginsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.InstalledPluginInfo!>!>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.GetRepositoriesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositorySource!>!>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.GetTrustedKeysAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginTrustedKey!>!>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.HasPendingRestart.get -> bool
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.RemoveRepositoryAsync(string! repositoryId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.RemoveTrustedKeyAsync(string! keyId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.RevokeTrustedKeyAsync(string! keyId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.StageInstallFromRepositoryAsync(string! repositoryId, string! pluginId, string? version = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult!>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.StageManualUploadAsync(System.IO.Stream! archiveStream, StreamActions.Abstractions.Plugins.PluginSignatureEnvelope? signatureEnvelope = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult!>
+StreamActions.Abstractions.Plugins.IPluginRepositoryManager.StageUninstallAsync(string! pluginId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPluginStateStore
+StreamActions.Abstractions.Plugins.IPluginStateStore.GetStateAsync(System.Guid workspaceId, string! pluginId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PluginWorkspaceState?>
+StreamActions.Abstractions.Plugins.IPluginStateStore.GetStatesForWorkspaceAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginWorkspaceState!>!>
+StreamActions.Abstractions.Plugins.IPluginStateStore.IsEnabledForWorkspaceAsync(System.Guid workspaceId, string! pluginId, bool defaultEnabled = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPluginStateStore.SetEnabledAsync(System.Guid workspaceId, string! pluginId, bool isEnabled, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult!
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.Deconstruct(out bool IsValid, out StreamActions.Abstractions.Plugins.PluginPackageManifest? Manifest, out string? Sha256, out bool IsUnsigned, out StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult? SignatureResult, out string? FailureReason, out string? WarningMessage) -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.Equals(StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult? other) -> bool
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.FailureReason.get -> string?
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.FailureReason.init -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.IsUnsigned.get -> bool
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.IsUnsigned.init -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.IsValid.get -> bool
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.IsValid.init -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.Manifest.get -> StreamActions.Abstractions.Plugins.PluginPackageManifest?
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.Manifest.init -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.PluginArchiveVerificationResult(bool IsValid, StreamActions.Abstractions.Plugins.PluginPackageManifest? Manifest = null, string? Sha256 = null, bool IsUnsigned = false, StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult? SignatureResult = null, string? FailureReason = null, string? WarningMessage = null) -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.Sha256.get -> string?
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.Sha256.init -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.SignatureResult.get -> StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult?
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.SignatureResult.init -> void
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.WarningMessage.get -> string?
+StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.WarningMessage.init -> void
+override StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.operator !=(StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult? left, StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult.operator ==(StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult? left, StreamActions.Abstractions.Plugins.PluginArchiveVerificationResult? right) -> bool
+StreamActions.Abstractions.Plugins.PluginPackageManifest
+StreamActions.Abstractions.Plugins.PluginPackageManifest.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginPackageManifest!
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Author.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Author.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Deconstruct(out string! Id, out string! Name, out string! Version, out string! PluginApiVersion, out string! EntryAssembly, out string? StartupType, out string? PublisherKeyId, out string? MinHostVersion, out string? Description, out string? Author, out string? HomepageUrl, out string? RepositoryUrl, out string? License) -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Description.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Description.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.EntryAssembly.get -> string!
+StreamActions.Abstractions.Plugins.PluginPackageManifest.EntryAssembly.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Equals(StreamActions.Abstractions.Plugins.PluginPackageManifest? other) -> bool
+StreamActions.Abstractions.Plugins.PluginPackageManifest.HomepageUrl.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.HomepageUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Id.get -> string!
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Id.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.License.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.License.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.MinHostVersion.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.MinHostVersion.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Name.get -> string!
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Name.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.PluginApiVersion.get -> string!
+StreamActions.Abstractions.Plugins.PluginPackageManifest.PluginApiVersion.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.PluginPackageManifest(string! Id, string! Name, string! Version, string! PluginApiVersion, string! EntryAssembly, string? StartupType = null, string? PublisherKeyId = null, string? MinHostVersion = null, string? Description = null, string? Author = null, string? HomepageUrl = null, string? RepositoryUrl = null, string? License = null) -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.PublisherKeyId.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.PublisherKeyId.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.RepositoryUrl.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.RepositoryUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.StartupType.get -> string?
+StreamActions.Abstractions.Plugins.PluginPackageManifest.StartupType.init -> void
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Version.get -> string!
+StreamActions.Abstractions.Plugins.PluginPackageManifest.Version.init -> void
+override StreamActions.Abstractions.Plugins.PluginPackageManifest.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginPackageManifest.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginPackageManifest.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginPackageManifest.operator !=(StreamActions.Abstractions.Plugins.PluginPackageManifest? left, StreamActions.Abstractions.Plugins.PluginPackageManifest? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginPackageManifest.operator ==(StreamActions.Abstractions.Plugins.PluginPackageManifest? left, StreamActions.Abstractions.Plugins.PluginPackageManifest? right) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginRepositoryIndex!
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.Deconstruct(out int SchemaVersion, out string! RepositoryId, out string! Name, out System.DateTimeOffset GeneratedAtUtc, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry!>! Packages) -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.Equals(StreamActions.Abstractions.Plugins.PluginRepositoryIndex? other) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.GeneratedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.GeneratedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.Name.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.Name.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.Packages.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry!>!
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.Packages.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.PluginRepositoryIndex(int SchemaVersion, string! RepositoryId, string! Name, System.DateTimeOffset GeneratedAtUtc, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry!>! Packages) -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.RepositoryId.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.RepositoryId.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.SchemaVersion.get -> int
+StreamActions.Abstractions.Plugins.PluginRepositoryIndex.SchemaVersion.init -> void
+override StreamActions.Abstractions.Plugins.PluginRepositoryIndex.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginRepositoryIndex.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginRepositoryIndex.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginRepositoryIndex.operator !=(StreamActions.Abstractions.Plugins.PluginRepositoryIndex? left, StreamActions.Abstractions.Plugins.PluginRepositoryIndex? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginRepositoryIndex.operator ==(StreamActions.Abstractions.Plugins.PluginRepositoryIndex? left, StreamActions.Abstractions.Plugins.PluginRepositoryIndex? right) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry!
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Author.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Author.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Deconstruct(out string! Id, out string! Name, out string? Description, out string? Author, out string? HomepageUrl, out string? RepositoryUrl, out string? License, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry!>? Versions) -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Description.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Description.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Equals(StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry? other) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.HomepageUrl.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.HomepageUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Id.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Id.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.License.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.License.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Name.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Name.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.PluginRepositoryPackageEntry(string! Id, string! Name, string? Description = null, string? Author = null, string? HomepageUrl = null, string? RepositoryUrl = null, string? License = null, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry!>? Versions = null) -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.RepositoryUrl.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.RepositoryUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Versions.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry!>?
+StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Versions.init -> void
+override StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.operator !=(StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry? left, StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry.operator ==(StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry? left, StreamActions.Abstractions.Plugins.PluginRepositoryPackageEntry? right) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositorySource
+StreamActions.Abstractions.Plugins.PluginRepositorySource.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginRepositorySource!
+StreamActions.Abstractions.Plugins.PluginRepositorySource.Deconstruct(out string! Id, out string! Name, out string! IndexUrl, out bool IsEnabled, out bool IsBuiltIn, out string? ETag, out System.DateTimeOffset? LastFetchedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.Equals(StreamActions.Abstractions.Plugins.PluginRepositorySource? other) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositorySource.ETag.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositorySource.ETag.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.Id.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositorySource.Id.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.IndexUrl.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositorySource.IndexUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.IsBuiltIn.get -> bool
+StreamActions.Abstractions.Plugins.PluginRepositorySource.IsBuiltIn.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.IsEnabled.get -> bool
+StreamActions.Abstractions.Plugins.PluginRepositorySource.IsEnabled.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.LastFetchedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Plugins.PluginRepositorySource.LastFetchedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.Name.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositorySource.Name.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositorySource.PluginRepositorySource(string! Id, string! Name, string! IndexUrl, bool IsEnabled = true, bool IsBuiltIn = false, string? ETag = null, System.DateTimeOffset? LastFetchedAtUtc = null) -> void
+override StreamActions.Abstractions.Plugins.PluginRepositorySource.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginRepositorySource.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginRepositorySource.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginRepositorySource.operator !=(StreamActions.Abstractions.Plugins.PluginRepositorySource? left, StreamActions.Abstractions.Plugins.PluginRepositorySource? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginRepositorySource.operator ==(StreamActions.Abstractions.Plugins.PluginRepositorySource? left, StreamActions.Abstractions.Plugins.PluginRepositorySource? right) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry!
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.Deconstruct(out string! Version, out string! PluginApiVersion, out string! DownloadUrl, out string? SignatureUrl, out string? Sha256, out string? MinHostVersion, out System.DateTimeOffset? PublishedAtUtc, out string? ReleaseNotesUrl, out long? PackageSizeBytes) -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.DownloadUrl.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.DownloadUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.Equals(StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry? other) -> bool
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.MinHostVersion.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.MinHostVersion.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.PackageSizeBytes.get -> long?
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.PackageSizeBytes.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.PluginApiVersion.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.PluginApiVersion.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.PluginRepositoryVersionEntry(string! Version, string! PluginApiVersion, string! DownloadUrl, string? SignatureUrl = null, string? Sha256 = null, string? MinHostVersion = null, System.DateTimeOffset? PublishedAtUtc = null, string? ReleaseNotesUrl = null, long? PackageSizeBytes = null) -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.PublishedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.PublishedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.ReleaseNotesUrl.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.ReleaseNotesUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.Sha256.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.Sha256.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.SignatureUrl.get -> string?
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.SignatureUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.Version.get -> string!
+StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.Version.init -> void
+override StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.operator !=(StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry? left, StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry.operator ==(StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry? left, StreamActions.Abstractions.Plugins.PluginRepositoryVersionEntry? right) -> bool
+StreamActions.Abstractions.Plugins.PluginSignatureAlgorithms
+StreamActions.Abstractions.Plugins.PluginSignatureEntry
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginSignatureEntry!
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.Algorithm.get -> string!
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.Algorithm.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.Deconstruct(out string! KeyId, out string! Algorithm, out string! Signature) -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.Equals(StreamActions.Abstractions.Plugins.PluginSignatureEntry? other) -> bool
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.KeyId.get -> string!
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.KeyId.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.PluginSignatureEntry(string! KeyId, string! Algorithm, string! Signature) -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.Signature.get -> string!
+StreamActions.Abstractions.Plugins.PluginSignatureEntry.Signature.init -> void
+override StreamActions.Abstractions.Plugins.PluginSignatureEntry.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginSignatureEntry.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginSignatureEntry.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginSignatureEntry.operator !=(StreamActions.Abstractions.Plugins.PluginSignatureEntry? left, StreamActions.Abstractions.Plugins.PluginSignatureEntry? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginSignatureEntry.operator ==(StreamActions.Abstractions.Plugins.PluginSignatureEntry? left, StreamActions.Abstractions.Plugins.PluginSignatureEntry? right) -> bool
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginSignatureEnvelope!
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.CatalogUrl.get -> string?
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.CatalogUrl.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Deconstruct(out string! PluginId, out string! Version, out string! Sha256, out System.DateTimeOffset SignedAtUtc, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginSignatureEntry!>! Signatures, out string? CatalogUrl, out int SchemaVersion) -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Equals(StreamActions.Abstractions.Plugins.PluginSignatureEnvelope? other) -> bool
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.PluginId.get -> string!
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.PluginId.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.PluginSignatureEnvelope(string! PluginId, string! Version, string! Sha256, System.DateTimeOffset SignedAtUtc, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginSignatureEntry!>! Signatures, string? CatalogUrl = null, int SchemaVersion = 2) -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.SchemaVersion.get -> int
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.SchemaVersion.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Sha256.get -> string!
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Sha256.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Signatures.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PluginSignatureEntry!>!
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Signatures.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.SignedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.SignedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Version.get -> string!
+StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Version.init -> void
+override StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.operator !=(StreamActions.Abstractions.Plugins.PluginSignatureEnvelope? left, StreamActions.Abstractions.Plugins.PluginSignatureEnvelope? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginSignatureEnvelope.operator ==(StreamActions.Abstractions.Plugins.PluginSignatureEnvelope? left, StreamActions.Abstractions.Plugins.PluginSignatureEnvelope? right) -> bool
+StreamActions.Abstractions.Plugins.PluginSignaturePolicy
+StreamActions.Abstractions.Plugins.PluginSignaturePolicy.PreferPqcWithFallback = 0 -> StreamActions.Abstractions.Plugins.PluginSignaturePolicy
+StreamActions.Abstractions.Plugins.PluginSignaturePolicy.RequirePqc = 1 -> StreamActions.Abstractions.Plugins.PluginSignaturePolicy
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult!
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.Deconstruct(out bool IsValid, out bool UsedClassicalFallback, out string? VerifiedKeyId, out string? VerifiedAlgorithm, out string? FailureReason, out string? WarningMessage) -> void
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.Equals(StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult? other) -> bool
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.FailureReason.get -> string?
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.FailureReason.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.IsValid.get -> bool
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.IsValid.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.PluginSignatureVerificationResult(bool IsValid, bool UsedClassicalFallback, string? VerifiedKeyId = null, string? VerifiedAlgorithm = null, string? FailureReason = null, string? WarningMessage = null) -> void
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.UsedClassicalFallback.get -> bool
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.UsedClassicalFallback.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.VerifiedAlgorithm.get -> string?
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.VerifiedAlgorithm.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.VerifiedKeyId.get -> string?
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.VerifiedKeyId.init -> void
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.WarningMessage.get -> string?
+StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.WarningMessage.init -> void
+override StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.operator !=(StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult? left, StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult.operator ==(StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult? left, StreamActions.Abstractions.Plugins.PluginSignatureVerificationResult? right) -> bool
+StreamActions.Abstractions.Plugins.PluginTrustedKey
+StreamActions.Abstractions.Plugins.PluginTrustedKey.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginTrustedKey!
+StreamActions.Abstractions.Plugins.PluginTrustedKey.AddedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Plugins.PluginTrustedKey.AddedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.Algorithm.get -> string!
+StreamActions.Abstractions.Plugins.PluginTrustedKey.Algorithm.init -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.Deconstruct(out string! KeyId, out string! PublisherId, out string! Algorithm, out string! PublicKeyPem, out bool IsRevoked, out System.DateTimeOffset? AddedAtUtc, out string? Notes) -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.Equals(StreamActions.Abstractions.Plugins.PluginTrustedKey? other) -> bool
+StreamActions.Abstractions.Plugins.PluginTrustedKey.IsRevoked.get -> bool
+StreamActions.Abstractions.Plugins.PluginTrustedKey.IsRevoked.init -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.KeyId.get -> string!
+StreamActions.Abstractions.Plugins.PluginTrustedKey.KeyId.init -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.Notes.get -> string?
+StreamActions.Abstractions.Plugins.PluginTrustedKey.Notes.init -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.PluginTrustedKey(string! KeyId, string! PublisherId, string! Algorithm, string! PublicKeyPem, bool IsRevoked = false, System.DateTimeOffset? AddedAtUtc = null, string? Notes = null) -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.PublicKeyPem.get -> string!
+StreamActions.Abstractions.Plugins.PluginTrustedKey.PublicKeyPem.init -> void
+StreamActions.Abstractions.Plugins.PluginTrustedKey.PublisherId.get -> string!
+StreamActions.Abstractions.Plugins.PluginTrustedKey.PublisherId.init -> void
+override StreamActions.Abstractions.Plugins.PluginTrustedKey.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginTrustedKey.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginTrustedKey.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginTrustedKey.operator !=(StreamActions.Abstractions.Plugins.PluginTrustedKey? left, StreamActions.Abstractions.Plugins.PluginTrustedKey? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginTrustedKey.operator ==(StreamActions.Abstractions.Plugins.PluginTrustedKey? left, StreamActions.Abstractions.Plugins.PluginTrustedKey? right) -> bool
+StreamActions.Abstractions.Plugins.PluginWorkspaceState
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.<Clone>$() -> StreamActions.Abstractions.Plugins.PluginWorkspaceState!
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.Deconstruct(out System.Guid WorkspaceId, out string! PluginId, out bool IsEnabled, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.Equals(StreamActions.Abstractions.Plugins.PluginWorkspaceState? other) -> bool
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.IsEnabled.get -> bool
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.IsEnabled.init -> void
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.PluginId.get -> string!
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.PluginId.init -> void
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.PluginWorkspaceState(System.Guid WorkspaceId, string! PluginId, bool IsEnabled, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Plugins.PluginWorkspaceState.WorkspaceId.init -> void
+override StreamActions.Abstractions.Plugins.PluginWorkspaceState.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PluginWorkspaceState.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PluginWorkspaceState.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PluginWorkspaceState.operator !=(StreamActions.Abstractions.Plugins.PluginWorkspaceState? left, StreamActions.Abstractions.Plugins.PluginWorkspaceState? right) -> bool
+static StreamActions.Abstractions.Plugins.PluginWorkspaceState.operator ==(StreamActions.Abstractions.Plugins.PluginWorkspaceState? left, StreamActions.Abstractions.Plugins.PluginWorkspaceState? right) -> bool
+StreamActions.Abstractions.Plugins.StagedPluginOperation
+StreamActions.Abstractions.Plugins.StagedPluginOperation.Install = 1 -> StreamActions.Abstractions.Plugins.StagedPluginOperation
+StreamActions.Abstractions.Plugins.StagedPluginOperation.None = 0 -> StreamActions.Abstractions.Plugins.StagedPluginOperation
+StreamActions.Abstractions.Plugins.StagedPluginOperation.Uninstall = 3 -> StreamActions.Abstractions.Plugins.StagedPluginOperation
+StreamActions.Abstractions.Plugins.StagedPluginOperation.Update = 2 -> StreamActions.Abstractions.Plugins.StagedPluginOperation
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.<Clone>$() -> StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse!
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.Content.get -> byte[]!
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.Content.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.ContentType.get -> string?
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.ContentType.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.Deconstruct(out int StatusCode, out byte[]! Content, out bool IsNotModified, out string? ETag, out string? ContentType, out System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>! Headers, out string? ErrorMessage) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.Equals(StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse? other) -> bool
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.ErrorMessage.get -> string?
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.ErrorMessage.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.ETag.get -> string?
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.ETag.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>!
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.Headers.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.IsNotModified.get -> bool
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.IsNotModified.init -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.IsSuccessStatusCode.get -> bool
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.SafeExternalHttpBytesResponse(int StatusCode, byte[]! Content, bool IsNotModified, string? ETag, string? ContentType, System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<string!>!>! Headers, string? ErrorMessage = null) -> void
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.StatusCode.get -> int
+StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.StatusCode.init -> void
+override StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.GetHashCode() -> int
+override StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.ToString() -> string!
+static StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.operator !=(StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse? left, StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse? right) -> bool
+static StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse.operator ==(StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse? left, StreamActions.Abstractions.Security.SafeExternalHttpBytesResponse? right) -> bool
+StreamActions.Abstractions.Events.ClusterRoutingTarget
+StreamActions.Abstractions.Events.ClusterRoutingTarget.AllWebNodes = 3 -> StreamActions.Abstractions.Events.ClusterRoutingTarget
+StreamActions.Abstractions.Events.ClusterRoutingTarget.BroadcastAll = 0 -> StreamActions.Abstractions.Events.ClusterRoutingTarget
+StreamActions.Abstractions.Events.ClusterRoutingTarget.OwningSinkShard = 1 -> StreamActions.Abstractions.Events.ClusterRoutingTarget
+StreamActions.Abstractions.Events.ClusterRoutingTarget.OwningSourceShard = 2 -> StreamActions.Abstractions.Events.ClusterRoutingTarget
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.<Clone>$() -> StreamActions.Abstractions.Events.CacheTagInvalidatedEvent!
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.CacheTagInvalidatedEvent(string! Tag, string! OriginInstanceId, System.DateTimeOffset InvalidatedAtUtc) -> void
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.Deconstruct(out string! Tag, out string! OriginInstanceId, out System.DateTimeOffset InvalidatedAtUtc) -> void
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.Equals(StreamActions.Abstractions.Events.CacheTagInvalidatedEvent? other) -> bool
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.InvalidatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.InvalidatedAtUtc.init -> void
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.OriginInstanceId.get -> string!
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.OriginInstanceId.init -> void
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.Tag.get -> string!
+StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.Tag.init -> void
+override StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.operator !=(StreamActions.Abstractions.Events.CacheTagInvalidatedEvent? left, StreamActions.Abstractions.Events.CacheTagInvalidatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.CacheTagInvalidatedEvent.operator ==(StreamActions.Abstractions.Events.CacheTagInvalidatedEvent? left, StreamActions.Abstractions.Events.CacheTagInvalidatedEvent? right) -> bool
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.<Clone>$() -> StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ChannelId.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ChannelId.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ChannelName.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ChannelName.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ClusterInboundChatMessageEvent(System.Guid WorkspaceId, string! PlatformId, string! MessageId, string! SenderUserId, string! SenderUsername, string! SenderDisplayName, System.Collections.Generic.IReadOnlyList<string!>! SenderRoles, string! ChannelId, string! ChannelName, string! RawText, System.DateTimeOffset ReceivedAtUtc, string? ReplyToMessageId, bool IsAction, bool IsFirstMessage, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata, string! OriginInstanceId) -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! MessageId, out string! SenderUserId, out string! SenderUsername, out string! SenderDisplayName, out System.Collections.Generic.IReadOnlyList<string!>! SenderRoles, out string! ChannelId, out string! ChannelName, out string! RawText, out System.DateTimeOffset ReceivedAtUtc, out string? ReplyToMessageId, out bool IsAction, out bool IsFirstMessage, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata, out string! OriginInstanceId) -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.Equals(StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent? other) -> bool
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.IsAction.get -> bool
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.IsAction.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.IsFirstMessage.get -> bool
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.IsFirstMessage.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.MessageId.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.MessageId.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.Metadata.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.OriginInstanceId.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.OriginInstanceId.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.PlatformId.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.PlatformId.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.RawText.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.RawText.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ReceivedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ReceivedAtUtc.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ReplyToMessageId.get -> string?
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ReplyToMessageId.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderDisplayName.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderDisplayName.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderRoles.get -> System.Collections.Generic.IReadOnlyList<string!>!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderRoles.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderUserId.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderUserId.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderUsername.get -> string!
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.SenderUsername.init -> void
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.WorkspaceId.init -> void
+override StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.operator !=(StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent? left, StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent? right) -> bool
+static StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent.operator ==(StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent? left, StreamActions.Abstractions.Events.ClusterInboundChatMessageEvent? right) -> bool
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.<Clone>$() -> StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent!
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.ClusterOutboundChatDispatchEvent(StreamActions.Abstractions.Messaging.OutboundChatMessage! Message, string! OriginInstanceId) -> void
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.Deconstruct(out StreamActions.Abstractions.Messaging.OutboundChatMessage! Message, out string! OriginInstanceId) -> void
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.Equals(StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent? other) -> bool
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.Message.get -> StreamActions.Abstractions.Messaging.OutboundChatMessage!
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.Message.init -> void
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.OriginInstanceId.get -> string!
+StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.OriginInstanceId.init -> void
+override StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.operator !=(StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent? left, StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent? right) -> bool
+static StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent.operator ==(StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent? left, StreamActions.Abstractions.Events.ClusterOutboundChatDispatchEvent? right) -> bool
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.<Clone>$() -> StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent!
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.ClusterOverlayAlertDispatchEvent(System.Guid WorkspaceId, string! Kind, string? File, string? Message, string? Hook, double DurationSeconds, double Volume, string? Css, string! OriginInstanceId) -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Css.get -> string?
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Css.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Deconstruct(out System.Guid WorkspaceId, out string! Kind, out string? File, out string? Message, out string? Hook, out double DurationSeconds, out double Volume, out string? Css, out string! OriginInstanceId) -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.DurationSeconds.get -> double
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.DurationSeconds.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Equals(StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent? other) -> bool
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.File.get -> string?
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.File.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Hook.get -> string?
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Hook.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Kind.get -> string!
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Kind.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Message.get -> string?
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Message.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.OriginInstanceId.get -> string!
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.OriginInstanceId.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Volume.get -> double
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Volume.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.WorkspaceId.init -> void
+override StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.operator !=(StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent? left, StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent? right) -> bool
+static StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent.operator ==(StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent? left, StreamActions.Abstractions.Events.ClusterOverlayAlertDispatchEvent? right) -> bool
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.<Clone>$() -> StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent!
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.ClusterOverlayVisibilityReportEvent(System.Guid WorkspaceId, System.Guid OverlayId, string! ConnectionKey, bool IsConnected, bool IsVisible, bool IsProgramActive, string! OriginInstanceId, System.DateTimeOffset ReportedAtUtc) -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.ConnectionKey.get -> string!
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.ConnectionKey.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.Deconstruct(out System.Guid WorkspaceId, out System.Guid OverlayId, out string! ConnectionKey, out bool IsConnected, out bool IsVisible, out bool IsProgramActive, out string! OriginInstanceId, out System.DateTimeOffset ReportedAtUtc) -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.Equals(StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent? other) -> bool
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.IsConnected.get -> bool
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.IsConnected.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.IsProgramActive.get -> bool
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.IsProgramActive.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.IsVisible.get -> bool
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.IsVisible.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.OriginInstanceId.get -> string!
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.OriginInstanceId.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.OverlayId.get -> System.Guid
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.OverlayId.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.ReportedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.ReportedAtUtc.init -> void
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.WorkspaceId.init -> void
+override StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.operator !=(StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent? left, StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent? right) -> bool
+static StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent.operator ==(StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent? left, StreamActions.Abstractions.Events.ClusterOverlayVisibilityReportEvent? right) -> bool
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.<Clone>$() -> StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent!
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ChangedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ChangedAtUtc.init -> void
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ChangeKind.get -> string!
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ChangeKind.init -> void
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ChannelName.get -> string!
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ChannelName.init -> void
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ClusterAnnouncementQueueChangedEvent(System.Guid WorkspaceId, string! ChannelName, string! ChangeKind, string! OriginInstanceId, System.DateTimeOffset ChangedAtUtc) -> void
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.Deconstruct(out System.Guid WorkspaceId, out string! ChannelName, out string! ChangeKind, out string! OriginInstanceId, out System.DateTimeOffset ChangedAtUtc) -> void
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.Equals(StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent? other) -> bool
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.OriginInstanceId.get -> string!
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.OriginInstanceId.init -> void
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.WorkspaceId.init -> void
+override StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.operator !=(StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent? left, StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent? right) -> bool
+static StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent.operator ==(StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent? left, StreamActions.Abstractions.Events.ClusterAnnouncementQueueChangedEvent? right) -> bool
+StreamActions.Abstractions.Storage.IClusterCacheInvalidator
+StreamActions.Abstractions.Storage.IClusterCacheInvalidator.InvalidateTagAsync(string! tag, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Storage.IClusterCacheInvalidator.InvalidateTagsAsync(System.Collections.Generic.IEnumerable<string!>! tags, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.<Clone>$() -> StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent!
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.ClusterPartitionRebalanceEvent(string! Role, string! Reason, string! OriginInstanceId, System.DateTimeOffset TriggeredAtUtc) -> void
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.Deconstruct(out string! Role, out string! Reason, out string! OriginInstanceId, out System.DateTimeOffset TriggeredAtUtc) -> void
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.Equals(StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent? other) -> bool
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.OriginInstanceId.get -> string!
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.OriginInstanceId.init -> void
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.Reason.get -> string!
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.Reason.init -> void
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.Role.get -> string!
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.Role.init -> void
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.TriggeredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.TriggeredAtUtc.init -> void
+override StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.ToString() -> string!
+static StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.operator !=(StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent? left, StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent? right) -> bool
+static StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent.operator ==(StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent? left, StreamActions.Abstractions.Events.ClusterPartitionRebalanceEvent? right) -> bool
+StreamActions.Abstractions.Plugins.INodeLifecycleState
+StreamActions.Abstractions.Plugins.INodeLifecycleState.DrainStartedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Plugins.INodeLifecycleState.IsDraining.get -> bool
+StreamActions.Abstractions.Plugins.INodeLifecycleState.MarkDraining() -> void
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator.AssignmentMode.get -> StreamActions.Abstractions.Plugins.ShardAssignmentMode
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator.GetFencingToken(string! role, int bucketId) -> long?
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator.GetOwnedBuckets(string! role) -> System.Collections.Generic.IReadOnlyCollection<int>!
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator.IsBucketOwned(string! role, int bucketId) -> bool
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator.OwnershipChanged -> System.EventHandler<StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs!>?
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator.TriggerRebalanceAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPartitionLeaseCoordinator.VirtualBucketCount.get -> int
+StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs
+StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs.AcquiredBuckets.get -> System.Collections.Generic.IReadOnlyCollection<int>!
+StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs.OwnedBuckets.get -> System.Collections.Generic.IReadOnlyCollection<int>!
+StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs.PartitionOwnershipChangedEventArgs(string! role, System.Collections.Generic.IReadOnlyCollection<int>! ownedBuckets, System.Collections.Generic.IReadOnlyCollection<int>! acquiredBuckets, System.Collections.Generic.IReadOnlyCollection<int>! releasedBuckets) -> void
+StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs.ReleasedBuckets.get -> System.Collections.Generic.IReadOnlyCollection<int>!
+StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs.Role.get -> string!
+StreamActions.Abstractions.Plugins.ShardAssignmentMode
+StreamActions.Abstractions.Plugins.ShardAssignmentMode.DynamicLease = 1 -> StreamActions.Abstractions.Plugins.ShardAssignmentMode
+StreamActions.Abstractions.Plugins.ShardAssignmentMode.Static = 0 -> StreamActions.Abstractions.Plugins.ShardAssignmentMode

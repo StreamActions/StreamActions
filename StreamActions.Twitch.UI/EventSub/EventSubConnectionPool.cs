@@ -21,6 +21,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using StreamActions.Abstractions.Events;
+using StreamActions.Abstractions.Plugins;
 using StreamActions.Common.Net;
 using StreamActions.Twitch.Api;
 using StreamActions.Twitch.Api.Common;
@@ -73,6 +74,16 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     private readonly ILogger<EventSubConnectionPool> _logger;
 
     /// <summary>
+    /// Optional node topology governing whether platform source connections are enabled on this node.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
+    /// Optional workspace shard router governing per-workspace ownership on source shards.
+    /// </summary>
+    private readonly IWorkspaceShardRouter? _shardRouter;
+
+    /// <summary>
     /// Active credential scope pools keyed by <c>(ClientId, UserAccessToken)</c>.
     /// </summary>
     private readonly ConcurrentDictionary<EventSubPoolScopeKey, CredentialScopeState> _scopes = new();
@@ -98,19 +109,25 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="options">Optional pool configuration options.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
+    /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
     [ActivatorUtilitiesConstructor]
     public EventSubConnectionPool(
         TwitchEventSubNotificationDispatcher dispatcher,
         TimeProvider? timeProvider = null,
         IOptions<EventSubConnectionPoolOptions>? options = null,
-        ILogger<EventSubConnectionPool>? logger = null)
+        ILogger<EventSubConnectionPool>? logger = null,
+        INodeTopology? nodeTopology = null,
+        IWorkspaceShardRouter? shardRouter = null)
         : this(
             dispatcher,
             new DefaultEventSubWebSocketTransport(timeProvider ?? TimeProvider.System),
             new DefaultEventSubSubscriptionApiClient(),
             timeProvider,
             options?.Value,
-            logger)
+            logger,
+            nodeTopology,
+            shardRouter)
     {
     }
 
@@ -127,13 +144,17 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="options">Optional pool configuration options.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
+    /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
     internal EventSubConnectionPool(
         TwitchEventSubNotificationDispatcher dispatcher,
         IEventSubWebSocketTransport transport,
         IEventSubSubscriptionApiClient subscriptionApiClient,
         TimeProvider? timeProvider = null,
         EventSubConnectionPoolOptions? options = null,
-        ILogger<EventSubConnectionPool>? logger = null)
+        ILogger<EventSubConnectionPool>? logger = null,
+        INodeTopology? nodeTopology = null,
+        IWorkspaceShardRouter? shardRouter = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(transport);
@@ -145,11 +166,26 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._options = options ?? new EventSubConnectionPoolOptions();
         this._logger = logger ?? NullLogger<EventSubConnectionPool>.Instance;
+        this._nodeTopology = nodeTopology;
+        this._shardRouter = shardRouter;
     }
 
     #endregion Internal Constructors
 
     #region Public Methods
+
+    /// <summary>
+    /// Determines whether the current node should establish EventSub source connections for <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <returns><see langword="true"/> if this node runs platform sources and owns <paramref name="workspaceId"/>; otherwise, <see langword="false"/>.</returns>
+    public bool ShouldConnectWorkspace(Guid workspaceId) =>
+        workspaceId != Guid.Empty
+        && (this._nodeTopology is null
+            || (this._nodeTopology.RunsPlatformSources
+                && (this._nodeTopology.Mode != NodeMode.Source
+                    || this._shardRouter is null
+                    || this._shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))));
 
     /// <summary>
     /// Subscribes to a Twitch EventSub topic on an active or newly opened WebSocket shard for the credential scope of <paramref name="request"/>.
@@ -172,6 +208,22 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(request.SubscriptionType);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Version);
         ArgumentNullException.ThrowIfNull(request.Condition);
+
+        if (!this.ShouldConnectWorkspace(request.WorkspaceId))
+        {
+            LogWorkspaceSkippedForTopology(
+                this._logger,
+                request.WorkspaceId,
+                request.SubscriptionType,
+                this._nodeTopology?.Mode ?? NodeMode.AllInOne);
+
+            return new EventSubSubscription
+            {
+                Type = request.SubscriptionType,
+                Version = request.Version,
+                Condition = request.Condition,
+            };
+        }
 
         EventSubPoolScopeKey scopeKey = ResolveScopeKey(request.Session);
         CredentialScopeState scopeState = this._scopes.GetOrAdd(scopeKey, static key => new CredentialScopeState(key));
@@ -953,6 +1005,16 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     /// <param name="exception">The exception thrown by the dispatcher.</param>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to dispatch EventSub notification '{SubscriptionType}' for workspace {WorkspaceId}.")]
     private static partial void LogNotificationDispatchFailed(ILogger logger, Guid workspaceId, string subscriptionType, Exception exception);
+
+    /// <summary>
+    /// Logs when a workspace EventSub subscription is skipped because this node does not own platform sources for the workspace.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="subscriptionType">The EventSub subscription type.</param>
+    /// <param name="mode">The active node mode.</param>
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Skipped Twitch EventSub subscription '{SubscriptionType}' for workspace {WorkspaceId} under node mode {Mode}.")]
+    private static partial void LogWorkspaceSkippedForTopology(ILogger logger, Guid workspaceId, string subscriptionType, NodeMode mode);
 
     #endregion Private Methods
 

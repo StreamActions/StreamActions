@@ -80,6 +80,11 @@ public sealed partial class LoyaltyEconomyHostedService : BackgroundService
     private readonly ILogger<LoyaltyEconomyHostedService> _logger;
 
     /// <summary>
+    /// Optional node topology used to skip economy ticks when this node does not run processing sinks.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
     /// Timestamp when the service started or was initialized, used as the baseline for initial due checks.
     /// </summary>
     private DateTimeOffset _serviceStartedUtc;
@@ -105,6 +110,7 @@ public sealed partial class LoyaltyEconomyHostedService : BackgroundService
     /// <param name="logger">Optional logger.</param>
     /// <param name="tickInterval">Optional timer tick interval; defaults to <see cref="DefaultTickInterval"/>.</param>
     /// <param name="permissionStore">Optional permission store used to check persisted subscriber designations.</param>
+    /// <param name="nodeTopology">Optional node topology.</param>
     [ActivatorUtilitiesConstructor]
     public LoyaltyEconomyHostedService(
         ILoyaltyPointsService loyaltyPointsService,
@@ -114,7 +120,8 @@ public sealed partial class LoyaltyEconomyHostedService : BackgroundService
         TimeProvider? timeProvider = null,
         ILogger<LoyaltyEconomyHostedService>? logger = null,
         TimeSpan? tickInterval = null,
-        IPermissionStore? permissionStore = null)
+        IPermissionStore? permissionStore = null,
+        INodeTopology? nodeTopology = null)
     {
         ArgumentNullException.ThrowIfNull(loyaltyPointsService);
         ArgumentNullException.ThrowIfNull(viewerProfileService);
@@ -130,6 +137,7 @@ public sealed partial class LoyaltyEconomyHostedService : BackgroundService
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<LoyaltyEconomyHostedService>.Instance;
         this._tickInterval = effectiveInterval;
+        this._nodeTopology = nodeTopology;
         this._serviceStartedUtc = this._timeProvider.GetUtcNow();
     }
 
@@ -178,6 +186,11 @@ public sealed partial class LoyaltyEconomyHostedService : BackgroundService
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Hosted economy loop must log and survive transient failures across ticks.")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (this._nodeTopology is { RunsProcessingSinks: false })
+        {
+            return;
+        }
+
         this._serviceStartedUtc = this._timeProvider.GetUtcNow();
 
         using PeriodicTimer timer = new(this._tickInterval, this._timeProvider);

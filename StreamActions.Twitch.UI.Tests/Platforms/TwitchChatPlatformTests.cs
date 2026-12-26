@@ -88,6 +88,27 @@ public sealed class TwitchChatPlatformTests
 
         await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
         await platform.DisconnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+
+        DefaultNodeTopology sinkTopology = new(new NodeBootstrapOptions { Mode = NodeMode.Sink, InstanceId = "sink-0" });
+        TwitchChatPlatform sinkPlatform = new(
+            new NullSessionProvider(),
+            nodeTopology: sinkTopology,
+            shardRouter: new DefaultWorkspaceShardRouter(sinkTopology));
+        _ = sinkPlatform.ShouldConnectWorkspace(workspaceId).Should().BeFalse();
+
+        DefaultNodeTopology sourceTopology = new(new NodeBootstrapOptions
+        {
+            Mode = NodeMode.Source,
+            InstanceId = "source-0",
+            ShardId = 0,
+            TotalShards = 2,
+        });
+        DefaultWorkspaceShardRouter sourceRouter = new(sourceTopology);
+        TwitchChatPlatform sourcePlatform = new(
+            new NullSessionProvider(),
+            nodeTopology: sourceTopology,
+            shardRouter: sourceRouter);
+        _ = sourcePlatform.ShouldConnectWorkspace(workspaceId).Should().Be(sourceRouter.IsWorkspaceOwnedByCurrentNode(workspaceId));
     }
 
     #endregion ConnectWorkspaceAsync

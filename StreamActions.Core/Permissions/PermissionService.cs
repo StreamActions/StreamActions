@@ -78,17 +78,24 @@ public sealed class PermissionService : IPermissionService
     private readonly IEventBus _eventBus;
 
     /// <summary>
+    /// Optional cluster cache invalidator used to broadcast tag invalidations across nodes.
+    /// </summary>
+    private readonly IClusterCacheInvalidator? _clusterCacheInvalidator;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="PermissionService"/> class.
     /// </summary>
     /// <param name="store">The permission persistence store.</param>
     /// <param name="registry">The permission descriptor registry.</param>
     /// <param name="cache">The hybrid cache instance.</param>
     /// <param name="eventBus">The event bus used to publish invalidation events.</param>
+    /// <param name="clusterCacheInvalidator">Optional cluster cache invalidator for cross-node tag eviction.</param>
     public PermissionService(
         IPermissionStore store,
         IPermissionRegistry registry,
         HybridCache cache,
-        IEventBus eventBus)
+        IEventBus eventBus,
+        IClusterCacheInvalidator? clusterCacheInvalidator = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(registry);
@@ -99,6 +106,7 @@ public sealed class PermissionService : IPermissionService
         this._registry = registry;
         this._cache = cache;
         this._eventBus = eventBus;
+        this._clusterCacheInvalidator = clusterCacheInvalidator;
     }
 
     /// <inheritdoc />
@@ -250,14 +258,31 @@ public sealed class PermissionService : IPermissionService
     /// <inheritdoc />
     public async ValueTask InvalidateWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
-        await this._cache.RemoveByTagAsync(GetWorkspaceCacheTag(workspaceId), cancellationToken).ConfigureAwait(false);
+        string tag = GetWorkspaceCacheTag(workspaceId);
+        if (this._clusterCacheInvalidator is not null)
+        {
+            await this._clusterCacheInvalidator.InvalidateTagAsync(tag, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await this._cache.RemoveByTagAsync(tag, cancellationToken).ConfigureAwait(false);
+        }
+
         await this._eventBus.PublishAsync(new PermissionsInvalidatedEvent(workspaceId), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async ValueTask InvalidateGlobalAsync(CancellationToken cancellationToken = default)
     {
-        await this._cache.RemoveByTagAsync(_globalCacheTag, cancellationToken).ConfigureAwait(false);
+        if (this._clusterCacheInvalidator is not null)
+        {
+            await this._clusterCacheInvalidator.InvalidateTagAsync(_globalCacheTag, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await this._cache.RemoveByTagAsync(_globalCacheTag, cancellationToken).ConfigureAwait(false);
+        }
+
         await this._eventBus.PublishAsync(new PermissionsInvalidatedEvent(null), cancellationToken).ConfigureAwait(false);
     }
 

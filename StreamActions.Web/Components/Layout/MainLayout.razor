@@ -264,7 +264,7 @@
                         <div class="sa-banner-content">
                             <strong>@_updateAvailableTitle:</strong>
                             <span>@string.Format(CultureInfo.CurrentCulture, _updateAvailableMessageFormat, _availablePluginUpdates.Count)</span>
-                            <a href="/admin/auth">@_updateDetailsLabel</a>
+                            <a href="/admin/plugins">@_updateDetailsLabel</a>
                         </div>
                         <div class="sa-banner-actions">
                             <button type="button"
@@ -598,9 +598,11 @@
 
     /// <summary>
     /// Gets a value indicating whether the unsigned local plugins warning banner should be displayed.
+    /// Hidden on <c>/admin/plugins</c> and <c>/plugins</c>, where per-plugin unsigned badges remain permanently visible.
     /// </summary>
     private bool ShouldShowUnsignedPluginsBanner =>
-        !string.IsNullOrWhiteSpace(_activeUnsignedPluginFingerprint)
+        !IsPluginManagementRoute()
+        && !string.IsNullOrWhiteSpace(_activeUnsignedPluginFingerprint)
         && !string.Equals(_activeUnsignedPluginFingerprint, _dismissedUnsignedPluginFingerprint, StringComparison.Ordinal);
 
     /// <summary>
@@ -651,6 +653,7 @@
     {
         WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
         InstanceSettingsService.SettingsChanged += OnSettingsChanged;
+        Navigation.LocationChanged += OnLocationChanged;
 
         _hasAntiforgery = ServiceProvider.GetService<AntiforgeryStateProvider>() is not null;
 
@@ -799,6 +802,7 @@
     {
         WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
         InstanceSettingsService.SettingsChanged -= OnSettingsChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
         _sessionRevocationSubscription?.Dispose();
         _sessionRevocationSubscription = null;
         _broadcastUpdatedSubscription?.Dispose();
@@ -820,7 +824,10 @@
         IPluginManager? pluginManager = ServiceProvider.GetService<IPluginManager>();
         if (pluginManager is PluginManager concreteManager)
         {
-            return UnsignedPluginFingerprintCalculator.Compute(concreteManager);
+            IExternalPluginRuntimeRegistry? runtimeRegistry = ServiceProvider.GetService<IExternalPluginRuntimeRegistry>();
+            return runtimeRegistry is not null
+                ? UnsignedPluginFingerprintCalculator.Compute(concreteManager, runtimeRegistry)
+                : UnsignedPluginFingerprintCalculator.Compute(concreteManager);
         }
 
         return null;
@@ -1111,6 +1118,27 @@
         return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
             ? fallback
             : resolved;
+    }
+
+    /// <summary>
+    /// Re-evaluates shell banner visibility when the active route changes.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The navigation location changed event arguments.</param>
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+        _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Determines whether the current route is the Plugin Management page (<c>/admin/plugins</c> or <c>/plugins</c>).
+    /// </summary>
+    /// <returns><see langword="true"/> if currently viewing the Plugin Management page; otherwise, <see langword="false"/>.</returns>
+    private bool IsPluginManagementRoute()
+    {
+        string relative = Navigation.ToBaseRelativePath(Navigation.Uri);
+        int queryOrFragmentIndex = relative.IndexOfAny(['?', '#']);
+        string path = (queryOrFragmentIndex >= 0 ? relative[..queryOrFragmentIndex] : relative).Trim('/');
+        return string.Equals(path, "admin/plugins", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(path, "plugins", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

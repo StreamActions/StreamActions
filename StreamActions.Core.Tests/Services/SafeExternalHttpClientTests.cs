@@ -35,6 +35,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using Xunit;
 
@@ -614,6 +615,84 @@ public sealed class SafeExternalHttpClientTests
         _ = ex.ToString().Should().NotContain(escapedSecret);
 
         await acceptTask.ConfigureAwait(true);
+    }
+
+    #endregion
+
+    #region SendBytesAsync
+
+    [Fact]
+    [Trait("Member", "SendBytesAsync")]
+    public async Task SendBytesAsyncDownloadsBinaryPayloadAndSupportsIfNoneMatch304()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        byte[] binaryPayload = [0x50, 0x4B, 0x03, 0x04, 0x00, 0xFF, 0x89, 0x50, 0x4E, 0x47];
+        const string expectedEtag = "\"v1-sha256-abc\"";
+
+        EphemeralKestrelServer server = await EphemeralKestrelServer.StartAsync(
+            app => _ = app.MapGet("/plugins/sample.saplugin", (HttpContext ctx) =>
+            {
+                string? ifNoneMatch = ctx.Request.Headers.IfNoneMatch.FirstOrDefault();
+                ctx.Response.Headers.ETag = expectedEtag;
+                return string.Equals(ifNoneMatch, expectedEtag, StringComparison.Ordinal)
+                    ? Results.StatusCode(StatusCodes.Status304NotModified)
+                    : Results.Bytes(binaryPayload, "application/octet-stream");
+            }),
+            ct).ConfigureAwait(true);
+
+        await using (server.ConfigureAwait(true))
+        {
+            using SafeExternalHttpClient client = CreateTestClient(server.Port);
+
+            SafeExternalHttpBytesResponse initial = await client.SendBytesAsync(
+                new SafeExternalHttpRequest("http://api.example.com/plugins/sample.saplugin"),
+                maxResponseBytes: 1024,
+                ct);
+
+            _ = initial.StatusCode.Should().Be(200);
+            _ = initial.IsSuccessStatusCode.Should().BeTrue();
+            _ = initial.IsNotModified.Should().BeFalse();
+            _ = initial.ETag.Should().Be(expectedEtag);
+            _ = initial.ContentType.Should().Be("application/octet-stream");
+            _ = initial.Content.Should().Equal(binaryPayload);
+
+            SafeExternalHttpBytesResponse notModified = await client.SendBytesAsync(
+                new SafeExternalHttpRequest("http://api.example.com/plugins/sample.saplugin", IfNoneMatch: expectedEtag),
+                maxResponseBytes: 1024,
+                ct);
+
+            _ = notModified.StatusCode.Should().Be(304);
+            _ = notModified.IsSuccessStatusCode.Should().BeFalse();
+            _ = notModified.IsNotModified.Should().BeTrue();
+            _ = notModified.ETag.Should().Be(expectedEtag);
+            _ = notModified.Content.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    [Trait("Member", "SendBytesAsync")]
+    public async Task SendBytesAsyncExceedingMaxResponseBytesThrowsResponseTooLarge()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        byte[] oversized = new byte[2048];
+        RandomNumberGenerator.Fill(oversized);
+
+        EphemeralKestrelServer server = await EphemeralKestrelServer.StartAsync(
+            app => _ = app.MapGet("/plugins/large.saplugin", () => Results.Bytes(oversized, "application/octet-stream")),
+            ct).ConfigureAwait(true);
+
+        await using (server.ConfigureAwait(true))
+        {
+            using SafeExternalHttpClient client = CreateTestClient(server.Port);
+
+            Func<Task> act = async () => await client.SendBytesAsync(
+                new SafeExternalHttpRequest("http://api.example.com/plugins/large.saplugin"),
+                maxResponseBytes: 512,
+                ct).ConfigureAwait(false);
+
+            SafeExternalHttpException ex = (await act.Should().ThrowAsync<SafeExternalHttpException>()).Which;
+            _ = ex.Reason.Should().Be(SafeExternalHttpFailureReason.ResponseTooLarge);
+        }
     }
 
     #endregion

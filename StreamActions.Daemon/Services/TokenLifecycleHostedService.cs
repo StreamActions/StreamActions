@@ -48,15 +48,22 @@ internal sealed partial class TokenLifecycleHostedService : BackgroundService
     private readonly ILogger<TokenLifecycleHostedService> _logger;
 
     /// <summary>
+    /// Optional node topology used to skip token maintenance on dedicated <see cref="NodeMode.Hub"/> nodes.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="TokenLifecycleHostedService"/> class.
     /// </summary>
     /// <param name="tokenLifecycleService">The token lifecycle service.</param>
     /// <param name="timeProvider">The time provider.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="nodeTopology">Optional node topology.</param>
     public TokenLifecycleHostedService(
         ITokenLifecycleService tokenLifecycleService,
         TimeProvider timeProvider,
-        ILogger<TokenLifecycleHostedService> logger)
+        ILogger<TokenLifecycleHostedService> logger,
+        INodeTopology? nodeTopology = null)
     {
         ArgumentNullException.ThrowIfNull(tokenLifecycleService);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -65,12 +72,18 @@ internal sealed partial class TokenLifecycleHostedService : BackgroundService
         this._tokenLifecycleService = tokenLifecycleService;
         this._timeProvider = timeProvider;
         this._logger = logger;
+        this._nodeTopology = nodeTopology;
     }
 
     /// <inheritdoc />
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Background maintenance timer must survive transient errors and keep running.")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (this._nodeTopology?.Mode == NodeMode.Hub)
+        {
+            return;
+        }
+
         using PeriodicTimer timer = new(MaintenanceInterval, this._timeProvider);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {

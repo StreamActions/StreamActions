@@ -311,6 +311,16 @@ public class StreamActionsDbContext : DbContext
     public DbSet<PluginState> PluginStates => this.Set<PluginState>();
 
     /// <summary>
+    /// Gets the configured remote plugin repositories table.
+    /// </summary>
+    public DbSet<PluginRepositoryEntity> PluginRepositories => this.Set<PluginRepositoryEntity>();
+
+    /// <summary>
+    /// Gets the trusted plugin publisher signing keys table.
+    /// </summary>
+    public DbSet<PluginTrustedKeyEntity> PluginTrustedKeys => this.Set<PluginTrustedKeyEntity>();
+
+    /// <summary>
     /// Gets the instance settings table.
     /// </summary>
     public DbSet<InstanceSettings> InstanceSettings => this.Set<InstanceSettings>();
@@ -399,6 +409,16 @@ public class StreamActionsDbContext : DbContext
     /// Gets the workspace announcement queue items table.
     /// </summary>
     public DbSet<WorkspaceAnnouncementQueueItem> WorkspaceAnnouncementQueueItems => this.Set<WorkspaceAnnouncementQueueItem>();
+
+    /// <summary>
+    /// Gets the cluster node membership and heartbeat table.
+    /// </summary>
+    public DbSet<ClusterNodeEntity> ClusterNodes => this.Set<ClusterNodeEntity>();
+
+    /// <summary>
+    /// Gets the cluster virtual partition lease table.
+    /// </summary>
+    public DbSet<ClusterPartitionLeaseEntity> ClusterPartitionLeases => this.Set<ClusterPartitionLeaseEntity>();
 
     /// <summary>
     /// Applies the shared StreamActions EF Core defaults (<see cref="QueryTrackingBehavior.NoTracking"/> and snake_case naming)

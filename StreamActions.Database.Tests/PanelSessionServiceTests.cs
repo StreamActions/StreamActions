@@ -23,8 +23,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Core.Auth;
+using StreamActions.Core.Caching;
+using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Auth;
 using StreamActions.Core.Events;
+using StreamActions.Core.Plugins;
 using StreamActions.Database.Services;
 using Xunit;
 
@@ -262,6 +265,45 @@ public sealed class PanelSessionServiceTests
         UserSessionsRevokedEvent published = await eventTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
         _ = published.PanelUserId.Should().Be(userId);
         _ = published.ExcludedSessionId.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Member", "RevokeSessionAsync")]
+    public async Task RevokeSessionAsync_WithClusterCacheInvalidator_BroadcastsSessionAndUserTags()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        (Guid userId, _) = await factory.SeedWorkspaceAsync(ct);
+
+        ServiceCollection services = new();
+        _ = services.AddHybridCache();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        HybridCache cache = provider.GetRequiredService<HybridCache>();
+
+        using InMemoryEventBus bus = new(NullLogger<InMemoryEventBus>.Instance);
+        DefaultNodeTopology topology = new(new NodeBootstrapOptions { InstanceId = "web-0", Mode = NodeMode.Web });
+        ClusterCacheInvalidator invalidator = new(cache, bus, topology);
+        PanelSessionService service = new(factory, cache, eventBus: bus, clusterCacheInvalidator: invalidator);
+
+        PanelUserSession created = await service.CreateSessionAsync(userId, "twitch", cancellationToken: ct);
+        List<string> invalidatedTags = [];
+        TaskCompletionSource twoTagsReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = bus.Subscribe<CacheTagInvalidatedEvent>((evt, cancellationToken) =>
+        {
+            invalidatedTags.Add(evt.Tag);
+            if (invalidatedTags.Count == 2)
+            {
+                _ = twoTagsReceived.TrySetResult();
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        _ = await service.RevokeSessionAsync(created.Id, ct);
+        await twoTagsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        _ = invalidatedTags.Should().Contain(PanelSessionService.GetSessionCacheKey(created.Id));
+        _ = invalidatedTags.Should().Contain(PanelSessionService.GetUserSessionsCacheTag(userId));
     }
 
     #endregion

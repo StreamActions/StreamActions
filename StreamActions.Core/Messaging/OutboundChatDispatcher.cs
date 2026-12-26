@@ -109,6 +109,26 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     private readonly OutboundChatDispatcherOptions _options;
 
     /// <summary>
+    /// Optional active node topology controlling whether outbound messages are forwarded or dispatched locally.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
+    /// Optional workspace shard router used on source nodes to filter incoming cluster outbound dispatch events.
+    /// </summary>
+    private readonly IWorkspaceShardRouter? _shardRouter;
+
+    /// <summary>
+    /// Optional event bus used to publish or subscribe to <see cref="ClusterOutboundChatDispatchEvent"/> messages.
+    /// </summary>
+    private readonly IEventBus? _eventBus;
+
+    /// <summary>
+    /// Subscription token for <see cref="ClusterOutboundChatDispatchEvent"/> when running in <see cref="NodeMode.Source"/> mode.
+    /// </summary>
+    private IDisposable? _clusterDispatchSubscription;
+
+    /// <summary>
     /// Per-(platform, channel) token bucket rate limiters.
     /// </summary>
     private readonly ConcurrentDictionary<ChannelKey, ChannelTokenBucket> _rateLimiters = new();
@@ -144,6 +164,9 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     /// <param name="options">Optional dispatcher configuration options.</param>
     /// <param name="interceptors">Optional outbound chat interceptors evaluated before chunking and delivery.</param>
     /// <param name="scopeFactory">Optional DI scope factory for scoped interceptor dependencies.</param>
+    /// <param name="nodeTopology">Optional node topology for cluster mode routing.</param>
+    /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
+    /// <param name="eventBus">Optional event bus for cluster outbound chat dispatch forwarding.</param>
     public OutboundChatDispatcher(
         IEnumerable<IChatPlatform> platforms,
         IStreamStatusProvider streamStatusProvider,
@@ -152,7 +175,10 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
         IWorkspaceStore? workspaceStore = null,
         IOptions<OutboundChatDispatcherOptions>? options = null,
         IEnumerable<IOutboundChatInterceptor>? interceptors = null,
-        IServiceScopeFactory? scopeFactory = null)
+        IServiceScopeFactory? scopeFactory = null,
+        INodeTopology? nodeTopology = null,
+        IWorkspaceShardRouter? shardRouter = null,
+        IEventBus? eventBus = null)
     {
         ArgumentNullException.ThrowIfNull(platforms);
         ArgumentNullException.ThrowIfNull(streamStatusProvider);
@@ -164,6 +190,9 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
         this._logger = logger;
         this._workspaceStore = workspaceStore;
         this._scopeFactory = scopeFactory;
+        this._nodeTopology = nodeTopology;
+        this._shardRouter = shardRouter;
+        this._eventBus = eventBus;
         this._options = options?.Value ?? new OutboundChatDispatcherOptions();
 
         ArgumentOutOfRangeException.ThrowIfLessThan(this._options.ModerationLaneCapacity, 1);
@@ -248,8 +277,36 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
         ArgumentNullException.ThrowIfNull(message);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref this._disposed) != 0, this);
 
+        if (this._nodeTopology?.Mode is NodeMode.Sink or NodeMode.Web && this._eventBus is not null)
+        {
+            return this._eventBus.PublishAsync(
+                new ClusterOutboundChatDispatchEvent(message, this._nodeTopology.InstanceId),
+                cancellationToken);
+        }
+
         Channel<OutboundChatMessage> targetChannel = this.GetChannelForPriority(message.Priority);
         return targetChannel.Writer.WriteAsync(message, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (this._nodeTopology?.Mode == NodeMode.Source
+            && this._eventBus is not null
+            && this._clusterDispatchSubscription is null)
+        {
+            this._clusterDispatchSubscription = this._eventBus.Subscribe<ClusterOutboundChatDispatchEvent>(
+                this.OnClusterOutboundChatDispatchAsync);
+        }
+
+        return base.StartAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Exchange(ref this._clusterDispatchSubscription, null)?.Dispose();
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -404,6 +461,8 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     {
         if (Interlocked.Exchange(ref this._disposed, 1) == 0)
         {
+            this._clusterDispatchSubscription?.Dispose();
+            this._clusterDispatchSubscription = null;
             _ = this._moderationChannel.Writer.TryComplete();
             _ = this._commandReplyChannel.Writer.TryComplete();
             _ = this._eventAnnouncementChannel.Writer.TryComplete();
@@ -411,6 +470,28 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
         }
 
         base.Dispose();
+    }
+
+    /// <summary>
+    /// Handles <see cref="ClusterOutboundChatDispatchEvent"/> notifications on <see cref="NodeMode.Source"/> nodes,
+    /// enqueuing messages whose workspace is owned by the local source shard.
+    /// </summary>
+    /// <param name="evt">The cluster outbound chat dispatch event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous enqueue operation.</returns>
+    private ValueTask OnClusterOutboundChatDispatchAsync(
+        ClusterOutboundChatDispatchEvent evt,
+        CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref this._disposed) != 0
+            || evt.Message is null
+            || (this._shardRouter is not null && !this._shardRouter.IsWorkspaceOwnedByCurrentNode(evt.Message.WorkspaceId)))
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        Channel<OutboundChatMessage> targetChannel = this.GetChannelForPriority(evt.Message.Priority);
+        return targetChannel.Writer.WriteAsync(evt.Message, cancellationToken);
     }
 
     /// <inheritdoc/>

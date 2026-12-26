@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
+using StreamActions.Core.Configuration;
+
 namespace StreamActions.Daemon.Cli;
 
 /// <summary>
@@ -74,9 +76,19 @@ internal static class DaemonCliParser
                 continue;
             }
 
-            if (TryReadBooleanFlag(arg, "--allow-unsigned-local-plugins", out string? allowUnsignedLocalPlugins))
+            if (TryReadBooleanFlag(args[i], "--allow-unsigned-local-plugins", out string? allowUnsignedLocalPlugins))
             {
                 overrides["Bootstrap:Security:AllowUnsignedLocalPlugins"] = allowUnsignedLocalPlugins;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--plugin-signature-policy", out string? signaturePolicy))
+            {
+                if (TryParsePluginSignaturePolicy(signaturePolicy, out PluginSignaturePolicy parsedPolicy))
+                {
+                    overrides["Bootstrap:Security:PluginSignaturePolicy"] = parsedPolicy.ToString();
+                }
+
                 continue;
             }
 
@@ -90,6 +102,88 @@ internal static class DaemonCliParser
                 continue;
             }
 
+            if (TryReadBooleanFlag(arg, "--host-cluster-hub", out string? hostClusterHub))
+            {
+                overrides["Bootstrap:Node:HostClusterHub"] = hostClusterHub;
+                continue;
+            }
+
+            if (TryReadBooleanFlag(arg, "--host-web", out string? hostWeb))
+            {
+                overrides["Bootstrap:Node:HostWebFrontend"] = hostWeb;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--backplane-url", out string? backplaneUrl))
+            {
+                overrides["Bootstrap:Node:SignalRBackplaneUrl"] = backplaneUrl;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--cluster-shared-secret", out string? clusterSecret))
+            {
+                overrides["Bootstrap:Node:ClusterSharedSecret"] = clusterSecret;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--trusted-cluster-certs", out string? trustedCerts))
+            {
+                overrides["Bootstrap:Node:TrustedClusterCertThumbprints"] = trustedCerts;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--media-storage-provider", out string? mediaProvider))
+            {
+                if (TryParseMediaStorageProvider(mediaProvider, out MediaStorageProvider parsedProvider))
+                {
+                    overrides["Bootstrap:MediaStorage:Provider"] = parsedProvider.ToString();
+                }
+
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--media-storage-endpoint", out string? mediaEndpoint))
+            {
+                overrides["Bootstrap:MediaStorage:Endpoint"] = mediaEndpoint;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--media-storage-bucket", out string? mediaBucket))
+            {
+                overrides["Bootstrap:MediaStorage:Bucket"] = mediaBucket;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--media-storage-region", out string? mediaRegion))
+            {
+                overrides["Bootstrap:MediaStorage:Region"] = mediaRegion;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--media-storage-access-key-id", out string? mediaAccessKeyId))
+            {
+                overrides["Bootstrap:MediaStorage:AccessKeyId"] = mediaAccessKeyId;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--media-storage-secret-access-key", out string? mediaSecretAccessKey))
+            {
+                overrides["Bootstrap:MediaStorage:SecretAccessKey"] = mediaSecretAccessKey;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--media-storage-key-prefix", out string? mediaKeyPrefix))
+            {
+                overrides["Bootstrap:MediaStorage:KeyPrefix"] = mediaKeyPrefix;
+                continue;
+            }
+
+            if (TryReadBooleanFlag(arg, "--media-storage-force-path-style", out string? mediaForcePathStyle))
+            {
+                overrides["Bootstrap:MediaStorage:ForcePathStyle"] = mediaForcePathStyle;
+                continue;
+            }
+
             if (TryReadOption(args, ref i, "--shard-id", out string? shardId))
             {
                 overrides["Bootstrap:Node:ShardId"] = shardId;
@@ -99,6 +193,58 @@ internal static class DaemonCliParser
             if (TryReadOption(args, ref i, "--total-shards", out string? totalShards))
             {
                 overrides["Bootstrap:Node:TotalShards"] = totalShards;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--sharding-mode", out string? shardingMode))
+            {
+                if (TryParseShardingMode(shardingMode, out ShardAssignmentMode parsedShardingMode))
+                {
+                    overrides["Bootstrap:Node:ShardingMode"] = parsedShardingMode.ToString();
+                }
+
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--virtual-buckets", out string? virtualBuckets))
+            {
+                overrides["Bootstrap:Node:VirtualBucketCount"] = virtualBuckets;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--lease-duration-seconds", out string? leaseDurationSeconds))
+            {
+                overrides["Bootstrap:Node:LeaseDurationSeconds"] = leaseDurationSeconds;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--lease-renew-seconds", out string? leaseRenewSeconds))
+            {
+                overrides["Bootstrap:Node:LeaseRenewIntervalSeconds"] = leaseRenewSeconds;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--drain-timeout-seconds", out string? drainTimeoutSeconds))
+            {
+                overrides["Bootstrap:Node:GracefulDrainTimeoutSeconds"] = drainTimeoutSeconds;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--hub-peer-url", out string? hubPeerUrl))
+            {
+                overrides["Bootstrap:Node:HubPeerUrl"] = hubPeerUrl;
+                continue;
+            }
+
+            if (TryReadOption(args, ref i, "--peer-hub-urls", out string? peerHubUrls))
+            {
+                overrides["Bootstrap:Node:PeerHubUrls"] = peerHubUrls;
+                continue;
+            }
+
+            if (TryReadBooleanFlag(arg, "--expose-metrics", out string? exposeMetrics))
+            {
+                overrides["Bootstrap:Node:ExposeMetrics"] = exposeMetrics;
                 continue;
             }
 
@@ -214,7 +360,7 @@ internal static class DaemonCliParser
     /// <param name="value">The raw mode string.</param>
     /// <param name="mode">When this method returns, contains the parsed <see cref="NodeMode"/> if successful.</param>
     /// <returns><see langword="true"/> if <paramref name="value"/> was recognized; otherwise <see langword="false"/>.</returns>
-    private static bool TryParseNodeMode(string? value, out NodeMode mode)
+    internal static bool TryParseNodeMode(string? value, out NodeMode mode)
     {
         if (string.Equals(value, "all", StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, "allinone", StringComparison.OrdinalIgnoreCase)
@@ -236,6 +382,89 @@ internal static class DaemonCliParser
             return true;
         }
 
+        if (string.Equals(value, "web", StringComparison.OrdinalIgnoreCase))
+        {
+            mode = NodeMode.Web;
+            return true;
+        }
+
+        if (string.Equals(value, "hub", StringComparison.OrdinalIgnoreCase))
+        {
+            mode = NodeMode.Hub;
+            return true;
+        }
+
         return Enum.TryParse(value, ignoreCase: true, out mode);
+    }
+
+    /// <summary>
+    /// Attempts to parse a sharding mode string or alias into a <see cref="ShardAssignmentMode"/> value.
+    /// </summary>
+    /// <param name="value">The raw sharding mode string.</param>
+    /// <param name="mode">When this method returns, contains the parsed <see cref="ShardAssignmentMode"/> if successful.</param>
+    /// <returns><see langword="true"/> if <paramref name="value"/> was recognized; otherwise <see langword="false"/>.</returns>
+    internal static bool TryParseShardingMode(string? value, out ShardAssignmentMode mode)
+    {
+        if (string.Equals(value, "dynamic", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "dynamic-lease", StringComparison.OrdinalIgnoreCase))
+        {
+            mode = ShardAssignmentMode.DynamicLease;
+            return true;
+        }
+
+        if (string.Equals(value, "static", StringComparison.OrdinalIgnoreCase))
+        {
+            mode = ShardAssignmentMode.Static;
+            return true;
+        }
+
+        return Enum.TryParse(value?.Trim(), ignoreCase: true, out mode) && Enum.IsDefined(mode);
+    }
+
+    /// <summary>
+    /// Attempts to parse a media storage provider string into a <see cref="MediaStorageProvider"/> value.
+    /// </summary>
+    /// <param name="value">The raw provider string.</param>
+    /// <param name="provider">When this method returns, contains the parsed <see cref="MediaStorageProvider"/> if successful.</param>
+    /// <returns><see langword="true"/> if <paramref name="value"/> was recognized; otherwise <see langword="false"/>.</returns>
+    internal static bool TryParseMediaStorageProvider(string? value, out MediaStorageProvider provider)
+    {
+        if (string.Equals(value, "local", StringComparison.OrdinalIgnoreCase))
+        {
+            provider = MediaStorageProvider.Local;
+            return true;
+        }
+
+        if (string.Equals(value, "s3", StringComparison.OrdinalIgnoreCase))
+        {
+            provider = MediaStorageProvider.S3;
+            return true;
+        }
+
+        return Enum.TryParse(value, ignoreCase: true, out provider);
+    }
+
+    /// <summary>
+    /// Attempts to parse a plugin signature policy string or kebab-case alias into a <see cref="PluginSignaturePolicy"/> value.
+    /// </summary>
+    /// <param name="value">The raw policy string.</param>
+    /// <param name="policy">When this method returns, contains the parsed <see cref="PluginSignaturePolicy"/> if successful.</param>
+    /// <returns><see langword="true"/> if <paramref name="value"/> was recognized; otherwise <see langword="false"/>.</returns>
+    private static bool TryParsePluginSignaturePolicy(string? value, out PluginSignaturePolicy policy)
+    {
+        if (string.Equals(value, "prefer-pqc-with-fallback", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "prefer-pqc", StringComparison.OrdinalIgnoreCase))
+        {
+            policy = PluginSignaturePolicy.PreferPqcWithFallback;
+            return true;
+        }
+
+        if (string.Equals(value, "require-pqc", StringComparison.OrdinalIgnoreCase))
+        {
+            policy = PluginSignaturePolicy.RequirePqc;
+            return true;
+        }
+
+        return Enum.TryParse(value?.Trim(), ignoreCase: true, out policy) && Enum.IsDefined(policy);
     }
 }

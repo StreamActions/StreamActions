@@ -99,6 +99,16 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
     private readonly IReadOnlyList<IBareChatMessageInterceptor> _bareChatInterceptors;
 
     /// <summary>
+    /// Optional active node topology for source-to-sink forwarding.
+    /// </summary>
+    private readonly INodeTopology? _nodeTopology;
+
+    /// <summary>
+    /// Optional event bus used on <see cref="NodeMode.Source"/> nodes to forward inbound messages to owning sink shards.
+    /// </summary>
+    private readonly IEventBus? _eventBus;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ChatMessagePipeline"/> class.
     /// </summary>
     /// <param name="moderationService">The moderation service.</param>
@@ -114,6 +124,8 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="viewerProfileService">Optional viewer profile service.</param>
     /// <param name="bareChatInterceptors">Optional bare chat message interceptors.</param>
+    /// <param name="nodeTopology">Optional node topology for distributed source/sink routing.</param>
+    /// <param name="eventBus">Optional event bus for distributed source/sink forwarding.</param>
     [ActivatorUtilitiesConstructor]
     public ChatMessagePipeline(
         IModerationService moderationService,
@@ -128,7 +140,9 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         ITagRegistry? tagRegistry = null,
         TimeProvider? timeProvider = null,
         IViewerProfileService? viewerProfileService = null,
-        IEnumerable<IBareChatMessageInterceptor>? bareChatInterceptors = null)
+        IEnumerable<IBareChatMessageInterceptor>? bareChatInterceptors = null,
+        INodeTopology? nodeTopology = null,
+        IEventBus? eventBus = null)
     {
         ArgumentNullException.ThrowIfNull(moderationService);
         this._moderationService = moderationService;
@@ -146,6 +160,8 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         this._bareChatInterceptors = bareChatInterceptors is null
             ? []
             : [.. bareChatInterceptors.Where(static i => i is not null).OrderBy(static i => i.Order)];
+        this._nodeTopology = nodeTopology;
+        this._eventBus = eventBus;
     }
 
     /// <inheritdoc />
@@ -156,6 +172,32 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
+
+        if (this._nodeTopology?.Mode == NodeMode.Source && this._eventBus is not null)
+        {
+            ClusterInboundChatMessageEvent clusterEvent = new(
+                WorkspaceId: message.WorkspaceId,
+                PlatformId: message.PlatformId,
+                MessageId: message.MessageId,
+                SenderUserId: message.Sender.PlatformUserId,
+                SenderUsername: message.Sender.Username,
+                SenderDisplayName: message.Sender.DisplayName,
+                SenderRoles: ExtractSenderRoles(message.Sender.Designations),
+                ChannelId: message.Channel.ChannelId,
+                ChannelName: message.Channel.ChannelName,
+                RawText: message.RawText,
+                ReceivedAtUtc: message.ReceivedAtUtc,
+                ReplyToMessageId: message.ReplyToMessageId,
+                IsAction: message.IsAction,
+                IsFirstMessage: message.IsFirstMessage,
+                Metadata: message.Metadata.Count > 0 ? message.Metadata : null,
+                OriginInstanceId: this._nodeTopology.InstanceId);
+
+            await this._eventBus.PublishAsync(clusterEvent, cancellationToken).ConfigureAwait(false);
+            return new ChatMessagePipelineResult(
+                new ModerationResult { IsAllowed = true, RecommendedAction = ModerationActionType.None },
+                CommandDispatch: null);
+        }
 
         ModerationResult moderation = await this._moderationService
             .EvaluateAndEnforceMessageAsync(
@@ -389,5 +431,29 @@ public sealed class ChatMessagePipeline : IChatMessagePipeline
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Converts <see cref="PlatformUserDesignations"/> flags into serialized role strings for cluster envelopes.
+    /// </summary>
+    /// <param name="designations">The user's platform role designations.</param>
+    /// <returns>The list of active role names.</returns>
+    private static List<string> ExtractSenderRoles(PlatformUserDesignations designations)
+    {
+        if (designations == PlatformUserDesignations.None)
+        {
+            return [];
+        }
+
+        List<string> roles = [];
+        foreach (PlatformUserDesignations flag in Enum.GetValues<PlatformUserDesignations>())
+        {
+            if (flag != PlatformUserDesignations.None && designations.HasFlag(flag))
+            {
+                roles.Add(flag.ToString());
+            }
+        }
+
+        return roles;
     }
 }

@@ -194,7 +194,9 @@
         "overlaysTitle": "Overlays & Live Queue Help",
         "overlaysSummary": "Manage browser-source overlays, copy private OBS URLs, dispatch isolated test alerts, clear Bits Cups, and monitor live queue holds.",
         "overlayEditorTitle": "Visual Overlay Studio Help",
-        "overlayEditorSummary": "Arrange components on the 60fps studio canvas, preview drafts in a sandboxed iframe, configure timers/counters/polls, and author paired-tag templates and scoped CSS."
+        "overlayEditorSummary": "Arrange components on the 60fps studio canvas, preview drafts in a sandboxed iframe, configure timers/counters/polls, and author paired-tag templates and scoped CSS.",
+        "pluginsTitle": "Plugin Management Help",
+        "pluginsSummary": "Toggle plugins live per workspace, inspect cryptographic signatures, manage trusted publisher keys and signed repositories, upload offline .saplugin archives, and restart the daemon gracefully."
       },
       "overlays": {
         "title": "Overlays & Live Queue Help",
@@ -221,6 +223,25 @@
       "clearBitsCup": "Clear Bits Cup",
       "liveRenderers": "{0} visible renderer(s)",
       "noVisibleRenderersWarning": "No visible live renderer is connected for this overlay."
+    },
+    "plugins": {
+      "title": "Plugin Management",
+      "workspaceTab": "Workspace Plugins",
+      "installedTab": "Installed & Staged",
+      "repositoriesTab": "Repositories & Updates",
+      "uploadTab": "Manual Signed Upload",
+      "trustedKeysTab": "Trusted Publisher Keys",
+      "unsignedBadge": "Unsigned",
+      "classicalFallbackBadge": "Classical Fallback",
+      "classicalFallbackNotice": "One or more external plugins were verified using a classical fallback signature instead of a post-quantum signature.",
+      "pendingRestartBanner": "Staged plugin changes are awaiting a host restart to take effect.",
+      "restartDaemon": "Restart Daemon Gracefully",
+      "confirmRestart": "Confirm Restart",
+      "checkNow": "Check Now",
+      "updateAction": "Update",
+      "installAction": "Install",
+      "uninstallAction": "Uninstall",
+      "stageUploadAction": "Verify & Stage Upload"
     }
   },
   "responses": {
@@ -231,6 +252,8 @@
     "cooldownActive": "{sender}, that command is on cooldown for {1}s.",
     "pluginEnabled": "{sender}, plugin {1} has been enabled.",
     "pluginDisabled": "{sender}, plugin {1} has been disabled.",
+    "pluginStatus": "{sender}, plugin {1} (v{2}) is currently {3}.",
+    "pluginList": "{sender}, workspace plugins: {1}",
     "alertSent": "{sender}, alert {1} has been triggered.",
     "insufficientPoints": "{sender}, you do not have enough points ({1} required) to use that command.",
     "commandAdded": "{sender}, command !{1} has been added.",

@@ -27,6 +27,7 @@ namespace StreamActions.Core.Plugins;
 /// </summary>
 public sealed class DefaultNodeTopology : INodeTopology
 {
+
     /// <summary>
     /// Initializes a new instance of the <see cref="DefaultNodeTopology"/> class from bound <see cref="BootstrapOptions"/>.
     /// </summary>
@@ -49,6 +50,8 @@ public sealed class DefaultNodeTopology : INodeTopology
         this.TotalShards = totalShards;
         this.ShardId = Math.Clamp(nodeOptions.ShardId, 0, totalShards - 1);
         this.Mode = nodeOptions.Mode;
+        this.HostsClusterHub = nodeOptions.HostClusterHub;
+        this.RunsWebFrontend = nodeOptions.HostWebFrontend;
         this.InstanceId = string.IsNullOrWhiteSpace(nodeOptions.InstanceId)
             ? Environment.MachineName
             : nodeOptions.InstanceId.Trim();
@@ -65,6 +68,18 @@ public sealed class DefaultNodeTopology : INodeTopology
 
     /// <inheritdoc/>
     public int TotalShards { get; }
+
+    /// <inheritdoc/>
+    public bool RunsWebFrontend => this.Mode switch
+    {
+        NodeMode.AllInOne or NodeMode.Web => true,
+        NodeMode.Hub => field,
+        NodeMode.Source or NodeMode.Sink => field && this.TotalShards == 1,
+        _ => false,
+    };
+
+    /// <inheritdoc/>
+    public bool HostsClusterHub => this.Mode == NodeMode.Hub || field;
 
     /// <summary>
     /// Extracts and validates <see cref="NodeBootstrapOptions"/> from <paramref name="bootstrapOptions"/>.
