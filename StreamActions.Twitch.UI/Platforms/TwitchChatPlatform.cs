@@ -19,16 +19,23 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using StreamActions.Abstractions.Events;
 using StreamActions.Abstractions.Platforms;
 using StreamActions.Abstractions.Plugins;
 using StreamActions.Common.Net;
 using StreamActions.Twitch.Api.Chat;
 using StreamActions.Twitch.Api.Common;
+using StreamActions.Twitch.Api.EventSub.Conditions;
 using StreamActions.Twitch.Api.Moderation;
 using StreamActions.Twitch.Api.Moderation.Objects;
+using StreamActions.Twitch.OAuth;
 using StreamActions.Twitch.UI.Abstractions;
+using StreamActions.Twitch.UI.EventSub;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using TwitchChannelChatMessage = StreamActions.Twitch.EventSub.Channel.Chat.Message;
+using TwitchSuspiciousUserMessage = StreamActions.Twitch.EventSub.Channel.SuspiciousUser.MessageEvent;
 
 namespace StreamActions.Twitch.UI.Platforms;
 
@@ -98,6 +105,16 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// </summary>
     private readonly IWorkspaceShardRouter? _shardRouter;
 
+    /// <summary>
+    /// Optional explicit <see cref="EventSubConnectionPool"/> used primarily in unit tests.
+    /// </summary>
+    private readonly EventSubConnectionPool? _eventSubPool;
+
+    /// <summary>
+    /// Tracks workspaces currently connected via EventSub subscriptions to keep <see cref="ConnectWorkspaceAsync"/> idempotent.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _connectedWorkspaces = new();
+
     #endregion Private Fields
 
     #region Public Constructors
@@ -135,11 +152,13 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
     /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
+    /// <param name="eventSubPool">Optional explicit EventSub connection pool for unit testing.</param>
     internal TwitchChatPlatform(
         ITwitchWorkspaceSessionProvider sessionProvider,
         ILogger<TwitchChatPlatform>? logger = null,
         INodeTopology? nodeTopology = null,
-        IWorkspaceShardRouter? shardRouter = null)
+        IWorkspaceShardRouter? shardRouter = null,
+        EventSubConnectionPool? eventSubPool = null)
     {
         ArgumentNullException.ThrowIfNull(sessionProvider);
 
@@ -147,6 +166,7 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
         this._logger = logger ?? NullLogger<TwitchChatPlatform>.Instance;
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
+        this._eventSubPool = eventSubPool;
     }
 
     #endregion Internal Constructors
@@ -179,7 +199,7 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     #region Public Methods
 
     /// <inheritdoc/>
-    public ValueTask ConnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    public async ValueTask ConnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         if (!this.ShouldConnectWorkspace(workspaceId))
         {
@@ -187,10 +207,85 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
                 this._logger,
                 workspaceId,
                 this._nodeTopology?.Mode ?? NodeMode.AllInOne);
-            return ValueTask.CompletedTask;
+            return;
         }
 
-        return ValueTask.CompletedTask;
+        EventSubConnectionPool? pool = this.ResolveEventSubPool();
+        if (pool is null)
+        {
+            return;
+        }
+
+        if (!this._connectedWorkspaces.TryAdd(workspaceId, 0))
+        {
+            return;
+        }
+
+        try
+        {
+            AcquiredSession acquired = await this.AcquireSessionAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            await using (acquired.ConfigureAwait(false))
+            {
+                if (acquired.Lease is not { } lease
+                    || string.IsNullOrWhiteSpace(lease.BroadcasterId)
+                    || lease.TwitchSession.Token is not { Type: TwitchToken.TokenType.User } token
+                    || string.IsNullOrWhiteSpace(token.OAuth))
+                {
+                    _ = this._connectedWorkspaces.TryRemove(workspaceId, out _);
+                    LogMissingSession(this._logger, workspaceId, nameof(ConnectWorkspaceAsync));
+                    return;
+                }
+
+                string broadcasterId = lease.BroadcasterId.Trim();
+                string channelLogin = !string.IsNullOrWhiteSpace(lease.BroadcasterLogin)
+                    ? lease.BroadcasterLogin
+                    : broadcasterId;
+                string userId = !string.IsNullOrWhiteSpace(token.UserId)
+                    ? token.UserId.Trim()
+                    : broadcasterId;
+
+                if (token.Scopes is null || ContainsScope(token.Scopes, Scope.UserReadChat))
+                {
+                    EventSubSubscriptionRequest chatRequest = new(
+                        workspaceId,
+                        PlatformEventOrigin.Primary,
+                        broadcasterId,
+                        channelLogin,
+                        lease.TwitchSession,
+                        TwitchChannelChatMessage.Type,
+                        TwitchChannelChatMessage.Version,
+                        new BroadcasterAndUserIdCondition
+                        {
+                            BroadcasterUserId = broadcasterId,
+                            UserId = userId,
+                        });
+                    _ = await pool.SubscribeAsync(chatRequest, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (token.Scopes is not null && ContainsScope(token.Scopes, Scope.ModeratorReadSuspiciousUsers))
+                {
+                    EventSubSubscriptionRequest suspiciousRequest = new(
+                        workspaceId,
+                        PlatformEventOrigin.Primary,
+                        broadcasterId,
+                        channelLogin,
+                        lease.TwitchSession,
+                        TwitchSuspiciousUserMessage.Type,
+                        TwitchSuspiciousUserMessage.Version,
+                        new BroadcasterAndModeratorUserIdCondition
+                        {
+                            BroadcasterUserId = broadcasterId,
+                            ModeratorUserId = userId,
+                        });
+                    _ = await pool.SubscribeAsync(suspiciousRequest, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        catch
+        {
+            _ = this._connectedWorkspaces.TryRemove(workspaceId, out _);
+            throw;
+        }
     }
 
     /// <summary>
@@ -207,8 +302,14 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
                     || this._shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))));
 
     /// <inheritdoc/>
-    public ValueTask DisconnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
-        ValueTask.CompletedTask;
+    public async ValueTask DisconnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    {
+        _ = this._connectedWorkspaces.TryRemove(workspaceId, out _);
+        if (this.ResolveEventSubPool() is { } pool)
+        {
+            await pool.DisconnectWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc/>
     public async ValueTask SendMessageAsync(
@@ -554,6 +655,45 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
 
         lease = resolvedLease;
         return true;
+    }
+
+    /// <summary>
+    /// Resolves <see cref="EventSubConnectionPool"/> from the explicit test instance or root DI scope.
+    /// </summary>
+    /// <returns>The resolved <see cref="EventSubConnectionPool"/>, or <see langword="null"/> if unavailable.</returns>
+    private EventSubConnectionPool? ResolveEventSubPool()
+    {
+        if (this._eventSubPool is not null)
+        {
+            return this._eventSubPool;
+        }
+
+        if (this._scopeFactory is null)
+        {
+            return null;
+        }
+
+        using IServiceScope scope = this._scopeFactory.CreateScope();
+        return scope.ServiceProvider.GetService<EventSubConnectionPool>();
+    }
+
+    /// <summary>
+    /// Checks whether <paramref name="scopes"/> contains <paramref name="target"/> using ordinal case-insensitive scope-name matching.
+    /// </summary>
+    /// <param name="scopes">The granted token scopes.</param>
+    /// <param name="target">The required Twitch OAuth scope.</param>
+    /// <returns><see langword="true"/> if <paramref name="target"/> is present; otherwise, <see langword="false"/>.</returns>
+    private static bool ContainsScope(IReadOnlyList<Scope> scopes, Scope target)
+    {
+        foreach (Scope scope in scopes)
+        {
+            if (scope == target || string.Equals(scope.Name, target.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

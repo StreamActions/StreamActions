@@ -20,17 +20,28 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using StreamActions.Common.Net;
 using StreamActions.Core;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Plugins;
 using StreamActions.Twitch.Api.Common;
+using StreamActions.Twitch.Api.EventSub;
+using StreamActions.Twitch.Api.EventSub.Conditions;
+using StreamActions.Twitch.EventSub.Common;
 using StreamActions.Twitch.OAuth;
 using StreamActions.Twitch.UI.Abstractions;
+using StreamActions.Twitch.UI.EventSub;
 using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Twitch.UI.Plugins;
 using StreamActions.Twitch.UI.Tests.Infrastructure;
+using System.Net;
+using System.Net.WebSockets;
 using System.Text.Json;
+using System.Threading.Channels;
 using Xunit;
+using TwitchChannelChatMessage = StreamActions.Twitch.EventSub.Channel.Chat.Message;
+using TwitchSuspiciousUserMessage = StreamActions.Twitch.EventSub.Channel.SuspiciousUser.MessageEvent;
 
 namespace StreamActions.Twitch.UI.Tests.Platforms;
 
@@ -109,6 +120,205 @@ public sealed class TwitchChatPlatformTests
             nodeTopology: sourceTopology,
             shardRouter: sourceRouter);
         _ = sourcePlatform.ShouldConnectWorkspace(workspaceId).Should().Be(sourceRouter.IsWorkspaceOwnedByCurrentNode(workspaceId));
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TwitchChatPlatform.ConnectWorkspaceAsync"/> subscribes to chat and suspicious-user topics,
+    /// remains idempotent per workspace, and <see cref="TwitchChatPlatform.DisconnectWorkspaceAsync"/> tears down the workspace shards.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ConnectWorkspaceAsync")]
+    public async Task ConnectWorkspaceAsyncWhenChatAndSuspiciousScopesPresentSubscribesIdempotentlyAndDisconnects()
+    {
+        StubWebSocketTransport transport = new();
+        StubEventSubApiClient apiClient = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new();
+        EventSubConnectionPool pool = new(dispatcher, transport, apiClient, new FakeTimeProvider());
+        await using (pool.ConfigureAwait(true))
+        {
+            _ = transport.EnqueueNextConnection("ws-chat-1");
+            using TwitchSession session = CreateSession(
+                new Uri("http://127.0.0.1/helix"),
+                Scope.UserReadChat,
+                Scope.ModeratorReadSuspiciousUsers);
+            using StubSessionProvider provider = new(session);
+            TwitchChatPlatform platform = new(provider, eventSubPool: pool);
+            Guid workspaceId = Guid.CreateVersion7();
+
+            await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+            await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            _ = apiClient.CreatedParameters.Should().HaveCount(2);
+            _ = apiClient.CreatedParameters[0].Type.Should().Be(TwitchChannelChatMessage.Type);
+            _ = apiClient.CreatedParameters[0].Version.Should().Be(TwitchChannelChatMessage.Version);
+            _ = apiClient.CreatedParameters[0].Condition.Should().BeOfType<BroadcasterAndUserIdCondition>()
+                .Which.Should().BeEquivalentTo(new BroadcasterAndUserIdCondition
+                {
+                    BroadcasterUserId = _broadcasterId,
+                    UserId = _broadcasterId,
+                });
+
+            _ = apiClient.CreatedParameters[1].Type.Should().Be(TwitchSuspiciousUserMessage.Type);
+            _ = apiClient.CreatedParameters[1].Version.Should().Be(TwitchSuspiciousUserMessage.Version);
+            _ = apiClient.CreatedParameters[1].Condition.Should().BeOfType<BroadcasterAndModeratorUserIdCondition>()
+                .Which.Should().BeEquivalentTo(new BroadcasterAndModeratorUserIdCondition
+                {
+                    BroadcasterUserId = _broadcasterId,
+                    ModeratorUserId = _broadcasterId,
+                });
+
+            _ = pool.GetWorkspaceShardSnapshots(workspaceId).Should().ContainSingle();
+
+            await platform.DisconnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+            _ = pool.GetWorkspaceShardSnapshots(workspaceId).Should().BeEmpty();
+
+            _ = transport.EnqueueNextConnection("ws-chat-2");
+            await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+            _ = apiClient.CreatedParameters.Should().HaveCount(4);
+        }
+    }
+
+    /// <summary>
+    /// Verifies scope gating in <see cref="TwitchChatPlatform.ConnectWorkspaceAsync"/> across null, single-scope, and empty scope collections,
+    /// as well as preferring <see cref="TwitchToken.UserId"/> when populated.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ConnectWorkspaceAsync")]
+    public async Task ConnectWorkspaceAsyncRespectsScopeGatingAndTokenUserId()
+    {
+        StubWebSocketTransport transport = new();
+        StubEventSubApiClient apiClient = new();
+        EventSubConnectionPool pool = new(new TwitchEventSubNotificationDispatcher(), transport, apiClient, new FakeTimeProvider());
+        await using (pool.ConfigureAwait(true))
+        {
+            _ = transport.EnqueueNextConnection("ws-1");
+            using TwitchSession nullScopesSession = new()
+            {
+                CustomClientId = "twitch-client",
+                Token = new TwitchToken
+                {
+                    OAuth = _testOAuthToken,
+                    Type = TwitchToken.TokenType.User,
+                    UserId = "mod-777",
+                    Scopes = null,
+                },
+            };
+            using StubSessionProvider nullScopesProvider = new(nullScopesSession);
+            TwitchChatPlatform nullScopesPlatform = new(nullScopesProvider, eventSubPool: pool);
+            Guid ws1 = Guid.CreateVersion7();
+
+            await nullScopesPlatform.ConnectWorkspaceAsync(ws1, TestContext.Current.CancellationToken);
+            _ = apiClient.CreatedParameters.Should().ContainSingle();
+            _ = apiClient.CreatedParameters[0].Type.Should().Be(TwitchChannelChatMessage.Type);
+            _ = apiClient.CreatedParameters[0].Condition.Should().BeOfType<BroadcasterAndUserIdCondition>()
+                .Which.UserId.Should().Be("mod-777");
+
+            _ = transport.EnqueueNextConnection("ws-2");
+            using TwitchSession modOnlySession = new()
+            {
+                CustomClientId = "twitch-client",
+                Token = new TwitchToken
+                {
+                    OAuth = _testOAuthToken,
+                    Type = TwitchToken.TokenType.User,
+                    UserId = "mod-888",
+                    Scopes = [Scope.ModeratorReadSuspiciousUsers],
+                },
+            };
+            using StubSessionProvider modOnlyProvider = new(modOnlySession);
+            TwitchChatPlatform modOnlyPlatform = new(modOnlyProvider, eventSubPool: pool);
+            Guid ws2 = Guid.CreateVersion7();
+
+            await modOnlyPlatform.ConnectWorkspaceAsync(ws2, TestContext.Current.CancellationToken);
+            _ = apiClient.CreatedParameters.Should().HaveCount(2);
+            _ = apiClient.CreatedParameters[1].Type.Should().Be(TwitchSuspiciousUserMessage.Type);
+            _ = apiClient.CreatedParameters[1].Condition.Should().BeOfType<BroadcasterAndModeratorUserIdCondition>()
+                .Which.ModeratorUserId.Should().Be("mod-888");
+
+            using TwitchSession emptyScopesSession = CreateSession(new Uri("http://127.0.0.1/helix"));
+            using StubSessionProvider emptyScopesProvider = new(emptyScopesSession);
+            TwitchChatPlatform emptyScopesPlatform = new(emptyScopesProvider, eventSubPool: pool);
+
+            await emptyScopesPlatform.ConnectWorkspaceAsync(Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+            _ = apiClient.CreatedParameters.Should().HaveCount(2);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TwitchChatPlatform.ConnectWorkspaceAsync"/> releases workspace tracking when subscription creation fails so retries succeed.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ConnectWorkspaceAsync")]
+    public async Task ConnectWorkspaceAsyncWhenSubscribeFailsReleasesTrackingForRetry()
+    {
+        StubWebSocketTransport transport = new();
+        StubEventSubApiClient apiClient = new() { FailNextCreateCount = 1 };
+        EventSubConnectionPool pool = new(new TwitchEventSubNotificationDispatcher(), transport, apiClient, new FakeTimeProvider());
+        await using (pool.ConfigureAwait(true))
+        {
+            _ = transport.EnqueueNextConnection("ws-retry");
+            using TwitchSession session = CreateSession(new Uri("http://127.0.0.1/helix"), Scope.UserReadChat);
+            using StubSessionProvider provider = new(session);
+            TwitchChatPlatform platform = new(provider, eventSubPool: pool);
+            Guid workspaceId = Guid.CreateVersion7();
+
+            Func<Task> failedConnect = async () => await platform
+                .ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken)
+                .ConfigureAwait(false);
+            _ = await failedConnect.Should().ThrowAsync<InvalidOperationException>();
+
+            await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+            _ = apiClient.CreatedParameters.Should().ContainSingle();
+            _ = apiClient.CreatedParameters[0].Type.Should().Be(TwitchChannelChatMessage.Type);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TwitchChatPlatform.ConnectWorkspaceAsync"/> skips or returns cleanly for non-owning topology,
+    /// missing lease, blank broadcaster ID, and non-user tokens.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ConnectWorkspaceAsync")]
+    public async Task ConnectWorkspaceAsyncWhenTopologySkippedOrSessionInvalidDoesNotSubscribe()
+    {
+        StubWebSocketTransport transport = new();
+        StubEventSubApiClient apiClient = new();
+        EventSubConnectionPool pool = new(new TwitchEventSubNotificationDispatcher(), transport, apiClient, new FakeTimeProvider());
+        await using (pool.ConfigureAwait(true))
+        {
+            Guid workspaceId = Guid.CreateVersion7();
+            DefaultNodeTopology sinkTopology = new(new NodeBootstrapOptions { Mode = NodeMode.Sink, InstanceId = "sink-0" });
+            TwitchChatPlatform sinkPlatform = new(
+                new NullSessionProvider(),
+                nodeTopology: sinkTopology,
+                shardRouter: new DefaultWorkspaceShardRouter(sinkTopology),
+                eventSubPool: pool);
+            await sinkPlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            TwitchChatPlatform nullLeasePlatform = new(new NullSessionProvider(), eventSubPool: pool);
+            await nullLeasePlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            using TwitchSession appSession = new()
+            {
+                CustomClientId = "twitch-client",
+                Token = new TwitchToken
+                {
+                    OAuth = _testOAuthToken,
+                    Type = TwitchToken.TokenType.App,
+                },
+            };
+            using StubSessionProvider appProvider = new(appSession);
+            TwitchChatPlatform appPlatform = new(appProvider, eventSubPool: pool);
+            await appPlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            using TwitchSession userSession = CreateSession(new Uri("http://127.0.0.1/helix"), Scope.UserReadChat);
+            using BlankBroadcasterSessionProvider blankProvider = new(userSession);
+            TwitchChatPlatform blankBroadcasterPlatform = new(blankProvider, eventSubPool: pool);
+            await blankBroadcasterPlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            _ = transport.ConnectCalls.Should().BeEmpty();
+            _ = apiClient.CreatedParameters.Should().BeEmpty();
+        }
     }
 
     #endregion ConnectWorkspaceAsync
@@ -719,6 +929,202 @@ public sealed class TwitchChatPlatformTests
         /// <inheritdoc/>
         public ValueTask<TwitchWorkspaceSessionLease?> GetSessionAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<TwitchWorkspaceSessionLease?>(null);
+    }
+
+    /// <summary>
+    /// Stub <see cref="ITwitchWorkspaceSessionProvider"/> returning a blank broadcaster ID for <see cref="TwitchChatPlatformTests"/>.
+    /// </summary>
+    private sealed class BlankBroadcasterSessionProvider(TwitchSession session) : ITwitchWorkspaceSessionProvider, IDisposable
+    {
+        /// <summary>
+        /// Gets the underlying lease with a blank broadcaster identifier.
+        /// </summary>
+        private readonly TwitchWorkspaceSessionLease _lease = new(session, string.Empty, "broadcaster", ownsSession: false);
+
+        /// <inheritdoc/>
+        public ValueTask<TwitchWorkspaceSessionLease?> GetSessionAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<TwitchWorkspaceSessionLease?>(this._lease);
+
+        /// <inheritdoc/>
+        public void Dispose() => this._lease.Dispose();
+    }
+
+    /// <summary>
+    /// Stub EventSub WebSocket transport returning queued connections for <see cref="TwitchChatPlatformTests"/>.
+    /// </summary>
+    private sealed class StubWebSocketTransport : IEventSubWebSocketTransport
+    {
+        /// <summary>
+        /// Queue of pre-configured WebSocket connections.
+        /// </summary>
+        private readonly Queue<StubWebSocketConnection> _connections = new();
+
+        /// <summary>
+        /// Gets the URIs passed to <see cref="ConnectAsync"/>.
+        /// </summary>
+        public List<Uri?> ConnectCalls { get; } = [];
+
+        /// <summary>
+        /// Enqueues a stub WebSocket connection returning an initial welcome message.
+        /// </summary>
+        /// <param name="sessionId">The EventSub WebSocket session ID.</param>
+        /// <returns>The enqueued stub connection.</returns>
+        public StubWebSocketConnection EnqueueNextConnection(string sessionId)
+        {
+            StubWebSocketConnection connection = new(sessionId);
+            this._connections.Enqueue(connection);
+            return connection;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<IEventSubWebSocketConnection> ConnectAsync(
+            int? keepaliveTimeoutSeconds,
+            Uri? uri = null,
+            CancellationToken cancellationToken = default)
+        {
+            this.ConnectCalls.Add(uri);
+            if (this._connections.Count == 0)
+            {
+                throw new InvalidOperationException("No stub WebSocket connection queued.");
+            }
+
+            StubWebSocketConnection conn = this._connections.Dequeue();
+            return ValueTask.FromResult<IEventSubWebSocketConnection>(conn);
+        }
+    }
+
+    /// <summary>
+    /// Stub EventSub WebSocket connection emitting a <c>session_welcome</c> message then blocking until closed.
+    /// </summary>
+    private sealed class StubWebSocketConnection(string sessionId) : IEventSubWebSocketConnection
+    {
+        /// <summary>
+        /// Channel backing queued incoming EventSub messages.
+        /// </summary>
+        private readonly Channel<EventSubWebsocketResult> _incoming = CreateWelcomeChannel(sessionId);
+
+        /// <summary>
+        /// Creates a pre-seeded incoming message channel containing <c>session_welcome</c>.
+        /// </summary>
+        /// <param name="sessionId">The EventSub session ID.</param>
+        /// <returns>The initialized channel.</returns>
+        private static Channel<EventSubWebsocketResult> CreateWelcomeChannel(string sessionId)
+        {
+            Channel<EventSubWebsocketResult> channel = Channel.CreateUnbounded<EventSubWebsocketResult>();
+            _ = channel.Writer.TryWrite(new EventSubWebsocketResult
+            {
+                Event = new EventSubEvent
+                {
+                    Metadata = new EventMetadata
+                    {
+                        MessageId = Guid.NewGuid(),
+                        MessageType = EventMetadata.MessageTypes.SessionWelcome,
+                        MessageTimestamp = DateTime.UtcNow,
+                    },
+                    Payload = new EventPayload
+                    {
+                        Session = new EventSubSession
+                        {
+                            Id = sessionId,
+                            Status = EventSubSession.ConnectionStatus.Connected,
+                            KeepaliveTimeoutSeconds = 30,
+                        },
+                    },
+                },
+            });
+            return channel;
+        }
+
+        /// <inheritdoc/>
+        public async ValueTask<EventSubWebsocketResult> ReceiveAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return await this._incoming.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex)
+            {
+                return new EventSubWebsocketResult { Exception = ex };
+            }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask CloseAsync(
+            WebSocketCloseStatus closeStatus,
+            string? statusDescription,
+            CancellationToken cancellationToken = default)
+        {
+            _ = this._incoming.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask DisposeAsync()
+        {
+            _ = this._incoming.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// Stub Helix EventSub subscription API client recording subscription creation requests.
+    /// </summary>
+    private sealed class StubEventSubApiClient : IEventSubSubscriptionApiClient
+    {
+        /// <summary>
+        /// Gets or sets the number of upcoming <see cref="CreateSubscriptionAsync"/> calls that return a failure status.
+        /// </summary>
+        public int FailNextCreateCount { get; set; }
+
+        /// <summary>
+        /// Gets the recorded subscription creation parameter payloads.
+        /// </summary>
+        public List<EventSubSubscriptionCreationParameters> CreatedParameters { get; } = [];
+
+        /// <inheritdoc/>
+        public ValueTask<ResponseData<EventSubSubscription>?> CreateSubscriptionAsync(
+            TwitchSession session,
+            EventSubSubscriptionCreationParameters parameters,
+            CancellationToken cancellationToken = default)
+        {
+            if (this.FailNextCreateCount > 0)
+            {
+                this.FailNextCreateCount--;
+                return ValueTask.FromResult<ResponseData<EventSubSubscription>?>(new ResponseData<EventSubSubscription>
+                {
+                    Status = HttpStatusCode.BadRequest,
+                });
+            }
+
+            this.CreatedParameters.Add(parameters);
+            EventSubSubscription subscription = new()
+            {
+                Id = Guid.NewGuid(),
+                Status = EventSubSubscription.SubscriptionStatus.Enabled,
+                Type = parameters.Type,
+                Version = parameters.Version,
+                Condition = parameters.Condition,
+                Transport = parameters.Transport,
+                Cost = 1,
+            };
+
+            return ValueTask.FromResult<ResponseData<EventSubSubscription>?>(new ResponseData<EventSubSubscription>
+            {
+                Status = HttpStatusCode.Accepted,
+                Data = [subscription],
+                Total = this.CreatedParameters.Count,
+            });
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<JsonApiResponse?> DeleteSubscriptionAsync(
+            TwitchSession session,
+            Guid subscriptionId,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<JsonApiResponse?>(new JsonApiResponse
+            {
+                Status = HttpStatusCode.NoContent,
+            });
     }
 
     /// <summary>

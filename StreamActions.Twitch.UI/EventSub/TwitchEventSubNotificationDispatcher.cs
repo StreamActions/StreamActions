@@ -20,8 +20,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Abstractions.Events;
+using StreamActions.Abstractions.Messaging;
+using StreamActions.Abstractions.Platforms;
 using StreamActions.Twitch.EventSub.Common;
 using System.Globalization;
+using TwitchChannelChatBadge = StreamActions.Twitch.EventSub.Channel.Chat.Objects.Badge;
+using TwitchChannelChatMessage = StreamActions.Twitch.EventSub.Channel.Chat.Message;
 using TwitchChannelUpdate = StreamActions.Twitch.EventSub.Channel.Update;
 using TwitchCheer = StreamActions.Twitch.EventSub.Channel.Cheer;
 using TwitchFollow = StreamActions.Twitch.EventSub.Channel.Follow;
@@ -33,29 +37,17 @@ using TwitchStreamOnline = StreamActions.Twitch.EventSub.Stream.Online;
 using TwitchSubscribe = StreamActions.Twitch.EventSub.Channel.Subscribe;
 using TwitchSubscriptionGift = StreamActions.Twitch.EventSub.Channel.Subscription.Gift;
 using TwitchSubscriptionMessage = StreamActions.Twitch.EventSub.Channel.Subscription.Message;
+using TwitchSuspiciousUserMessage = StreamActions.Twitch.EventSub.Channel.SuspiciousUser.MessageEvent;
 using TwitchUnban = StreamActions.Twitch.EventSub.Channel.Unban;
 
 namespace StreamActions.Twitch.UI.EventSub;
 
 /// <summary>
 /// Normalizes verified Twitch EventSub notifications into <see cref="NormalizedPlatformEvent"/> instances for
-/// <see cref="IPlatformEventCoordinator"/> and publishes manual unban/untimeout strike forgiveness events onto <see cref="IEventBus"/>.
+/// <see cref="IPlatformEventCoordinator"/>, routes inbound chat messages into <see cref="IInboundChatMessageIngress"/>,
+/// and publishes unban forgiveness and suspicious-user events onto <see cref="IEventBus"/>.
 /// </summary>
-/// <remarks>
-/// <para>
-/// Initializes a new instance of the <see cref="TwitchEventSubNotificationDispatcher"/> class.
-/// </para>
-/// </remarks>
-/// <param name="eventCoordinator">Optional platform event coordinator.</param>
-/// <param name="eventBus">Optional in-process event bus.</param>
-/// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
-/// <param name="logger">Optional logger instance.</param>
-[method: ActivatorUtilitiesConstructor]
-public sealed partial class TwitchEventSubNotificationDispatcher(
-    IPlatformEventCoordinator? eventCoordinator = null,
-    IEventBus? eventBus = null,
-    TimeProvider? timeProvider = null,
-    ILogger<TwitchEventSubNotificationDispatcher>? logger = null)
+public sealed partial class TwitchEventSubNotificationDispatcher
 {
     #region Private Constants
 
@@ -69,26 +61,93 @@ public sealed partial class TwitchEventSubNotificationDispatcher(
     #region Private Fields
 
     /// <summary>
-    /// Optional platform event coordinator receiving normalized Twitch alerts and lifecycle events.
+    /// Optional root service provider used to resolve <see cref="IInboundChatMessageIngress"/> lazily,
+    /// breaking singleton DI cycles through <see cref="IChatPlatform"/>.
     /// </summary>
-    private readonly IPlatformEventCoordinator? _eventCoordinator = eventCoordinator;
+    private readonly IServiceProvider? _serviceProvider;
 
     /// <summary>
-    /// Optional domain event bus receiving <see cref="PlatformUserUnbannedEvent"/> notifications.
+    /// Optional explicit inbound chat message ingress used primarily in unit tests.
     /// </summary>
-    private readonly IEventBus? _eventBus = eventBus;
+    private readonly IInboundChatMessageIngress? _chatIngress;
+
+    /// <summary>
+    /// Optional platform event coordinator receiving normalized Twitch alerts and lifecycle events.
+    /// </summary>
+    private readonly IPlatformEventCoordinator? _eventCoordinator;
+
+    /// <summary>
+    /// Optional domain event bus receiving <see cref="PlatformUserUnbannedEvent"/> and
+    /// <see cref="PlatformSuspiciousUserMessageEvent"/> notifications.
+    /// </summary>
+    private readonly IEventBus? _eventBus;
 
     /// <summary>
     /// Time provider used when an EventSub payload omits an explicit timestamp.
     /// </summary>
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Logger instance for notification normalization diagnostics.
     /// </summary>
-    private readonly ILogger<TwitchEventSubNotificationDispatcher> _logger = logger ?? NullLogger<TwitchEventSubNotificationDispatcher>.Instance;
+    private readonly ILogger<TwitchEventSubNotificationDispatcher> _logger;
 
     #endregion Private Fields
+
+    #region Public Constructors
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TwitchEventSubNotificationDispatcher"/> class for dependency injection.
+    /// </summary>
+    /// <param name="serviceProvider">The root service provider used for lazy resolution of <see cref="IInboundChatMessageIngress"/>.</param>
+    /// <param name="eventCoordinator">Optional platform event coordinator.</param>
+    /// <param name="eventBus">Optional in-process event bus.</param>
+    /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
+    /// <param name="logger">Optional logger instance.</param>
+    [ActivatorUtilitiesConstructor]
+    public TwitchEventSubNotificationDispatcher(
+        IServiceProvider serviceProvider,
+        IPlatformEventCoordinator? eventCoordinator = null,
+        IEventBus? eventBus = null,
+        TimeProvider? timeProvider = null,
+        ILogger<TwitchEventSubNotificationDispatcher>? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+
+        this._serviceProvider = serviceProvider;
+        this._eventCoordinator = eventCoordinator;
+        this._eventBus = eventBus;
+        this._timeProvider = timeProvider ?? TimeProvider.System;
+        this._logger = logger ?? NullLogger<TwitchEventSubNotificationDispatcher>.Instance;
+    }
+
+    #endregion Public Constructors
+
+    #region Internal Constructors
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TwitchEventSubNotificationDispatcher"/> class with explicit test dependencies.
+    /// </summary>
+    /// <param name="eventCoordinator">Optional platform event coordinator.</param>
+    /// <param name="eventBus">Optional in-process event bus.</param>
+    /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
+    /// <param name="logger">Optional logger instance.</param>
+    /// <param name="chatIngress">Optional explicit inbound chat message ingress.</param>
+    internal TwitchEventSubNotificationDispatcher(
+        IPlatformEventCoordinator? eventCoordinator = null,
+        IEventBus? eventBus = null,
+        TimeProvider? timeProvider = null,
+        ILogger<TwitchEventSubNotificationDispatcher>? logger = null,
+        IInboundChatMessageIngress? chatIngress = null)
+    {
+        this._eventCoordinator = eventCoordinator;
+        this._eventBus = eventBus;
+        this._timeProvider = timeProvider ?? TimeProvider.System;
+        this._logger = logger ?? NullLogger<TwitchEventSubNotificationDispatcher>.Instance;
+        this._chatIngress = chatIngress;
+    }
+
+    #endregion Internal Constructors
 
     #region Public Methods
 
@@ -130,6 +189,27 @@ public sealed partial class TwitchEventSubNotificationDispatcher(
 
         switch (eventData)
         {
+            case EventSubEvent<TwitchChannelChatMessage> chatMessageEvent when chatMessageEvent.Payload?.Event is { } chatMessage:
+                await this.DispatchChatMessageAsync(
+                    workspaceId,
+                    chatMessage,
+                    messageId,
+                    defaultOccurredAt,
+                    channelId ?? string.Empty,
+                    channelLogin ?? string.Empty,
+                    cancellationToken).ConfigureAwait(false);
+                return;
+
+            case EventSubEvent<TwitchSuspiciousUserMessage> suspiciousUserEvent when suspiciousUserEvent.Payload?.Event is { } suspiciousMessage:
+                await this.PublishSuspiciousUserMessageAsync(
+                    workspaceId,
+                    suspiciousMessage,
+                    messageId,
+                    defaultOccurredAt,
+                    channelId ?? string.Empty,
+                    cancellationToken).ConfigureAwait(false);
+                return;
+
             case EventSubEvent<TwitchUnban> unbanEvent when unbanEvent.Payload?.Event is { } unban:
                 await this.PublishUnbanAsync(
                     workspaceId,
@@ -192,6 +272,185 @@ public sealed partial class TwitchEventSubNotificationDispatcher(
     #endregion Public Methods
 
     #region Private Methods
+
+    /// <summary>
+    /// Resolves the active <see cref="IInboundChatMessageIngress"/> from the explicit instance or lazy service provider.
+    /// </summary>
+    /// <returns>The resolved <see cref="IInboundChatMessageIngress"/>, or <see langword="null"/> if unavailable.</returns>
+    private IInboundChatMessageIngress? ResolveChatIngress() =>
+        this._chatIngress ?? this._serviceProvider?.GetService<IInboundChatMessageIngress>();
+
+    /// <summary>
+    /// Normalizes a Twitch <c>channel.chat.message</c> notification and forwards it to <see cref="IInboundChatMessageIngress"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="chatEvent">The Twitch chat message payload.</param>
+    /// <param name="fallbackMessageId">The EventSub metadata message identifier fallback.</param>
+    /// <param name="occurredAtUtc">The UTC timestamp of the notification.</param>
+    /// <param name="fallbackChannelId">Fallback broadcaster channel ID.</param>
+    /// <param name="fallbackChannelLogin">Fallback broadcaster channel login.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous dispatch operation.</returns>
+    private async ValueTask DispatchChatMessageAsync(
+        Guid workspaceId,
+        TwitchChannelChatMessage chatEvent,
+        string fallbackMessageId,
+        DateTimeOffset occurredAtUtc,
+        string fallbackChannelId,
+        string fallbackChannelLogin,
+        CancellationToken cancellationToken)
+    {
+        string? rawText = chatEvent.ChatMessage?.Text;
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return;
+        }
+
+        const string actionPrefix = "\u0001ACTION ";
+        const string actionSuffix = "\u0001";
+        bool isAction = false;
+        if (rawText.StartsWith(actionPrefix, StringComparison.Ordinal)
+            && rawText.EndsWith(actionSuffix, StringComparison.Ordinal)
+            && rawText.Length >= actionPrefix.Length + actionSuffix.Length)
+        {
+            rawText = rawText[actionPrefix.Length..^actionSuffix.Length];
+            isAction = true;
+            if (string.IsNullOrWhiteSpace(rawText))
+            {
+                return;
+            }
+        }
+
+        IInboundChatMessageIngress? chatIngress = this.ResolveChatIngress();
+        if (chatIngress is null)
+        {
+            LogMissingChatIngress(this._logger, workspaceId);
+            return;
+        }
+
+        string effectiveChannelId = ResolveChannelValue(chatEvent.BroadcasterUserId, fallbackChannelId);
+        string effectiveChannelName = FirstNonWhiteSpace(
+            chatEvent.BroadcasterUserLogin,
+            chatEvent.BroadcasterUserName,
+            fallbackChannelLogin,
+            effectiveChannelId);
+
+        string chatterUserId = !string.IsNullOrWhiteSpace(chatEvent.ChatterUserId)
+            ? chatEvent.ChatterUserId.Trim()
+            : "unknown";
+        string chatterLogin = FirstNonWhiteSpace(
+            chatEvent.ChatterUserLogin,
+            chatEvent.ChatterUserName,
+            chatterUserId);
+        string chatterDisplayName = FirstNonWhiteSpace(
+            chatEvent.ChatterUserName,
+            chatterLogin);
+
+        PlatformUserDesignations designations = MapChatDesignations(
+            chatEvent.Badges,
+            chatEvent.ChatterUserId,
+            effectiveChannelId);
+
+        Dictionary<string, string> metadata = new(StringComparer.Ordinal);
+        AddNonEmptyMetadata(metadata, "color", chatEvent.Color);
+        AddNonEmptyMetadata(metadata, "messageType", FormatChatMessageType(chatEvent.TypeOfMessage));
+        AddMetadata(metadata, "cheerBits", chatEvent.Cheer?.Bits);
+        AddNonEmptyMetadata(metadata, "customRewardId", chatEvent.ChannelPointsCustomRewardId?.ToString("D", CultureInfo.InvariantCulture));
+        AddNonEmptyMetadata(metadata, "animationId", chatEvent.ChannelPointsAnimationId);
+        AddNonEmptyMetadata(metadata, "replyParentUserId", chatEvent.Reply?.ParentUserId);
+        AddNonEmptyMetadata(metadata, "replyParentUserLogin", chatEvent.Reply?.ParentUserLogin);
+        AddNonEmptyMetadata(metadata, "replyThreadMessageId", chatEvent.Reply?.ThreadMessageId);
+        AddNonEmptyMetadata(metadata, "sourceBroadcasterUserId", chatEvent.SourceBroadcasterUserId);
+        AddNonEmptyMetadata(metadata, "sourceBroadcasterUserLogin", chatEvent.SourceBroadcasterUserLogin);
+        AddNonEmptyMetadata(metadata, "sourceMessageId", chatEvent.SourceMessageId?.ToString("D", CultureInfo.InvariantCulture));
+        AddNonEmptyMetadata(metadata, "isSourceOnly", FormatBool(chatEvent.IsSourceOnly));
+
+        string effectiveMessageId = chatEvent.MessageId?.ToString("D", CultureInfo.InvariantCulture)
+            ?? fallbackMessageId;
+        string? replyToMessageId = !string.IsNullOrWhiteSpace(chatEvent.Reply?.ParentMessageId)
+            ? chatEvent.Reply.ParentMessageId.Trim()
+            : null;
+
+        ChatUser sender = new(_twitchPlatformId, chatterUserId, chatterLogin, chatterDisplayName, designations);
+        ChatChannel channel = new(workspaceId, _twitchPlatformId, effectiveChannelId, effectiveChannelName);
+        ChatMessage chatMessage = new(
+            workspaceId,
+            _twitchPlatformId,
+            effectiveMessageId,
+            sender,
+            channel,
+            rawText,
+            occurredAtUtc,
+            ReplyToMessageId: replyToMessageId,
+            IsAction: isAction,
+            Metadata: metadata.Count > 0 ? metadata : null);
+
+        await chatIngress
+            .ProcessInboundMessageAsync(chatMessage, currentGame: null, currentTitle: null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Publishes a <see cref="PlatformSuspiciousUserMessageEvent"/> on <see cref="IEventBus"/> for a Twitch
+    /// <c>channel.suspicious_user.message</c> notification.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="suspiciousEvent">The Twitch suspicious user message payload.</param>
+    /// <param name="fallbackMessageId">The EventSub metadata message identifier fallback.</param>
+    /// <param name="occurredAtUtc">The UTC timestamp of the notification.</param>
+    /// <param name="fallbackChannelId">Fallback broadcaster channel ID.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous publish operation.</returns>
+    private async ValueTask PublishSuspiciousUserMessageAsync(
+        Guid workspaceId,
+        TwitchSuspiciousUserMessage suspiciousEvent,
+        string fallbackMessageId,
+        DateTimeOffset occurredAtUtc,
+        string fallbackChannelId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(suspiciousEvent.Message?.Text) || this._eventBus is null)
+        {
+            return;
+        }
+
+        string effectiveChannelId = ResolveChannelValue(suspiciousEvent.BroadcasterUserId, fallbackChannelId);
+        string userId = !string.IsNullOrWhiteSpace(suspiciousEvent.UserId)
+            ? suspiciousEvent.UserId.Trim()
+            : "unknown";
+        string username = FirstNonWhiteSpace(suspiciousEvent.UserLogin, suspiciousEvent.UserName, userId);
+        string displayName = FirstNonWhiteSpace(suspiciousEvent.UserName, username);
+
+        string messageId = suspiciousEvent.Message.MessageId?.ToString("D", CultureInfo.InvariantCulture)
+            ?? fallbackMessageId;
+        string? lowTrustStatus = suspiciousEvent.LowTrustStatus switch
+        {
+            TwitchSuspiciousUserMessage.LowTrustStatuses.ActiveMonitoring => "active_monitoring",
+            TwitchSuspiciousUserMessage.LowTrustStatuses.Restricted => "restricted",
+            _ => null,
+        };
+        string? banEvasionEvaluation = suspiciousEvent.BanEvasionEvaluation switch
+        {
+            TwitchSuspiciousUserMessage.BanEvasionEvaluations.Unknown => "unknown",
+            TwitchSuspiciousUserMessage.BanEvasionEvaluations.Possible => "possible",
+            TwitchSuspiciousUserMessage.BanEvasionEvaluations.Likely => "likely",
+            _ => null,
+        };
+
+        ChatUser sender = new(_twitchPlatformId, userId, username, displayName, PlatformUserDesignations.None);
+        await this._eventBus.PublishAsync(
+            new PlatformSuspiciousUserMessageEvent(
+                workspaceId,
+                _twitchPlatformId,
+                effectiveChannelId,
+                messageId,
+                sender,
+                suspiciousEvent.Message.Text,
+                lowTrustStatus,
+                banEvasionEvaluation,
+                occurredAtUtc),
+            cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Publishes a manual unban or untimeout <see cref="PlatformUserUnbannedEvent"/> on <see cref="IEventBus"/>.
@@ -709,6 +968,110 @@ public sealed partial class TwitchEventSubNotificationDispatcher(
     }
 
     /// <summary>
+    /// Maps Twitch chat badge sets and broadcaster ID match into <see cref="PlatformUserDesignations"/>.
+    /// </summary>
+    /// <param name="badges">The chat badges attached to the message.</param>
+    /// <param name="chatterUserId">The chatter's Twitch user ID.</param>
+    /// <param name="effectiveChannelId">The effective broadcaster channel ID.</param>
+    /// <returns>The combined <see cref="PlatformUserDesignations"/> flags.</returns>
+    private static PlatformUserDesignations MapChatDesignations(
+        IReadOnlyList<TwitchChannelChatBadge>? badges,
+        string? chatterUserId,
+        string effectiveChannelId)
+    {
+        PlatformUserDesignations designations = PlatformUserDesignations.None;
+
+        if (!string.IsNullOrWhiteSpace(chatterUserId)
+            && !string.IsNullOrWhiteSpace(effectiveChannelId)
+            && string.Equals(chatterUserId, effectiveChannelId, StringComparison.Ordinal))
+        {
+            designations |= PlatformUserDesignations.Broadcaster;
+        }
+
+        if (badges is null)
+        {
+            return designations;
+        }
+
+        foreach (TwitchChannelChatBadge badge in badges)
+        {
+            string? setId = badge.SetId;
+            if (string.IsNullOrWhiteSpace(setId))
+            {
+                continue;
+            }
+
+            if (string.Equals(setId, "broadcaster", StringComparison.OrdinalIgnoreCase))
+            {
+                designations |= PlatformUserDesignations.Broadcaster;
+            }
+            else if (string.Equals(setId, "moderator", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(setId, "lead_moderator", StringComparison.OrdinalIgnoreCase))
+            {
+                designations |= PlatformUserDesignations.Moderator;
+            }
+            else if (string.Equals(setId, "vip", StringComparison.OrdinalIgnoreCase))
+            {
+                designations |= PlatformUserDesignations.Vip;
+            }
+            else if (string.Equals(setId, "subscriber", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(setId, "founder", StringComparison.OrdinalIgnoreCase))
+            {
+                designations |= PlatformUserDesignations.Subscriber;
+            }
+        }
+
+        return designations;
+    }
+
+    /// <summary>
+    /// Formats a Twitch <see cref="TwitchChannelChatMessage.MessageType"/> into its wire string.
+    /// </summary>
+    /// <param name="messageType">The Twitch chat message type.</param>
+    /// <returns>The lowercase wire string, or <see langword="null"/>.</returns>
+    private static string? FormatChatMessageType(TwitchChannelChatMessage.MessageType? messageType) => messageType switch
+    {
+        TwitchChannelChatMessage.MessageType.Text => "text",
+        TwitchChannelChatMessage.MessageType.ChannelPointsHighlighted => "channel_points_highlighted",
+        TwitchChannelChatMessage.MessageType.ChannelPointsSubOnly => "channel_points_sub_only",
+        TwitchChannelChatMessage.MessageType.PowerUpsMessageEffect => "power_ups_message_effect",
+        TwitchChannelChatMessage.MessageType.PowerUpsGigantifiedEmote => "power_ups_gigantified_emote",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Returns the first non-whitespace string among <paramref name="candidates"/>, trimmed, or <see cref="string.Empty"/>.
+    /// </summary>
+    /// <param name="candidates">Candidate strings in priority order.</param>
+    /// <returns>The first non-whitespace trimmed candidate, or <see cref="string.Empty"/>.</returns>
+    private static string FirstNonWhiteSpace(params ReadOnlySpan<string?> candidates)
+    {
+        foreach (string? candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate))
+            {
+                return candidate.Trim();
+            }
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// Adds a trimmed string metadata entry when <paramref name="value"/> is not null or whitespace.
+    /// </summary>
+    /// <param name="metadata">The metadata dictionary.</param>
+    /// <param name="key">The metadata key.</param>
+    /// <param name="value">The optional metadata value.</param>
+    private static void AddNonEmptyMetadata(Dictionary<string, string> metadata, string key, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            metadata[key] = value.Trim();
+        }
+    }
+
+    /// <summary>
     /// Resolves a non-empty channel identifier or login, falling back to <paramref name="fallback"/>.
     /// </summary>
     /// <param name="primary">The value extracted from the Twitch payload.</param>
@@ -818,6 +1181,14 @@ public sealed partial class TwitchEventSubNotificationDispatcher(
     /// <param name="eventType">The normalized event type.</param>
     [LoggerMessage(Level = LogLevel.Warning, Message = "No IPlatformEventCoordinator is registered to process Twitch event '{EventType}' for workspace {WorkspaceId}.")]
     private static partial void LogMissingCoordinator(ILogger logger, Guid workspaceId, string eventType);
+
+    /// <summary>
+    /// Logs a warning when <see cref="IInboundChatMessageIngress"/> is unavailable to process an inbound Twitch chat message.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No IInboundChatMessageIngress is registered to process Twitch chat messages for workspace {WorkspaceId}.")]
+    private static partial void LogMissingChatIngress(ILogger logger, Guid workspaceId);
 
     #endregion Private Methods
 }

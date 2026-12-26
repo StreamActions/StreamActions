@@ -121,6 +121,8 @@ public sealed class TwitchPluginStartupTests
             _ = provider.GetRequiredService<ITwitchStreamHistoryProvider>().Should().BeOfType<KeyValueTwitchStreamHistoryProvider>();
             _ = provider.GetRequiredService<TwitchEventSubNotificationDispatcher>().Should().NotBeNull();
             _ = provider.GetRequiredService<EventSubConnectionPool>().Should().NotBeNull();
+            _ = provider.GetRequiredService<IInboundChatMessageIngress>().Should().NotBeNull();
+            _ = provider.GetServices<IChatPlatform>().OfType<TwitchChatPlatform>().Should().ContainSingle();
             _ = provider.GetServices<IPluginEndpointMapper>().OfType<TwitchEventSubWebhookEndpointMapper>().Should().ContainSingle();
             _ = provider.GetServices<IChannelPointRedemptionUpdater>().OfType<TwitchChannelPointRedemptionUpdater>().Should().ContainSingle();
             _ = provider.GetServices<IRaidShoutoutPlatformProvider>().OfType<TwitchRaidShoutoutPlatformProvider>().Should().ContainSingle();

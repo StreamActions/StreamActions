@@ -55,8 +55,10 @@ public sealed class TwitchPlatformOAuthProvider : IPlatformOAuthProvider
         "channel:bot",
         "chat:read",
         "chat:edit",
+        "user:read:chat",
         "moderator:manage:banned_users",
         "moderator:manage:chat_messages",
+        "moderator:read:suspicious_users",
     ];
 
     /// <summary>

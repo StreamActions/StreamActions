@@ -17,16 +17,24 @@
  */
 
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using StreamActions.Core;
 using StreamActions.Core.Events;
 using StreamActions.Twitch.EventSub.Channel.ChannelPointsCustomRewardRedemption.Objects;
+using StreamActions.Twitch.EventSub.Channel.Chat.Objects;
 using StreamActions.Twitch.EventSub.Channel.Moderate.Objects;
 using StreamActions.Twitch.EventSub.Channel.Subscription;
 using StreamActions.Twitch.EventSub.Channel.Subscription.Objects;
+using StreamActions.Twitch.EventSub.Channel.SuspiciousUser.Objects;
 using StreamActions.Twitch.EventSub.Common;
 using StreamActions.Twitch.UI.EventSub;
 using Xunit;
+using TwitchChannelChatBody = StreamActions.Twitch.EventSub.Common.ChatMessage.Message;
+using TwitchChannelChatMessage = StreamActions.Twitch.EventSub.Channel.Chat.Message;
 using TwitchChannelUpdate = StreamActions.Twitch.EventSub.Channel.Update;
 using TwitchCheer = StreamActions.Twitch.EventSub.Channel.Cheer;
 using TwitchFollow = StreamActions.Twitch.EventSub.Channel.Follow;
@@ -36,6 +44,7 @@ using TwitchRedemptionAdd = StreamActions.Twitch.EventSub.Channel.ChannelPointsC
 using TwitchStreamOffline = StreamActions.Twitch.EventSub.Stream.Offline;
 using TwitchStreamOnline = StreamActions.Twitch.EventSub.Stream.Online;
 using TwitchSubscribe = StreamActions.Twitch.EventSub.Channel.Subscribe;
+using TwitchSuspiciousUserMessage = StreamActions.Twitch.EventSub.Channel.SuspiciousUser.MessageEvent;
 using TwitchUnban = StreamActions.Twitch.EventSub.Channel.Unban;
 
 namespace StreamActions.Twitch.UI.Tests.EventSub;
@@ -617,6 +626,463 @@ public sealed class TwitchEventSubNotificationDispatcherTests
         _ = redemption.Metadata["rewardPrompt"].Should().Be("Enter song title");
     }
 
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenChannelChatMessageReceivedRoutesNormalizedMessageToIngress()
+    {
+        RecordingChatIngress ingress = new();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 1, 15, 0, 0, TimeSpan.Zero));
+        TwitchEventSubNotificationDispatcher dispatcher = new(timeProvider: timeProvider, chatIngress: ingress);
+
+        Guid workspaceId = Guid.NewGuid();
+        Guid chatMessageId = Guid.NewGuid();
+        Guid rewardId = Guid.NewGuid();
+        Guid sourceMessageId = Guid.NewGuid();
+        DateTime occurredAt = new(2026, 6, 1, 14, 58, 0, DateTimeKind.Utc);
+
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchChannelChatMessage>
+            {
+                Metadata = CreateMetadata(TwitchChannelChatMessage.Type, occurredAt),
+                Payload = new EventPayload<TwitchChannelChatMessage>
+                {
+                    Event = new TwitchChannelChatMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "broadcaster",
+                        BroadcasterUserName = "Broadcaster",
+                        ChatterUserId = "2002",
+                        ChatterUserLogin = "chatter",
+                        ChatterUserName = "Chatter",
+                        MessageId = chatMessageId,
+                        ChatMessage = new TwitchChannelChatBody { Text = "Hello Twitch!" },
+                        TypeOfMessage = TwitchChannelChatMessage.MessageType.ChannelPointsHighlighted,
+                        Color = "#9146FF",
+                        Cheer = new TwitchCheer { Bits = 250 },
+                        ChannelPointsCustomRewardId = rewardId,
+                        ChannelPointsAnimationId = "simmer",
+                        Reply = new Reply
+                        {
+                            ParentMessageId = " parent-msg-1 ",
+                            ParentUserId = "3003",
+                            ParentUserLogin = "parentuser",
+                            ThreadMessageId = "thread-msg-1",
+                        },
+                        SourceBroadcasterUserId = "4004",
+                        SourceBroadcasterUserLogin = "sourcebroadcaster",
+                        SourceMessageId = sourceMessageId,
+                        IsSourceOnly = true,
+                        Badges =
+                        [
+                            new Badge { SetId = "VIP", Id = "1" },
+                            new Badge { SetId = "Founder", Id = "0" },
+                        ],
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        IChatMessage captured = ingress.CapturedMessages.Should().ContainSingle().Subject;
+        _ = captured.WorkspaceId.Should().Be(workspaceId);
+        _ = captured.PlatformId.Should().Be("twitch");
+        _ = captured.MessageId.Should().Be(chatMessageId.ToString("D"));
+        _ = captured.RawText.Should().Be("Hello Twitch!");
+        _ = captured.IsAction.Should().BeFalse();
+        _ = captured.ReplyToMessageId.Should().Be("parent-msg-1");
+        _ = captured.ReceivedAtUtc.Should().Be(new DateTimeOffset(occurredAt, TimeSpan.Zero));
+        _ = captured.Channel.Should().BeEquivalentTo(new ChatChannel(workspaceId, "twitch", "1001", "broadcaster"));
+        _ = captured.Sender.Should().BeEquivalentTo(new ChatUser(
+            "twitch",
+            "2002",
+            "chatter",
+            "Chatter",
+            PlatformUserDesignations.Vip | PlatformUserDesignations.Subscriber));
+        _ = captured.Metadata.Should().Contain("color", "#9146FF");
+        _ = captured.Metadata.Should().Contain("messageType", "channel_points_highlighted");
+        _ = captured.Metadata.Should().Contain("cheerBits", "250");
+        _ = captured.Metadata.Should().Contain("customRewardId", rewardId.ToString("D"));
+        _ = captured.Metadata.Should().Contain("animationId", "simmer");
+        _ = captured.Metadata.Should().Contain("replyParentUserId", "3003");
+        _ = captured.Metadata.Should().Contain("replyParentUserLogin", "parentuser");
+        _ = captured.Metadata.Should().Contain("replyThreadMessageId", "thread-msg-1");
+        _ = captured.Metadata.Should().Contain("sourceBroadcasterUserId", "4004");
+        _ = captured.Metadata.Should().Contain("sourceBroadcasterUserLogin", "sourcebroadcaster");
+        _ = captured.Metadata.Should().Contain("sourceMessageId", sourceMessageId.ToString("D"));
+        _ = captured.Metadata.Should().Contain("isSourceOnly", "true");
+    }
+
+    [Theory]
+    [InlineData("BROADCASTER", PlatformUserDesignations.Broadcaster)]
+    [InlineData("moderator", PlatformUserDesignations.Moderator)]
+    [InlineData("Lead_Moderator", PlatformUserDesignations.Moderator)]
+    [InlineData("vip", PlatformUserDesignations.Vip)]
+    [InlineData("subscriber", PlatformUserDesignations.Subscriber)]
+    [InlineData("FOUNDER", PlatformUserDesignations.Subscriber)]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenChannelChatMessageHasBadgesMapsDesignationsCaseInsensitively(
+        string badgeSetId,
+        PlatformUserDesignations expectedDesignation)
+    {
+        RecordingChatIngress ingress = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(chatIngress: ingress);
+
+        await dispatcher.DispatchAsync(
+            Guid.NewGuid(),
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchChannelChatMessage>
+            {
+                Metadata = CreateMetadata(TwitchChannelChatMessage.Type),
+                Payload = new EventPayload<TwitchChannelChatMessage>
+                {
+                    Event = new TwitchChannelChatMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "broadcaster",
+                        ChatterUserId = "2002",
+                        ChatterUserLogin = "viewer",
+                        ChatterUserName = "Viewer",
+                        ChatMessage = new TwitchChannelChatBody { Text = "Badge check" },
+                        Badges = [new Badge { SetId = badgeSetId, Id = "1" }],
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        IChatMessage captured = ingress.CapturedMessages.Should().ContainSingle().Subject;
+        _ = captured.Sender.Designations.Should().Be(expectedDesignation);
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenChatterMatchesBroadcasterWithoutBadgeAssignsBroadcasterAndAppliesFallbacks()
+    {
+        RecordingChatIngress ingress = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(chatIngress: ingress);
+        Guid workspaceId = Guid.NewGuid();
+        Guid eventMetadataMessageId = Guid.NewGuid();
+
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchChannelChatMessage>
+            {
+                Metadata = CreateMetadata(TwitchChannelChatMessage.Type, messageId: eventMetadataMessageId),
+                Payload = new EventPayload<TwitchChannelChatMessage>
+                {
+                    Event = new TwitchChannelChatMessage
+                    {
+                        ChatterUserId = "1001",
+                        ChatterUserName = "HostDisplay",
+                        ChatMessage = new TwitchChannelChatBody { Text = "\u0001ACTION waves hello\u0001" },
+                        Color = "   ",
+                    },
+                },
+            },
+            channelId: "1001",
+            channelLogin: "hostlogin",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        IChatMessage captured = ingress.CapturedMessages.Should().ContainSingle().Subject;
+        _ = captured.MessageId.Should().Be(eventMetadataMessageId.ToString("D"));
+        _ = captured.RawText.Should().Be("waves hello");
+        _ = captured.IsAction.Should().BeTrue();
+        _ = captured.Channel.Should().BeEquivalentTo(new ChatChannel(workspaceId, "twitch", "1001", "hostlogin"));
+        _ = captured.Sender.Should().BeEquivalentTo(new ChatUser(
+            "twitch",
+            "1001",
+            "HostDisplay",
+            "HostDisplay",
+            PlatformUserDesignations.Broadcaster));
+        _ = captured.Metadata.Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenChatterUserIdMissingUsesUnknownFallbackWithoutBroadcasterMatch()
+    {
+        RecordingChatIngress ingress = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(chatIngress: ingress);
+
+        await dispatcher.DispatchAsync(
+            Guid.NewGuid(),
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchChannelChatMessage>
+            {
+                Metadata = CreateMetadata(TwitchChannelChatMessage.Type),
+                Payload = new EventPayload<TwitchChannelChatMessage>
+                {
+                    Event = new TwitchChannelChatMessage
+                    {
+                        BroadcasterUserId = "unknown",
+                        ChatMessage = new TwitchChannelChatBody { Text = "Fallback check" },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        IChatMessage captured = ingress.CapturedMessages.Should().ContainSingle().Subject;
+        _ = captured.Sender.PlatformUserId.Should().Be("unknown");
+        _ = captured.Sender.Username.Should().Be("unknown");
+        _ = captured.Sender.DisplayName.Should().Be("unknown");
+        _ = captured.Sender.Designations.Should().Be(PlatformUserDesignations.None);
+        _ = captured.Channel.ChannelName.Should().Be("unknown");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\u0001ACTION \u0001")]
+    [InlineData("\u0001ACTION    \u0001")]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenChannelChatMessageTextIsNullWhitespaceOrEmptyActionIgnoresMessage(string? text)
+    {
+        RecordingChatIngress ingress = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(chatIngress: ingress);
+
+        await dispatcher.DispatchAsync(
+            Guid.NewGuid(),
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchChannelChatMessage>
+            {
+                Metadata = CreateMetadata(TwitchChannelChatMessage.Type),
+                Payload = new EventPayload<TwitchChannelChatMessage>
+                {
+                    Event = new TwitchChannelChatMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        ChatterUserId = "2002",
+                        ChatMessage = text is null ? null : new TwitchChannelChatBody { Text = text },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        _ = ingress.CapturedMessages.Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenChatIngressMissingLogsWarningAndCompletesCleanly()
+    {
+        RecordingLogger<TwitchEventSubNotificationDispatcher> logger = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(logger: logger);
+
+        await dispatcher.DispatchAsync(
+            Guid.NewGuid(),
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchChannelChatMessage>
+            {
+                Metadata = CreateMetadata(TwitchChannelChatMessage.Type),
+                Payload = new EventPayload<TwitchChannelChatMessage>
+                {
+                    Event = new TwitchChannelChatMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        ChatterUserId = "2002",
+                        ChatMessage = new TwitchChannelChatBody { Text = "Hello" },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        _ = logger.LoggedLevels.Should().Contain(LogLevel.Warning);
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenConstructedViaServiceProviderLazilyResolvesIngressAndForwardsSourceClusterEvent()
+    {
+        ServiceCollection services = new();
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Bootstrap:Node:Mode"] = nameof(NodeMode.Source),
+                ["Bootstrap:Node:InstanceId"] = "twitch-source-0",
+            })
+            .Build();
+        _ = services.AddLogging();
+        _ = services.AddStreamActionsCore(configuration);
+        _ = services.AddSingleton<TwitchEventSubNotificationDispatcher>();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IEventBus eventBus = provider.GetRequiredService<IEventBus>();
+        TwitchEventSubNotificationDispatcher dispatcher = provider.GetRequiredService<TwitchEventSubNotificationDispatcher>();
+
+        TaskCompletionSource<ClusterInboundChatMessageEvent> clusterTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = eventBus.Subscribe<ClusterInboundChatMessageEvent>((evt, cancellationToken) =>
+        {
+            _ = clusterTcs.TrySetResult(evt);
+            return ValueTask.CompletedTask;
+        });
+
+        Guid workspaceId = Guid.NewGuid();
+        Guid msgId = Guid.NewGuid();
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchChannelChatMessage>
+            {
+                Metadata = CreateMetadata(TwitchChannelChatMessage.Type),
+                Payload = new EventPayload<TwitchChannelChatMessage>
+                {
+                    Event = new TwitchChannelChatMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "host",
+                        ChatterUserId = "2002",
+                        ChatterUserLogin = "viewer",
+                        ChatterUserName = "Viewer",
+                        MessageId = msgId,
+                        ChatMessage = new TwitchChannelChatBody { Text = "!hello" },
+                        Badges = [new Badge { SetId = "moderator", Id = "1" }],
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        ClusterInboundChatMessageEvent forwarded = await clusterTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        _ = forwarded.WorkspaceId.Should().Be(workspaceId);
+        _ = forwarded.PlatformId.Should().Be("twitch");
+        _ = forwarded.MessageId.Should().Be(msgId.ToString("D"));
+        _ = forwarded.SenderUserId.Should().Be("2002");
+        _ = forwarded.SenderUsername.Should().Be("viewer");
+        _ = forwarded.SenderDisplayName.Should().Be("Viewer");
+        _ = forwarded.SenderRoles.Should().Contain("Moderator");
+        _ = forwarded.ChannelId.Should().Be("1001");
+        _ = forwarded.ChannelName.Should().Be("host");
+        _ = forwarded.RawText.Should().Be("!hello");
+        _ = forwarded.OriginInstanceId.Should().Be("twitch-source-0");
+    }
+
+    [Theory]
+    [InlineData(TwitchSuspiciousUserMessage.LowTrustStatuses.ActiveMonitoring, "active_monitoring", TwitchSuspiciousUserMessage.BanEvasionEvaluations.Unknown, "unknown")]
+    [InlineData(TwitchSuspiciousUserMessage.LowTrustStatuses.Restricted, "restricted", TwitchSuspiciousUserMessage.BanEvasionEvaluations.Possible, "possible")]
+    [InlineData(TwitchSuspiciousUserMessage.LowTrustStatuses.Restricted, "restricted", TwitchSuspiciousUserMessage.BanEvasionEvaluations.Likely, "likely")]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenSuspiciousUserMessageReceivedPublishesPlatformSuspiciousUserMessageEvent(
+        TwitchSuspiciousUserMessage.LowTrustStatuses status,
+        string expectedStatus,
+        TwitchSuspiciousUserMessage.BanEvasionEvaluations evaluation,
+        string expectedEvaluation)
+    {
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        TwitchEventSubNotificationDispatcher dispatcher = new(eventBus: eventBus);
+
+        TaskCompletionSource<PlatformSuspiciousUserMessageEvent> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = eventBus.Subscribe<PlatformSuspiciousUserMessageEvent>((evt, cancellationToken) =>
+        {
+            _ = tcs.TrySetResult(evt);
+            return ValueTask.CompletedTask;
+        });
+
+        Guid workspaceId = Guid.NewGuid();
+        Guid msgId = Guid.NewGuid();
+        DateTime occurredAt = new(2026, 6, 1, 14, 50, 0, DateTimeKind.Utc);
+
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchSuspiciousUserMessage>
+            {
+                Metadata = CreateMetadata(TwitchSuspiciousUserMessage.Type, occurredAt),
+                Payload = new EventPayload<TwitchSuspiciousUserMessage>
+                {
+                    Event = new TwitchSuspiciousUserMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        UserId = "5005",
+                        UserLogin = "suspect",
+                        UserName = "Suspect",
+                        LowTrustStatus = status,
+                        BanEvasionEvaluation = evaluation,
+                        Message = new SuspiciousUserMessage
+                        {
+                            MessageId = msgId,
+                            Text = "Suspicious text",
+                        },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        PlatformSuspiciousUserMessageEvent published = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        _ = published.WorkspaceId.Should().Be(workspaceId);
+        _ = published.PlatformId.Should().Be("twitch");
+        _ = published.ChannelId.Should().Be("1001");
+        _ = published.MessageId.Should().Be(msgId.ToString("D"));
+        _ = published.RawText.Should().Be("Suspicious text");
+        _ = published.LowTrustStatus.Should().Be(expectedStatus);
+        _ = published.BanEvasionEvaluation.Should().Be(expectedEvaluation);
+        _ = published.ReceivedAtUtc.Should().Be(new DateTimeOffset(occurredAt, TimeSpan.Zero));
+        _ = published.Sender.Should().BeEquivalentTo(new ChatUser("twitch", "5005", "suspect", "Suspect", PlatformUserDesignations.None));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenSuspiciousUserMessageTextIsNullOrWhitespaceIgnoresEvent(string? text)
+    {
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        TwitchEventSubNotificationDispatcher dispatcher = new(eventBus: eventBus);
+        int count = 0;
+
+        using IDisposable sub = eventBus.Subscribe<PlatformSuspiciousUserMessageEvent>((evt, cancellationToken) =>
+        {
+            _ = Interlocked.Increment(ref count);
+            return ValueTask.CompletedTask;
+        });
+
+        await dispatcher.DispatchAsync(
+            Guid.NewGuid(),
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchSuspiciousUserMessage>
+            {
+                Metadata = CreateMetadata(TwitchSuspiciousUserMessage.Type),
+                Payload = new EventPayload<TwitchSuspiciousUserMessage>
+                {
+                    Event = new TwitchSuspiciousUserMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        UserId = "5005",
+                        Message = text is null ? null : new SuspiciousUserMessage { Text = text },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        _ = count.Should().Be(0);
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenSuspiciousUserMessageAndEventBusNullReturnsCleanly()
+    {
+        TwitchEventSubNotificationDispatcher dispatcher = new();
+
+        await dispatcher.DispatchAsync(
+            Guid.NewGuid(),
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchSuspiciousUserMessage>
+            {
+                Metadata = CreateMetadata(TwitchSuspiciousUserMessage.Type),
+                Payload = new EventPayload<TwitchSuspiciousUserMessage>
+                {
+                    Event = new TwitchSuspiciousUserMessage
+                    {
+                        BroadcasterUserId = "1001",
+                        UserId = "5005",
+                        Message = new SuspiciousUserMessage { Text = "Flagged message" },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+    }
+
     #endregion DispatchAsync
 
     #region Helpers
@@ -643,6 +1109,39 @@ public sealed class TwitchEventSubNotificationDispatcherTests
             this.CapturedEvents.Add(platformEvent);
             return ValueTask.FromResult(new PlatformEventProcessingResult(Accepted: true));
         }
+    }
+
+    private sealed class RecordingChatIngress : IInboundChatMessageIngress
+    {
+        public List<IChatMessage> CapturedMessages { get; } = [];
+
+        public ValueTask ProcessInboundMessageAsync(
+            IChatMessage message,
+            string? currentGame = null,
+            string? currentTitle = null,
+            CancellationToken cancellationToken = default)
+        {
+            this.CapturedMessages.Add(message);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<LogLevel> LoggedLevels { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            this.LoggedLevels.Add(logLevel);
     }
 
     #endregion Helpers
