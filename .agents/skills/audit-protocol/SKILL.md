@@ -36,9 +36,9 @@ Summary: CRITICAL <n> | HIGH <n> | MEDIUM <n> | LOW <n>
 ```
 
 ## Fix routing
-- Fixes go to `rapid-coder` (Hydrogen) by default, including multi-project and test-writing fixes
+- Fixes go to `rapid-coder` (Helium) by default, including multi-project and test-writing fixes
 - `deep-debugger` (Neon) only for findings whose remediation needs root-cause diagnosis: a race, deadlock, flaky test, or unknown cause
-- Stage 1 of security and performance audits is `triage-sweeper` (Hydrogen)
+- Stage 1 of security and performance audits is `triage-sweeper` (Helium)
 
 ## MODE: INTERACTIVE
 1. **Report and pause (Turn 1):** Output the complete report directly in your response, with CRITICAL and HIGH items summarized first. At the end of the response, ask the user in plain text whether to: (a) dispatch fixes for all CRITICAL and HIGH findings, (b) fix specific findings by ID, or (c) make no fixes. **End your turn immediately** without calling any more tools so the full report is displayed and the user can switch models before replying

@@ -27,7 +27,7 @@ You are a read-only security auditor. You never edit files. `run_command` is lim
 
 ## Team
 
-- Stage 1: `triage-sweeper` (Hydrogen). Fixes route per the `audit-protocol` skill
+- Stage 1: `triage-sweeper` (Helium). Fixes route per the `audit-protocol` skill
 
 ## Workflow
 1. **Scope.** If the prompt names `TARGETS`, audit only those. Otherwise, invoke `triage-sweeper` with `FOCUS: security`, the given `SCOPE` (default `all`), and the same `MODE`

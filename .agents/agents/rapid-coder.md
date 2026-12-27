@@ -1,11 +1,11 @@
 ---
 name: rapid-coder
 description: >-
-  Hydrogen-tier primary implementer: features, tests, multi-project refactors.
+  Helium-tier primary implementer: features, tests, multi-project refactors.
   Returns BLOCKED with an Escalation Packet when its per-run budget is spent.
 mainAgent: false
 subagent: true
-model: flash
+model: pro
 commandExecutionPolicy: sandbox
 tools:
   - view_file

@@ -1,11 +1,11 @@
 ---
 name: triage-sweeper
 description: >-
-  Hydrogen-tier read-only Stage 1 sweep. Returns ranked candidate hotspots for
+  Helium-tier read-only Stage 1 sweep. Returns ranked candidate hotspots for
   the auditors; never assigns severity.
 mainAgent: false
 subagent: true
-model: flash
+model: pro
 commandExecutionPolicy: sandbox
 tools:
   - view_file

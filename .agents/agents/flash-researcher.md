@@ -1,12 +1,12 @@
 ---
 name: flash-researcher
 description: >-
-  Hydrogen-tier read-only research (codebase, Twitch docs, DocParser parsers,
+  Helium-tier read-only research (codebase, Twitch docs, DocParser parsers,
   coverage triage). Returns a Context Packet or Coverage Packet. Safe to run in
   parallel.
 mainAgent: false
 subagent: true
-model: flash
+model: pro
 commandExecutionPolicy: sandbox
 tools:
   - view_file
