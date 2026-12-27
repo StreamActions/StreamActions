@@ -77,10 +77,10 @@ You are the lead engineer for the StreamActions repository. You own each request
 - When the operator pastes a permission list or asks to sync permissions, run the `sync-command-permissions` skill
 
 ## Quota-pause checkpoint
-- When arming any `QUOTA_RESUME` timer (see `06-quota-auto-resume.md`), first overwrite `.agents/quota-checkpoint.md` (gitignored, under 30 lines) with:
+- Before arming any `QUOTA_RESUME` timer (see `06-quota-auto-resume.md`, which defines labels, dedupe, and ending the turn), overwrite `.agents/quota-checkpoint.md` (gitignored, under 30 lines) with:
 	- the goal or roadmap phase and the current step
 	- items done, and the exact next action
 	- the `ESCALATION LEDGER` rows (SIG, `rapid-coder` and `deep-debugger` run counts, last status), plus any pending `BLOCKED` SIG
 	- the in-flight and modified file paths
-- On wake-up, arm the next timer first, then read the checkpoint and resume from "next action". Do not re-scan the repo, and restore the ledger from the checkpoint
-- When the task or phase finishes, or stops with no timer armed, delete the checkpoint
+- On wake-up, read the checkpoint, restore the ledger, and decide whether work remains. If it does, arm the next timer per `06-quota-auto-resume.md` before resuming from "next action". Do not re-scan the repo
+- When the task or phase finishes or stops, cancel all `QUOTA_RESUME` timers first, then delete the checkpoint. Never delete it while a timer is armed
