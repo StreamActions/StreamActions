@@ -143,8 +143,10 @@ public sealed class PermissionStoreTests
         _ = standardGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeaturePublicViewerActions);
         _ = standardGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeatureOverlaysMediaUpload);
         _ = standardGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeatureOverlaysCustomCss);
-        _ = dangerousGlobal.Should().HaveCount(8);
+        _ = dangerousGlobal.Should().HaveCount(10);
         _ = dangerousGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeatureOverlaysExternalFonts);
+        _ = dangerousGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeaturePlatformDiscordStandalone);
+        _ = dangerousGlobal.Should().Contain(static d => d.Key == BuiltInPermissionKeys.FeatureDiscordMessageCache);
 
         foreach (PermissionDescriptor standard in standardGlobal)
         {
@@ -166,6 +168,8 @@ public sealed class PermissionStoreTests
         _ = afterOptInGrants.Should().ContainSingle(static g => g.PermissionKey == BuiltInPermissionKeys.FeatureScriptingClearScript && g.State == PermissionState.Allow);
         _ = afterOptInGrants.Should().ContainSingle(static g => g.PermissionKey == BuiltInPermissionKeys.FeatureCustomOidcProvider && g.State == PermissionState.Allow);
         _ = afterOptInGrants.Should().NotContain(static g => g.PermissionKey == BuiltInPermissionKeys.FeaturePlugins);
+        _ = afterOptInGrants.Should().NotContain(static g => g.PermissionKey == BuiltInPermissionKeys.FeaturePlatformDiscordStandalone);
+        _ = afterOptInGrants.Should().NotContain(static g => g.PermissionKey == BuiltInPermissionKeys.FeatureDiscordMessageCache);
     }
     #endregion
 

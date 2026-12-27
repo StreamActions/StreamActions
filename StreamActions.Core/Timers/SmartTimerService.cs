@@ -23,6 +23,7 @@ using StreamActions.Core.Commands;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
+using StreamActions.Core.Platforms;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
@@ -106,6 +107,11 @@ public sealed partial class SmartTimerService : ISmartTimerService
     private readonly ILogger<SmartTimerService> _logger;
 
     /// <summary>
+    /// Optional registered chat platform adapters used to inspect streaming capability flags.
+    /// </summary>
+    private readonly IEnumerable<IChatPlatform>? _platforms;
+
+    /// <summary>
     /// Baseline timestamp captured at service construction for initial interval checks.
     /// </summary>
     private readonly DateTimeOffset _serviceStartedAtUtc;
@@ -146,6 +152,7 @@ public sealed partial class SmartTimerService : ISmartTimerService
     /// <param name="safeExternalHttpClient">Optional safe external HTTP client.</param>
     /// <param name="serviceProvider">Optional service provider.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="platforms">Optional registered chat platform adapters for streaming-capability inspection.</param>
     [ActivatorUtilitiesConstructor]
     public SmartTimerService(
         ITagRegistry tagRegistry,
@@ -160,7 +167,8 @@ public sealed partial class SmartTimerService : ISmartTimerService
         IStreamActionsLocalizer? localizer = null,
         ISafeExternalHttpClient? safeExternalHttpClient = null,
         IServiceProvider? serviceProvider = null,
-        ILogger<SmartTimerService>? logger = null)
+        ILogger<SmartTimerService>? logger = null,
+        IEnumerable<IChatPlatform>? platforms = null)
     {
         ArgumentNullException.ThrowIfNull(tagRegistry);
 
@@ -178,6 +186,7 @@ public sealed partial class SmartTimerService : ISmartTimerService
         this._safeExternalHttpClient = safeExternalHttpClient;
         this._serviceProvider = serviceProvider;
         this._logger = logger ?? NullLogger<SmartTimerService>.Instance;
+        this._platforms = platforms;
     }
 
     /// <inheritdoc/>
@@ -282,6 +291,14 @@ public sealed partial class SmartTimerService : ISmartTimerService
             return 0;
         }
 
+        bool hasStreamingPlatform = await WorkspaceStreamingCapabilityHelper
+            .HasStreamingCapablePlatformAsync(
+                workspaceId,
+                this._workspaceStore,
+                this._platforms ?? this._serviceProvider?.GetServices<IChatPlatform>(),
+                cancellationToken)
+            .ConfigureAwait(false);
+
         bool isLive = this._streamStatusProvider is not null
             && await this._streamStatusProvider
                 .IsStreamLiveAsync(workspaceId, platformId: null, cancellationToken)
@@ -299,7 +316,7 @@ public sealed partial class SmartTimerService : ISmartTimerService
         int firedCount = 0;
         foreach (KeyValuePair<string, List<WorkspaceTimer>> poolEntry in pools.OrderBy(static p => p.Key, StringComparer.OrdinalIgnoreCase))
         {
-            List<WorkspaceTimer> eligible = FilterAndSortEligibleTimers(poolEntry.Value, isLive, currentGame);
+            List<WorkspaceTimer> eligible = FilterAndSortEligibleTimers(poolEntry.Value, isLive, hasStreamingPlatform, currentGame);
             if (eligible.Count == 0)
             {
                 continue;
@@ -378,6 +395,14 @@ public sealed partial class SmartTimerService : ISmartTimerService
             return;
         }
 
+        bool hasStreamingPlatform = await WorkspaceStreamingCapabilityHelper
+            .HasStreamingCapablePlatformAsync(
+                workspaceId,
+                this._workspaceStore,
+                this._platforms ?? this._serviceProvider?.GetServices<IChatPlatform>(),
+                cancellationToken)
+            .ConfigureAwait(false);
+
         bool isLive = this._streamStatusProvider is not null
             && await this._streamStatusProvider
                 .IsStreamLiveAsync(workspaceId, platformId: null, cancellationToken)
@@ -389,7 +414,7 @@ public sealed partial class SmartTimerService : ISmartTimerService
                 .ConfigureAwait(false)
             : null;
 
-        List<WorkspaceTimer> eligible = FilterAndSortEligibleTimers(poolTimers, isLive, currentGame);
+        List<WorkspaceTimer> eligible = FilterAndSortEligibleTimers(poolTimers, isLive, hasStreamingPlatform, currentGame);
         if (eligible.Count == 0 || !eligible.Any(t => t.Id == timer.Id))
         {
             return;
@@ -627,7 +652,7 @@ public sealed partial class SmartTimerService : ISmartTimerService
         Guid workspaceId,
         CancellationToken cancellationToken)
     {
-        string platformId = "twitch";
+        string platformId = string.Empty;
         string channelId = string.Empty;
         string channelName = string.Empty;
 
@@ -644,16 +669,19 @@ public sealed partial class SmartTimerService : ISmartTimerService
                 channelName = workspace.Name.Trim();
             }
 
-            WorkspacePlatform? primaryPlatform = await this._workspaceStore
-                .GetPlatformAsync(workspaceId, platformId, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (primaryPlatform is not null)
+            if (!string.IsNullOrWhiteSpace(platformId))
             {
-                channelId = primaryPlatform.PlatformChannelId ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(channelName))
+                WorkspacePlatform? primaryPlatform = await this._workspaceStore
+                    .GetPlatformAsync(workspaceId, platformId, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (primaryPlatform is not null)
                 {
-                    channelName = channelId;
+                    channelId = primaryPlatform.PlatformChannelId ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(channelName))
+                    {
+                        channelName = channelId;
+                    }
                 }
             }
         }
@@ -663,7 +691,7 @@ public sealed partial class SmartTimerService : ISmartTimerService
             IReadOnlyList<string> activePlatforms = await this._streamStatusProvider
                 .GetActiveStreamPlatformIdsAsync(workspaceId, cancellationToken)
                 .ConfigureAwait(false);
-            if (activePlatforms.Count > 0 && string.IsNullOrWhiteSpace(channelName))
+            if (activePlatforms.Count > 0 && (string.IsNullOrWhiteSpace(platformId) || string.IsNullOrWhiteSpace(channelName)))
             {
                 platformId = activePlatforms[0];
                 if (this._workspaceStore is not null)
@@ -692,12 +720,13 @@ public sealed partial class SmartTimerService : ISmartTimerService
     private static List<WorkspaceTimer> FilterAndSortEligibleTimers(
         List<WorkspaceTimer> poolTimers,
         bool isLive,
+        bool hasStreamingPlatform,
         string? currentGame)
     {
         List<WorkspaceTimer> eligible = new(poolTimers.Count);
         foreach (WorkspaceTimer timer in poolTimers)
         {
-            if (timer.StreamStatusRequirement == StreamStatusRequirement.OnlineOnly && !isLive)
+            if (timer.StreamStatusRequirement == StreamStatusRequirement.OnlineOnly && hasStreamingPlatform && !isLive)
             {
                 continue;
             }

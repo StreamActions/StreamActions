@@ -59,6 +59,7 @@ public sealed class YouTubePluginStartup : IPluginStartup
         services.TryAddScoped<IYouTubeWorkspaceSessionProvider, YouTubeWorkspaceSessionProvider>();
         services.TryAddSingleton<IYouTubeChapterTracker, YouTubeChapterTracker>();
         services.TryAddSingleton<IYouTubeLatestVideosService, YouTubeLatestVideosService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformContentFeedProvider, YouTubeContentFeedProvider>());
         services.TryAddSingleton<YouTubeLiveChatEventNormalizer>();
 
         services.TryAddSingleton<YouTubeChatPlatform>();

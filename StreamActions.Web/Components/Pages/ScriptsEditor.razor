@@ -436,7 +436,7 @@ else
             BuiltInPermissionKeys.UiCommandsScriptEdit);
 
         PlatformUserIdentity workspaceActor = new(
-            activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch",
+            activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty,
             "__workspace__",
             "workspace",
             PlatformUserDesignations.Broadcaster);

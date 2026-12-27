@@ -112,7 +112,7 @@ public sealed record FlyingEmotesFilterOptions
 /// <param name="IsAnimated">Whether an animated asset is available.</param>
 /// <param name="StaticImageUrl">Optional static image URI fallback.</param>
 /// <param name="IsGlobal">Whether the emote is a global platform emote.</param>
-/// <param name="PlatformId">The platform identifier (defaults to <c>twitch</c>).</param>
+/// <param name="PlatformId">The originating platform identifier.</param>
 public sealed record NativeChatEmoteFragment(
     string EmoteId,
     string Code,
@@ -120,7 +120,7 @@ public sealed record NativeChatEmoteFragment(
     bool IsAnimated = false,
     Uri? StaticImageUrl = null,
     bool IsGlobal = false,
-    string PlatformId = "twitch");
+    string PlatformId = "");
 
 /// <summary>
 /// Represents a single matched, filtered, and sized Flying Emotes particle ready for overlay dispatch.

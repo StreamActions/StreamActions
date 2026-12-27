@@ -994,7 +994,7 @@ else
     /// <summary>
     /// Active workspace primary platform identifier.
     /// </summary>
-    private string _activePlatformId = "twitch";
+    private string _activePlatformId = string.Empty;
 
     /// <summary>
     /// Panel user identifier of the current actor, if authenticated with a panel account.
@@ -1124,7 +1124,7 @@ else
     /// <summary>
     /// Target platform identifier for quick balance adjustment.
     /// </summary>
-    private string _adjustPlatformId = "twitch";
+    private string _adjustPlatformId = string.Empty;
 
     /// <summary>
     /// Selected quick balance adjustment mode (<c>Add</c>, <c>Take</c>, or <c>Set</c>).
@@ -1265,7 +1265,7 @@ else
             }
         }
 
-        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
         _instanceName = instanceName;
         _workspaceId = workspaceId;
         _activePlatformId = platformId;

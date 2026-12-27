@@ -23,6 +23,7 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
+using StreamActions.Core.Platforms;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Templates.Handlers;
@@ -156,6 +157,11 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
     private readonly ISmartTimerService? _smartTimerService;
 
     /// <summary>
+    /// Optional registered chat platform adapters used to inspect streaming capability flags.
+    /// </summary>
+    private readonly IEnumerable<IChatPlatform>? _platforms;
+
+    /// <summary>
     /// Cached workspace command group lookups keyed by <c>(WorkspaceId, GroupId)</c>.
     /// </summary>
     private readonly ConcurrentDictionary<CommandGroupCacheKey, CachedCommandGroupEntry> _groupCache = new();
@@ -199,6 +205,7 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
     /// <param name="eventBus">Optional event bus for command group cache invalidation.</param>
     /// <param name="timerRepository">Optional timer repository for timer-bound command triggers.</param>
     /// <param name="smartTimerService">Optional smart timer service for pool advancement on command trigger.</param>
+    /// <param name="platforms">Optional registered chat platform adapters for streaming-capability inspection.</param>
     [ActivatorUtilitiesConstructor]
     public CommandDispatcher(
         IBuiltInCommandRegistry builtInRegistry,
@@ -221,7 +228,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
         ICommandGroupRepository? commandGroupRepository = null,
         IEventBus? eventBus = null,
         ITimerRepository? timerRepository = null,
-        ISmartTimerService? smartTimerService = null)
+        ISmartTimerService? smartTimerService = null,
+        IEnumerable<IChatPlatform>? platforms = null)
     {
         ArgumentNullException.ThrowIfNull(builtInRegistry);
         ArgumentNullException.ThrowIfNull(astCache);
@@ -248,6 +256,7 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
         this._commandGroupRepository = commandGroupRepository;
         this._timerRepository = timerRepository ?? (serviceProvider?.GetService(typeof(ITimerRepository)) as ITimerRepository);
         this._smartTimerService = smartTimerService ?? (serviceProvider?.GetService(typeof(ISmartTimerService)) as ISmartTimerService);
+        this._platforms = platforms;
         this._astCache.Invalidated += this.OnAstCacheInvalidated;
         this._eventSubscription = eventBus?.Subscribe<CommandsInvalidatedEvent>(this.OnCommandsInvalidatedEventAsync);
     }
@@ -276,6 +285,7 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
     /// <param name="eventBus">Optional event bus for command group cache invalidation.</param>
     /// <param name="timerRepository">Optional timer repository for timer-bound command triggers.</param>
     /// <param name="smartTimerService">Optional smart timer service for pool advancement on command trigger.</param>
+    /// <param name="platforms">Optional registered chat platform adapters for streaming-capability inspection.</param>
     internal CommandDispatcher(
         IBuiltInCommandRegistry builtInRegistry,
         CommandAstCache astCache,
@@ -297,7 +307,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
         ICommandGroupRepository? commandGroupRepository = null,
         IEventBus? eventBus = null,
         ITimerRepository? timerRepository = null,
-        ISmartTimerService? smartTimerService = null)
+        ISmartTimerService? smartTimerService = null,
+        IEnumerable<IChatPlatform>? platforms = null)
         : this(
             builtInRegistry,
             astCache,
@@ -319,7 +330,8 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
             commandGroupRepository,
             eventBus,
             timerRepository,
-            smartTimerService) => this._permissionService = permissionService;
+            smartTimerService,
+            platforms) => this._permissionService = permissionService;
 
     /// <inheritdoc/>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Command execution exceptions must be isolated, trigger loyalty/cooldown rollback, be logged, and return CommandDispatchStatus.Failed.")]
@@ -696,10 +708,22 @@ public sealed partial class CommandDispatcher : ICommandDispatcher, IDisposable
 
             if (command.StreamStatusRequirement == StreamStatusRequirement.OnlineOnly && !isLive)
             {
-                return CommandDispatchResult.Rejected(
-                    CommandDispatchStatus.StreamStatusMismatch,
-                    primaryTrigger,
-                    "Command requires the stream to be online.");
+                IEnumerable<IChatPlatform>? resolvedPlatforms = this._platforms ?? this._serviceProvider?.GetServices<IChatPlatform>();
+                bool hasStreamingPlatform = await WorkspaceStreamingCapabilityHelper
+                    .HasStreamingCapablePlatformAsync(
+                        invocation.WorkspaceId,
+                        this._workspaceStore,
+                        resolvedPlatforms,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (hasStreamingPlatform)
+                {
+                    return CommandDispatchResult.Rejected(
+                        CommandDispatchStatus.StreamStatusMismatch,
+                        primaryTrigger,
+                        "Command requires the stream to be online.");
+                }
             }
 
             if (command.StreamStatusRequirement == StreamStatusRequirement.OfflineOnly && isLive)

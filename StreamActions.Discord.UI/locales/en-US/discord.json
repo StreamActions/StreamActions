@@ -1,0 +1,55 @@
+{
+  "ui": {
+    "discord": {
+      "displayName": "Discord",
+      "categories": {
+        "community": "Discord Community",
+        "addon": "Discord Integration"
+      },
+      "nav": {
+        "server": "Server & Roles",
+        "commands": "Slash Commands",
+        "moderation": "Moderation & Audit Log",
+        "addon": "Stream Addon Sync",
+        "accounts": "Bot & Guild Connection"
+      },
+      "widgets": {
+        "status": "Discord Community Bot",
+        "addonStatus": "Discord Addon Sync"
+      },
+      "common": {
+        "connected": "Connected",
+        "disconnected": "Disconnected",
+        "loading": "Loading Discord workspace data…",
+        "noWorkspace": "No accessible workspace is currently selected.",
+        "unauthorized": "You do not have permission to view this Discord management page.",
+        "notConnected": "No Discord guild is bound to this workspace yet. Bind a Guild ID below or complete OAuth bot onboarding.",
+        "refresh": "Refresh"
+      },
+      "server": {
+        "title": "Discord Server & Roles",
+        "onboardingHeading": "Guild Onboarding & Bot Status",
+        "roleMappingsHeading": "Role & Permission Mapping",
+        "rolePanelsHeading": "Self-Assignable Role Panels"
+      },
+      "commands": {
+        "title": "Discord Slash Commands",
+        "heading": "Guild Application Commands & Sync"
+      },
+      "moderation": {
+        "title": "Discord Moderation & Audit Log",
+        "moderationHeading": "Channel Moderation & AutoMod",
+        "welcomeHeading": "Welcome & Leave Templates",
+        "stickyHeading": "Channel Sticky Messages",
+        "auditHeading": "Moderator Audit Log & Bounded Cache"
+      },
+      "addon": {
+        "title": "Discord Stream Addon Sync",
+        "roleSyncHeading": "Subscription, Member & XP Rank Role Sync",
+        "liveHeading": "Go-Live Announcements & VOD Summary",
+        "feedsHeading": "Twitch Clips & YouTube Video Feeds",
+        "relayHeading": "Bidirectional Chat Relay"
+      }
+    }
+  }
+}

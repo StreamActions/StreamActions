@@ -384,7 +384,7 @@ else
     /// <summary>
     /// Active workspace primary platform identifier.
     /// </summary>
-    private string _activePlatformId = "twitch";
+    private string _activePlatformId = string.Empty;
 
     /// <summary>
     /// Default author display name derived from the authenticated panel user.
@@ -574,7 +574,7 @@ else
 
         _instanceName = instanceName;
         _workspaceId = workspaceId;
-        _activePlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        _activePlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
         _actorDisplayName = actorDisplayName;
         if (string.IsNullOrWhiteSpace(_newQuoteAuthor))
         {

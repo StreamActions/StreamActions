@@ -1,0 +1,341 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/discord/commands"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-discord-commands-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-commands-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-discord-commands-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-commands-unauthorized="true">
+        <div class="sa-banner-content"><p>@_unauthorizedLabel</p></div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-labelledby="discord-commands-heading" data-discord-commands-card="true">
+        <h2 id="discord-commands-heading">@_sectionHeading</h2>
+        <p class="sa-policy-notice">
+            Active Standalone Slash Commands: <strong data-discord-commands-count="true">@_commands.Count.ToString(CultureInfo.InvariantCulture)</strong>
+        </p>
+
+        @if (_commands.Count > 0)
+        {
+            <ul data-discord-command-list="true">
+                @foreach (DiscordSlashCommandDefinition cmd in _commands)
+                {
+                    <li>
+                        <code class="sa-code-wrap">/@cmd.Name</code> — @cmd.Description
+                        <span>(@(cmd.IsEphemeral ? "Ephemeral" : "Public"))</span>
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-grid">
+                <label class="sa-form-field">
+                    <span>Command Name</span>
+                    <input class="sa-input" type="text" @bind="_newName" data-discord-cmd-name="true" placeholder="rules" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Description</span>
+                    <input class="sa-input" type="text" @bind="_newDescription" data-discord-cmd-description="true" placeholder="Display community rules" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Response Template</span>
+                    <input class="sa-input" type="text" @bind="_newTemplate" data-discord-cmd-template="true" placeholder="Follow the server guidelines!" />
+                </label>
+                <label class="sa-checkbox-row">
+                    <input type="checkbox" @bind="_newEphemeral" data-discord-cmd-ephemeral="true" />
+                    <span>Ephemeral Reply</span>
+                </label>
+            </div>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-discord-cmd-sync="true" @onclick="AddAndSyncAsync">Add &amp; Sync Guild Commands</button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Discord management facade resolved from DI.
+    /// </summary>
+    private IDiscordManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial load completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the user holds view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user holds manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Configured standalone slash commands.
+    /// </summary>
+    private List<DiscordSlashCommandDefinition> _commands = [];
+
+    /// <summary>
+    /// Transient status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Discord Slash Commands";
+
+    /// <summary>
+    /// Localized section heading.
+    /// </summary>
+    private string _sectionHeading = "Guild Application Commands & Sync";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Discord workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view this Discord management page.";
+
+    /// <summary>
+    /// Input slash command name.
+    /// </summary>
+    private string _newName = string.Empty;
+
+    /// <summary>
+    /// Input slash command description.
+    /// </summary>
+    private string _newDescription = string.Empty;
+
+    /// <summary>
+    /// Input slash command response template.
+    /// </summary>
+    private string _newTemplate = string.Empty;
+
+    /// <summary>
+    /// Whether the new slash command responds ephemerally.
+    /// </summary>
+    private bool _newEphemeral;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementService = ServiceProvider.GetService<IDiscordManagementService>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page data when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized strings, permissions, and configured slash commands.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors are rendered safely in the error banner.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string pageTitle = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.commands.title", "Discord Slash Commands");
+        string sectionHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.commands.heading", "Guild Application Commands & Sync");
+        string loadingLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.loading", "Loading Discord workspace data…");
+        string noWorkspaceLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.unauthorized", "You do not have permission to view this Discord management page.");
+
+        bool hasView = false;
+        bool hasManage = false;
+        if (_workspaceContext is not null && workspaceId.HasValue && workspaceId.Value != Guid.Empty)
+        {
+            hasView = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordView);
+            hasManage = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordManage);
+        }
+
+        List<DiscordSlashCommandDefinition> loadedCommands = [];
+        string? loadError = null;
+        if ((hasView || hasManage) && workspaceId.HasValue && workspaceId.Value != Guid.Empty && _managementService is not null)
+        {
+            try
+            {
+                DiscordWorkspaceSummary summary = await _managementService.GetSummaryAsync(workspaceId.Value);
+                loadedCommands = [.. summary.SlashCommands];
+            }
+            catch (Exception ex)
+            {
+                loadError = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _sectionHeading = sectionHeading;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _unauthorizedLabel = unauthorizedLabel;
+        _workspaceId = workspaceId;
+        _hasViewPermission = hasView;
+        _hasManagePermission = hasManage;
+        _commands = loadedCommands;
+        _errorMessage = loadError;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Adds the entered slash command and synchronizes all guild commands with Discord.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Command sync errors are surfaced via the page error banner.")]
+    private async Task AddAndSyncAsync()
+    {
+        if (_workspaceId is null || _managementService is null || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        try
+        {
+            List<DiscordSlashCommandDefinition> updated = [.. _commands];
+            if (!string.IsNullOrWhiteSpace(_newName))
+            {
+                updated.Add(new DiscordSlashCommandDefinition(
+                    Name: _newName.Trim(),
+                    Description: string.IsNullOrWhiteSpace(_newDescription) ? "Custom slash command" : _newDescription.Trim(),
+                    IsEnabled: true,
+                    IsEphemeral: _newEphemeral,
+                    ResponseTemplate: string.IsNullOrWhiteSpace(_newTemplate) ? null : _newTemplate.Trim()));
+            }
+
+            IReadOnlyList<DiscordApplicationCommand> synced = await _managementService.SaveAndSyncSlashCommandsAsync(_workspaceId.Value, updated);
+            _newName = string.Empty;
+            _newDescription = string.Empty;
+            _newTemplate = string.Empty;
+            await LoadPageAsync();
+            _statusMessage = $"Synced {synced.Count.ToString(CultureInfo.InvariantCulture)} guild command(s).";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+}

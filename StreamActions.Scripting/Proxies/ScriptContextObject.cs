@@ -233,7 +233,7 @@ public sealed partial class ScriptContextObject
 
         if (this._outboundChatDispatcher is not null)
         {
-            (string PlatformId, string ChannelId) = this._activeRoute.Value ?? ("twitch", string.Empty);
+            (string PlatformId, string ChannelId) = this._activeRoute.Value ?? (string.Empty, string.Empty);
             await this._outboundChatDispatcher.EnqueueAsync(
                 new OutboundChatMessage(
                     this._workspaceId,

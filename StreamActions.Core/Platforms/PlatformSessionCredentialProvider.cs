@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Abstractions.Platforms;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Workspaces;
@@ -57,17 +56,24 @@ public sealed class PlatformSessionCredentialProvider : IPlatformSessionCredenti
     private readonly ITokenLifecycleService? _tokenLifecycleService;
 
     /// <summary>
+    /// Optional bot credential resolver enforcing instance bot policy and <c>feature.custom_bot_account</c> gates.
+    /// </summary>
+    private readonly IBotCredentialResolver? _botCredentialResolver;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="PlatformSessionCredentialProvider"/> class.
     /// </summary>
     /// <param name="credentialStore">The encrypted platform credential store.</param>
     /// <param name="oauthClientConfigResolver">The OAuth application credential resolver.</param>
     /// <param name="workspaceStore">The workspace metadata store.</param>
     /// <param name="tokenLifecycleService">Optional <see cref="ITokenLifecycleService"/> used for token validation and refresh.</param>
+    /// <param name="botCredentialResolver">Optional <see cref="IBotCredentialResolver"/> used for bot-token resolution.</param>
     public PlatformSessionCredentialProvider(
         IPlatformCredentialStore credentialStore,
         IOAuthClientConfigResolver oauthClientConfigResolver,
         IWorkspaceStore workspaceStore,
-        ITokenLifecycleService? tokenLifecycleService = null)
+        ITokenLifecycleService? tokenLifecycleService = null,
+        IBotCredentialResolver? botCredentialResolver = null)
     {
         ArgumentNullException.ThrowIfNull(credentialStore);
         ArgumentNullException.ThrowIfNull(oauthClientConfigResolver);
@@ -77,6 +83,7 @@ public sealed class PlatformSessionCredentialProvider : IPlatformSessionCredenti
         this._oauthClientConfigResolver = oauthClientConfigResolver;
         this._workspaceStore = workspaceStore;
         this._tokenLifecycleService = tokenLifecycleService;
+        this._botCredentialResolver = botCredentialResolver;
     }
 
     /// <inheritdoc />
@@ -116,7 +123,13 @@ public sealed class PlatformSessionCredentialProvider : IPlatformSessionCredenti
             ? new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(settings, StringComparer.OrdinalIgnoreCase))
             : _emptyExtraSettings;
 
-        string flow = resolvedRole == TokenRole.Broadcaster ? "broadcaster" : "bot";
+        string flow = (scopeWorkspaceId, resolvedRole) switch
+        {
+            (_, TokenRole.Broadcaster) => "broadcaster",
+            (not null, TokenRole.BotChat) => "bot",
+            (null, TokenRole.BotChat) => "instance-bot",
+            _ => "bot",
+        };
         ResolvedOAuthClientConfig? oauthConfig = await this._oauthClientConfigResolver
             .ResolveAsync(normalizedPlatformId, workspaceId, actor: null, flow: flow, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -179,6 +192,11 @@ public sealed class PlatformSessionCredentialProvider : IPlatformSessionCredenti
         string normalizedPlatformId,
         CancellationToken cancellationToken)
     {
+        if (string.Equals(normalizedPlatformId, "discord", StringComparison.Ordinal))
+        {
+            return await this.ResolveDiscordBotTokenPayloadAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        }
+
         (Guid? ScopeWorkspaceId, TokenRole Role)[] candidates =
         [
             (workspaceId, TokenRole.Broadcaster),
@@ -190,32 +208,107 @@ public sealed class PlatformSessionCredentialProvider : IPlatformSessionCredenti
 
         foreach ((Guid? scopeWorkspaceId, TokenRole role) in candidates)
         {
-            if (this._tokenLifecycleService is not null)
+            (Guid? ScopeWorkspaceId, TokenRole ResolvedRole, PlatformTokenPayload Payload)? resolved = await this
+                .TryResolveCandidateTokenAsync(scopeWorkspaceId, normalizedPlatformId, role, cancellationToken)
+                .ConfigureAwait(false);
+            if (resolved is not null)
             {
-                TokenLifecycleResult result = await this._tokenLifecycleService
-                    .EnsureValidTokenAsync(scopeWorkspaceId, normalizedPlatformId, role, forceRefresh: false, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (result.IsUsable
-                    && result.Payload is not null
-                    && !string.IsNullOrWhiteSpace(result.Payload.AccessToken))
-                {
-                    return (scopeWorkspaceId, role, result.Payload);
-                }
+                return resolved;
             }
-            else
-            {
-                (bool found, CredentialStatus status, PlatformTokenPayload? payload) = await this._credentialStore
-                    .TryGetTokenAsync(scopeWorkspaceId, normalizedPlatformId, role, cancellationToken)
-                    .ConfigureAwait(false);
+        }
 
-                if (found
-                    && status == CredentialStatus.Active
-                    && payload is not null
-                    && !string.IsNullOrWhiteSpace(payload.AccessToken))
-                {
-                    return (scopeWorkspaceId, role, payload);
-                }
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves a Discord bot credential using either a workspace custom bot override (<c>feature.custom_bot_account</c>)
+    /// or the shared instance root bot token (<c>workspaceId: null, TokenRole.BotChat</c>), never requiring a broadcaster user OAuth token.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The resolved bot credential tuple, or <see langword="null"/> if unavailable.</returns>
+    private async ValueTask<(Guid? ScopeWorkspaceId, TokenRole ResolvedRole, PlatformTokenPayload Payload)?> ResolveDiscordBotTokenPayloadAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken)
+    {
+        if (this._botCredentialResolver is not null)
+        {
+            BotCredentialResolutionResult botResolution = await this._botCredentialResolver
+                .ResolveAsync(workspaceId, "discord", cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+
+            return botResolution.Status != BotCredentialResolutionStatus.Resolved
+                || botResolution.Payload is null
+                || botResolution.CredentialTokenRole != TokenRole.BotChat
+                ? null
+                : this._tokenLifecycleService is not null
+                ? await this
+                    .TryResolveCandidateTokenAsync(botResolution.CredentialWorkspaceId, "discord", TokenRole.BotChat, cancellationToken)
+                    .ConfigureAwait(false)
+                : !string.IsNullOrWhiteSpace(botResolution.Payload.AccessToken)
+                ? (botResolution.CredentialWorkspaceId, TokenRole.BotChat, botResolution.Payload)
+                : null;
+        }
+
+        (Guid? ScopeWorkspaceId, TokenRole Role)[] discordCandidates =
+        [
+            (workspaceId, TokenRole.BotChat),
+            (null, TokenRole.BotChat),
+        ];
+
+        foreach ((Guid? scopeWorkspaceId, TokenRole role) in discordCandidates)
+        {
+            (Guid? ScopeWorkspaceId, TokenRole ResolvedRole, PlatformTokenPayload Payload)? resolved = await this
+                .TryResolveCandidateTokenAsync(scopeWorkspaceId, "discord", role, cancellationToken)
+                .ConfigureAwait(false);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Attempts to validate or decrypt an active token payload for a single <c>(scopeWorkspaceId, platformId, role)</c> candidate.
+    /// </summary>
+    /// <param name="scopeWorkspaceId">The credential scope workspace identifier, or <see langword="null"/> for instance-level credentials.</param>
+    /// <param name="normalizedPlatformId">The normalized lowercase platform identifier.</param>
+    /// <param name="role">The candidate token role.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The active credential tuple if usable; otherwise, <see langword="null"/>.</returns>
+    private async ValueTask<(Guid? ScopeWorkspaceId, TokenRole ResolvedRole, PlatformTokenPayload Payload)?> TryResolveCandidateTokenAsync(
+        Guid? scopeWorkspaceId,
+        string normalizedPlatformId,
+        TokenRole role,
+        CancellationToken cancellationToken)
+    {
+        if (this._tokenLifecycleService is not null)
+        {
+            TokenLifecycleResult result = await this._tokenLifecycleService
+                .EnsureValidTokenAsync(scopeWorkspaceId, normalizedPlatformId, role, forceRefresh: false, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (result.IsUsable
+                && result.Payload is not null
+                && !string.IsNullOrWhiteSpace(result.Payload.AccessToken))
+            {
+                return (scopeWorkspaceId, role, result.Payload);
+            }
+        }
+        else
+        {
+            (bool found, CredentialStatus status, PlatformTokenPayload? payload) = await this._credentialStore
+                .TryGetTokenAsync(scopeWorkspaceId, normalizedPlatformId, role, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (found
+                && status == CredentialStatus.Active
+                && payload is not null
+                && !string.IsNullOrWhiteSpace(payload.AccessToken))
+            {
+                return (scopeWorkspaceId, role, payload);
             }
         }
 

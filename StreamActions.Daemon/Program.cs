@@ -33,6 +33,7 @@ using StreamActions.Daemon.Services;
 using StreamActions.Daemon.Telemetry;
 using StreamActions.Database;
 using StreamActions.Database.Services;
+using StreamActions.Discord.UI.Plugins;
 using StreamActions.Scripting;
 using StreamActions.Scripting.Runtime;
 using StreamActions.Twitch.UI.Plugins;
@@ -136,11 +137,13 @@ public partial class Program
                     typeof(CorePluginStartup).Assembly,
                     typeof(TwitchPluginStartup).Assembly,
                     typeof(YouTubePluginStartup).Assembly,
+                    typeof(DiscordPluginStartup).Assembly,
                 ];
                 Assembly[] webPluginAssemblies =
                 [
                     typeof(TwitchPluginStartup).Assembly,
                     typeof(YouTubePluginStartup).Assembly,
+                    typeof(DiscordPluginStartup).Assembly,
                     .. externalLoadResult.PluginAssemblies,
                 ];
 

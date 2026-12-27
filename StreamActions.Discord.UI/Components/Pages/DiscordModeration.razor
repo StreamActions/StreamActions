@@ -1,0 +1,450 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/discord/moderation"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-discord-moderation-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-moderation-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-discord-moderation-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-moderation-unauthorized="true">
+        <div class="sa-banner-content"><p>@_unauthorizedLabel</p></div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-labelledby="discord-mod-heading" data-discord-moderation-card="true">
+        <h2 id="discord-mod-heading">@_moderationHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_modEnabled" disabled="@(!_hasManagePermission)" data-discord-mod-enabled="true" />
+                <span>Enable Standalone Channel Moderation</span>
+            </label>
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_deleteFlagged" disabled="@(!_hasManagePermission)" data-discord-mod-delete="true" />
+                <span>Delete Flagged Messages</span>
+            </label>
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_ingestAutoMod" disabled="@(!_hasManagePermission)" data-discord-mod-automod="true" />
+                <span>Ingest Native AutoMod Executions</span>
+            </label>
+            <label class="sa-form-field">
+                <span>Exempt Channel IDs (comma-separated)</span>
+                <input class="sa-input" type="text" @bind="_exemptChannelsCsv" disabled="@(!_hasManagePermission)" data-discord-mod-exempt-channels="true" />
+            </label>
+            <label class="sa-form-field">
+                <span>Exempt Role IDs (comma-separated)</span>
+                <input class="sa-input" type="text" @bind="_exemptRolesCsv" disabled="@(!_hasManagePermission)" data-discord-mod-exempt-roles="true" />
+            </label>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-welcome-heading" data-discord-welcome-card="true">
+        <h2 id="discord-welcome-heading">@_welcomeHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_welcomeEnabled" disabled="@(!_hasManagePermission)" data-discord-welcome-enabled="true" />
+                <span>Enable Welcome Messages</span>
+            </label>
+            <label class="sa-form-field">
+                <span>Welcome Channel ID</span>
+                <input class="sa-input" type="text" @bind="_welcomeChannelId" disabled="@(!_hasManagePermission)" data-discord-welcome-channel="true" />
+            </label>
+            <label class="sa-form-field">
+                <span>Welcome Template</span>
+                <input class="sa-input" type="text" @bind="_welcomeTemplate" disabled="@(!_hasManagePermission)" data-discord-welcome-template="true" />
+            </label>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-audit-heading" data-discord-audit-card="true">
+        <h2 id="discord-audit-heading">@_auditHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_auditEnabled" disabled="@(!_hasManagePermission)" data-discord-audit-enabled="true" />
+                <span>Enable Moderator Audit Log</span>
+            </label>
+            <label class="sa-form-field">
+                <span>Audit Channel ID</span>
+                <input class="sa-input" type="text" @bind="_auditChannelId" disabled="@(!_hasManagePermission)" data-discord-audit-channel="true" />
+            </label>
+            <label class="sa-form-field">
+                <span>Cache Excluded Channel IDs (comma-separated)</span>
+                <input class="sa-input" type="text" @bind="_excludedCacheChannelsCsv" disabled="@(!_hasManagePermission)" data-discord-cache-excluded="true" />
+            </label>
+        </div>
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-discord-save-moderation="true" @onclick="SaveAsync">Save Moderation &amp; Audit Settings</button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Discord management facade resolved from DI.
+    /// </summary>
+    private IDiscordManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial load completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the user holds view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user holds manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Transient status banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Discord Moderation & Audit Log";
+
+    /// <summary>
+    /// Localized moderation heading.
+    /// </summary>
+    private string _moderationHeading = "Channel Moderation & AutoMod";
+
+    /// <summary>
+    /// Localized welcome heading.
+    /// </summary>
+    private string _welcomeHeading = "Welcome & Leave Templates";
+
+    /// <summary>
+    /// Localized audit log heading.
+    /// </summary>
+    private string _auditHeading = "Moderator Audit Log & Bounded Cache";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Discord workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view this Discord management page.";
+
+    /// <summary>
+    /// Moderation enabled state.
+    /// </summary>
+    private bool _modEnabled = true;
+
+    /// <summary>
+    /// Whether flagged messages are deleted.
+    /// </summary>
+    private bool _deleteFlagged = true;
+
+    /// <summary>
+    /// Whether native AutoMod events are ingested.
+    /// </summary>
+    private bool _ingestAutoMod = true;
+
+    /// <summary>
+    /// Comma-separated exempt channel IDs.
+    /// </summary>
+    private string _exemptChannelsCsv = string.Empty;
+
+    /// <summary>
+    /// Comma-separated exempt role IDs.
+    /// </summary>
+    private string _exemptRolesCsv = string.Empty;
+
+    /// <summary>
+    /// Whether welcome messages are enabled.
+    /// </summary>
+    private bool _welcomeEnabled;
+
+    /// <summary>
+    /// Welcome channel snowflake ID.
+    /// </summary>
+    private string _welcomeChannelId = string.Empty;
+
+    /// <summary>
+    /// Welcome message template.
+    /// </summary>
+    private string _welcomeTemplate = string.Empty;
+
+    /// <summary>
+    /// Preserved welcome/leave settings not directly edited in quick fields.
+    /// </summary>
+    private DiscordWelcomeLeaveConfig _welcomeLeaveConfig = new();
+
+    /// <summary>
+    /// Preserved sticky messages.
+    /// </summary>
+    private IReadOnlyList<DiscordStickyMessageConfig> _stickyMessages = [];
+
+    /// <summary>
+    /// Whether audit log routing is enabled.
+    /// </summary>
+    private bool _auditEnabled;
+
+    /// <summary>
+    /// Moderator audit channel ID.
+    /// </summary>
+    private string _auditChannelId = string.Empty;
+
+    /// <summary>
+    /// Comma-separated cache-excluded channel IDs.
+    /// </summary>
+    private string _excludedCacheChannelsCsv = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementService = ServiceProvider.GetService<IDiscordManagementService>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page data when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized copy, permissions, and moderation/audit settings.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors are rendered safely in the error banner.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string pageTitle = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.moderation.title", "Discord Moderation & Audit Log");
+        string moderationHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.moderation.moderationHeading", "Channel Moderation & AutoMod");
+        string welcomeHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.moderation.welcomeHeading", "Welcome & Leave Templates");
+        string auditHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.moderation.auditHeading", "Moderator Audit Log & Bounded Cache");
+        string loadingLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.loading", "Loading Discord workspace data…");
+        string noWorkspaceLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.unauthorized", "You do not have permission to view this Discord management page.");
+
+        bool hasView = false;
+        bool hasManage = false;
+        if (_workspaceContext is not null && workspaceId.HasValue && workspaceId.Value != Guid.Empty)
+        {
+            hasView = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordView);
+            hasManage = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordManage);
+        }
+
+        DiscordWorkspaceSummary summary = DiscordUiHelpers.CreateEmptySummary();
+        string? loadError = null;
+        if ((hasView || hasManage) && workspaceId.HasValue && workspaceId.Value != Guid.Empty && _managementService is not null)
+        {
+            try
+            {
+                summary = await _managementService.GetSummaryAsync(workspaceId.Value);
+            }
+            catch (Exception ex)
+            {
+                loadError = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _moderationHeading = moderationHeading;
+        _welcomeHeading = welcomeHeading;
+        _auditHeading = auditHeading;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _unauthorizedLabel = unauthorizedLabel;
+        _workspaceId = workspaceId;
+        _hasViewPermission = hasView;
+        _hasManagePermission = hasManage;
+        _modEnabled = summary.Moderation.Enabled;
+        _deleteFlagged = summary.Moderation.DeleteFlaggedMessages;
+        _ingestAutoMod = summary.Moderation.IngestAutoModEvents;
+        _exemptChannelsCsv = summary.Moderation.ExemptChannelIds is not null ? string.Join(", ", summary.Moderation.ExemptChannelIds) : string.Empty;
+        _exemptRolesCsv = summary.Moderation.ExemptRoleIds is not null ? string.Join(", ", summary.Moderation.ExemptRoleIds) : string.Empty;
+        _welcomeLeaveConfig = summary.WelcomeLeave;
+        _welcomeEnabled = summary.WelcomeLeave.WelcomeEnabled;
+        _welcomeChannelId = summary.WelcomeLeave.WelcomeChannelId ?? string.Empty;
+        _welcomeTemplate = summary.WelcomeLeave.WelcomeTemplate ?? string.Empty;
+        _stickyMessages = summary.StickyMessages;
+        _auditEnabled = summary.AuditLog.Enabled;
+        _auditChannelId = summary.AuditLog.AuditChannelId ?? string.Empty;
+        _excludedCacheChannelsCsv = summary.AuditLog.ExcludedCacheChannelIds is not null ? string.Join(", ", summary.AuditLog.ExcludedCacheChannelIds) : string.Empty;
+        _errorMessage = loadError;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Saves moderation, welcome/leave, and audit log settings.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Save errors are surfaced cleanly via the page error banner.")]
+    private async Task SaveAsync()
+    {
+        if (_workspaceId is null || _managementService is null || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        try
+        {
+            DiscordModerationConfig moderation = new(
+                Enabled: _modEnabled,
+                TargetChannelIds: null,
+                ExemptChannelIds: SplitCsv(_exemptChannelsCsv),
+                ExemptRoleIds: SplitCsv(_exemptRolesCsv),
+                DeleteFlaggedMessages: _deleteFlagged,
+                IngestAutoModEvents: _ingestAutoMod);
+
+            DiscordWelcomeLeaveConfig welcomeLeave = _welcomeLeaveConfig with
+            {
+                WelcomeEnabled = _welcomeEnabled,
+                WelcomeChannelId = string.IsNullOrWhiteSpace(_welcomeChannelId) ? null : _welcomeChannelId.Trim(),
+                WelcomeTemplate = string.IsNullOrWhiteSpace(_welcomeTemplate) ? null : _welcomeTemplate.Trim(),
+            };
+
+            DiscordAuditLogConfig auditLog = new(
+                Enabled: _auditEnabled,
+                AuditChannelId: string.IsNullOrWhiteSpace(_auditChannelId) ? null : _auditChannelId.Trim(),
+                ExcludedCacheChannelIds: SplitCsv(_excludedCacheChannelsCsv));
+
+            await _managementService.SaveCommunitySettingsAsync(
+                _workspaceId.Value,
+                moderation,
+                welcomeLeave,
+                _stickyMessages,
+                auditLog);
+
+            _statusMessage = "Moderation and audit log settings saved.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Splits a comma-separated list of IDs into trimmed non-empty strings.
+    /// </summary>
+    /// <param name="csv">The comma-separated input text.</param>
+    /// <returns>The parsed ID list.</returns>
+    private static List<string> SplitCsv(string csv) =>
+        string.IsNullOrWhiteSpace(csv)
+            ? []
+            : [.. csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+}

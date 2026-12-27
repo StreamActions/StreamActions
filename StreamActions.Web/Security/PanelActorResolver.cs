@@ -77,7 +77,7 @@ internal static class PanelActorResolver
 
         if (actors.Count == 0)
         {
-            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
             string userId = panelUserId?.ToString("N")
                 ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
                 ?? username;

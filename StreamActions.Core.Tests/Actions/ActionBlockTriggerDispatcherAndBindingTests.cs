@@ -796,6 +796,22 @@ public sealed class ActionBlockTriggerDispatcherAndBindingTests
         _ = unknownResult.Handled.Should().BeFalse();
     }
 
+    [Fact]
+    [Trait("Member", "GetAllTriggers")]
+    public void ActionBlockCatalogMergesTriggerProvidersAndPreservesBuiltInTriggers()
+    {
+        ActionBlockCatalog catalog = new(
+            CoreActionBlockCatalogFactory.CreateDefaultActions(),
+            CoreActionBlockCatalogFactory.CreateDefaultTriggers(),
+            triggerProviders: [new TestTriggerProvider()]);
+
+        _ = catalog.GetTrigger(BuiltInTriggerIds.ChatMessage).Should().NotBeNull();
+        ITriggerDescriptor? pluginTrigger = catalog.GetTrigger("plugin.sample.event");
+        _ = pluginTrigger.Should().NotBeNull();
+        _ = pluginTrigger!.PlatformId.Should().Be("sample");
+        _ = catalog.GetAllTriggers().Should().Contain(static t => t.TriggerId == "plugin.sample.event");
+    }
+
     #endregion
 
     #region EvaluateConditionAsync
@@ -945,6 +961,24 @@ public sealed class ActionBlockTriggerDispatcherAndBindingTests
             return ValueTask.FromResult(
                 ActionBlockPredicateResolution.Found(isFlag ? "true" : value.ToString(CultureInfo.InvariantCulture)));
         }
+    }
+
+    /// <summary>
+    /// Test <see cref="IActionBlockTriggerProvider"/> supplying a sample plugin trigger descriptor.
+    /// </summary>
+    private sealed class TestTriggerProvider : IActionBlockTriggerProvider
+    {
+        /// <inheritdoc/>
+        public IReadOnlyList<ITriggerDescriptor> GetTriggers() =>
+        [
+            new BuiltInTriggerDescriptor(
+                "plugin.sample.event",
+                "sample",
+                ["Sample"],
+                "On Sample Event",
+                "Fires when a sample plugin event arrives.",
+                [new("sample_id", "Sample ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "sample_id")]),
+        ];
     }
 
     #endregion

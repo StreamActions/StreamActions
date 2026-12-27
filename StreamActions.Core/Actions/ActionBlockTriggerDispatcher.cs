@@ -383,6 +383,7 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
             IWorkspaceStore? workspaceStore = this._workspaceStore
                 ?? ownedScope?.ServiceProvider.GetService<IWorkspaceStore>();
             Dictionary<Guid, string?> workspaceTimeZoneCache = [];
+            Dictionary<Guid, string> workspacePlatformCache = [];
 
             foreach (WorkspaceActionBlockProfile profile in allProfiles)
             {
@@ -424,6 +425,11 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
                     ? await this._streamStatusProvider.GetCurrentGameCategoryAsync(profile.WorkspaceId, profile.Trigger.PlatformId, cancellationToken).ConfigureAwait(false)
                     : null;
                 bool isLive = await this.RefreshAndCheckLiveAsync(profile.WorkspaceId, nowUtc, cancellationToken).ConfigureAwait(false);
+                string resolvedPlatformId = await ResolveProfilePlatformIdAsync(
+                    profile,
+                    workspaceStore,
+                    workspacePlatformCache,
+                    cancellationToken).ConfigureAwait(false);
 
                 Dictionary<string, string> payload = new(StringComparer.OrdinalIgnoreCase)
                 {
@@ -441,7 +447,7 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
                 ActionBlockTriggerEvent triggerEvent = new(
                     profile.WorkspaceId,
                     profile.Trigger.TriggerId,
-                    profile.Trigger.PlatformId ?? "twitch",
+                    resolvedPlatformId,
                     ChannelId: string.Empty,
                     ChannelName: string.Empty,
                     ActorIdentity: _workspaceFeatureActor,
@@ -478,7 +484,7 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
                         ProfileId = profile.Id,
                         ProfileName = profile.Name,
                         TriggerId = profile.Trigger.TriggerId,
-                        PlatformId = profile.Trigger.PlatformId ?? "twitch",
+                        PlatformId = resolvedPlatformId,
                         ActorIdentity = _workspaceFeatureActor,
                         InitialVariables = initialVars,
                     },
@@ -623,6 +629,40 @@ public sealed partial class ActionBlockTriggerDispatcher : BackgroundService, IA
         }
 
         return ScheduleTimeZoneHelper.ResolveEffectiveTimeZone(profile.Trigger.TimeZoneId, workspaceTimeZoneId);
+    }
+
+    /// <summary>
+    /// Resolves the effective platform identifier for a scheduled profile (trigger -&gt; workspace primary platform), caching workspace lookups per tick.
+    /// </summary>
+    /// <param name="profile">The scheduled profile.</param>
+    /// <param name="workspaceStore">Optional workspace store for inherited primary platform resolution.</param>
+    /// <param name="workspacePlatformCache">Per-tick cache mapping workspace IDs to primary platform IDs.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The resolved platform identifier, or empty string if unavailable.</returns>
+    private static async ValueTask<string> ResolveProfilePlatformIdAsync(
+        WorkspaceActionBlockProfile profile,
+        IWorkspaceStore? workspaceStore,
+        Dictionary<Guid, string> workspacePlatformCache,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(profile.Trigger.PlatformId))
+        {
+            return profile.Trigger.PlatformId.Trim();
+        }
+
+        if (workspaceStore is null)
+        {
+            return string.Empty;
+        }
+
+        if (!workspacePlatformCache.TryGetValue(profile.WorkspaceId, out string? primaryPlatformId))
+        {
+            Workspace? workspace = await workspaceStore.GetByIdAsync(profile.WorkspaceId, cancellationToken).ConfigureAwait(false);
+            primaryPlatformId = workspace?.PrimaryPlatformId?.Trim() ?? string.Empty;
+            workspacePlatformCache[profile.WorkspaceId] = primaryPlatformId;
+        }
+
+        return primaryPlatformId;
     }
 
     /// <summary>

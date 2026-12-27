@@ -618,7 +618,8 @@ public sealed class PublicViewerPortalInteractiveAndProfileTests
                 allowViewerActions: true,
                 viewer: viewer,
                 linkedIdentities: [twitchId],
-                enabledPages: [new("leaderboards", "Leaderboards", "/c/demo/leaderboards", BuiltInPermissionKeys.UiPublicLeaderboardsView)]));
+                enabledPages: [new("leaderboards", "Leaderboards", "/c/demo/leaderboards", BuiltInPermissionKeys.UiPublicLeaderboardsView)],
+                availablePlatforms: [new("twitch", "Twitch"), new("kick", "Kick")]));
 
             WorkspaceViewerProfile canonical = new()
             {

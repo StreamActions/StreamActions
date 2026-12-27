@@ -48,6 +48,15 @@ namespace StreamActions.Abstractions.Permissions;
 /// <param name="MaxQueuedAnnouncementsPerWorkspace">
 /// The maximum number of queued announcements allowed per workspace, or <see langword="null"/> when inheriting the baseline quota.
 /// </param>
+/// <param name="MaxDiscordRestRequestsPerMinute">
+/// The maximum number of Discord REST API requests allowed per workspace per minute, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxDiscordCachedMessages">
+/// The maximum number of Discord messages cached in memory per workspace, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="DiscordMessageCacheTtlSeconds">
+/// The maximum time-to-live in seconds for cached Discord messages, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
 public sealed record WorkspaceResourceQuotas(
     long? MaxClearScriptTotalRamBytes = null,
     int? MaxActionBlocksPerFlow = null,
@@ -57,7 +66,10 @@ public sealed record WorkspaceResourceQuotas(
     long? MaxWorkspaceMediaStorageBytes = null,
     int? MaxOverlaysPerWorkspace = null,
     int? MaxComponentsPerOverlay = null,
-    int? MaxQueuedAnnouncementsPerWorkspace = null)
+    int? MaxQueuedAnnouncementsPerWorkspace = null,
+    int? MaxDiscordRestRequestsPerMinute = null,
+    int? MaxDiscordCachedMessages = null,
+    int? DiscordMessageCacheTtlSeconds = null)
 {
     /// <summary>
     /// Default ClearScript V8 total workspace RAM quota in bytes (16 MB).
@@ -105,6 +117,21 @@ public sealed record WorkspaceResourceQuotas(
     public const int DefaultMaxQueuedAnnouncementsPerWorkspace = 250;
 
     /// <summary>
+    /// Default maximum number of Discord REST API requests permitted per workspace per minute (120 requests).
+    /// </summary>
+    public const int DefaultMaxDiscordRestRequestsPerMinute = 120;
+
+    /// <summary>
+    /// Default maximum number of Discord messages cached in memory per workspace (1,000 messages).
+    /// </summary>
+    public const int DefaultMaxDiscordCachedMessages = 1000;
+
+    /// <summary>
+    /// Default maximum time-to-live in seconds for cached Discord messages (3,600 seconds).
+    /// </summary>
+    public const int DefaultDiscordMessageCacheTtlSeconds = 3600;
+
+    /// <summary>
     /// Gets the seeded baseline resource quotas used by the <c>Default Workspace Plan</c> and as the fallback when no assigned global group specifies a positive limit.
     /// </summary>
     public static WorkspaceResourceQuotas DefaultBaseline { get; } = new(
@@ -116,7 +143,10 @@ public sealed record WorkspaceResourceQuotas(
         MaxWorkspaceMediaStorageBytes: DefaultMaxWorkspaceMediaStorageBytes,
         MaxOverlaysPerWorkspace: DefaultMaxOverlaysPerWorkspace,
         MaxComponentsPerOverlay: DefaultMaxComponentsPerOverlay,
-        MaxQueuedAnnouncementsPerWorkspace: DefaultMaxQueuedAnnouncementsPerWorkspace);
+        MaxQueuedAnnouncementsPerWorkspace: DefaultMaxQueuedAnnouncementsPerWorkspace,
+        MaxDiscordRestRequestsPerMinute: DefaultMaxDiscordRestRequestsPerMinute,
+        MaxDiscordCachedMessages: DefaultMaxDiscordCachedMessages,
+        DiscordMessageCacheTtlSeconds: DefaultDiscordMessageCacheTtlSeconds);
 
     /// <summary>
     /// Gets the resolved ClearScript total RAM quota in bytes, falling back to <see cref="DefaultMaxClearScriptTotalRamBytes"/> when unset or non-positive.
@@ -173,6 +203,24 @@ public sealed record WorkspaceResourceQuotas(
         this.MaxQueuedAnnouncementsPerWorkspace is > 0 ? this.MaxQueuedAnnouncementsPerWorkspace.Value : DefaultMaxQueuedAnnouncementsPerWorkspace;
 
     /// <summary>
+    /// Gets the resolved maximum Discord REST API requests per minute quota, falling back to <see cref="DefaultMaxDiscordRestRequestsPerMinute"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxDiscordRestRequestsPerMinute =>
+        this.MaxDiscordRestRequestsPerMinute is > 0 ? this.MaxDiscordRestRequestsPerMinute.Value : DefaultMaxDiscordRestRequestsPerMinute;
+
+    /// <summary>
+    /// Gets the resolved maximum cached Discord messages per workspace quota, falling back to <see cref="DefaultMaxDiscordCachedMessages"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxDiscordCachedMessages =>
+        this.MaxDiscordCachedMessages is > 0 ? this.MaxDiscordCachedMessages.Value : DefaultMaxDiscordCachedMessages;
+
+    /// <summary>
+    /// Gets the resolved Discord message cache TTL in seconds, falling back to <see cref="DefaultDiscordMessageCacheTtlSeconds"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveDiscordMessageCacheTtlSeconds =>
+        this.DiscordMessageCacheTtlSeconds is > 0 ? this.DiscordMessageCacheTtlSeconds.Value : DefaultDiscordMessageCacheTtlSeconds;
+
+    /// <summary>
     /// Resolves effective workspace resource quotas using the most-permissive (<c>MAX</c>) non-null positive quota independently across all supplied quota sets, falling back to <see cref="DefaultBaseline"/>.
     /// </summary>
     /// <param name="quotas">The quota records from assigned Tier 1 global permission groups.</param>
@@ -190,6 +238,9 @@ public sealed record WorkspaceResourceQuotas(
         int? maxOverlays = null;
         int? maxComponents = null;
         int? maxQueuedAnnouncements = null;
+        int? maxDiscordRestRequestsPerMinute = null;
+        int? maxDiscordCachedMessages = null;
+        int? discordMessageCacheTtlSeconds = null;
 
         foreach (WorkspaceResourceQuotas quota in quotas)
         {
@@ -260,6 +311,27 @@ public sealed record WorkspaceResourceQuotas(
                     ? Math.Max(maxQueuedAnnouncements.Value, quota.MaxQueuedAnnouncementsPerWorkspace.Value)
                     : quota.MaxQueuedAnnouncementsPerWorkspace.Value;
             }
+
+            if (quota.MaxDiscordRestRequestsPerMinute is > 0)
+            {
+                maxDiscordRestRequestsPerMinute = maxDiscordRestRequestsPerMinute.HasValue
+                    ? Math.Max(maxDiscordRestRequestsPerMinute.Value, quota.MaxDiscordRestRequestsPerMinute.Value)
+                    : quota.MaxDiscordRestRequestsPerMinute.Value;
+            }
+
+            if (quota.MaxDiscordCachedMessages is > 0)
+            {
+                maxDiscordCachedMessages = maxDiscordCachedMessages.HasValue
+                    ? Math.Max(maxDiscordCachedMessages.Value, quota.MaxDiscordCachedMessages.Value)
+                    : quota.MaxDiscordCachedMessages.Value;
+            }
+
+            if (quota.DiscordMessageCacheTtlSeconds is > 0)
+            {
+                discordMessageCacheTtlSeconds = discordMessageCacheTtlSeconds.HasValue
+                    ? Math.Max(discordMessageCacheTtlSeconds.Value, quota.DiscordMessageCacheTtlSeconds.Value)
+                    : quota.DiscordMessageCacheTtlSeconds.Value;
+            }
         }
 
         return new WorkspaceResourceQuotas(
@@ -271,7 +343,10 @@ public sealed record WorkspaceResourceQuotas(
             MaxWorkspaceMediaStorageBytes: maxWorkspaceMediaStorage ?? DefaultMaxWorkspaceMediaStorageBytes,
             MaxOverlaysPerWorkspace: maxOverlays ?? DefaultMaxOverlaysPerWorkspace,
             MaxComponentsPerOverlay: maxComponents ?? DefaultMaxComponentsPerOverlay,
-            MaxQueuedAnnouncementsPerWorkspace: maxQueuedAnnouncements ?? DefaultMaxQueuedAnnouncementsPerWorkspace);
+            MaxQueuedAnnouncementsPerWorkspace: maxQueuedAnnouncements ?? DefaultMaxQueuedAnnouncementsPerWorkspace,
+            MaxDiscordRestRequestsPerMinute: maxDiscordRestRequestsPerMinute ?? DefaultMaxDiscordRestRequestsPerMinute,
+            MaxDiscordCachedMessages: maxDiscordCachedMessages ?? DefaultMaxDiscordCachedMessages,
+            DiscordMessageCacheTtlSeconds: discordMessageCacheTtlSeconds ?? DefaultDiscordMessageCacheTtlSeconds);
     }
 }
 

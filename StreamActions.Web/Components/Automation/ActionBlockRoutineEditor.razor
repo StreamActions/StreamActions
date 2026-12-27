@@ -414,7 +414,7 @@
     /// <summary>
     /// Platform identifier used for dry-run tests.
     /// </summary>
-    private string _dryRunPlatformId = "twitch";
+    private string _dryRunPlatformId = string.Empty;
 
     /// <summary>
     /// Optional channel identifier used for dry-run tests.
@@ -473,7 +473,7 @@
     /// Gets or sets the default platform identifier for template and condition validation.
     /// </summary>
     [Parameter]
-    public string PlatformId { get; set; } = "twitch";
+    public string PlatformId { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets all workspace tasks selectable by <see cref="PerformTaskActionBlock"/>.

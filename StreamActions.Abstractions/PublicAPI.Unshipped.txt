@@ -31,12 +31,14 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustom
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustomCommands = "feature.custom_commands" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustomOAuthApp = "feature.custom_oauth_app" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureCustomOidcProvider = "feature.custom_oidc_provider" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureDiscordMessageCache = "feature.discord.message_cache" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureLoyalty = "feature.loyalty" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureModeration = "feature.moderation" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlays = "feature.overlays" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlaysCustomCss = "feature.overlays.custom_css" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlaysExternalFonts = "feature.overlays.external_fonts" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeatureOverlaysMediaUpload = "feature.overlays.media_upload" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePlatformDiscordStandalone = "feature.platform.discord.standalone" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePlugins = "feature.plugins" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicAnonymousAccess = "feature.public.anonymous_access" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.FeaturePublicViewerActions = "feature.public.viewer_actions" -> string!
@@ -133,11 +135,14 @@ const StreamActions.Abstractions.Permissions.PermissionCategories.DefaultWorkspa
 const StreamActions.Abstractions.Permissions.PermissionCategories.Features = "Features" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.Moderation = "Moderation" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.Ui = "UI" -> string!
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultDiscordMessageCacheTtlSeconds = 3600 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlockFlowRuntimeSeconds = 15 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxActionBlocksPerFlow = 25 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes = 8388608 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes = 16777216 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay = 100 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxDiscordCachedMessages = 1000 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxDiscordRestRequestsPerMinute = 120 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes = 15728640 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace = 25 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace = 250 -> int
@@ -1144,6 +1149,8 @@ StreamActions.Abstractions.Messaging.OutboundChatMessage.TriggeringActor.get -> 
 StreamActions.Abstractions.Messaging.OutboundChatMessage.TriggeringActor.init -> void
 StreamActions.Abstractions.Messaging.OutboundChatMessage.WorkspaceId.get -> System.Guid
 StreamActions.Abstractions.Messaging.OutboundChatMessage.WorkspaceId.init -> void
+StreamActions.Abstractions.Messaging.IPlatformModerationEvaluator
+StreamActions.Abstractions.Messaging.IPlatformModerationEvaluator.EvaluateMessageAsync(System.Guid workspaceId, string! platformId, string! channelId, string! userId, string! username, string! message, StreamActions.Abstractions.Platforms.PlatformUserDesignations designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<(bool IsFlagged, string? Reason)>
 StreamActions.Abstractions.Messaging.OutboundChatMessageSource
 StreamActions.Abstractions.Messaging.OutboundChatMessageSource.ActionBlock = 2 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
 StreamActions.Abstractions.Messaging.OutboundChatMessageSource.CommandReply = 1 -> StreamActions.Abstractions.Messaging.OutboundChatMessageSource
@@ -1381,12 +1388,34 @@ StreamActions.Abstractions.Permissions.PermissionState
 StreamActions.Abstractions.Permissions.PermissionState.Allow = 1 -> StreamActions.Abstractions.Permissions.PermissionState
 StreamActions.Abstractions.Permissions.PermissionState.Deny = 2 -> StreamActions.Abstractions.Permissions.PermissionState
 StreamActions.Abstractions.Permissions.PermissionState.Inherit = 0 -> StreamActions.Abstractions.Permissions.PermissionState
+StreamActions.Abstractions.Permissions.IPlatformRoleRosterSync
+StreamActions.Abstractions.Permissions.IPlatformRoleRosterSync.GetRosterAsync(System.Guid workspaceId, string! platformId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry!>!>
+StreamActions.Abstractions.Permissions.IPlatformRoleRosterSync.UpsertRosterEntryAsync(System.Guid workspaceId, string! platformId, string! platformUserId, string? username, StreamActions.Abstractions.Platforms.PlatformUserDesignations designations, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Designations.get -> StreamActions.Abstractions.Platforms.PlatformUserDesignations
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Designations.init -> void
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.PlatformId.get -> string!
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.PlatformId.init -> void
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.PlatformRoleRosterEntry(System.Guid WorkspaceId, string! PlatformId, string! PlatformUserId, string? Username, StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.PlatformUserId.get -> string!
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.PlatformUserId.init -> void
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Username.get -> string?
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Username.init -> void
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.WorkspaceId.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DiscordMessageCacheTtlSeconds.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DiscordMessageCacheTtlSeconds.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveDiscordMessageCacheTtlSeconds.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActionBlockFlowRuntimeSeconds.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxActionBlocksPerFlow.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClearScriptBurstRamBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClearScriptTotalRamBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxComponentsPerOverlay.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxDiscordCachedMessages.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxDiscordRestRequestsPerMinute.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxMediaFileSizeBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxOverlaysPerWorkspace.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxQueuedAnnouncementsPerWorkspace.get -> int
@@ -1401,6 +1430,10 @@ StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTot
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxClearScriptTotalRamBytes.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxComponentsPerOverlay.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxComponentsPerOverlay.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordCachedMessages.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordCachedMessages.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordRestRequestsPerMinute.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordRestRequestsPerMinute.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxMediaFileSizeBytes.get -> long?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxMediaFileSizeBytes.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxOverlaysPerWorkspace.get -> int?
@@ -1409,7 +1442,7 @@ StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxQueuedAnnounce
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxQueuedAnnouncementsPerWorkspace.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceMediaStorageBytes.get -> long?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceMediaStorageBytes.init -> void
-StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null, long? MaxClearScriptBurstRamBytes = null, long? MaxMediaFileSizeBytes = null, long? MaxWorkspaceMediaStorageBytes = null, int? MaxOverlaysPerWorkspace = null, int? MaxComponentsPerOverlay = null, int? MaxQueuedAnnouncementsPerWorkspace = null) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null, long? MaxClearScriptBurstRamBytes = null, long? MaxMediaFileSizeBytes = null, long? MaxWorkspaceMediaStorageBytes = null, int? MaxOverlaysPerWorkspace = null, int? MaxComponentsPerOverlay = null, int? MaxQueuedAnnouncementsPerWorkspace = null, int? MaxDiscordRestRequestsPerMinute = null, int? MaxDiscordCachedMessages = null, int? DiscordMessageCacheTtlSeconds = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.ChannelPointRedemptionContext(string! RedemptionId, string! RewardId, string! RewardTitle, long Cost, string! RedeemerUserId, string! RedeemerLogin, string! RedeemerDisplayName, string! Status = "UNFULFILLED", string? RewardPrompt = null, string? UserInput = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Cost.get -> long
@@ -1456,6 +1489,17 @@ StreamActions.Abstractions.Platforms.IChatPlatform.SupportsDuplicateMessagesAsNo
 StreamActions.Abstractions.Platforms.IChatPlatform.SupportsNativeWarnings.get -> bool
 StreamActions.Abstractions.Platforms.IChatPlatform.TimeoutUserAsync(System.Guid workspaceId, string! channelId, string! platformUserId, System.TimeSpan duration, string? reason = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.IChatPlatform.WarnUserAsync(System.Guid workspaceId, string! channelId, string! platformUserId, string! reason, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Platforms.IPlatformContentFeedProvider
+StreamActions.Abstractions.Platforms.IPlatformContentFeedProvider.GetLatestItemsAsync(System.Guid workspaceId, int maxResults = 5, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Platforms.PlatformContentFeedItem!>!>
+StreamActions.Abstractions.Platforms.IPlatformContentFeedProvider.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge.CastPollVoteAsync(System.Guid workspaceId, string! platformId, string! platformUserId, string! displayName, System.Guid? pollId = null, System.Collections.Generic.IReadOnlyList<System.Guid>? optionIds = null, string? input = null, StreamActions.Abstractions.Platforms.PlatformUserDesignations designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None, System.Collections.Generic.IReadOnlyCollection<string!>? discordRoleIds = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformEngagementActionResult!>
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge.EnterRaffleAsync(System.Guid workspaceId, string! platformId, string! platformUserId, string! displayName, System.Guid? raffleId = null, int requestedEntries = 1, StreamActions.Abstractions.Platforms.PlatformUserDesignations designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None, System.Collections.Generic.IReadOnlyCollection<string!>? discordRoleIds = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformEngagementActionResult!>
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge.GetDiscordSlashCommandsAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor!>!>
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge.JoinQueueAsync(System.Guid workspaceId, string! platformId, string! platformUserId, string! displayName, System.Guid? queueId = null, string? note = null, StreamActions.Abstractions.Platforms.PlatformUserDesignations designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None, System.Collections.Generic.IReadOnlyCollection<string!>? discordRoleIds = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformEngagementActionResult!>
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge.LeaveQueueAsync(System.Guid workspaceId, string! platformId, string! platformUserId, System.Guid? queueId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformEngagementActionResult!>
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge.RedeemLoyaltyStoreItemAsync(System.Guid workspaceId, string! platformId, string! platformUserId, string! username, string! displayName, string! itemSlug, string? userInput = null, string? channelId = null, string? channelName = null, StreamActions.Abstractions.Platforms.PlatformUserDesignations designations = StreamActions.Abstractions.Platforms.PlatformUserDesignations.None, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformEngagementActionResult!>
+StreamActions.Abstractions.Platforms.IPlatformEngagementBridge.ResolveViewerProfileIdAsync(System.Guid workspaceId, string! platformId, string! platformUserId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Guid?>
 StreamActions.Abstractions.Platforms.IPlatformOAuthProvider
 StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.BuildAuthorizationUri(string! clientId, System.Uri! redirectUri, System.Collections.Generic.IReadOnlyCollection<string!>? scopes, string! state, bool forceVerify = false, string? nonce = null, string? codeChallenge = null, string? codeChallengeMethod = null) -> System.Uri!
 StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.DefaultBotScopes.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -1477,6 +1521,10 @@ StreamActions.Abstractions.Platforms.IStreamStatusProvider
 StreamActions.Abstractions.Platforms.IStreamStatusProvider.GetActiveStreamPlatformIdsAsync(System.Guid workspaceId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
 StreamActions.Abstractions.Platforms.IStreamStatusProvider.GetCurrentGameCategoryAsync(System.Guid workspaceId, string? platformId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
 StreamActions.Abstractions.Platforms.IStreamStatusProvider.IsStreamLiveAsync(System.Guid workspaceId, string? platformId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Platforms.IWorkspacePlatformRegistry
+StreamActions.Abstractions.Platforms.IWorkspacePlatformRegistry.FindWorkspaceByChannelAsync(string! platformId, string! platformChannelId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment?>
+StreamActions.Abstractions.Platforms.IWorkspacePlatformRegistry.GetAttachmentsForPlatformAsync(string! platformId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment!>!>
+StreamActions.Abstractions.Platforms.IWorkspacePlatformRegistry.UpsertPlatformAttachmentAsync(System.Guid workspaceId, string! platformId, StreamActions.Abstractions.Platforms.PlatformRole role, string! platformChannelId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? extraSettings = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.Chat = 4 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.EventSub = 16 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
@@ -1485,7 +1533,56 @@ StreamActions.Abstractions.Platforms.PlatformCapabilities.Moderation = 64 -> Str
 StreamActions.Abstractions.Platforms.PlatformCapabilities.None = 0 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.PrimaryWorkspace = 1 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.SlashCommands = 32 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.Streaming = 128 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.WorkspaceAddon = 2 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.AuthorName.get -> string?
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.AuthorName.init -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.ContentId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.ContentId.init -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.ContentType.get -> string?
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.ContentType.init -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.PlatformContentFeedItem(string! PlatformId, string! ContentId, string! Title, System.Uri! Url, System.DateTimeOffset? PublishedAtUtc = null, System.Uri? ThumbnailUrl = null, string? AuthorName = null, string? ContentType = null) -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.PlatformId.init -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.PublishedAtUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.PublishedAtUtc.init -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.ThumbnailUrl.get -> System.Uri?
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.ThumbnailUrl.init -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.Title.get -> string!
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.Title.init -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.Url.get -> System.Uri!
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.Url.init -> void
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.FailureReason.get -> string?
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.FailureReason.init -> void
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.Message.get -> string?
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.Message.init -> void
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.PlatformEngagementActionResult(bool Succeeded, string? FailureReason = null, string? Message = null) -> void
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.Succeeded.get -> bool
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.Succeeded.init -> void
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.AllowedPlatforms.get -> System.Collections.Generic.IReadOnlyList<string!>?
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.AllowedPlatforms.init -> void
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.CommandId.get -> System.Guid
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.CommandId.init -> void
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.IsEnabled.get -> bool
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.IsEnabled.init -> void
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.PlatformSlashCommandDescriptor(System.Guid CommandId, string! Trigger, bool IsEnabled, System.Collections.Generic.IReadOnlyList<string!>? AllowedPlatforms = null) -> void
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.Trigger.get -> string!
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.Trigger.init -> void
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.ExtraSettings.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.ExtraSettings.init -> void
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.PlatformChannelId.get -> string!
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.PlatformChannelId.init -> void
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.PlatformId.get -> string!
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.PlatformId.init -> void
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.Role.get -> StreamActions.Abstractions.Platforms.PlatformRole
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.Role.init -> void
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.WorkspaceId.init -> void
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.WorkspacePlatformAttachment(System.Guid WorkspaceId, string! PlatformId, StreamActions.Abstractions.Platforms.PlatformRole Role, string! PlatformChannelId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? ExtraSettings = null) -> void
 StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials
 StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ClientId.get -> string!
 StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ClientId.init -> void
@@ -2509,8 +2606,11 @@ StreamActions.Abstractions.Permissions.PermissionDescriptor.Equals(StreamActions
 StreamActions.Abstractions.Permissions.PermissionEvaluationResult.<Clone>$() -> StreamActions.Abstractions.Permissions.PermissionEvaluationResult!
 StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Deconstruct(out bool IsAllowed, out StreamActions.Abstractions.Permissions.PermissionState EffectiveState, out string! Reason, out System.Guid? DenyingGroupId, out string? DenyingGroupName) -> void
 StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Equals(StreamActions.Abstractions.Permissions.PermissionEvaluationResult? other) -> bool
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.<Clone>$() -> StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry!
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! PlatformUserId, out string? Username, out StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Equals(StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry? other) -> bool
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.<Clone>$() -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
-StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Deconstruct(out long? MaxClearScriptTotalRamBytes, out int? MaxActionBlocksPerFlow, out int? MaxActionBlockFlowRuntimeSeconds, out long? MaxClearScriptBurstRamBytes, out long? MaxMediaFileSizeBytes, out long? MaxWorkspaceMediaStorageBytes, out int? MaxOverlaysPerWorkspace, out int? MaxComponentsPerOverlay, out int? MaxQueuedAnnouncementsPerWorkspace) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Deconstruct(out long? MaxClearScriptTotalRamBytes, out int? MaxActionBlocksPerFlow, out int? MaxActionBlockFlowRuntimeSeconds, out long? MaxClearScriptBurstRamBytes, out long? MaxMediaFileSizeBytes, out long? MaxWorkspaceMediaStorageBytes, out int? MaxOverlaysPerWorkspace, out int? MaxComponentsPerOverlay, out int? MaxQueuedAnnouncementsPerWorkspace, out int? MaxDiscordRestRequestsPerMinute, out int? MaxDiscordCachedMessages, out int? DiscordMessageCacheTtlSeconds) -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Equals(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? other) -> bool
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.<Clone>$() -> StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext!
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Deconstruct(out string! RedemptionId, out string! RewardId, out string! RewardTitle, out long Cost, out string! RedeemerUserId, out string! RedeemerLogin, out string! RedeemerDisplayName, out string! Status, out string? RewardPrompt, out string? UserInput) -> void
@@ -2521,9 +2621,21 @@ StreamActions.Abstractions.Platforms.PlatformChannelSummary.Equals(StreamActions
 StreamActions.Abstractions.Platforms.PlatformClipInfo.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformClipInfo!
 StreamActions.Abstractions.Platforms.PlatformClipInfo.Deconstruct(out string! ClipId, out System.Uri! Url, out System.Uri? EmbedUrl, out string! Title, out double DurationSeconds, out System.DateTimeOffset CreatedAtUtc) -> void
 StreamActions.Abstractions.Platforms.PlatformClipInfo.Equals(StreamActions.Abstractions.Platforms.PlatformClipInfo? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformContentFeedItem!
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.Deconstruct(out string! PlatformId, out string! ContentId, out string! Title, out System.Uri! Url, out System.DateTimeOffset? PublishedAtUtc, out System.Uri? ThumbnailUrl, out string? AuthorName, out string? ContentType) -> void
+StreamActions.Abstractions.Platforms.PlatformContentFeedItem.Equals(StreamActions.Abstractions.Platforms.PlatformContentFeedItem? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformEngagementActionResult!
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.Deconstruct(out bool Succeeded, out string? FailureReason, out string? Message) -> void
+StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.Equals(StreamActions.Abstractions.Platforms.PlatformEngagementActionResult? other) -> bool
 StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials!
 StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.Deconstruct(out string! ClientId, out string? ClientSecret, out System.Uri? RedirectUri) -> void
 StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.Equals(StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? other) -> bool
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor!
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.Deconstruct(out System.Guid CommandId, out string! Trigger, out bool IsEnabled, out System.Collections.Generic.IReadOnlyList<string!>? AllowedPlatforms) -> void
+StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.Equals(StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor? other) -> bool
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.<Clone>$() -> StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment!
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out StreamActions.Abstractions.Platforms.PlatformRole Role, out string! PlatformChannelId, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? ExtraSettings) -> void
+StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.Equals(StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment? other) -> bool
 StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.<Clone>$() -> StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult!
 StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Deconstruct(out string! AccessToken, out string? RefreshToken, out System.DateTimeOffset? ExpiresAtUtc, out System.Collections.Generic.IReadOnlyList<string!>? Scopes, out string? TokenType, out string? IdToken, out string? PlatformUserId, out string? PlatformUsername, out string? DisplayName, out string? Email) -> void
 StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Equals(StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? other) -> bool
@@ -2785,6 +2897,9 @@ override StreamActions.Abstractions.Permissions.PermissionDescriptor.ToString() 
 override StreamActions.Abstractions.Permissions.PermissionEvaluationResult.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Permissions.PermissionEvaluationResult.GetHashCode() -> int
 override StreamActions.Abstractions.Permissions.PermissionEvaluationResult.ToString() -> string!
+override StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.GetHashCode() -> int
+override StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.ToString() -> string!
 override StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.GetHashCode() -> int
 override StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.ToString() -> string!
@@ -2797,9 +2912,21 @@ override StreamActions.Abstractions.Platforms.PlatformChannelSummary.ToString() 
 override StreamActions.Abstractions.Platforms.PlatformClipInfo.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Platforms.PlatformClipInfo.GetHashCode() -> int
 override StreamActions.Abstractions.Platforms.PlatformClipInfo.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformContentFeedItem.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformContentFeedItem.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformContentFeedItem.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.ToString() -> string!
 override StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.GetHashCode() -> int
 override StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.ToString() -> string!
+override StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.ToString() -> string!
+override StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.GetHashCode() -> int
+override StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.ToString() -> string!
 override StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.GetHashCode() -> int
 override StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.ToString() -> string!
@@ -3011,6 +3138,8 @@ static StreamActions.Abstractions.Permissions.PermissionDescriptor.operator !=(S
 static StreamActions.Abstractions.Permissions.PermissionDescriptor.operator ==(StreamActions.Abstractions.Permissions.PermissionDescriptor? left, StreamActions.Abstractions.Permissions.PermissionDescriptor? right) -> bool
 static StreamActions.Abstractions.Permissions.PermissionEvaluationResult.operator !=(StreamActions.Abstractions.Permissions.PermissionEvaluationResult? left, StreamActions.Abstractions.Permissions.PermissionEvaluationResult? right) -> bool
 static StreamActions.Abstractions.Permissions.PermissionEvaluationResult.operator ==(StreamActions.Abstractions.Permissions.PermissionEvaluationResult? left, StreamActions.Abstractions.Permissions.PermissionEvaluationResult? right) -> bool
+static StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.operator !=(StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry? left, StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry? right) -> bool
+static StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.operator ==(StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry? left, StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry? right) -> bool
 static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.operator !=(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? left, StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? right) -> bool
 static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.operator ==(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? left, StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? right) -> bool
 static StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.operator !=(StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext? left, StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext? right) -> bool
@@ -3019,8 +3148,16 @@ static StreamActions.Abstractions.Platforms.PlatformChannelSummary.operator !=(S
 static StreamActions.Abstractions.Platforms.PlatformChannelSummary.operator ==(StreamActions.Abstractions.Platforms.PlatformChannelSummary? left, StreamActions.Abstractions.Platforms.PlatformChannelSummary? right) -> bool
 static StreamActions.Abstractions.Platforms.PlatformClipInfo.operator !=(StreamActions.Abstractions.Platforms.PlatformClipInfo? left, StreamActions.Abstractions.Platforms.PlatformClipInfo? right) -> bool
 static StreamActions.Abstractions.Platforms.PlatformClipInfo.operator ==(StreamActions.Abstractions.Platforms.PlatformClipInfo? left, StreamActions.Abstractions.Platforms.PlatformClipInfo? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformContentFeedItem.operator !=(StreamActions.Abstractions.Platforms.PlatformContentFeedItem? left, StreamActions.Abstractions.Platforms.PlatformContentFeedItem? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformContentFeedItem.operator ==(StreamActions.Abstractions.Platforms.PlatformContentFeedItem? left, StreamActions.Abstractions.Platforms.PlatformContentFeedItem? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.operator !=(StreamActions.Abstractions.Platforms.PlatformEngagementActionResult? left, StreamActions.Abstractions.Platforms.PlatformEngagementActionResult? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformEngagementActionResult.operator ==(StreamActions.Abstractions.Platforms.PlatformEngagementActionResult? left, StreamActions.Abstractions.Platforms.PlatformEngagementActionResult? right) -> bool
 static StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.operator !=(StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? left, StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? right) -> bool
 static StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials.operator ==(StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? left, StreamActions.Abstractions.Platforms.PlatformOAuthAppCredentials? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.operator !=(StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor? left, StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor? right) -> bool
+static StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor.operator ==(StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor? left, StreamActions.Abstractions.Platforms.PlatformSlashCommandDescriptor? right) -> bool
+static StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.operator !=(StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment? left, StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment? right) -> bool
+static StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment.operator ==(StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment? left, StreamActions.Abstractions.Platforms.WorkspacePlatformAttachment? right) -> bool
 static StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.operator !=(StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? left, StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? right) -> bool
 static StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult.operator ==(StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? left, StreamActions.Abstractions.Platforms.PlatformOAuthTokenResult? right) -> bool
 static StreamActions.Abstractions.Platforms.PlatformTokenPayload.operator !=(StreamActions.Abstractions.Platforms.PlatformTokenPayload? left, StreamActions.Abstractions.Platforms.PlatformTokenPayload? right) -> bool

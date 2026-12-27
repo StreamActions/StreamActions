@@ -67,6 +67,8 @@ public sealed class PermissionRegistryTests
     [InlineData(BuiltInPermissionKeys.FeaturePublicViewerLogin, true, false, PlatformUserDesignations.None)]
     [InlineData(BuiltInPermissionKeys.FeaturePublicViewerActions, true, false, PlatformUserDesignations.None)]
     [InlineData(BuiltInPermissionKeys.FeatureAddonDiscord, true, false, PlatformUserDesignations.None)]
+    [InlineData(BuiltInPermissionKeys.FeaturePlatformDiscordStandalone, true, true, PlatformUserDesignations.None)]
+    [InlineData(BuiltInPermissionKeys.FeatureDiscordMessageCache, true, true, PlatformUserDesignations.None)]
     [InlineData(BuiltInPermissionKeys.FeatureScriptingClearScript, true, true, PlatformUserDesignations.None)]
     [InlineData(BuiltInPermissionKeys.FeaturePlugins, true, true, PlatformUserDesignations.None)]
     [InlineData(BuiltInPermissionKeys.FeatureCustomOAuthApp, true, true, PlatformUserDesignations.None)]

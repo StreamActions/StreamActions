@@ -774,7 +774,7 @@ else
 
         try
         {
-            string platformId = _activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string platformId = _activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
             SongRequestResult result = await SongRequestService.RequestSongAsync(new SongRequestSubmission(
                 WorkspaceId: workspaceId,
                 Input: _newSongInput,
@@ -1045,7 +1045,7 @@ else
 
         if (actors.Count == 0)
         {
-            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
             string userId = panelUserId?.ToString("N")
                 ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
                 ?? username;

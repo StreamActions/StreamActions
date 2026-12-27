@@ -38,6 +38,8 @@
     <ProjectReference Include="..\StreamActions.Web.Abstractions\StreamActions.Web.Abstractions.csproj" />
     <ProjectReference Include="..\StreamActions.YouTube.UI\StreamActions.YouTube.UI.csproj" />
     <ProjectReference Include="..\StreamActions.YouTube\StreamActions.YouTube.csproj" />
+    <ProjectReference Include="..\StreamActions.Discord.UI\StreamActions.Discord.UI.csproj" />
+    <ProjectReference Include="..\StreamActions.Discord\StreamActions.Discord.csproj" />
   </ItemGroup>
 
 </Project>

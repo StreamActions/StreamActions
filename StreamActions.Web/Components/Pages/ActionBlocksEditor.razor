@@ -883,7 +883,7 @@ else
     /// <summary>
     /// Primary platform identifier of the active workspace.
     /// </summary>
-    private string _activeWorkspacePlatformId = "twitch";
+    private string _activeWorkspacePlatformId = string.Empty;
 
     /// <summary>
     /// Default timezone identifier configured on the active workspace.
@@ -1113,7 +1113,7 @@ else
             actors,
             BuiltInPermissionKeys.UiCommandsScriptEdit);
 
-        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
         string workspaceTimeZoneId = string.IsNullOrWhiteSpace(activeWorkspace?.Workspace.TimeZoneId)
             ? "UTC"
             : activeWorkspace.Workspace.TimeZoneId;

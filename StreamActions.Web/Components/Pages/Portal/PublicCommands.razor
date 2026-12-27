@@ -399,7 +399,7 @@
             }
 
             string primaryPlatform = string.IsNullOrWhiteSpace(context.Workspace?.PrimaryPlatformId)
-                ? "twitch"
+                ? string.Empty
                 : context.Workspace.PrimaryPlatformId;
             PlatformUserIdentity actor = context.Viewer is not null
                 ? new PlatformUserIdentity(

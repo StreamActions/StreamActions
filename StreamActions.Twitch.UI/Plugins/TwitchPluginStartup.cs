@@ -60,6 +60,7 @@ public sealed class TwitchPluginStartup : IPluginStartup
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IOutboundChatInterceptor, TwitchOutboundChatInterceptor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelPointRedemptionUpdater, TwitchChannelPointRedemptionUpdater>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IRaidShoutoutPlatformProvider, TwitchRaidShoutoutPlatformProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformContentFeedProvider, TwitchContentFeedProvider>());
         services.TryAddSingleton<TwitchEmoteProvider>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEmoteProvider, TwitchEmoteProvider>(
             static sp => sp.GetRequiredService<TwitchEmoteProvider>()));

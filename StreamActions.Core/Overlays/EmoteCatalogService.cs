@@ -187,7 +187,9 @@ public sealed partial class EmoteCatalogService(
                 EmoteDescriptor descriptor = new(
                     EmoteId: frag.EmoteId.Trim(),
                     Code: frag.Code.Trim(),
-                    PlatformId: string.IsNullOrWhiteSpace(frag.PlatformId) ? "twitch" : frag.PlatformId.Trim().ToLowerInvariant(),
+                    PlatformId: string.IsNullOrWhiteSpace(frag.PlatformId)
+                        ? (string.IsNullOrWhiteSpace(request.PlatformId) ? string.Empty : request.PlatformId.Trim().ToLowerInvariant())
+                        : frag.PlatformId.Trim().ToLowerInvariant(),
                     ImageUrl: frag.ImageUrl,
                     IsAnimated: frag.IsAnimated,
                     SetId: null,

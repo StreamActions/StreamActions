@@ -186,7 +186,8 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
         | PlatformCapabilities.Chat
         | PlatformCapabilities.Loyalty
         | PlatformCapabilities.EventSub
-        | PlatformCapabilities.Moderation;
+        | PlatformCapabilities.Moderation
+        | PlatformCapabilities.Streaming;
 
     /// <inheritdoc/>
     public int MaxMessageLength => _maxReasonLength;

@@ -140,6 +140,16 @@ public static class BuiltInPermissionKeys
     public const string FeatureAddonDiscord = "feature.addon.discord";
 
     /// <summary>
+    /// Enables creating and operating a standalone Discord primary workspace without a streaming platform anchor.
+    /// </summary>
+    public const string FeaturePlatformDiscordStandalone = "feature.platform.discord.standalone";
+
+    /// <summary>
+    /// Enables bounded in-memory Discord message caching for moderation and deletion audit logging.
+    /// </summary>
+    public const string FeatureDiscordMessageCache = "feature.discord.message_cache";
+
+    /// <summary>
     /// Enables user-authored JavaScript execution in the ClearScript V8 sandbox within a workspace.
     /// </summary>
     public const string FeatureScriptingClearScript = "feature.scripting.clearscript";

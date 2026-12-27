@@ -567,7 +567,7 @@ else
     /// <summary>
     /// Active workspace primary platform identifier for template diagnostics.
     /// </summary>
-    private string _activePlatformId = "twitch";
+    private string _activePlatformId = string.Empty;
 
     /// <summary>
     /// Indicates whether initial loading has completed.
@@ -819,7 +819,7 @@ else
 
         _instanceName = instanceName;
         _workspaceId = workspaceId;
-        _activePlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        _activePlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
         _canManage = canManage;
         _canView = canView;
         _timers = loadedTimers;

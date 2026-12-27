@@ -781,5 +781,82 @@ public sealed class ScriptLifecycleAndTaskManagerTests
         _ = tracker.GetRecentActiveCpuPercent(fakeTime.GetUtcNow(), loadedAt).Should().Be(0.0);
     }
 
+    /// <summary>
+    /// Verifies that workspaces whose primary platform lacks streaming capability still strictly require
+    /// <see cref="BuiltInPermissionKeys.FeatureScriptingClearScriptPersistent"/> to keep <see cref="WorkspaceScript.IsPermanentlyLoaded"/> scripts resident.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "PreloadPermanentScriptsAsync")]
+    public async Task PreloadPermanentScriptsAsync_ForNonStreamingPrimaryWorkspace_StillEnforcesPersistentPermissionGate()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using ScriptingTestRig rig = new();
+        rig.PermissionStore.SeedWorkspace(new StreamActions.Core.Entities.Workspaces.Workspace
+        {
+            Id = rig.WorkspaceId,
+            OwnerUserId = rig.OwnerUserId,
+            Name = "Standalone Chat Workspace",
+            Slug = "standalone-chat",
+            PrimaryPlatformId = "discord",
+        });
+
+        // Grant only baseline ClearScript execution, omitting FeatureScriptingClearScriptPersistent.
+        rig.GrantClearScriptFeature(rig.WorkspaceId, includePersistent: false);
+
+        WorkspaceScript resident = await rig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = rig.WorkspaceId,
+            Path = "scripts/non_streaming_resident.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                $.on("ping", async function(evt) {
+                    await context.kv.set("nonstream", "state", "ok", "true");
+                });
+                """,
+        }, ct);
+
+        using ClearScriptRuntimeService runtime = rig.CreateRuntimeService();
+
+        await runtime.PreloadPermanentScriptsAsync(ct);
+        _ = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId).Should().BeEmpty();
+
+        // Direct on-demand execution works, but lifecycle mode downgrades to EventOnDemand rather than PermanentResident.
+        ScriptExecutionResult runResult = await runtime.ExecuteScriptAsync(
+            new ScriptExecutionRequest { WorkspaceId = rig.WorkspaceId, ScriptId = resident.Id },
+            ct);
+        _ = runResult.Succeeded.Should().BeTrue(runResult.ErrorMessage);
+        IReadOnlyList<LoadedScriptInstanceInfo> loadedWithoutPersistent = rig.ExecutionTracker.GetLoadedScripts(rig.WorkspaceId);
+        _ = loadedWithoutPersistent.Should().ContainSingle().Which.LifecycleMode.Should().Be(ScriptLifecycleMode.EventOnDemand);
+
+        // Once FeatureScriptingClearScriptPersistent is explicitly granted, preload loads it as PermanentResident.
+        using ScriptingTestRig persistentRig = new();
+        persistentRig.PermissionStore.SeedWorkspace(new StreamActions.Core.Entities.Workspaces.Workspace
+        {
+            Id = persistentRig.WorkspaceId,
+            OwnerUserId = persistentRig.OwnerUserId,
+            Name = "Standalone Chat Workspace",
+            Slug = "standalone-chat",
+            PrimaryPlatformId = "discord",
+        });
+        persistentRig.GrantClearScriptFeature(persistentRig.WorkspaceId, includePersistent: true);
+        _ = await persistentRig.ScriptStore.UpsertAsync(new WorkspaceScript
+        {
+            WorkspaceId = persistentRig.WorkspaceId,
+            Path = "scripts/non_streaming_resident.js",
+            IsPermanentlyLoaded = true,
+            Code = """
+                $.on("ping", async function(evt) {
+                    await context.kv.set("nonstream", "state", "ok", "true");
+                });
+                """,
+        }, ct);
+
+        using ClearScriptRuntimeService persistentRuntime = persistentRig.CreateRuntimeService();
+        await persistentRuntime.PreloadPermanentScriptsAsync(ct);
+
+        IReadOnlyList<LoadedScriptInstanceInfo> loadedWithPersistent = persistentRig.ExecutionTracker.GetLoadedScripts(persistentRig.WorkspaceId);
+        _ = loadedWithPersistent.Should().ContainSingle().Which.LifecycleMode.Should().Be(ScriptLifecycleMode.PermanentResident);
+    }
+
     #endregion
 }

@@ -24,8 +24,12 @@ using StreamActions.Abstractions.Messaging;
 using StreamActions.Abstractions.Platforms;
 using StreamActions.Abstractions.Plugins;
 using StreamActions.YouTube.Api.Common;
+using StreamActions.YouTube.Api.LatestVideos;
 using StreamActions.YouTube.Api.LiveChatMessages;
 using StreamActions.YouTube.Api.LiveChatMessages.Objects;
+using StreamActions.YouTube.Api.Videos;
+using StreamActions.YouTube.Api.Videos.Objects;
+using StreamActions.YouTube.UI.Abstractions;
 using StreamActions.YouTube.UI.Actions;
 using StreamActions.YouTube.UI.Platforms;
 using StreamActions.YouTube.UI.Plugins;
@@ -315,6 +319,7 @@ public sealed class YouTubeChatAndInterceptorTests
             _ = platform.SupportsNativeWarnings.Should().BeFalse();
             _ = platform.Capabilities.Should().HaveFlag(PlatformCapabilities.SlashCommands);
             _ = platform.Capabilities.Should().HaveFlag(PlatformCapabilities.Moderation);
+            _ = platform.Capabilities.Should().HaveFlag(PlatformCapabilities.Streaming);
 
             // Shard gating skips unowned workspace.
             await platform.ConnectWorkspaceAsync(unownedWorkspace, ct);
@@ -461,6 +466,63 @@ public sealed class YouTubeChatAndInterceptorTests
 
     #endregion YouTubeOutboundChatInterceptor
 
+    #region YouTubeContentFeedProvider
+
+    /// <summary>
+    /// Verifies that <see cref="YouTubeContentFeedProvider"/> maps latest YouTube videos and degrades gracefully to empty when unconfigured.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "GetLatestItemsAsync")]
+    public async Task YouTubeContentFeedProviderReturnsEmptyWhenUnconfiguredAndMapsVideosWhenConfigured()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+
+        YouTubeContentFeedProvider unconfigured = new(new StubLatestVideosService(throwsUnconfigured: true));
+        _ = unconfigured.PlatformId.Should().Be("youtube");
+        IReadOnlyList<PlatformContentFeedItem> emptyItems = await unconfigured.GetLatestItemsAsync(workspaceId, maxResults: 5, ct);
+        _ = emptyItems.Should().BeEmpty();
+
+        DateTime publishedUtc = new(2026, 6, 15, 18, 0, 0, DateTimeKind.Utc);
+        YouTubeLatestVideosResult result = new()
+        {
+            UploadsPlaylistId = "UU-uploads",
+            Videos =
+            [
+                new Video
+                {
+                    Id = "vid-1",
+                    Snippet = new VideoSnippet
+                    {
+                        Title = "New Stream Highlight",
+                        ChannelTitle = "Streamer",
+                        PublishedAt = publishedUtc,
+                        Thumbnails = new YouTubeThumbnails
+                        {
+                            High = new YouTubeThumbnail { Url = new Uri("https://i.ytimg.com/vi/vid-1/hqdefault.jpg") },
+                        },
+                    },
+                },
+            ],
+        };
+
+        YouTubeContentFeedProvider configured = new(new StubLatestVideosService(result: result));
+        IReadOnlyList<PlatformContentFeedItem> items = await configured.GetLatestItemsAsync(workspaceId, maxResults: 5, ct);
+
+        _ = items.Should().ContainSingle();
+        PlatformContentFeedItem item = items[0];
+        _ = item.PlatformId.Should().Be("youtube");
+        _ = item.ContentId.Should().Be("vid-1");
+        _ = item.Title.Should().Be("New Stream Highlight");
+        _ = item.Url.Should().Be(new Uri("https://www.youtube.com/watch?v=vid-1"));
+        _ = item.PublishedAtUtc.Should().Be(new DateTimeOffset(publishedUtc, TimeSpan.Zero));
+        _ = item.ThumbnailUrl.Should().Be(new Uri("https://i.ytimg.com/vi/vid-1/hqdefault.jpg"));
+        _ = item.AuthorName.Should().Be("Streamer");
+        _ = item.ContentType.Should().Be("video");
+    }
+
+    #endregion YouTubeContentFeedProvider
+
     #region Private Helpers
 
     private static StubPlatformSessionCredentialProvider CreateCredentialProvider(Guid workspaceId, FakeTimeProvider timeProvider)
@@ -516,6 +578,22 @@ public sealed class YouTubeChatAndInterceptorTests
         {
             // Expected on stop/disconnect.
         }
+    }
+
+    /// <summary>
+    /// Stub <see cref="IYouTubeLatestVideosService"/> for content feed tests.
+    /// </summary>
+    private sealed class StubLatestVideosService(
+        YouTubeLatestVideosResult? result = null,
+        bool throwsUnconfigured = false) : IYouTubeLatestVideosService
+    {
+        /// <inheritdoc/>
+        public ValueTask<YouTubeLatestVideosResult> GetLatestAsync(
+            Guid workspaceId,
+            YouTubeLatestVideosQuery? query = null,
+            CancellationToken cancellationToken = default) => throwsUnconfigured
+                ? throw new InvalidOperationException("Unconfigured.")
+                : ValueTask.FromResult(result ?? new YouTubeLatestVideosResult { UploadsPlaylistId = "UU-empty", Videos = [] });
     }
 
     #endregion Private Helpers

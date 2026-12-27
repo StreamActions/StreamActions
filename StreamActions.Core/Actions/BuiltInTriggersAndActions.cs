@@ -115,15 +115,17 @@ public sealed class ActionBlockCatalog : IActionBlockCatalog
     private readonly ConcurrentDictionary<string, ActionBlockPredicateDescriptor> _predicates = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ActionBlockCatalog"/> class from DI-registered handlers, triggers, and optional predicate providers.
+    /// Initializes a new instance of the <see cref="ActionBlockCatalog"/> class from DI-registered handlers, triggers, optional predicate providers, and optional trigger providers.
     /// </summary>
     /// <param name="actions">Registered <see cref="IPlatformActionHandler"/> instances.</param>
     /// <param name="triggers">Registered <see cref="ITriggerDescriptor"/> instances.</param>
     /// <param name="predicateProviders">Optional registered <see cref="IActionBlockPredicateProvider"/> instances.</param>
+    /// <param name="triggerProviders">Optional registered <see cref="IActionBlockTriggerProvider"/> instances.</param>
     public ActionBlockCatalog(
         IEnumerable<IPlatformActionHandler> actions,
         IEnumerable<ITriggerDescriptor> triggers,
-        IEnumerable<IActionBlockPredicateProvider>? predicateProviders = null)
+        IEnumerable<IActionBlockPredicateProvider>? predicateProviders = null,
+        IEnumerable<IActionBlockTriggerProvider>? triggerProviders = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(triggers);
@@ -141,6 +143,31 @@ public sealed class ActionBlockCatalog : IActionBlockCatalog
             if (trigger is not null && !string.IsNullOrWhiteSpace(trigger.TriggerId))
             {
                 this._triggers[trigger.TriggerId.Trim()] = trigger;
+            }
+        }
+
+        if (triggerProviders is not null)
+        {
+            foreach (IActionBlockTriggerProvider provider in triggerProviders)
+            {
+                if (provider is null)
+                {
+                    continue;
+                }
+
+                IReadOnlyList<ITriggerDescriptor> providedTriggers = provider.GetTriggers();
+                if (providedTriggers is null)
+                {
+                    continue;
+                }
+
+                foreach (ITriggerDescriptor trigger in providedTriggers)
+                {
+                    if (trigger is not null && !string.IsNullOrWhiteSpace(trigger.TriggerId))
+                    {
+                        this._triggers[trigger.TriggerId.Trim()] = trigger;
+                    }
+                }
             }
         }
 

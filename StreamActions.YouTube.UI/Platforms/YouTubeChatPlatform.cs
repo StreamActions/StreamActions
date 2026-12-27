@@ -200,7 +200,8 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
         | PlatformCapabilities.Loyalty
         | PlatformCapabilities.EventSub
         | PlatformCapabilities.SlashCommands
-        | PlatformCapabilities.Moderation;
+        | PlatformCapabilities.Moderation
+        | PlatformCapabilities.Streaming;
 
     /// <inheritdoc/>
     public int MaxMessageLength => _maxMessageLength;

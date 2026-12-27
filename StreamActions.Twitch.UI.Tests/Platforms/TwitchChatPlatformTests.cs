@@ -25,6 +25,7 @@ using StreamActions.Common.Net;
 using StreamActions.Core;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Plugins;
+using StreamActions.Twitch.Api.Clips;
 using StreamActions.Twitch.Api.Common;
 using StreamActions.Twitch.Api.EventSub;
 using StreamActions.Twitch.Api.EventSub.Conditions;
@@ -81,6 +82,7 @@ public sealed class TwitchChatPlatformTests
         _ = platform.SupportsNativeWarnings.Should().BeTrue();
         _ = platform.Capabilities.HasFlag(PlatformCapabilities.Chat).Should().BeTrue();
         _ = platform.Capabilities.HasFlag(PlatformCapabilities.Moderation).Should().BeTrue();
+        _ = platform.Capabilities.HasFlag(PlatformCapabilities.Streaming).Should().BeTrue();
     }
 
     #endregion Metadata
@@ -900,6 +902,66 @@ public sealed class TwitchChatPlatformTests
         };
 
     #endregion Private Helpers
+
+    #region ContentFeedProvider
+
+    /// <summary>
+    /// Verifies that <see cref="TwitchContentFeedProvider"/> degrades gracefully to empty when unconfigured and maps Twitch clips when available.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "GetLatestItemsAsync")]
+    public async Task TwitchContentFeedProviderReturnsEmptyWhenUnconfiguredAndMapsClipsWhenConfigured()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+
+        TwitchContentFeedProvider unconfigured = new(new NullSessionProvider());
+        IReadOnlyList<PlatformContentFeedItem> emptyItems = await unconfigured.GetLatestItemsAsync(workspaceId, maxResults: 5, ct);
+        _ = unconfigured.PlatformId.Should().Be("twitch");
+        _ = emptyItems.Should().BeEmpty();
+
+        DateTime createdUtc = new(2026, 6, 15, 19, 30, 0, DateTimeKind.Utc);
+        using TwitchSession session = CreateSession(new Uri("http://127.0.0.1/helix"));
+        using StubSessionProvider sessionProvider = new(session);
+
+        TwitchContentFeedProvider configured = new(
+            sessionProvider,
+            getClips: (s, broadcasterId, first) =>
+            {
+                _ = s;
+                _ = broadcasterId.Should().Be("12345");
+                _ = first.Should().Be(3);
+                return Task.FromResult<ResponseData<Clip>?>(new ResponseData<Clip>
+                {
+                    Status = HttpStatusCode.OK,
+                    Data =
+                    [
+                        new Clip
+                        {
+                            Id = "clip-1",
+                            Title = "Clutch Play",
+                            Url = new Uri("https://clips.twitch.tv/ClutchPlay"),
+                            ThumbnailUrl = new Uri("https://clips-media-assets2.twitch.tv/thumb.jpg"),
+                            BroadcasterName = "Streamer",
+                            CreatedAt = createdUtc,
+                        },
+                    ],
+                });
+            });
+
+        IReadOnlyList<PlatformContentFeedItem> items = await configured.GetLatestItemsAsync(workspaceId, maxResults: 3, ct);
+        _ = items.Should().ContainSingle();
+        PlatformContentFeedItem item = items[0];
+        _ = item.PlatformId.Should().Be("twitch");
+        _ = item.ContentId.Should().Be("clip-1");
+        _ = item.Title.Should().Be("Clutch Play");
+        _ = item.Url.Should().Be(new Uri("https://clips.twitch.tv/ClutchPlay"));
+        _ = item.PublishedAtUtc.Should().Be(new DateTimeOffset(createdUtc, TimeSpan.Zero));
+        _ = item.AuthorName.Should().Be("Streamer");
+        _ = item.ContentType.Should().Be("clip");
+    }
+
+    #endregion ContentFeedProvider
 
     #region Test Stubs
 

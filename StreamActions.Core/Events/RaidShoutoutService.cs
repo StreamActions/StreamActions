@@ -934,7 +934,7 @@ public sealed partial class RaidShoutoutService(
             "twitch" => $"https://twitch.tv/{normalizedLogin}",
             "kick" => $"https://kick.com/{normalizedLogin}",
             "youtube" => $"https://youtube.com/@{normalizedLogin}",
-            _ => $"https://twitch.tv/{normalizedLogin}",
+            _ => string.Empty,
         };
     }
 

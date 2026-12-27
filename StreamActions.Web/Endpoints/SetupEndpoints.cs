@@ -51,11 +51,6 @@ internal static class SetupEndpoints
     public const string SetupTicketProtectorPurpose = "StreamActions.SetupTicket.v1";
 
     /// <summary>
-    /// Default platform identifier used when no platform is explicitly supplied.
-    /// </summary>
-    private const string _defaultPlatformId = "twitch";
-
-    /// <summary>
     /// Lifetime of an issued setup session ticket and its accompanying cookie.
     /// </summary>
     public static readonly TimeSpan SetupTicketLifetime = TimeSpan.FromMinutes(15);
@@ -168,11 +163,16 @@ internal static class SetupEndpoints
         }
 
         string selectedPlatformId = string.IsNullOrWhiteSpace(request.PlatformId)
-            ? _defaultPlatformId
+            ? httpContext.RequestServices
+                .GetServices<IPlatformOAuthProvider>()
+                .Select(static p => p.PlatformId)
+                .Where(static p => !string.IsNullOrWhiteSpace(p))
+                .OrderBy(static p => p, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault() ?? string.Empty
             : request.PlatformId.Trim().ToLowerInvariant();
 
         bool oauthCredentialsSaved = false;
-        if (!string.IsNullOrWhiteSpace(request.ClientId))
+        if (!string.IsNullOrWhiteSpace(request.ClientId) && !string.IsNullOrWhiteSpace(selectedPlatformId))
         {
             string? clientSecret = string.IsNullOrWhiteSpace(request.ClientSecret)
                 ? null

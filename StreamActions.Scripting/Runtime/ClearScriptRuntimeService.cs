@@ -24,6 +24,7 @@ using StreamActions.Core.Actions;
 using StreamActions.Core.Commands;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Scripting;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
@@ -61,6 +62,7 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
     /// </summary>
     private readonly IYouTubeScriptVideoProvider? _youTubeScriptVideoProvider;
     private readonly IServiceScopeFactory? _scopeFactory;
+    private readonly IWorkspaceStore? _workspaceStore;
     private readonly IPermissionService? _permissionServiceOverride;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ClearScriptRuntimeService>? _logger;
@@ -96,7 +98,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         IServiceScopeFactory? scopeFactory = null,
         TimeProvider? timeProvider = null,
         ILogger<ClearScriptRuntimeService>? logger = null,
-        IYouTubeScriptVideoProvider? youTubeScriptVideoProvider = null)
+        IYouTubeScriptVideoProvider? youTubeScriptVideoProvider = null,
+        IWorkspaceStore? workspaceStore = null)
         : this(
             scriptStore,
             keyValueStore,
@@ -112,7 +115,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
             timeProvider,
             logger,
             memorySnapshotProvider: null,
-            youTubeScriptVideoProvider: youTubeScriptVideoProvider)
+            youTubeScriptVideoProvider: youTubeScriptVideoProvider,
+            workspaceStore: workspaceStore)
     {
     }
 
@@ -134,7 +138,8 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         TimeProvider? timeProvider = null,
         ILogger<ClearScriptRuntimeService>? logger = null,
         Func<ProcessMemorySnapshot>? memorySnapshotProvider = null,
-        IYouTubeScriptVideoProvider? youTubeScriptVideoProvider = null)
+        IYouTubeScriptVideoProvider? youTubeScriptVideoProvider = null,
+        IWorkspaceStore? workspaceStore = null)
     {
         ArgumentNullException.ThrowIfNull(scriptStore);
         ArgumentNullException.ThrowIfNull(keyValueStore);
@@ -153,6 +158,7 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         this._twitchSessionProvider = twitchSessionProvider;
         this._youTubeScriptVideoProvider = youTubeScriptVideoProvider;
         this._scopeFactory = scopeFactory;
+        this._workspaceStore = workspaceStore;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger;
         this._memorySnapshotProvider = memorySnapshotProvider ?? ProcessMemorySnapshot.CaptureFromGc;
@@ -201,11 +207,16 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
                 permissionService,
                 cancellationToken).ConfigureAwait(false);
 
+            ScriptExecutionRequest effectiveRequest = await this.PopulateDefaultPlatformRouteAsync(
+                request,
+                ownedScope,
+                cancellationToken).ConfigureAwait(false);
+
             await this._processConcurrencyCap.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 return await environment
-                    .ExecuteScriptAsync(script, lifecycleMode, request, cancellationToken)
+                    .ExecuteScriptAsync(script, lifecycleMode, effectiveRequest, cancellationToken)
                     .ConfigureAwait(false);
             }
             finally
@@ -891,6 +902,62 @@ public sealed partial class ClearScriptRuntimeService : BackgroundService, IRunJ
         || await permissionService
             .IsAllowedAsync(workspaceId, _workspaceFeatureActor, BuiltInPermissionKeys.FeatureScriptingClearScript, cancellationToken)
             .ConfigureAwait(false);
+
+    /// <summary>
+    /// Populates <see cref="ScriptExecutionRequest.PlatformId"/> and <see cref="ScriptExecutionRequest.ChannelId"/> from the
+    /// workspace's primary platform attachment when omitted by the caller.
+    /// </summary>
+    /// <param name="request">The incoming script execution request.</param>
+    /// <param name="ownedScope">Optional service scope created for the request.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The original request if already populated, or a copy with workspace primary platform metadata.</returns>
+    private async ValueTask<ScriptExecutionRequest> PopulateDefaultPlatformRouteAsync(
+        ScriptExecutionRequest request,
+        AsyncServiceScope? ownedScope,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(request.PlatformId))
+        {
+            return request;
+        }
+
+        IWorkspaceStore? workspaceStore = this._workspaceStore
+            ?? ownedScope?.ServiceProvider.GetService<IWorkspaceStore>();
+        if (workspaceStore is null || request.WorkspaceId == Guid.Empty)
+        {
+            return request;
+        }
+
+        Workspace? workspace = await workspaceStore.GetByIdAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(workspace?.PrimaryPlatformId))
+        {
+            return request;
+        }
+
+        string primaryPlatformId = workspace.PrimaryPlatformId.Trim();
+        string channelId = request.ChannelId;
+        if (string.IsNullOrWhiteSpace(channelId))
+        {
+            WorkspacePlatform? attachment = await workspaceStore
+                .GetPlatformAsync(request.WorkspaceId, primaryPlatformId, cancellationToken)
+                .ConfigureAwait(false);
+            channelId = attachment?.PlatformChannelId ?? string.Empty;
+        }
+
+        return new ScriptExecutionRequest
+        {
+            WorkspaceId = request.WorkspaceId,
+            ScriptId = request.ScriptId,
+            EntryFunction = request.EntryFunction,
+            Arguments = request.Arguments,
+            PlatformId = primaryPlatformId,
+            ChannelId = channelId,
+            ActorIdentity = request.ActorIdentity,
+            GetFlowVariable = request.GetFlowVariable,
+            SetFlowVariable = request.SetFlowVariable,
+            SendChatAsync = request.SendChatAsync,
+        };
+    }
 
     private async ValueTask<ScriptLifecycleMode> ResolveLifecycleModeAsync(
         Guid workspaceId,

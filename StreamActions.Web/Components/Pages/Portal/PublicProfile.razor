@@ -24,6 +24,7 @@
 @using Microsoft.AspNetCore.Http
 @using Microsoft.Extensions.DependencyInjection
 @using StreamActions.Abstractions.Commands
+@using StreamActions.Abstractions.Platforms
 @using StreamActions.Core.Actions
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
@@ -477,7 +478,7 @@
     /// <summary>
     /// Selected recipient platform identifier for point transfers.
     /// </summary>
-    private string _transferPlatformId = "twitch";
+    private string _transferPlatformId = string.Empty;
 
     /// <summary>
     /// Entered recipient handle for point transfers.
@@ -778,10 +779,10 @@
             && context.AllowViewerActions
             && hasTransferPermission;
 
-        List<string> transferPlatforms = BuildTransferPlatformOptions(context, identities, viewer);
+        List<string> transferPlatforms = BuildTransferPlatformOptions(ServiceProvider, context, identities, viewer);
         string defaultTransferPlatform = transferPlatforms.Contains(viewer.PlatformId, StringComparer.OrdinalIgnoreCase)
             ? viewer.PlatformId.Trim().ToLowerInvariant()
-            : transferPlatforms[0];
+            : transferPlatforms.Count > 0 ? transferPlatforms[0] : string.Empty;
 
         _linkedIdentities = [.. identities.OrderByDescending(static i => i.IsPrimary).ThenBy(static i => i.LinkedAtUtc)];
         _unlinkedConnectPlatforms = unlinkedPlatforms;
@@ -1062,12 +1063,14 @@
     /// <summary>
     /// Builds the ordered, deduplicated list of recipient platform options for transfers.
     /// </summary>
+    /// <param name="serviceProvider">The DI service provider used to resolve registered platform modules.</param>
     /// <param name="context">The active portal page context.</param>
     /// <param name="identities">The viewer's linked identities.</param>
     /// <param name="viewer">The signed-in viewer session payload.</param>
     /// <returns>The normalized list of platform identifiers.</returns>
     [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Platform identifiers are normalized to lowercase invariant.")]
     private static List<string> BuildTransferPlatformOptions(
+        IServiceProvider serviceProvider,
         PortalPageContext context,
         IReadOnlyList<WorkspaceViewerIdentity> identities,
         ViewerSessionCookiePayload viewer)
@@ -1090,6 +1093,7 @@
         }
 
         AddPlatform(viewer.PlatformId);
+        AddPlatform(context.Workspace?.PrimaryPlatformId);
         foreach (PortalOAuthPlatformOption opt in context.AvailableOAuthPlatforms)
         {
             AddPlatform(opt.PlatformId);
@@ -1100,10 +1104,16 @@
             AddPlatform(id.PlatformId);
         }
 
-        AddPlatform("twitch");
-        AddPlatform("kick");
-        AddPlatform("youtube");
-        AddPlatform("discord");
+        foreach (IPlatformOAuthProvider provider in serviceProvider.GetServices<IPlatformOAuthProvider>())
+        {
+            AddPlatform(provider.PlatformId);
+        }
+
+        foreach (IChatPlatform platform in serviceProvider.GetServices<IChatPlatform>())
+        {
+            AddPlatform(platform.PlatformId);
+        }
+
         return platforms;
     }
 

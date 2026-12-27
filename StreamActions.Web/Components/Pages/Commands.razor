@@ -1326,7 +1326,7 @@ else
     /// <summary>
     /// Primary platform identifier for the active workspace.
     /// </summary>
-    private string _activeWorkspacePlatformId = "twitch";
+    private string _activeWorkspacePlatformId = string.Empty;
 
     /// <summary>
     /// Authenticated panel user identifier for audit entries.
@@ -1880,7 +1880,7 @@ else
         bool canEditScripts = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiCommandsScriptEdit);
         bool canViewAuditLog = await PanelActorResolver.IsAnyActorAllowedAsync(permissionService, workspaceId.Value, actors, BuiltInPermissionKeys.UiAuditLogView);
 
-        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
         PlatformUserIdentity workspaceActor = new(platformId, "__workspace__", "workspace", PlatformUserDesignations.Broadcaster);
 
         bool featureClearScriptAllowed = permissionService is not null

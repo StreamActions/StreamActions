@@ -21,22 +21,34 @@ WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props StreamActions.sln LICENSE ./
 COPY StreamActions.Common/StreamActions.Common.csproj StreamActions.Common/
+COPY StreamActions.Abstractions/StreamActions.Abstractions.csproj StreamActions.Abstractions/
+COPY StreamActions.Web.Abstractions/StreamActions.Web.Abstractions.csproj StreamActions.Web.Abstractions/
 COPY StreamActions.Twitch/StreamActions.Twitch.csproj StreamActions.Twitch/
+COPY StreamActions.YouTube/StreamActions.YouTube.csproj StreamActions.YouTube/
+COPY StreamActions.Discord/StreamActions.Discord.csproj StreamActions.Discord/
 COPY StreamActions.Core/StreamActions.Core.csproj StreamActions.Core/
 COPY StreamActions.Database/StreamActions.Database.csproj StreamActions.Database/
 COPY StreamActions.Scripting/StreamActions.Scripting.csproj StreamActions.Scripting/
 COPY StreamActions.Twitch.UI/StreamActions.Twitch.UI.csproj StreamActions.Twitch.UI/
+COPY StreamActions.YouTube.UI/StreamActions.YouTube.UI.csproj StreamActions.YouTube.UI/
+COPY StreamActions.Discord.UI/StreamActions.Discord.UI.csproj StreamActions.Discord.UI/
 COPY StreamActions.Web/StreamActions.Web.csproj StreamActions.Web/
 COPY StreamActions.Daemon/StreamActions.Daemon.csproj StreamActions.Daemon/
 
 RUN dotnet restore StreamActions.Daemon/StreamActions.Daemon.csproj
 
 COPY StreamActions.Common/ StreamActions.Common/
+COPY StreamActions.Abstractions/ StreamActions.Abstractions/
+COPY StreamActions.Web.Abstractions/ StreamActions.Web.Abstractions/
 COPY StreamActions.Twitch/ StreamActions.Twitch/
+COPY StreamActions.YouTube/ StreamActions.YouTube/
+COPY StreamActions.Discord/ StreamActions.Discord/
 COPY StreamActions.Core/ StreamActions.Core/
 COPY StreamActions.Database/ StreamActions.Database/
 COPY StreamActions.Scripting/ StreamActions.Scripting/
 COPY StreamActions.Twitch.UI/ StreamActions.Twitch.UI/
+COPY StreamActions.YouTube.UI/ StreamActions.YouTube.UI/
+COPY StreamActions.Discord.UI/ StreamActions.Discord.UI/
 COPY StreamActions.Web/ StreamActions.Web/
 COPY StreamActions.Daemon/ StreamActions.Daemon/
 

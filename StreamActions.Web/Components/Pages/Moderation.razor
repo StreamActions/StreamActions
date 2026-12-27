@@ -1604,7 +1604,7 @@ else
     /// <summary>
     /// Platform identifier for granting a temporary permit.
     /// </summary>
-    private string _permitPlatformId = "twitch";
+    private string _permitPlatformId = string.Empty;
 
     /// <summary>
     /// Platform user identifier for granting a temporary permit.
@@ -1788,7 +1788,7 @@ else
         _activePermits = permits;
         _strikeRecords = strikes;
         _subscriptions = subscriptions;
-        _permitPlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+        _permitPlatformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
 
         PopulateSettingsForm(settings, lockdownStatus);
         _categoryPolicies = ModerationPunishmentPolicy.DeserializeCategoryPolicies(settings.CategoryPoliciesJson);
@@ -1859,7 +1859,7 @@ else
 
         if (actors.Count == 0)
         {
-            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? "twitch";
+            string platformId = activeWorkspace?.Workspace.PrimaryPlatformId ?? string.Empty;
             string userId = panelUserId?.ToString("N")
                 ?? principal.FindFirstValue(ClaimTypes.NameIdentifier)
                 ?? username;

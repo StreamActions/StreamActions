@@ -117,6 +117,18 @@ public interface IPermissionStore
     ValueTask<WorkspacePlatformRoleRoster?> GetPlatformRoleRosterAsync(Guid workspaceId, string platformId, string platformUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves all persisted platform role roster entries for a platform within a workspace.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A read-only list of matching <see cref="WorkspacePlatformRoleRoster"/> records.</returns>
+    ValueTask<IReadOnlyList<WorkspacePlatformRoleRoster>> GetPlatformRoleRosterByPlatformAsync(
+        Guid workspaceId,
+        string platformId,
+        CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<WorkspacePlatformRoleRoster>>([]);
+
+    /// <summary>
     /// Creates or updates a permission group.
     /// </summary>
     /// <param name="group">The permission group to create or update.</param>

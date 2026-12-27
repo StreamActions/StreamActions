@@ -21,7 +21,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Events;
+using StreamActions.Core.Platforms;
 using StreamActions.Core.Templates;
+using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
@@ -122,6 +124,16 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
     private readonly ISafeExternalHttpClient? _safeExternalHttpClient;
 
     /// <summary>
+    /// Optional workspace store used to check whether the workspace has any streaming-capable platform.
+    /// </summary>
+    private readonly IWorkspaceStore? _workspaceStore;
+
+    /// <summary>
+    /// Optional registered chat platform adapters used to inspect streaming capability flags.
+    /// </summary>
+    private readonly IEnumerable<IChatPlatform>? _platforms;
+
+    /// <summary>
     /// Cached workspace keyword lists keyed by workspace identifier.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, IReadOnlyList<WorkspaceKeyword>> _keywordCache = new();
@@ -169,6 +181,8 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
     /// <param name="safeExternalHttpClient">Optional safe external HTTP client.</param>
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="workspaceStore">Optional workspace store for streaming-capability checks.</param>
+    /// <param name="platforms">Optional registered chat platform adapters for streaming-capability checks.</param>
     [ActivatorUtilitiesConstructor]
     public KeywordListenerService(
         CommandCooldownTracker cooldownTracker,
@@ -185,7 +199,9 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
         IStreamActionsLocalizer? localizer = null,
         ISafeExternalHttpClient? safeExternalHttpClient = null,
         TimeProvider? timeProvider = null,
-        ILogger<KeywordListenerService>? logger = null)
+        ILogger<KeywordListenerService>? logger = null,
+        IWorkspaceStore? workspaceStore = null,
+        IEnumerable<IChatPlatform>? platforms = null)
     {
         ArgumentNullException.ThrowIfNull(cooldownTracker);
         ArgumentNullException.ThrowIfNull(tagRegistry);
@@ -204,6 +220,8 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
         this._safeExternalHttpClient = safeExternalHttpClient;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<KeywordListenerService>.Instance;
+        this._workspaceStore = workspaceStore ?? (serviceProvider?.GetService(typeof(IWorkspaceStore)) as IWorkspaceStore);
+        this._platforms = platforms;
         this._eventSubscription = eventBus?.Subscribe<CommandsInvalidatedEvent>(this.OnCommandsInvalidatedAsync);
     }
 
@@ -225,6 +243,8 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
     /// <param name="safeExternalHttpClient">Optional safe external HTTP client.</param>
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="workspaceStore">Optional workspace store for streaming-capability checks.</param>
+    /// <param name="platforms">Optional registered chat platform adapters for streaming-capability checks.</param>
     internal KeywordListenerService(
         CommandCooldownTracker cooldownTracker,
         ITagRegistry tagRegistry,
@@ -240,7 +260,9 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
         IStreamActionsLocalizer? localizer = null,
         ISafeExternalHttpClient? safeExternalHttpClient = null,
         TimeProvider? timeProvider = null,
-        ILogger<KeywordListenerService>? logger = null)
+        ILogger<KeywordListenerService>? logger = null,
+        IWorkspaceStore? workspaceStore = null,
+        IEnumerable<IChatPlatform>? platforms = null)
         : this(
             cooldownTracker,
             tagRegistry,
@@ -256,7 +278,9 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
             localizer,
             safeExternalHttpClient,
             timeProvider,
-            logger) => this._permissionServiceOverride = permissionService;
+            logger,
+            workspaceStore,
+            platforms) => this._permissionServiceOverride = permissionService;
 
     /// <summary>
     /// Validates that a regular expression pattern compiles safely under <see cref="RegexOptions.NonBacktracking"/>.
@@ -342,6 +366,7 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
             int matchedCount = 0;
             int executedCount = 0;
             bool? actorExplicitlyDeniedRunCommand = null;
+            bool? hasStreamingPlatform = null;
 
             foreach (WorkspaceKeyword keyword in keywords)
             {
@@ -376,8 +401,24 @@ public sealed partial class KeywordListenerService : IKeywordListenerService, ID
                             .IsStreamLiveAsync(message.WorkspaceId, platformId: null, cancellationToken)
                             .ConfigureAwait(false);
 
-                    if ((keyword.StreamStatusRequirement == StreamStatusRequirement.OnlineOnly && !isLive.Value)
-                        || (keyword.StreamStatusRequirement == StreamStatusRequirement.OfflineOnly && isLive.Value))
+                    if (keyword.StreamStatusRequirement == StreamStatusRequirement.OnlineOnly && !isLive.Value)
+                    {
+                        hasStreamingPlatform ??= await WorkspaceStreamingCapabilityHelper
+                            .HasStreamingCapablePlatformAsync(
+                                message.WorkspaceId,
+                                this._workspaceStore,
+                                this._platforms ?? this._serviceProvider?.GetServices<IChatPlatform>(),
+                                cancellationToken)
+                            .ConfigureAwait(false);
+
+                        if (hasStreamingPlatform.Value)
+                        {
+                            matches.Add(new KeywordMatchResult(keyword.Id, keyword.Name, Matched: true, Executed: false, "Stream status requirement not met."));
+                            continue;
+                        }
+                    }
+
+                    if (keyword.StreamStatusRequirement == StreamStatusRequirement.OfflineOnly && isLive.Value)
                     {
                         matches.Add(new KeywordMatchResult(keyword.Id, keyword.Name, Matched: true, Executed: false, "Stream status requirement not met."));
                         continue;

@@ -988,7 +988,7 @@
     /// <summary>
     /// Platform identifier for adding a new group member.
     /// </summary>
-    private string _newMemberPlatformId = "twitch";
+    private string _newMemberPlatformId = string.Empty;
 
     /// <summary>
     /// Platform user identifier for adding a new group member.
@@ -1023,7 +1023,7 @@
     /// <summary>
     /// Audit target platform identifier input.
     /// </summary>
-    private string _auditPlatformId = "twitch";
+    private string _auditPlatformId = string.Empty;
 
     /// <summary>
     /// Audit target platform user identifier input.
@@ -1966,6 +1966,16 @@
         _allDescriptors = allDescriptors;
         _workspace = workspace;
         _groups = groups;
+
+        if (string.IsNullOrWhiteSpace(_newMemberPlatformId) && !string.IsNullOrWhiteSpace(workspace?.PrimaryPlatformId))
+        {
+            _newMemberPlatformId = workspace.PrimaryPlatformId;
+        }
+
+        if (string.IsNullOrWhiteSpace(_auditPlatformId) && !string.IsNullOrWhiteSpace(workspace?.PrimaryPlatformId))
+        {
+            _auditPlatformId = workspace.PrimaryPlatformId;
+        }
 
         _grantStates.Clear();
         foreach (KeyValuePair<(Guid GroupId, string PermissionKey), PermissionState> kvp in grantStates)

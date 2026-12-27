@@ -63,5 +63,10 @@ public enum PlatformCapabilities
     /// Platform supports channel moderation actions.
     /// </summary>
     Moderation = 1 << 6,
+
+    /// <summary>
+    /// Platform supports live broadcasting and stream online or offline lifecycle states.
+    /// </summary>
+    Streaming = 1 << 7,
 }
 

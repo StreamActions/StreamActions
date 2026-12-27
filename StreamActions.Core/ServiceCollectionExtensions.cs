@@ -119,6 +119,10 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IOAuthClientConfigResolver, OAuthClientConfigResolver>();
         services.TryAddScoped<IPlatformSessionCredentialProvider, PlatformSessionCredentialProvider>();
         services.TryAddScoped<IBotCredentialResolver, BotCredentialResolver>();
+        services.TryAddSingleton<IWorkspacePlatformRegistry, WorkspacePlatformRegistry>();
+        services.TryAddSingleton<IPlatformRoleRosterSync, PlatformRoleRosterSync>();
+        services.TryAddSingleton<IPlatformEngagementBridge, PlatformEngagementBridge>();
+        services.TryAddSingleton<IPlatformModerationEvaluator, PlatformModerationEvaluator>();
         services.TryAddSingleton<ITokenLifecycleService, TokenLifecycleService>();
         services.TryAddSingleton<IScopeDriftDetector, ScopeDriftDetector>();
         services.TryAddScoped<IWorkspaceAccessService, WorkspaceAccessService>();

@@ -190,7 +190,7 @@ public sealed class ActionExecutionRequest
     /// <summary>
     /// Gets or sets the originating platform identifier.
     /// </summary>
-    public string PlatformId { get; set; } = "twitch";
+    public string PlatformId { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the originating channel identifier.

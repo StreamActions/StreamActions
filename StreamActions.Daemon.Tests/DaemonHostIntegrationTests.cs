@@ -22,13 +22,17 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using StreamActions.Core.Commands;
+using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Plugins;
 using StreamActions.Core.Workspaces;
 using StreamActions.Daemon.Services;
 using StreamActions.Daemon.Telemetry;
 using StreamActions.Database;
+using StreamActions.Discord.UI.Platforms;
+using StreamActions.Discord.UI.Plugins;
 using StreamActions.Twitch.UI.Platforms;
 using StreamActions.Twitch.UI.Plugins;
 using System.Net;
@@ -144,16 +148,28 @@ public sealed class DaemonHostIntegrationTests
         IReadOnlyList<IPlugin> plugins = [.. factory.Services.GetServices<IPlugin>()];
         _ = plugins.OfType<CommandsPlugin>().Should().ContainSingle();
         _ = plugins.OfType<TwitchPlatformPlugin>().Should().ContainSingle();
+        _ = plugins.OfType<DiscordPlatformPlugin>().Should().ContainSingle();
 
         IReadOnlyList<IPlatformUiModule> uiModules = [.. factory.Services.GetServices<IPlatformUiModule>()];
         _ = uiModules.OfType<TwitchPlatformUiModule>().Should().ContainSingle();
+        _ = uiModules.OfType<DiscordPlatformUiModule>().Should().ContainSingle();
+
+        IReadOnlyList<IChatPlatform> chatPlatforms = [.. factory.Services.GetServices<IChatPlatform>()];
+        _ = chatPlatforms.OfType<DiscordChatPlatform>().Should().ContainSingle();
+
+        IReadOnlyList<IOutboundChatInterceptor> chatInterceptors = [.. factory.Services.GetServices<IOutboundChatInterceptor>()];
+        _ = chatInterceptors.OfType<DiscordOutboundChatInterceptor>().Should().ContainSingle();
 
         IReadOnlyList<IPlatformOAuthProvider> oauthProviders = [.. factory.Services.GetServices<IPlatformOAuthProvider>()];
         _ = oauthProviders.OfType<TwitchPlatformOAuthProvider>().Should().ContainSingle();
+        _ = oauthProviders.OfType<DiscordPlatformOAuthProvider>().Should().ContainSingle();
+
+        IOptions<LocalizationOptions> locOptions = factory.Services.GetRequiredService<IOptions<LocalizationOptions>>();
+        _ = locOptions.Value.PluginLocaleAssemblies.Should().Contain(typeof(DiscordPluginStartup).Assembly);
 
         PluginManager pluginManager = factory.Services.GetRequiredService<IPluginManager>()
             .Should().BeOfType<PluginManager>().Subject;
-        _ = pluginManager.InitializedPluginIds.Should().Contain(["core.commands", "platform.twitch"]);
+        _ = pluginManager.InitializedPluginIds.Should().Contain(["core.commands", "platform.twitch", "platform.discord"]);
         _ = pluginManager.FaultedPlugins.Should().BeEmpty();
 
         IBuiltInCommandRegistry commandRegistry = factory.Services.GetRequiredService<IBuiltInCommandRegistry>();

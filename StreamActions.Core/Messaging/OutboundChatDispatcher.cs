@@ -21,6 +21,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StreamActions.Core.Entities.Workspaces;
+using StreamActions.Core.Platforms;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
@@ -836,12 +837,6 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
                     .GetActiveStreamPlatformIdsAsync(message.WorkspaceId, cancellationToken)
                     .ConfigureAwait(false);
 
-                if (activePlatformIds.Count == 0)
-                {
-                    targets = [];
-                    break;
-                }
-
                 HashSet<string> activeSet = new(activePlatformIds, StringComparer.OrdinalIgnoreCase);
                 List<RouteTarget> resolvedTargets = [];
                 HashSet<RouteTarget> seen = [];
@@ -870,6 +865,34 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
                 else if (activeSet.Contains(message.PlatformId) && !string.IsNullOrWhiteSpace(message.ChannelId))
                 {
                     resolvedTargets.Add(new RouteTarget(message.PlatformId, message.ChannelId));
+                }
+
+                if (resolvedTargets.Count == 0)
+                {
+                    Workspace? workspace = this._workspaceStore is not null && attachedPlatforms.Count == 0
+                        ? await this._workspaceStore.GetByIdAsync(message.WorkspaceId, cancellationToken).ConfigureAwait(false)
+                        : null;
+                    bool hasStreamingPlatform = WorkspaceStreamingCapabilityHelper.HasStreamingCapablePlatform(
+                        attachedPlatforms,
+                        workspace,
+                        this._platforms);
+
+                    if (!hasStreamingPlatform)
+                    {
+                        WorkspacePlatform? nonStreamingPrimary = attachedPlatforms.FirstOrDefault(static p =>
+                            p.Role == PlatformRole.Primary && !string.IsNullOrWhiteSpace(p.PlatformChannelId));
+
+                        if (nonStreamingPrimary is not null)
+                        {
+                            resolvedTargets.Add(new RouteTarget(nonStreamingPrimary.PlatformId, nonStreamingPrimary.PlatformChannelId));
+                        }
+                        else if (this._workspaceStore is null
+                            && !string.IsNullOrWhiteSpace(message.PlatformId)
+                            && !string.IsNullOrWhiteSpace(message.ChannelId))
+                        {
+                            resolvedTargets.Add(new RouteTarget(message.PlatformId, message.ChannelId));
+                        }
+                    }
                 }
 
                 targets = resolvedTargets.AsReadOnly();

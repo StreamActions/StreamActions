@@ -151,17 +151,17 @@
     /// <summary>
     /// Available streaming platform identifiers discovered from DI.
     /// </summary>
-    private List<string> _availablePlatforms = ["twitch"];
+    private List<string> _availablePlatforms = [];
 
     /// <summary>
     /// Default selected platform identifier in the verification form.
     /// </summary>
-    private string _selectedPlatformId = "twitch";
+    private string _selectedPlatformId = string.Empty;
 
     /// <summary>
     /// Platform identifier stored in the active setup ticket (used for the Continue link).
     /// </summary>
-    private string _ticketPlatformId = "twitch";
+    private string _ticketPlatformId = string.Empty;
 
     /// <summary>
     /// Indicates whether at least one platform OAuth credential set is already stored in instance settings.
@@ -225,8 +225,7 @@
         if (discoveredPlatforms.Count > 0)
         {
             _availablePlatforms = discoveredPlatforms;
-            _selectedPlatformId = discoveredPlatforms.FirstOrDefault(static p => string.Equals(p, "twitch", StringComparison.OrdinalIgnoreCase))
-                ?? discoveredPlatforms[0];
+            _selectedPlatformId = discoveredPlatforms[0];
             _ticketPlatformId = _selectedPlatformId;
         }
 

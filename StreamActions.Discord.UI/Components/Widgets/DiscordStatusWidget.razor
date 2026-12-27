@@ -1,0 +1,181 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<div class="sa-form-grid" data-discord-status-widget="true">
+    <div class="sa-mobile-card-header">
+        <div>
+            @if (!string.IsNullOrWhiteSpace(_summary.GuildName))
+            {
+                <strong>@_summary.GuildName</strong>
+            }
+            else if (!string.IsNullOrWhiteSpace(_summary.GuildId))
+            {
+                <strong>Guild @_summary.GuildId</strong>
+            }
+            else
+            {
+                <span class="sa-policy-notice">Discord Community Bot</span>
+            }
+        </div>
+        <span class="sa-badge @(_summary.BotConnected ? "sa-badge-success" : "sa-badge-neutral")"
+              data-discord-widget-connected="@(_summary.BotConnected ? "true" : "false")">
+            @(_summary.BotConnected ? _connectedLabel : _disconnectedLabel)
+        </span>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <p class="sa-form-help" role="alert">@_errorMessage</p>
+    }
+    else
+    {
+        <div class="sa-mobile-card-meta" data-discord-widget-metrics="true">
+            <span>Slash Commands: <strong>@_summary.SlashCommands.Count.ToString(CultureInfo.InvariantCulture)</strong></span>
+            <span>Role Panels: <strong>@_summary.RolePanels.Count.ToString(CultureInfo.InvariantCulture)</strong></span>
+            <span>Cached Messages: <strong>@_summary.CachedMessageCount.ToString(CultureInfo.InvariantCulture)</strong></span>
+        </div>
+    }
+
+    <nav class="sa-form-actions" aria-label="Discord Quick Links">
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/discord/server">Server &amp; Roles</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/discord/commands">Slash Commands</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/discord/moderation">Moderation</a>
+    </nav>
+</div>
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Discord management facade resolved from DI.
+    /// </summary>
+    private IDiscordManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether the widget has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Optional error message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized connected badge label.
+    /// </summary>
+    private string _connectedLabel = "Connected";
+
+    /// <summary>
+    /// Localized disconnected badge label.
+    /// </summary>
+    private string _disconnectedLabel = "Disconnected";
+
+    /// <summary>
+    /// Current workspace summary snapshot.
+    /// </summary>
+    private DiscordWorkspaceSummary _summary = DiscordUiHelpers.CreateEmptySummary();
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementService = ServiceProvider.GetService<IDiscordManagementService>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadSummaryAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads the widget summary when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadSummaryAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized labels and the workspace's Discord summary.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Dashboard widgets must isolate load errors without crashing the dashboard page.")]
+    private async Task LoadSummaryAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string connectedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.connected", "Connected");
+        string disconnectedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.disconnected", "Disconnected");
+
+        DiscordWorkspaceSummary loadedSummary = DiscordUiHelpers.CreateEmptySummary();
+        string? errorMessage = null;
+
+        if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _managementService is not null)
+        {
+            try
+            {
+                loadedSummary = await _managementService.GetSummaryAsync(workspaceId.Value);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+            }
+        }
+
+        _connectedLabel = connectedLabel;
+        _disconnectedLabel = disconnectedLabel;
+        _summary = loadedSummary;
+        _errorMessage = errorMessage;
+    }
+}

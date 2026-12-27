@@ -313,6 +313,27 @@ public sealed class PermissionStore : IPermissionStore
     }
 
     /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<WorkspacePlatformRoleRoster>> GetPlatformRoleRosterByPlatformAsync(
+        Guid workspaceId,
+        string platformId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
+
+        string normalizedPlatformId = NormalizeValue(platformId);
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            return await db.WorkspacePlatformRoleRosters
+                .Where(x => x.WorkspaceId == workspaceId && x.PlatformId == normalizedPlatformId)
+                .OrderBy(static x => x.PlatformUserId)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
     public async ValueTask<PermissionGroup> UpsertGroupAsync(PermissionGroup group, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(group);

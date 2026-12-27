@@ -1,0 +1,462 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/discord/addon"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-discord-addon-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-addon-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-discord-addon-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-addon-unauthorized="true">
+        <div class="sa-banner-content"><p>@_unauthorizedLabel</p></div>
+    </div>
+}
+else
+{
+    <section class="sa-card sa-page-section" aria-labelledby="discord-rolesync-heading" data-discord-rolesync-card="true">
+        <h2 id="discord-rolesync-heading">@_roleSyncHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_roleSyncEnabled" disabled="@(!_hasManagePermission)" data-discord-rolesync-enabled="true" />
+                <span>Enable Entitlement &amp; XP Rank Role Sync</span>
+            </label>
+            <label class="sa-form-field">
+                <span>Expiration Grace Period (minutes)</span>
+                <input class="sa-input" type="number" min="0" @bind="_graceMinutes" disabled="@(!_hasManagePermission)" data-discord-rolesync-grace="true" />
+            </label>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-live-heading" data-discord-live-card="true">
+        <h2 id="discord-live-heading">@_liveHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_liveEnabled" disabled="@(!_hasManagePermission)" data-discord-live-enabled="true" />
+                <span>Enable Go-Live Announcements</span>
+            </label>
+            <label class="sa-form-field">
+                <span>Announcement Channel ID</span>
+                <input class="sa-input" type="text" @bind="_liveChannelId" disabled="@(!_hasManagePermission)" data-discord-live-channel="true" />
+            </label>
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_deleteOnOffline" disabled="@(!_hasManagePermission)" data-discord-live-delete-offline="true" />
+                <span>Delete Announcement on Stream Offline (uncheck to show Offline/VOD card)</span>
+            </label>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-feeds-heading" data-discord-feeds-card="true">
+        <h2 id="discord-feeds-heading">@_feedsHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_feedsEnabled" disabled="@(!_hasManagePermission)" data-discord-feeds-enabled="true" />
+                <span>Enable Content Feed Poster</span>
+            </label>
+            <label class="sa-form-field">
+                <span>Twitch Clips Channel ID</span>
+                <input class="sa-input" type="text" @bind="_twitchClipsChannelId" disabled="@(!_hasManagePermission)" data-discord-twitch-clips-channel="true" />
+            </label>
+            <label class="sa-form-field">
+                <span>YouTube Videos &amp; Shorts Channel ID</span>
+                <input class="sa-input" type="text" @bind="_youtubeVideosChannelId" disabled="@(!_hasManagePermission)" data-discord-youtube-videos-channel="true" />
+            </label>
+        </div>
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-relay-heading" data-discord-relay-card="true">
+        <h2 id="discord-relay-heading">@_relayHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_relayEnabled" disabled="@(!_hasManagePermission)" data-discord-relay-enabled="true" />
+                <span>Enable Chat Relay</span>
+            </label>
+            <label class="sa-form-field">
+                <span>Discord Relay Channel ID</span>
+                <input class="sa-input" type="text" @bind="_relayChannelId" disabled="@(!_hasManagePermission)" data-discord-relay-channel="true" />
+            </label>
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_relayStreamToDiscord" disabled="@(!_hasManagePermission)" data-discord-relay-s2d="true" />
+                <span>Stream → Discord (via Guild Webhook)</span>
+            </label>
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_relayDiscordToStream" disabled="@(!_hasManagePermission)" data-discord-relay-d2s="true" />
+                <span>Discord → Stream Chat</span>
+            </label>
+        </div>
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-discord-save-addon="true" @onclick="SaveAsync">Save Addon Sync Settings</button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Discord management facade resolved from DI.
+    /// </summary>
+    private IDiscordManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial load completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Whether the user holds view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the user holds manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Transient status banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Discord Stream Addon Sync";
+
+    /// <summary>
+    /// Localized role sync heading.
+    /// </summary>
+    private string _roleSyncHeading = "Subscription, Member & XP Rank Role Sync";
+
+    /// <summary>
+    /// Localized live announcements heading.
+    /// </summary>
+    private string _liveHeading = "Go-Live Announcements & VOD Summary";
+
+    /// <summary>
+    /// Localized content feeds heading.
+    /// </summary>
+    private string _feedsHeading = "Twitch Clips & YouTube Video Feeds";
+
+    /// <summary>
+    /// Localized chat relay heading.
+    /// </summary>
+    private string _relayHeading = "Bidirectional Chat Relay";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Discord workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view this Discord management page.";
+
+    /// <summary>
+    /// Role sync enabled state.
+    /// </summary>
+    private bool _roleSyncEnabled;
+
+    /// <summary>
+    /// Expiration grace period in minutes.
+    /// </summary>
+    private int _graceMinutes = 1440;
+
+    /// <summary>
+    /// Existing role sync mappings.
+    /// </summary>
+    private IReadOnlyList<DiscordRoleSyncMapping>? _roleSyncMappings;
+
+    /// <summary>
+    /// Live announcements enabled state.
+    /// </summary>
+    private bool _liveEnabled;
+
+    /// <summary>
+    /// Live announcement channel ID.
+    /// </summary>
+    private string _liveChannelId = string.Empty;
+
+    /// <summary>
+    /// Optional live announcement message template.
+    /// </summary>
+    private string? _liveMessageTemplate;
+
+    /// <summary>
+    /// Whether live announcements are deleted on offline.
+    /// </summary>
+    private bool _deleteOnOffline;
+
+    /// <summary>
+    /// Content feed poster enabled state.
+    /// </summary>
+    private bool _feedsEnabled;
+
+    /// <summary>
+    /// Twitch clips channel ID.
+    /// </summary>
+    private string _twitchClipsChannelId = string.Empty;
+
+    /// <summary>
+    /// YouTube videos channel ID.
+    /// </summary>
+    private string _youtubeVideosChannelId = string.Empty;
+
+    /// <summary>
+    /// Chat relay enabled state.
+    /// </summary>
+    private bool _relayEnabled;
+
+    /// <summary>
+    /// Discord relay channel ID.
+    /// </summary>
+    private string _relayChannelId = string.Empty;
+
+    /// <summary>
+    /// Preserved webhook ID and token.
+    /// </summary>
+    private DiscordChatRelayConfig _existingRelay = new();
+
+    /// <summary>
+    /// Stream-to-Discord relay toggle.
+    /// </summary>
+    private bool _relayStreamToDiscord = true;
+
+    /// <summary>
+    /// Discord-to-stream relay toggle.
+    /// </summary>
+    private bool _relayDiscordToStream;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementService = ServiceProvider.GetService<IDiscordManagementService>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page data when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized copy, permissions, and add-on sync settings.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors are rendered safely in the error banner.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string pageTitle = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.addon.title", "Discord Stream Addon Sync");
+        string roleSyncHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.addon.roleSyncHeading", "Subscription, Member & XP Rank Role Sync");
+        string liveHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.addon.liveHeading", "Go-Live Announcements & VOD Summary");
+        string feedsHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.addon.feedsHeading", "Twitch Clips & YouTube Video Feeds");
+        string relayHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.addon.relayHeading", "Bidirectional Chat Relay");
+        string loadingLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.loading", "Loading Discord workspace data…");
+        string noWorkspaceLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.unauthorized", "You do not have permission to view this Discord management page.");
+
+        bool hasView = false;
+        bool hasManage = false;
+        if (_workspaceContext is not null && workspaceId.HasValue && workspaceId.Value != Guid.Empty)
+        {
+            hasView = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordView);
+            hasManage = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordManage);
+        }
+
+        DiscordWorkspaceSummary summary = DiscordUiHelpers.CreateEmptySummary();
+        string? loadError = null;
+        if ((hasView || hasManage) && workspaceId.HasValue && workspaceId.Value != Guid.Empty && _managementService is not null)
+        {
+            try
+            {
+                summary = await _managementService.GetSummaryAsync(workspaceId.Value);
+            }
+            catch (Exception ex)
+            {
+                loadError = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _roleSyncHeading = roleSyncHeading;
+        _liveHeading = liveHeading;
+        _feedsHeading = feedsHeading;
+        _relayHeading = relayHeading;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _unauthorizedLabel = unauthorizedLabel;
+        _workspaceId = workspaceId;
+        _hasViewPermission = hasView;
+        _hasManagePermission = hasManage;
+        _roleSyncEnabled = summary.RoleSync.Enabled;
+        _graceMinutes = summary.RoleSync.ExpirationGracePeriodMinutes;
+        _roleSyncMappings = summary.RoleSync.Mappings;
+        _liveEnabled = summary.LiveAnnouncement.Enabled;
+        _liveChannelId = summary.LiveAnnouncement.AnnouncementChannelId ?? string.Empty;
+        _liveMessageTemplate = summary.LiveAnnouncement.MessageTemplate;
+        _deleteOnOffline = summary.LiveAnnouncement.DeleteOnOffline;
+        _feedsEnabled = summary.ContentFeed.Enabled;
+        _twitchClipsChannelId = summary.ContentFeed.TwitchClipsChannelId ?? string.Empty;
+        _youtubeVideosChannelId = summary.ContentFeed.YouTubeVideosChannelId ?? string.Empty;
+        _existingRelay = summary.ChatRelay;
+        _relayEnabled = summary.ChatRelay.Enabled;
+        _relayChannelId = summary.ChatRelay.DiscordChannelId ?? string.Empty;
+        _relayStreamToDiscord = summary.ChatRelay.RelayStreamToDiscord;
+        _relayDiscordToStream = summary.ChatRelay.RelayDiscordToStream;
+        _errorMessage = loadError;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Saves Discord add-on synchronization configuration.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Save errors are surfaced cleanly via the page error banner.")]
+    private async Task SaveAsync()
+    {
+        if (_workspaceId is null || _managementService is null || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        try
+        {
+            await _managementService.SaveAddonSettingsAsync(
+                _workspaceId.Value,
+                new DiscordRoleSyncConfig(_roleSyncEnabled, _graceMinutes, _roleSyncMappings),
+                new DiscordLiveAnnouncementConfig(
+                    _liveEnabled,
+                    string.IsNullOrWhiteSpace(_liveChannelId) ? null : _liveChannelId.Trim(),
+                    _liveMessageTemplate,
+                    _deleteOnOffline),
+                new DiscordContentFeedConfig(
+                    _feedsEnabled,
+                    string.IsNullOrWhiteSpace(_twitchClipsChannelId) ? null : _twitchClipsChannelId.Trim(),
+                    string.IsNullOrWhiteSpace(_youtubeVideosChannelId) ? null : _youtubeVideosChannelId.Trim()),
+                _existingRelay with
+                {
+                    Enabled = _relayEnabled,
+                    DiscordChannelId = string.IsNullOrWhiteSpace(_relayChannelId) ? null : _relayChannelId.Trim(),
+                    RelayStreamToDiscord = _relayStreamToDiscord,
+                    RelayDiscordToStream = _relayDiscordToStream,
+                });
+
+            _statusMessage = "Addon sync settings saved.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,613 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/discord/server"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<h1>@_pageTitle</h1>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sa-banner sa-banner-info sa-page-section" role="status" data-discord-server-status="true">
+        <div class="sa-banner-content">@_statusMessage</div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-server-error="true">
+        <div class="sa-banner-content">@_errorMessage</div>
+    </div>
+}
+
+@if (!_loaded)
+{
+    <p class="sa-policy-notice">@_loadingLabel</p>
+}
+else if (_workspaceId is null)
+{
+    <div class="sa-banner sa-banner-info sa-page-section" data-discord-server-no-workspace="true">
+        <div class="sa-banner-content">@_noWorkspaceLabel</div>
+    </div>
+}
+else if (!_hasViewPermission && !_hasManagePermission)
+{
+    <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-discord-server-unauthorized="true">
+        <div class="sa-banner-content">
+            <div>
+                <h2>Unauthorized</h2>
+                <p>@_unauthorizedLabel (<code class="sa-code-wrap">@DiscordUiPermissions.UiDiscordView</code> or <code class="sa-code-wrap">@DiscordUiPermissions.UiDiscordManage</code> is required).</p>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    @if (!_summary.IsConnected)
+    {
+        <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-discord-server-not-connected="true">
+            <div class="sa-banner-content">@_notConnectedLabel</div>
+        </div>
+    }
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-onboarding-heading" data-discord-onboarding-card="true">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h2 id="discord-onboarding-heading">@_onboardingHeading</h2>
+                <p class="sa-policy-notice">
+                    Workspace: <strong>@_workspaceName</strong>
+                    @if (!string.IsNullOrWhiteSpace(_summary.GuildId))
+                    {
+                        <span> · Guild: <code class="sa-code-wrap">@_summary.GuildId</code></span>
+                    }
+                </p>
+            </div>
+            <span class="sa-badge @(_summary.BotConnected ? "sa-badge-success" : "sa-badge-neutral")"
+                  data-discord-bot-badge="@(_summary.BotConnected ? "connected" : "disconnected")">
+                @(_summary.BotConnected ? _connectedLabel : _disconnectedLabel)
+            </span>
+        </div>
+
+        <div class="sa-metric-grid" data-discord-server-metrics="true">
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Active Role</span>
+                <strong>@_summary.ActiveRole</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Bot Mode</span>
+                <strong>@(_summary.IsCustomBot ? "Custom Workspace Bot" : "Shared Root Bot")</strong>
+            </article>
+            <article class="sa-metric-card">
+                <span class="sa-form-help">Cached Messages</span>
+                <strong>@_summary.CachedMessageCount.ToString("N0", CultureInfo.InvariantCulture)</strong>
+            </article>
+        </div>
+
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-grid">
+                <label class="sa-form-field">
+                    <span>Guild Snowflake ID</span>
+                    <input class="sa-input" type="text" @bind="_guildIdInput" data-discord-guild-id-input="true" placeholder="123456789012345678" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Guild Name (optional)</span>
+                    <input class="sa-input" type="text" @bind="_guildNameInput" data-discord-guild-name-input="true" placeholder="Community Server" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Platform Role</span>
+                    <select class="sa-input" @bind="_selectedRole" data-discord-role-select="true">
+                        <option value="@PlatformRole.Primary">Primary (Standalone Community Bot)</option>
+                        <option value="@PlatformRole.Addon">Addon (Streaming Integration)</option>
+                    </select>
+                </label>
+            </div>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-discord-bind-guild="true" @onclick="BindGuildAsync">Bind Guild</button>
+                <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" data-discord-server-refresh="true" @onclick="RefreshAsync">@_refreshLabel</button>
+            </div>
+        }
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-rolemapping-heading" data-discord-rolemapping-card="true">
+        <h2 id="discord-rolemapping-heading">@_roleMappingsHeading</h2>
+        <div class="sa-form-grid">
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_mapAdminToBroadcaster" disabled="@(!_hasManagePermission)" data-discord-map-admin="true" />
+                <span>Map Discord Administrator permission to Broadcaster</span>
+            </label>
+            <label class="sa-checkbox-row">
+                <input type="checkbox" @bind="_mapModPermissions" disabled="@(!_hasManagePermission)" data-discord-map-mod="true" />
+                <span>Map ManageGuild / ModerateMembers permissions to Moderator</span>
+            </label>
+            @if (_hasManagePermission)
+            {
+                <label class="sa-form-field">
+                    <span>Discord Role ID</span>
+                    <input class="sa-input" type="text" @bind="_newMappingRoleId" data-discord-mapping-role-id="true" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Designation</span>
+                    <select class="sa-input" @bind="_newMappingDesignation" data-discord-mapping-designation="true">
+                        <option value="@PlatformUserDesignations.Moderator">Moderator</option>
+                        <option value="@PlatformUserDesignations.Vip">VIP</option>
+                        <option value="@PlatformUserDesignations.Subscriber">Subscriber</option>
+                        <option value="@PlatformUserDesignations.Regular">Regular</option>
+                    </select>
+                </label>
+            }
+        </div>
+        @if (_roleMappings.Count > 0)
+        {
+            <ul data-discord-mapping-list="true">
+                @foreach (DiscordRoleMappingEntry entry in _roleMappings)
+                {
+                    <li><code class="sa-code-wrap">@entry.DiscordRoleId</code> → <strong>@entry.MappedDesignations</strong></li>
+                }
+            </ul>
+        }
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" data-discord-add-mapping="true" @onclick="AddRoleMappingAsync">Add &amp; Save Mapping</button>
+            </div>
+        }
+    </section>
+
+    <section class="sa-card sa-page-section" aria-labelledby="discord-rolepanels-heading" data-discord-rolepanels-card="true">
+        <h2 id="discord-rolepanels-heading">@_rolePanelsHeading</h2>
+        <p class="sa-policy-notice">Configured Role Panels: <strong>@_summary.RolePanels.Count.ToString(CultureInfo.InvariantCulture)</strong></p>
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-grid">
+                <label class="sa-form-field">
+                    <span>Panel ID</span>
+                    <input class="sa-input" type="text" @bind="_panelId" data-discord-panel-id="true" placeholder="pronouns" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Channel Snowflake ID</span>
+                    <input class="sa-input" type="text" @bind="_panelChannelId" data-discord-panel-channel="true" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Role ID</span>
+                    <input class="sa-input" type="text" @bind="_panelRoleId" data-discord-panel-role="true" />
+                </label>
+                <label class="sa-form-field">
+                    <span>Role Label</span>
+                    <input class="sa-input" type="text" @bind="_panelRoleLabel" data-discord-panel-label="true" placeholder="Announcements" />
+                </label>
+            </div>
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-discord-publish-panel="true" @onclick="PublishRolePanelAsync">Publish Role Panel</button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional Discord management facade resolved from DI.
+    /// </summary>
+    private IDiscordManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether the component has completed initial load.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active workspace display name.
+    /// </summary>
+    private string _workspaceName = "Workspace";
+
+    /// <summary>
+    /// Whether the current user holds view permission.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the current user holds manage permission.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Current Discord summary snapshot.
+    /// </summary>
+    private DiscordWorkspaceSummary _summary = DiscordUiHelpers.CreateEmptySummary();
+
+    /// <summary>
+    /// Transient status banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Discord Server & Roles";
+
+    /// <summary>
+    /// Localized onboarding heading.
+    /// </summary>
+    private string _onboardingHeading = "Guild Onboarding & Bot Status";
+
+    /// <summary>
+    /// Localized role mappings heading.
+    /// </summary>
+    private string _roleMappingsHeading = "Role & Permission Mapping";
+
+    /// <summary>
+    /// Localized role panels heading.
+    /// </summary>
+    private string _rolePanelsHeading = "Self-Assignable Role Panels";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading Discord workspace data…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view this Discord management page.";
+
+    /// <summary>
+    /// Localized not-connected message.
+    /// </summary>
+    private string _notConnectedLabel = "No Discord guild is bound to this workspace yet.";
+
+    /// <summary>
+    /// Localized connected badge text.
+    /// </summary>
+    private string _connectedLabel = "Connected";
+
+    /// <summary>
+    /// Localized disconnected badge text.
+    /// </summary>
+    private string _disconnectedLabel = "Disconnected";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Bound input for guild snowflake ID.
+    /// </summary>
+    private string _guildIdInput = string.Empty;
+
+    /// <summary>
+    /// Bound input for guild display name.
+    /// </summary>
+    private string _guildNameInput = string.Empty;
+
+    /// <summary>
+    /// Selected platform role for guild binding.
+    /// </summary>
+    private PlatformRole _selectedRole = PlatformRole.Primary;
+
+    /// <summary>
+    /// Whether Administrator permission maps to Broadcaster.
+    /// </summary>
+    private bool _mapAdminToBroadcaster = true;
+
+    /// <summary>
+    /// Whether ManageGuild / ModerateMembers map to Moderator.
+    /// </summary>
+    private bool _mapModPermissions = true;
+
+    /// <summary>
+    /// Editable list of role mappings.
+    /// </summary>
+    private List<DiscordRoleMappingEntry> _roleMappings = [];
+
+    /// <summary>
+    /// Input role ID for adding a role mapping.
+    /// </summary>
+    private string _newMappingRoleId = string.Empty;
+
+    /// <summary>
+    /// Selected designation for adding a role mapping.
+    /// </summary>
+    private PlatformUserDesignations _newMappingDesignation = PlatformUserDesignations.Moderator;
+
+    /// <summary>
+    /// Input panel identifier.
+    /// </summary>
+    private string _panelId = string.Empty;
+
+    /// <summary>
+    /// Input channel ID for publishing a role panel.
+    /// </summary>
+    private string _panelChannelId = string.Empty;
+
+    /// <summary>
+    /// Input role ID for publishing a role panel.
+    /// </summary>
+    private string _panelRoleId = string.Empty;
+
+    /// <summary>
+    /// Input role label for publishing a role panel.
+    /// </summary>
+    private string _panelRoleLabel = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _workspaceContext = ServiceProvider.GetService<IPanelWorkspaceContext>();
+        _managementService = ServiceProvider.GetService<IDiscordManagementService>();
+        _localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged += OnWorkspaceChanged;
+            await _workspaceContext.InitializeAsync();
+        }
+
+        await LoadPageAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_workspaceContext is not null)
+        {
+            _workspaceContext.WorkspaceChanged -= OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page state when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            await LoadPageAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized copy, permissions, and the Discord workspace summary.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors must render cleanly inside the component error banner.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = _workspaceContext?.ActiveWorkspaceId;
+        string workspaceName = _workspaceContext?.ActiveWorkspaceName ?? "Workspace";
+
+        string pageTitle = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.server.title", "Discord Server & Roles");
+        string onboardingHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.server.onboardingHeading", "Guild Onboarding & Bot Status");
+        string roleMappingsHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.server.roleMappingsHeading", "Role & Permission Mapping");
+        string rolePanelsHeading = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.server.rolePanelsHeading", "Self-Assignable Role Panels");
+        string loadingLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.loading", "Loading Discord workspace data…");
+        string noWorkspaceLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.unauthorized", "You do not have permission to view this Discord management page.");
+        string notConnectedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.notConnected", "No Discord guild is bound to this workspace yet.");
+        string connectedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.connected", "Connected");
+        string disconnectedLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.disconnected", "Disconnected");
+        string refreshLabel = await DiscordUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.discord.common.refresh", "Refresh");
+
+        bool hasView = false;
+        bool hasManage = false;
+        if (_workspaceContext is not null && workspaceId.HasValue && workspaceId.Value != Guid.Empty)
+        {
+            hasView = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordView);
+            hasManage = await _workspaceContext.IsPermissionAllowedAsync(DiscordUiPermissions.UiDiscordManage);
+        }
+
+        DiscordWorkspaceSummary loadedSummary = DiscordUiHelpers.CreateEmptySummary();
+        string? loadError = null;
+        if ((hasView || hasManage) && workspaceId.HasValue && workspaceId.Value != Guid.Empty && _managementService is not null)
+        {
+            try
+            {
+                loadedSummary = await _managementService.GetSummaryAsync(workspaceId.Value);
+            }
+            catch (Exception ex)
+            {
+                loadError = ex.Message;
+            }
+        }
+
+        _pageTitle = pageTitle;
+        _onboardingHeading = onboardingHeading;
+        _roleMappingsHeading = roleMappingsHeading;
+        _rolePanelsHeading = rolePanelsHeading;
+        _loadingLabel = loadingLabel;
+        _noWorkspaceLabel = noWorkspaceLabel;
+        _unauthorizedLabel = unauthorizedLabel;
+        _notConnectedLabel = notConnectedLabel;
+        _connectedLabel = connectedLabel;
+        _disconnectedLabel = disconnectedLabel;
+        _refreshLabel = refreshLabel;
+        _workspaceId = workspaceId;
+        _workspaceName = workspaceName;
+        _hasViewPermission = hasView;
+        _hasManagePermission = hasManage;
+        _summary = loadedSummary;
+        _guildIdInput = loadedSummary.GuildId ?? string.Empty;
+        _guildNameInput = loadedSummary.GuildName ?? string.Empty;
+        _selectedRole = loadedSummary.ActiveRole;
+        _mapAdminToBroadcaster = loadedSummary.RoleMappings.MapAdminToBroadcaster;
+        _mapModPermissions = loadedSummary.RoleMappings.MapModPermissionsToModerator;
+        _roleMappings = [.. loadedSummary.RoleMappings.RoleMappings];
+        _errorMessage = loadError;
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Refreshes page data from the management service.
+    /// </summary>
+    private async Task RefreshAsync()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+        await LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Binds the entered Discord guild ID to the active workspace.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI action errors are surfaced via the page error banner.")]
+    private async Task BindGuildAsync()
+    {
+        if (_workspaceId is null || _managementService is null || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        try
+        {
+            DiscordGuildOnboardingResult result = await _managementService.BindGuildAsync(
+                _workspaceId.Value,
+                _selectedRole,
+                _guildIdInput,
+                string.IsNullOrWhiteSpace(_guildNameInput) ? null : _guildNameInput);
+
+            if (!result.Succeeded)
+            {
+                _errorMessage = result.ErrorReason ?? "Guild binding failed.";
+                return;
+            }
+
+            await LoadPageAsync();
+            _statusMessage = $"Bound guild {_guildIdInput} ({_selectedRole}).";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Adds a role-to-designation mapping and persists the updated configuration.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI action errors are surfaced via the page error banner.")]
+    private async Task AddRoleMappingAsync()
+    {
+        if (_workspaceId is null || _managementService is null || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        try
+        {
+            List<DiscordRoleMappingEntry> updated = [.. _roleMappings];
+            if (!string.IsNullOrWhiteSpace(_newMappingRoleId))
+            {
+                updated.Add(new DiscordRoleMappingEntry(_newMappingRoleId.Trim(), null, _newMappingDesignation));
+            }
+
+            await _managementService.SaveRoleMappingsAsync(
+                _workspaceId.Value,
+                new DiscordRoleMappingConfig(updated, _mapAdminToBroadcaster, _mapModPermissions));
+
+            _newMappingRoleId = string.Empty;
+            await LoadPageAsync();
+            _statusMessage = "Role mappings saved.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Publishes a self-assignable role panel to the configured Discord channel.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI action errors are surfaced via the page error banner.")]
+    private async Task PublishRolePanelAsync()
+    {
+        if (_workspaceId is null || _managementService is null || !_hasManagePermission)
+        {
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+        try
+        {
+            DiscordRolePanelConfig panel = new(
+                PanelId: string.IsNullOrWhiteSpace(_panelId) ? "roles" : _panelId.Trim(),
+                ChannelId: _panelChannelId.Trim(),
+                MessageId: null,
+                Title: "Select Your Roles",
+                Description: "Click a button below to toggle your roles.",
+                Mode: DiscordRolePanelModes.Toggle,
+                Style: DiscordRolePanelStyles.Buttons,
+                Options: [new DiscordRolePanelOption(_panelRoleId.Trim(), string.IsNullOrWhiteSpace(_panelRoleLabel) ? "Role" : _panelRoleLabel.Trim())]);
+
+            DiscordRolePanelConfig published = await _managementService.SaveAndPublishRolePanelAsync(_workspaceId.Value, panel);
+            await LoadPageAsync();
+            _statusMessage = $"Published role panel '{published.PanelId}'.";
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+}

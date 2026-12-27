@@ -52,6 +52,7 @@ public sealed partial class SetupTests
         _ = context.Services.AddSingleton<IBootstrapTokenService>(
             new StubBootstrapTokenService(new BootstrapTokenRequestResult(true, secretBootstrapToken, null)));
         _ = context.Services.AddSingleton<IPanelUserStore>(new StubPanelUserStore(hasRootUser: false));
+        _ = context.Services.AddSingleton<IPlatformOAuthProvider>(new StubPlatformOAuthProvider("twitch"));
         _ = context.Services.AddSingleton<AntiforgeryStateProvider>(new StubAntiforgeryStateProvider());
 
         IRenderedComponent<Setup> component = context.Render<Setup>();
@@ -86,6 +87,7 @@ public sealed partial class SetupTests
         _ = context.Services.AddSingleton<IBootstrapTokenService>(
             new StubBootstrapTokenService(new BootstrapTokenRequestResult(true, "bootstrap-token-123", null)));
         _ = context.Services.AddSingleton<IPanelUserStore>(new StubPanelUserStore(hasRootUser: false));
+        _ = context.Services.AddSingleton<IPlatformOAuthProvider>(new StubPlatformOAuthProvider("twitch"));
         _ = context.Services.AddSingleton<AntiforgeryStateProvider>(new StubAntiforgeryStateProvider());
 
         IRenderedComponent<Setup> component = context.Render<Setup>();
@@ -124,6 +126,7 @@ public sealed partial class SetupTests
         _ = context.Services.AddSingleton<IBootstrapTokenService>(
             new StubBootstrapTokenService(new BootstrapTokenRequestResult(false, null, TimeSpan.FromSeconds(42))));
         _ = context.Services.AddSingleton<IPanelUserStore>(new StubPanelUserStore(hasRootUser: false));
+        _ = context.Services.AddSingleton<IPlatformOAuthProvider>(new StubPlatformOAuthProvider("twitch"));
         _ = context.Services.AddSingleton<AntiforgeryStateProvider>(new StubAntiforgeryStateProvider());
 
         IRenderedComponent<Setup> component = context.Render<Setup>();

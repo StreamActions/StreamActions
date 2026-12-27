@@ -16,8 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Abstractions.Commands;
-using StreamActions.Abstractions.Platforms;
 using System.Diagnostics.CodeAnalysis;
 
 namespace StreamActions.Core.Scripting;
@@ -119,7 +117,7 @@ public sealed class ScriptExecutionRequest
     /// <summary>
     /// Gets or sets the originating platform identifier.
     /// </summary>
-    public string PlatformId { get; set; } = "twitch";
+    public string PlatformId { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the originating channel identifier.
@@ -172,7 +170,7 @@ public sealed record ScriptEventDispatchRequest(
     Guid WorkspaceId,
     string EventName,
     IReadOnlyDictionary<string, object?> Payload,
-    string PlatformId = "twitch",
+    string PlatformId = "",
     string ChannelId = "",
     Guid? TargetScriptId = null,
     PlatformUserIdentity? ActorIdentity = null);
