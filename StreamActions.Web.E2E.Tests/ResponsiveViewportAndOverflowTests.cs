@@ -73,6 +73,7 @@ public sealed class ResponsiveViewportAndOverflowTests
         ("/datastore", "[data-ds-files-section='true']"),
         ("/audit-log", "[data-audit-timeline-section='true']"),
         ("/workspace/backup", "[data-backup-export-section='true']"),
+        ("/workspace/migration", "[data-migration-wizard='true']"),
     ];
 
     /// <summary>
@@ -1300,6 +1301,114 @@ public sealed class ResponsiveViewportAndOverflowTests
             finally
             {
                 await page.CloseAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>/workspace/migration</c> collapses the stepper and AST diff into compact/tabbed layouts
+    /// below 768 px / 1024 px with zero horizontal overflow, and restores the full stepper and side-by-side
+    /// 2-column AST diff at 1024 px and 1440 px using an offline pasted Nightbot JSON preview.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Fact]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "MigrationWizard")]
+    public async Task MigrationWizardAcrossResponsiveViewportsAdaptsStepperAndAstDiffWithoutHorizontalOverflow()
+    {
+        const string sampleNightbotJson = """
+            {
+              "commands": [
+                {
+                  "name": "!shoutout",
+                  "message": "Check out $(touser) streaming https://example.com/very/long/path/segment/for/responsive/wrapping/verification",
+                  "userLevel": "moderator",
+                  "coolDown": 10
+                }
+              ]
+            }
+            """;
+
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width: 390,
+            height: 844,
+            hasTouch: true,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            IPage page = await context.NewPageAsync();
+            try
+            {
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri("/workspace/migration"),
+                    "[data-migration-source-section='true']");
+
+                _ = await page.Locator("[data-migration-source-select='true']").SelectOptionAsync("Nightbot");
+                await page.Locator("[data-migration-raw-payload='true']").FillAsync(sampleNightbotJson);
+                await page.Locator("[data-migration-preview-btn='true']").ClickAsync();
+
+                ILocator reviewSection = page.Locator("[data-migration-review-section='true']");
+                await reviewSection.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+
+                ILocator compactStepper = page.Locator("[data-migration-step-compact='true']");
+                ILocator fullStepper = page.Locator(".sa-migration-stepper-full");
+                ILocator diffTabs = page.Locator("[data-migration-diff-tabs='true']");
+                ILocator conflictSelect = page.Locator("[data-migration-conflict-select='true']");
+                ILocator originalPane = page.Locator("[data-migration-diff-pane='original']").First;
+                ILocator convertedPane = page.Locator("[data-migration-diff-pane='converted']").First;
+
+                // 390x844 phone
+                _ = (await compactStepper.IsVisibleAsync()).Should().BeTrue();
+                _ = (await compactStepper.InnerTextAsync()).Should().Contain("Step 2 of 4");
+                _ = (await fullStepper.IsVisibleAsync()).Should().BeFalse();
+                _ = (await conflictSelect.IsVisibleAsync()).Should().BeTrue();
+                _ = (await diffTabs.IsVisibleAsync()).Should().BeTrue();
+                _ = (await originalPane.IsVisibleAsync()).Should().BeTrue();
+                _ = (await convertedPane.IsVisibleAsync()).Should().BeFalse();
+                await page.Locator("[data-migration-diff-tab='converted']").ClickAsync();
+                await convertedPane.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await originalPane.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+                _ = (await convertedPane.IsVisibleAsync()).Should().BeTrue();
+                _ = (await originalPane.IsVisibleAsync()).Should().BeFalse();
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                // 360x800 narrow phone
+                await page.SetViewportSizeAsync(360, 800);
+                _ = (await compactStepper.IsVisibleAsync()).Should().BeTrue();
+                _ = (await fullStepper.IsVisibleAsync()).Should().BeFalse();
+                _ = (await diffTabs.IsVisibleAsync()).Should().BeTrue();
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                // 1024x768 desktop boundary (side-by-side 2-column AST diff)
+                await page.SetViewportSizeAsync(1024, 768);
+                await fullStepper.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await originalPane.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                _ = (await compactStepper.IsVisibleAsync()).Should().BeFalse();
+                _ = (await fullStepper.IsVisibleAsync()).Should().BeTrue();
+                _ = (await diffTabs.IsVisibleAsync()).Should().BeFalse();
+                _ = (await originalPane.IsVisibleAsync()).Should().BeTrue();
+                _ = (await convertedPane.IsVisibleAsync()).Should().BeTrue();
+                LocatorBoundingBoxResult? origBox1024 = await originalPane.BoundingBoxAsync();
+                LocatorBoundingBoxResult? convBox1024 = await convertedPane.BoundingBoxAsync();
+                _ = origBox1024.Should().NotBeNull();
+                _ = convBox1024.Should().NotBeNull();
+                _ = convBox1024.X.Should().BeGreaterThan(origBox1024.X + (origBox1024.Width * 0.5f));
+                _ = Math.Abs(convBox1024.Y - origBox1024.Y).Should().BeLessThan(8f);
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                // 1440x900 desktop
+                await page.SetViewportSizeAsync(1440, 900);
+                _ = (await compactStepper.IsVisibleAsync()).Should().BeFalse();
+                _ = (await fullStepper.IsVisibleAsync()).Should().BeTrue();
+                _ = (await diffTabs.IsVisibleAsync()).Should().BeFalse();
+                _ = (await originalPane.IsVisibleAsync()).Should().BeTrue();
+                _ = (await convertedPane.IsVisibleAsync()).Should().BeTrue();
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+            }
+            finally
+            {
+                await page.CloseAsync();
             }
         }
     }

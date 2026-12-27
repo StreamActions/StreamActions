@@ -32,6 +32,7 @@ using StreamActions.Core.Engagement;
 using StreamActions.Core.Events;
 using StreamActions.Core.Http;
 using StreamActions.Core.Loyalty;
+using StreamActions.Core.Migration;
 using StreamActions.Core.Minigames;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Obs;
@@ -49,6 +50,7 @@ using StreamActions.Core.Timers;
 using StreamActions.Core.Triggers;
 using StreamActions.Core.Workspaces;
 using StreamActions.Database.Interceptors;
+using StreamActions.Database.Migration;
 using StreamActions.Database.Providers;
 using StreamActions.Database.Security;
 using StreamActions.Database.Services;
@@ -195,6 +197,7 @@ public static class ServiceCollectionExtensions
             sp.GetService<IEventBus>(),
             sp.GetService<INodeTopology>())));
         services.TryAddSingleton<DatabaseMigrationService>();
+        services.TryAddSingleton<ILiveDatabaseDatastoreReader, DatabaseDatastoreReader>();
         services.TryAddSingleton<IInstanceSettingsService, InstanceSettingsService>();
         services.TryAddSingleton<IInstanceOAuthConfigService, InstanceOAuthConfigService>();
         services.TryAddSingleton<IWorkspaceMediaAssetService, WorkspaceMediaAssetService>();

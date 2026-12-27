@@ -27,6 +27,7 @@ using StreamActions.Core.Entities.Workspaces;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using Xunit;
+using EfMigration = Microsoft.EntityFrameworkCore.Migrations.Migration;
 
 namespace StreamActions.Database.Tests;
 
@@ -191,7 +192,7 @@ public sealed class PluginDbContextConfiguratorTests
     [DbContext(typeof(SamplePluginDbContext))]
     [Migration("20261128000000_InitialSamplePlugin")]
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated via reflection by Entity Framework Core migrations.")]
-    private sealed class InitialSamplePluginMigration : Migration
+    private sealed class InitialSamplePluginMigration : EfMigration
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {

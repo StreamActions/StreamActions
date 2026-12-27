@@ -1,0 +1,2084 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/workspace/migration"
+@attribute [Authorize(Policy = AuthClaims.PanelAuthenticatedPolicy)]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Migration
+@using StreamActions.Core.Workspaces
+
+@inject IWorkspaceSessionContext WorkspaceSession
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_labels.PageTitle, _instanceName)</PageTitle>
+
+<div class="sa-migration-wizard" data-migration-wizard="true">
+    <section class="sa-page-section" aria-labelledby="migration-page-heading">
+        <div class="sa-mobile-card-header">
+            <div>
+                <h1 id="migration-page-heading">@_labels.Heading</h1>
+                <p class="sa-migration-subtitle">@_labels.Subtitle</p>
+            </div>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" role="status" data-migration-status="true">
+            <div class="sa-banner-content">@_statusMessage</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-migration-error="true">
+            <div class="sa-banner-content">@_errorMessage</div>
+        </div>
+    }
+
+    @if (!_loaded)
+    {
+        <p class="sa-policy-notice">@_labels.Loading</p>
+    }
+    else if (_workspaceId is null)
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" data-migration-no-workspace="true">
+            <div class="sa-banner-content">@_labels.NoWorkspace</div>
+        </div>
+    }
+    else if (!_canMigrate)
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-migration-unauthorized="true">
+            <div class="sa-banner-content">
+                <div>
+                    <h2>@_labels.UnauthorizedTitle</h2>
+                    <p>@_labels.UnauthorizedBody</p>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <nav class="sa-card sa-migration-stepper" aria-label="Migration wizard steps" data-migration-stepper="true">
+            <div class="sa-migration-stepper-compact" data-migration-step-compact="true">
+                <div class="sa-migration-step-compact-row">
+                    <span>@_labels.StepCompactPrefix @_currentStep @_labels.StepCompactOf 4</span>
+                    <span>@GetStepLabel(_currentStep)</span>
+                </div>
+                <div class="sa-migration-progress-track" aria-hidden="true">
+                    <div class="@GetProgressFillClass(_currentStep)"></div>
+                </div>
+            </div>
+            <ol class="sa-migration-stepper-full">
+                <li>
+                    <button type="button"
+                            class="@GetStepButtonClass(1)"
+                            aria-current="@(_currentStep == 1 ? "step" : null)"
+                            data-migration-step-btn="1"
+                            @onclick="() => GoToStep(1)">
+                        <span class="sa-migration-step-num">1</span>
+                        <span>@_labels.Step1Label</span>
+                    </button>
+                </li>
+                <li>
+                    <button type="button"
+                            class="@GetStepButtonClass(2)"
+                            aria-current="@(_currentStep == 2 ? "step" : null)"
+                            disabled="@(_plan is null)"
+                            data-migration-step-btn="2"
+                            @onclick="() => GoToStep(2)">
+                        <span class="sa-migration-step-num">2</span>
+                        <span>@_labels.Step2Label</span>
+                    </button>
+                </li>
+                <li>
+                    <button type="button"
+                            class="@GetStepButtonClass(3)"
+                            aria-current="@(_currentStep == 3 ? "step" : null)"
+                            disabled="@(_plan is null)"
+                            data-migration-step-btn="3"
+                            @onclick="() => GoToStep(3)">
+                        <span class="sa-migration-step-num">3</span>
+                        <span>@_labels.Step3Label</span>
+                    </button>
+                </li>
+                <li>
+                    <button type="button"
+                            class="@GetStepButtonClass(4)"
+                            aria-current="@(_currentStep == 4 ? "step" : null)"
+                            disabled="@(_plan is null)"
+                            data-migration-step-btn="4"
+                            @onclick="() => GoToStep(4)">
+                        <span class="sa-migration-step-num">4</span>
+                        <span>@_labels.Step4Label</span>
+                    </button>
+                </li>
+            </ol>
+        </nav>
+
+        @if (_currentStep == 1)
+        {
+            <section class="sa-card sa-migration-section-body" aria-labelledby="migration-step-1-heading" data-migration-source-section="true">
+                <h2 id="migration-step-1-heading">@_labels.SourceHeading</h2>
+
+                <div class="sa-migration-form-grid">
+                    <div class="sa-migration-field">
+                        <label for="migration-source-select">@_labels.SourceLabel</label>
+                        <select id="migration-source-select"
+                                class="sa-select"
+                                data-migration-source-select="true"
+                                value="@_selectedSource"
+                                @onchange="HandleSourceChanged">
+                            @foreach (SourceOption option in _sourceOptions)
+                            {
+                                <option value="@option.Source">@option.Label</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="sa-migration-field">
+                        <label for="migration-format-select">@_labels.FormatLabel</label>
+                        <select id="migration-format-select"
+                                class="sa-select"
+                                data-migration-format-select="true"
+                                @bind="_selectedFormat">
+                            @foreach (FormatOption option in GetFormatOptions(_selectedSource))
+                            {
+                                <option value="@option.Format">@option.Label</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="sa-migration-field">
+                        <label for="migration-platform-select">@_labels.PlatformLabel</label>
+                        <select id="migration-platform-select"
+                                class="sa-select"
+                                data-migration-platform-select="true"
+                                @bind="_selectedPlatform">
+                            <option value="twitch">Twitch</option>
+                            <option value="youtube">YouTube</option>
+                            <option value="discord">Discord</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="sa-migration-field">
+                    <label for="migration-primary-file">@_labels.PrimaryFileLabel</label>
+                    <InputFile id="migration-primary-file"
+                               class="sa-input"
+                               data-migration-primary-file="true"
+                               OnChange="HandlePrimaryFileSelectedAsync" />
+                    @if (!string.IsNullOrWhiteSpace(_primaryFileName))
+                    {
+                        <span class="sa-form-help" data-migration-primary-filename="true">
+                            Selected file: <strong>@_primaryFileName</strong>
+                        </span>
+                    }
+                </div>
+
+                @if (_selectedSource == LegacyBotSource.PhantomBot)
+                {
+                    <div class="sa-migration-field">
+                        <label for="migration-additional-files">@_labels.AdditionalFilesLabel</label>
+                        <InputFile id="migration-additional-files"
+                                   class="sa-input"
+                                   data-migration-additional-files="true"
+                                   accept=".txt"
+                                   multiple
+                                   OnChange="HandleAdditionalFilesSelectedAsync" />
+                        @if (_additionalFiles.Count > 0)
+                        {
+                            <span class="sa-form-help">
+                                Attached addon files: @string.Join(", ", _additionalFiles.Select(static f => f.FileName))
+                            </span>
+                        }
+                    </div>
+
+                    <div class="sa-migration-field">
+                        <label for="migration-connection-string">@_labels.ConnectionStringLabel</label>
+                        <input id="migration-connection-string"
+                               type="password"
+                               class="sa-input"
+                               autocomplete="off"
+                               data-migration-connection-string="true"
+                               @bind="_connectionString" />
+                        <span class="sa-form-help">@_labels.ConnectionStringHelp</span>
+                    </div>
+                }
+
+                <div class="sa-migration-field">
+                    <label for="migration-raw-payload">@_labels.RawPayloadLabel</label>
+                    <textarea id="migration-raw-payload"
+                              class="sa-textarea"
+                              rows="6"
+                              data-migration-raw-payload="true"
+                              placeholder="Paste SBAE... export string or JSON payload"
+                              @bind="_rawTextPayload"></textarea>
+                </div>
+
+                <div class="sa-migration-footer-actions">
+                    <span class="sa-form-help">
+                        @if (_activeWorkspace is not null)
+                        {
+                            <span>Target workspace: <strong>@_activeWorkspace.Workspace.Name</strong></span>
+                        }
+                    </span>
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            disabled="@_isPreviewing"
+                            data-migration-preview-btn="true"
+                            @onclick="RunPreviewAsync">
+                        @(_isPreviewing ? _labels.Previewing : _labels.PreviewButton)
+                    </button>
+                </div>
+            </section>
+        }
+        else if (_currentStep == 2 && _plan is not null)
+        {
+            <section class="sa-card sa-migration-section-body" aria-labelledby="migration-step-2-heading" data-migration-review-section="true">
+                <div class="sa-mobile-card-header">
+                    <div>
+                        <h2 id="migration-step-2-heading">@_labels.ReviewHeading</h2>
+                        <p class="sa-form-help">Source: <strong>@_plan.SourceLabel</strong></p>
+                    </div>
+                    <div class="sa-migration-field">
+                        <label for="migration-conflict-select">@_labels.ConflictLabel</label>
+                        <select id="migration-conflict-select"
+                                class="sa-select"
+                                data-migration-conflict-select="true"
+                                @bind="_conflictResolution">
+                            <option value="@BotMigrationConflictResolution.SkipExisting">@_labels.ConflictSkip</option>
+                            <option value="@BotMigrationConflictResolution.OverwriteExisting">@_labels.ConflictOverwrite</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="sa-metric-grid" data-migration-summary-metrics="true">
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Commands</span>
+                        <strong data-migration-count-commands="true">@_plan.Commands.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Timers</span>
+                        <strong data-migration-count-timers="true">@_plan.Timers.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Counters</span>
+                        <strong data-migration-count-counters="true">@_plan.Counters.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Quotes</span>
+                        <strong data-migration-count-quotes="true">@_plan.Quotes.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Secrets</span>
+                        <strong data-migration-count-secrets="true">@_plan.Secrets.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Viewers</span>
+                        <strong data-migration-count-viewers="true">@_plan.Viewers.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Ranks</span>
+                        <strong data-migration-count-ranks="true">@_plan.Ranks.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Key-Values</span>
+                        <strong data-migration-count-keyvalues="true">@_plan.KeyValues.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Action Blocks</span>
+                        <strong data-migration-count-actionblocks="true">@_plan.ActionBlocks.Count</strong>
+                    </div>
+                </div>
+
+                <fieldset class="sa-fieldset">
+                    <legend>@_labels.CategoriesHeading</legend>
+                    <div class="sa-migration-checkbox-grid">
+                        <label class="sa-migration-checkbox-item" for="mig-cat-commands">
+                            <input id="mig-cat-commands" type="checkbox" data-migration-cat-commands="true" @bind="_importCommands" />
+                            <span>Commands (@_plan.Commands.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-timers">
+                            <input id="mig-cat-timers" type="checkbox" data-migration-cat-timers="true" @bind="_importTimers" />
+                            <span>Timers (@_plan.Timers.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-counters">
+                            <input id="mig-cat-counters" type="checkbox" data-migration-cat-counters="true" @bind="_importCounters" />
+                            <span>Counters (@_plan.Counters.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-quotes">
+                            <input id="mig-cat-quotes" type="checkbox" data-migration-cat-quotes="true" @bind="_importQuotes" />
+                            <span>Quotes (@_plan.Quotes.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-secrets">
+                            <input id="mig-cat-secrets" type="checkbox" data-migration-cat-secrets="true" @bind="_importSecrets" />
+                            <span>Secrets (@_plan.Secrets.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-viewers">
+                            <input id="mig-cat-viewers" type="checkbox" data-migration-cat-viewers="true" @bind="_importViewers" />
+                            <span>Viewers (@_plan.Viewers.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-ranks">
+                            <input id="mig-cat-ranks" type="checkbox" data-migration-cat-ranks="true" @bind="_importRanks" />
+                            <span>Ranks (@_plan.Ranks.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-keyvalues">
+                            <input id="mig-cat-keyvalues" type="checkbox" data-migration-cat-keyvalues="true" @bind="_importKeyValues" />
+                            <span>Key-Values (@_plan.KeyValues.Count)</span>
+                        </label>
+                        <label class="sa-migration-checkbox-item" for="mig-cat-actionblocks">
+                            <input id="mig-cat-actionblocks" type="checkbox" data-migration-cat-actionblocks="true" @bind="_importActionBlocks" />
+                            <span>Action Blocks (@_plan.ActionBlocks.Count)</span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <div class="sa-migration-section-body" data-migration-ast-diff="true">
+                    <h3>@_labels.CommandsDiffHeading</h3>
+
+                    @if (_plan.Commands.Count > 0 || _plan.Timers.Count > 0)
+                    {
+                        <div class="sa-migration-diff-tabs" role="tablist" aria-label="Template diff view" data-migration-diff-tabs="true">
+                            <button type="button"
+                                    role="tab"
+                                    aria-selected="@(_diffTab == DiffTabMode.Original ? "true" : "false")"
+                                    class="@GetDiffTabButtonClass(DiffTabMode.Original)"
+                                    data-migration-diff-tab="original"
+                                    @onclick="() => _diffTab = DiffTabMode.Original">
+                                @_labels.OriginalLabel
+                            </button>
+                            <button type="button"
+                                    role="tab"
+                                    aria-selected="@(_diffTab == DiffTabMode.Converted ? "true" : "false")"
+                                    class="@GetDiffTabButtonClass(DiffTabMode.Converted)"
+                                    data-migration-diff-tab="converted"
+                                    @onclick="() => _diffTab = DiffTabMode.Converted">
+                                @_labels.ConvertedLabel
+                            </button>
+                        </div>
+                    }
+
+                    @if (_plan.Commands.Count == 0)
+                    {
+                        <p class="sa-form-help">No commands were found in this preview.</p>
+                    }
+                    else
+                    {
+                        <div class="sa-migration-diff-list">
+                            @foreach (ImportedCommandPlan command in _plan.Commands)
+                            {
+                                bool isExcluded = _excludedItemKeys.Contains(command.ItemKey);
+                                bool isPromoted = GetEffectivePromotionState(command);
+                                <article @key="command.ItemKey" class="sa-migration-diff-card" data-migration-diff-card="@command.ItemKey">
+                                    <div class="sa-migration-diff-card-header">
+                                        <div class="sa-migration-diff-title">
+                                            <strong>!@command.Trigger</strong>
+                                            @if (command.Aliases.Count > 0)
+                                            {
+                                                <span class="sa-badge sa-badge-neutral">@string.Join(", ", command.Aliases.Select(static a => $"!{a}"))</span>
+                                            }
+                                            @if (command.BroadcasterOnly)
+                                            {
+                                                <span class="sa-badge sa-badge-danger">Broadcaster Only</span>
+                                            }
+                                            @if (isPromoted)
+                                            {
+                                                <span class="sa-badge sa-badge-warning">Action Block</span>
+                                            }
+                                            @if (isExcluded)
+                                            {
+                                                <span class="sa-badge sa-badge-neutral">Excluded</span>
+                                            }
+                                        </div>
+                                        <button type="button"
+                                                class="@(isExcluded ? "sa-btn sa-btn-secondary sa-touch-target" : "sa-btn sa-btn-ghost sa-touch-target")"
+                                                data-migration-toggle-item="@command.ItemKey"
+                                                @onclick="() => ToggleItemExclusion(command.ItemKey)">
+                                            @(isExcluded ? _labels.IncludeLabel : _labels.ExcludeLabel)
+                                        </button>
+                                    </div>
+                                    <div class="sa-migration-diff-grid">
+                                        <div class="@GetDiffPaneClass(DiffTabMode.Original)" data-migration-diff-pane="original">
+                                            <span class="sa-migration-diff-pane-label">@_labels.OriginalLabel</span>
+                                            <pre class="sa-migration-code-block">@(command.OriginalTemplate ?? command.ResponseTemplate)</pre>
+                                        </div>
+                                        <div class="@GetDiffPaneClass(DiffTabMode.Converted)" data-migration-diff-pane="converted">
+                                            <span class="sa-migration-diff-pane-label">@_labels.ConvertedLabel</span>
+                                            <pre class="sa-migration-code-block">@command.ResponseTemplate</pre>
+                                        </div>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+
+                    @if (_plan.Timers.Count > 0)
+                    {
+                        <h3>@_labels.TimersDiffHeading</h3>
+                        <div class="sa-migration-diff-list">
+                            @foreach (ImportedTimerPlan timer in _plan.Timers)
+                            {
+                                bool isExcluded = _excludedItemKeys.Contains(timer.ItemKey);
+                                <article @key="timer.ItemKey" class="sa-migration-diff-card" data-migration-timer-card="@timer.ItemKey">
+                                    <div class="sa-migration-diff-card-header">
+                                        <div class="sa-migration-diff-title">
+                                            <strong>@timer.PoolName</strong>
+                                            <span class="sa-badge sa-badge-info">@timer.IntervalSeconds s</span>
+                                            @if (isExcluded)
+                                            {
+                                                <span class="sa-badge sa-badge-neutral">Excluded</span>
+                                            }
+                                        </div>
+                                        <button type="button"
+                                                class="@(isExcluded ? "sa-btn sa-btn-secondary sa-touch-target" : "sa-btn sa-btn-ghost sa-touch-target")"
+                                                data-migration-toggle-item="@timer.ItemKey"
+                                                @onclick="() => ToggleItemExclusion(timer.ItemKey)">
+                                            @(isExcluded ? _labels.IncludeLabel : _labels.ExcludeLabel)
+                                        </button>
+                                    </div>
+                                    <div class="sa-migration-diff-grid">
+                                        <div class="@GetDiffPaneClass(DiffTabMode.Original)" data-migration-diff-pane="original">
+                                            <span class="sa-migration-diff-pane-label">@_labels.OriginalLabel</span>
+                                            <pre class="sa-migration-code-block">@(timer.OriginalTemplate ?? timer.MessageTemplate)</pre>
+                                        </div>
+                                        <div class="@GetDiffPaneClass(DiffTabMode.Converted)" data-migration-diff-pane="converted">
+                                            <span class="sa-migration-diff-pane-label">@_labels.ConvertedLabel</span>
+                                            <pre class="sa-migration-code-block">@timer.MessageTemplate</pre>
+                                        </div>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @if (_plan.SkippedTables.Count > 0)
+                {
+                    <div class="sa-subcard">
+                        <h3>Skipped Sensitive Tables</h3>
+                        <p class="sa-form-help sa-migration-mono-code">@string.Join(", ", _plan.SkippedTables)</p>
+                    </div>
+                }
+
+                <div class="sa-migration-footer-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-migration-back-btn="1"
+                            @onclick="() => GoToStep(1)">
+                        @_labels.BackToSource
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-migration-next-security-btn="true"
+                            @onclick="() => GoToStep(3)">
+                        @_labels.NextToSecurity
+                    </button>
+                </div>
+            </section>
+        }
+        else if (_currentStep == 3 && _plan is not null)
+        {
+            List<CSharpReviewCard> csharpCards = GetCSharpReviewCards(_plan);
+            List<ImportedCommandPlan> privilegedCommands = GetPrivilegedCommands(_plan);
+            List<BotMigrationDiagnostic> otherDiagnostics = GetOtherDiagnostics(_plan);
+            bool hasAnyCards = _plan.Secrets.Count > 0 || csharpCards.Count > 0 || privilegedCommands.Count > 0 || otherDiagnostics.Count > 0;
+
+            <section class="sa-card sa-migration-section-body" aria-labelledby="migration-step-3-heading" data-migration-security-section="true">
+                <h2 id="migration-step-3-heading">@_labels.SecurityHeading</h2>
+
+                @if (!hasAnyCards)
+                {
+                    <div class="sa-banner sa-banner-info" role="status">
+                        <div class="sa-banner-content">@_labels.NoSecurityWarnings</div>
+                    </div>
+                }
+                else
+                {
+                    <ul class="sa-migration-warning-list">
+                        @foreach (ImportedSecretPlan secret in _plan.Secrets)
+                        {
+                            string hostInputId = $"migration-secret-hosts-{secret.SecretName}";
+                            <li @key="secret.ItemKey"
+                                class="sa-migration-warning-card sa-migration-warning-card-warning"
+                                data-migration-warning-card="true"
+                                data-migration-secret-card="@secret.SecretName">
+                                <div class="sa-migration-warning-header">
+                                    <span class="sa-badge sa-badge-warning">Secret Rewrite</span>
+                                    <code class="sa-migration-mono-code">$secret.@secret.SecretName</code>
+                                    <span class="sa-badge sa-badge-neutral" data-migration-secret-redacted="@secret.SecretName">@_labels.SecretRedactedBadge</span>
+                                    @if (!string.IsNullOrWhiteSpace(secret.SourceCommandTrigger))
+                                    {
+                                        <span class="sa-form-help">Source command: <code>!@secret.SourceCommandTrigger</code></span>
+                                    }
+                                </div>
+                                <div class="sa-migration-field">
+                                    <label for="@hostInputId">@_labels.SecretHostsLabel</label>
+                                    <input id="@hostInputId"
+                                           type="text"
+                                           class="sa-input"
+                                           data-migration-secret-hosts="@secret.SecretName"
+                                           placeholder="api.example.com, hooks.example.com"
+                                           value="@GetSecretHostDraft(secret)"
+                                           @onchange="args => UpdateSecretHostDraft(secret.SecretName, args.Value?.ToString())" />
+                                </div>
+                            </li>
+                        }
+
+                        @foreach (CSharpReviewCard card in csharpCards)
+                        {
+                            bool isAcknowledged = _acknowledgedCSharpKeys.Contains(card.ItemKey);
+                            bool isExcluded = _excludedItemKeys.Contains(card.ItemKey);
+                            <li @key="card.ItemKey"
+                                class="sa-migration-warning-card sa-migration-warning-card-danger"
+                                data-migration-warning-card="true"
+                                data-migration-csharp-card="@card.ItemKey">
+                                <div class="sa-migration-warning-header">
+                                    <span class="sa-badge sa-badge-danger">Execute C# Code Review</span>
+                                    <strong>@card.Title</strong>
+                                    @if (isAcknowledged)
+                                    {
+                                        <span class="sa-badge sa-badge-success" data-migration-csharp-acked="@card.ItemKey">@_labels.AcknowledgedBadge</span>
+                                    }
+                                    @if (isExcluded)
+                                    {
+                                        <span class="sa-badge sa-badge-neutral">Excluded</span>
+                                    }
+                                </div>
+                                <p class="sa-form-help">@card.Message</p>
+                                @if (!string.IsNullOrWhiteSpace(card.Fragment))
+                                {
+                                    <pre class="sa-migration-code-block">@card.Fragment</pre>
+                                }
+                                <div class="sa-migration-card-actions">
+                                    <button type="button"
+                                            class="@(isAcknowledged ? "sa-btn sa-btn-secondary sa-touch-target" : "sa-btn sa-btn-primary sa-touch-target")"
+                                            data-migration-ack-csharp="@card.ItemKey"
+                                            @onclick="() => ToggleCSharpAcknowledgement(card.ItemKey)">
+                                        @(isAcknowledged ? _labels.AcknowledgedBadge : _labels.AcknowledgeReview)
+                                    </button>
+                                    <button type="button"
+                                            class="@(isExcluded ? "sa-btn sa-btn-secondary sa-touch-target" : "sa-btn sa-btn-danger sa-touch-target")"
+                                            data-migration-exclude-csharp="@card.ItemKey"
+                                            @onclick="() => ToggleItemExclusion(card.ItemKey)">
+                                        @(isExcluded ? _labels.RestoreAutomation : _labels.ExcludeAutomation)
+                                    </button>
+                                </div>
+                            </li>
+                        }
+
+                        @foreach (ImportedCommandPlan command in privilegedCommands)
+                        {
+                            bool isExcluded = _excludedItemKeys.Contains(command.ItemKey);
+                            bool isPromoted = GetEffectivePromotionState(command);
+                            <li @key="command.ItemKey"
+                                class="sa-migration-warning-card sa-migration-warning-card-warning"
+                                data-migration-warning-card="true"
+                                data-migration-slash-card="@command.ItemKey">
+                                <div class="sa-migration-warning-header">
+                                    <span class="sa-badge sa-badge-warning">Privileged Slash Command</span>
+                                    <strong>!@command.Trigger</strong>
+                                    @if (!string.IsNullOrWhiteSpace(command.RequiredActionPermissionKey))
+                                    {
+                                        <code class="sa-badge sa-badge-info sa-migration-mono-code">@command.RequiredActionPermissionKey</code>
+                                    }
+                                    @if (command.BroadcasterOnly)
+                                    {
+                                        <span class="sa-badge sa-badge-danger">Broadcaster Only</span>
+                                    }
+                                    @if (isExcluded)
+                                    {
+                                        <span class="sa-badge sa-badge-neutral" data-migration-slash-state="@command.ItemKey">Excluded</span>
+                                    }
+                                    else if (isPromoted)
+                                    {
+                                        <span class="sa-badge sa-badge-success" data-migration-slash-state="@command.ItemKey">Action Block</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sa-badge sa-badge-neutral" data-migration-slash-state="@command.ItemKey">Plain Command</span>
+                                    }
+                                </div>
+                                <pre class="sa-migration-code-block">@command.ResponseTemplate</pre>
+                                <div class="sa-migration-card-actions">
+                                    <button type="button"
+                                            class="@(!isExcluded && isPromoted ? "sa-btn sa-btn-primary sa-touch-target" : "sa-btn sa-btn-secondary sa-touch-target")"
+                                            data-migration-promote-cmd="@command.ItemKey"
+                                            @onclick="() => SetCommandPromotion(command.ItemKey, true)">
+                                        @_labels.PromoteActionBlock
+                                    </button>
+                                    <button type="button"
+                                            class="@(!isExcluded && !isPromoted ? "sa-btn sa-btn-primary sa-touch-target" : "sa-btn sa-btn-secondary sa-touch-target")"
+                                            data-migration-keep-plain-cmd="@command.ItemKey"
+                                            @onclick="() => SetCommandPromotion(command.ItemKey, false)">
+                                        @_labels.KeepPlainCommand
+                                    </button>
+                                    <button type="button"
+                                            class="@(isExcluded ? "sa-btn sa-btn-secondary sa-touch-target" : "sa-btn sa-btn-danger sa-touch-target")"
+                                            data-migration-exclude-cmd="@command.ItemKey"
+                                            @onclick="() => ToggleItemExclusion(command.ItemKey)">
+                                        @(isExcluded ? _labels.RestoreCommand : _labels.ExcludeCommand)
+                                    </button>
+                                </div>
+                            </li>
+                        }
+
+                        @for (int index = 0; index < otherDiagnostics.Count; index++)
+                        {
+                            BotMigrationDiagnostic diagnostic = otherDiagnostics[index];
+                            string diagKey = $"{diagnostic.Code}-{diagnostic.SourceKey ?? "general"}-{index}";
+                            <li @key="diagKey"
+                                class="@GetDiagnosticCardClass(diagnostic.Severity)"
+                                data-migration-warning-card="true"
+                                data-migration-diagnostic-card="@diagnostic.Code">
+                                <div class="sa-migration-warning-header">
+                                    <span class="@GetSeverityBadgeClass(diagnostic.Severity)">@diagnostic.Severity</span>
+                                    <span class="sa-badge sa-badge-neutral">@diagnostic.Code</span>
+                                    @if (!string.IsNullOrWhiteSpace(diagnostic.SourceKey))
+                                    {
+                                        <code class="sa-migration-mono-code">@diagnostic.SourceKey</code>
+                                    }
+                                </div>
+                                <p class="sa-form-help">@diagnostic.Message</p>
+                                @if (!string.IsNullOrWhiteSpace(diagnostic.SourceFragment))
+                                {
+                                    <pre class="sa-migration-code-block">@diagnostic.SourceFragment</pre>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+
+                <div class="sa-migration-footer-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-migration-back-btn="2"
+                            @onclick="() => GoToStep(2)">
+                        @_labels.BackToReview
+                    </button>
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-migration-next-commit-btn="true"
+                            @onclick="() => GoToStep(4)">
+                        @_labels.NextToCommit
+                    </button>
+                </div>
+            </section>
+        }
+        else if (_currentStep == 4 && _plan is not null)
+        {
+            <section class="sa-card sa-migration-section-body" aria-labelledby="migration-step-4-heading" data-migration-commit-section="true">
+                <h2 id="migration-step-4-heading">@_labels.CommitHeading</h2>
+                <p class="sa-form-help">@_labels.CommitSummary</p>
+
+                <div class="sa-metric-grid">
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Source</span>
+                        <strong>@_plan.SourceLabel</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">@_labels.ConflictLabel</span>
+                        <strong>@(_conflictResolution == BotMigrationConflictResolution.OverwriteExisting ? _labels.ConflictOverwrite : _labels.ConflictSkip)</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Excluded Items</span>
+                        <strong>@_excludedItemKeys.Count</strong>
+                    </div>
+                    <div class="sa-metric-card">
+                        <span class="sa-form-help">Promotion Overrides</span>
+                        <strong>@_commandPromotionOverrides.Count</strong>
+                    </div>
+                </div>
+
+                @if (_commitResult is null)
+                {
+                    <div class="sa-migration-footer-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-migration-back-btn="3"
+                                @onclick="() => GoToStep(3)">
+                            @_labels.BackToSecurity
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                disabled="@_isCommitting"
+                                data-migration-commit-btn="true"
+                                @onclick="CommitImportAsync">
+                            @(_isCommitting ? _labels.Committing : _labels.CommitButton)
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <div class="sa-subcard" data-migration-results="true">
+                        <h3>@_labels.CommitComplete</h3>
+                        <div class="sa-metric-grid">
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Commands</span>
+                                <strong data-migration-result-commands="true">@_labels.ImportedLabel: @_commitResult.CommandsImported / @_labels.SkippedLabel: @_commitResult.CommandsSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Timers</span>
+                                <strong data-migration-result-timers="true">@_labels.ImportedLabel: @_commitResult.TimersImported / @_labels.SkippedLabel: @_commitResult.TimersSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Counters</span>
+                                <strong data-migration-result-counters="true">@_labels.ImportedLabel: @_commitResult.CountersImported / @_labels.SkippedLabel: @_commitResult.CountersSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Quotes</span>
+                                <strong data-migration-result-quotes="true">@_labels.ImportedLabel: @_commitResult.QuotesImported / @_labels.SkippedLabel: @_commitResult.QuotesSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Secrets</span>
+                                <strong data-migration-result-secrets="true">@_labels.ImportedLabel: @_commitResult.SecretsImported / @_labels.SkippedLabel: @_commitResult.SecretsSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Viewers</span>
+                                <strong data-migration-result-viewers="true">@_labels.ImportedLabel: @_commitResult.ViewersImported / @_labels.SkippedLabel: @_commitResult.ViewersSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Ranks</span>
+                                <strong data-migration-result-ranks="true">@_labels.ImportedLabel: @_commitResult.RanksImported / @_labels.SkippedLabel: @_commitResult.RanksSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Key-Values</span>
+                                <strong data-migration-result-keyvalues="true">@_labels.ImportedLabel: @_commitResult.KeyValuesImported / @_labels.SkippedLabel: @_commitResult.KeyValuesSkipped</strong>
+                            </div>
+                            <div class="sa-metric-card sa-migration-result-card">
+                                <span class="sa-form-help">Action Blocks</span>
+                                <strong data-migration-result-actionblocks="true">@_labels.ImportedLabel: @_commitResult.ActionBlocksImported / @_labels.SkippedLabel: @_commitResult.ActionBlocksSkipped</strong>
+                            </div>
+                        </div>
+
+                        @if (_commitResult.Diagnostics.Count > 0)
+                        {
+                            <ul class="sa-migration-warning-list" data-migration-commit-diagnostics="true">
+                                @for (int index = 0; index < _commitResult.Diagnostics.Count; index++)
+                                {
+                                    BotMigrationDiagnostic diagnostic = _commitResult.Diagnostics[index];
+                                    string key = $"commit-{diagnostic.Code}-{index}";
+                                    <li @key="key" class="@GetDiagnosticCardClass(diagnostic.Severity)">
+                                        <div class="sa-migration-warning-header">
+                                            <span class="@GetSeverityBadgeClass(diagnostic.Severity)">@diagnostic.Severity</span>
+                                            <span class="sa-badge sa-badge-neutral">@diagnostic.Code</span>
+                                            @if (!string.IsNullOrWhiteSpace(diagnostic.SourceKey))
+                                            {
+                                                <code class="sa-migration-mono-code">@diagnostic.SourceKey</code>
+                                            }
+                                        </div>
+                                        <p class="sa-form-help">@diagnostic.Message</p>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+
+                    <div class="sa-migration-footer-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                data-migration-back-btn="3"
+                                @onclick="() => GoToStep(3)">
+                            @_labels.BackToSecurity
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-primary sa-touch-target"
+                                data-migration-reset-btn="true"
+                                @onclick="ResetWizard">
+                            @_labels.StartAnother
+                        </button>
+                    </div>
+                }
+            </section>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Maximum permitted upload size per file (16 MiB).
+    /// </summary>
+    private const long _maxUploadBytes = 16L * 1024L * 1024L;
+
+    /// <summary>
+    /// Localization catalog module name for core UI strings.
+    /// </summary>
+    private const string _coreModule = "core";
+
+    /// <summary>
+    /// Ordered legacy chatbot options displayed in Step 1.
+    /// </summary>
+    private static readonly IReadOnlyList<SourceOption> _sourceOptions =
+    [
+        new(LegacyBotSource.PhantomBot, "PhantomBot"),
+        new(LegacyBotSource.Streamlabs, "Streamlabs Chatbot"),
+        new(LegacyBotSource.StreamElements, "StreamElements"),
+        new(LegacyBotSource.Nightbot, "Nightbot"),
+        new(LegacyBotSource.Firebot, "Firebot"),
+        new(LegacyBotSource.StreamerBot, "Streamer.bot"),
+        new(LegacyBotSource.MixItUp, "Mix It Up"),
+    ];
+
+    /// <summary>
+    /// Instance display name used for the page title.
+    /// </summary>
+    private string _instanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Localized labels loaded from <see cref="IStreamActionsLocalizer"/> with English fallbacks.
+    /// </summary>
+    private MigrationLabels _labels = MigrationLabels.Default;
+
+    /// <summary>
+    /// Active workspace identifier, or <see langword="null"/> if none is selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Indicates whether the initial load has finished.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the current operator holds <see cref="BuiltInPermissionKeys.UiWorkspaceMigration"/>.
+    /// </summary>
+    private bool _canMigrate;
+
+    /// <summary>
+    /// Current wizard step (1 through 4).
+    /// </summary>
+    private int _currentStep = 1;
+
+    /// <summary>
+    /// Selected legacy chatbot source.
+    /// </summary>
+    private LegacyBotSource _selectedSource = LegacyBotSource.PhantomBot;
+
+    /// <summary>
+    /// Selected input format for the current source.
+    /// </summary>
+    private BotMigrationInputFormat _selectedFormat = BotMigrationInputFormat.Auto;
+
+    /// <summary>
+    /// Selected target platform identifier.
+    /// </summary>
+    private string _selectedPlatform = "twitch";
+
+    /// <summary>
+    /// Buffered bytes of the uploaded primary file.
+    /// </summary>
+    private byte[]? _primaryFileBytes;
+
+    /// <summary>
+    /// File name of the uploaded primary file.
+    /// </summary>
+    private string? _primaryFileName;
+
+    /// <summary>
+    /// Buffered additional text files uploaded for PhantomBot addon imports.
+    /// </summary>
+    private List<BufferedFileInput> _additionalFiles = [];
+
+    /// <summary>
+    /// Direct pasted text payload for Streamer.bot export strings or JSON imports.
+    /// </summary>
+    private string _rawTextPayload = string.Empty;
+
+    /// <summary>
+    /// Optional masked live database connection string for PhantomBot imports.
+    /// </summary>
+    private string _connectionString = string.Empty;
+
+    /// <summary>
+    /// Indicates whether a preview operation is currently running.
+    /// </summary>
+    private bool _isPreviewing;
+
+    /// <summary>
+    /// Indicates whether a commit operation is currently running.
+    /// </summary>
+    private bool _isCommitting;
+
+    /// <summary>
+    /// Generated dry-run migration plan from <see cref="IBotMigrationService.PreviewAsync"/>.
+    /// </summary>
+    private BotMigrationPlan? _plan;
+
+    /// <summary>
+    /// Result returned by <see cref="IBotMigrationService.CommitAsync"/>.
+    /// </summary>
+    private BotMigrationCommitResult? _commitResult;
+
+    /// <summary>
+    /// Selected conflict resolution strategy.
+    /// </summary>
+    private BotMigrationConflictResolution _conflictResolution = BotMigrationConflictResolution.SkipExisting;
+
+    /// <summary>
+    /// Active mobile/tablet diff pane tab.
+    /// </summary>
+    private DiffTabMode _diffTab = DiffTabMode.Original;
+
+    /// <summary>Whether to import commands.</summary>
+    private bool _importCommands = true;
+
+    /// <summary>Whether to import timers.</summary>
+    private bool _importTimers = true;
+
+    /// <summary>Whether to import counters.</summary>
+    private bool _importCounters = true;
+
+    /// <summary>Whether to import quotes.</summary>
+    private bool _importQuotes = true;
+
+    /// <summary>Whether to import secrets.</summary>
+    private bool _importSecrets = true;
+
+    /// <summary>Whether to import viewer profiles.</summary>
+    private bool _importViewers = true;
+
+    /// <summary>Whether to import loyalty rank tiers.</summary>
+    private bool _importRanks = true;
+
+    /// <summary>Whether to import workspace key-value entries.</summary>
+    private bool _importKeyValues = true;
+
+    /// <summary>Whether to import standalone Action Block tasks and profiles.</summary>
+    private bool _importActionBlocks = true;
+
+    /// <summary>
+    /// Plan item keys excluded by the operator.
+    /// </summary>
+    private HashSet<string> _excludedItemKeys = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Streamer.bot C# review item keys explicitly acknowledged by the operator.
+    /// </summary>
+    private HashSet<string> _acknowledgedCSharpKeys = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Per-command promotion overrides keyed by <see cref="ImportedCommandPlan.ItemKey"/>.
+    /// </summary>
+    private Dictionary<string, bool> _commandPromotionOverrides = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Editable comma-separated allowed host pattern strings keyed by secret name.
+    /// </summary>
+    private Dictionary<string, string> _secretHostDrafts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Transient informational status message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Selects which diff pane is visible on viewport widths below 1024 px.
+    /// </summary>
+    private enum DiffTabMode
+    {
+        /// <summary>Displays the original pre-conversion template.</summary>
+        Original = 0,
+
+        /// <summary>Displays the converted StreamActions template.</summary>
+        Converted = 1,
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+
+        IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
+        if (settingsService is not null)
+        {
+            InstanceSettings settings = await settingsService.GetAsync();
+            _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
+        }
+
+        await WorkspaceSession.InitializeAsync();
+        await LoadWorkspaceDataAsync();
+    }
+
+    /// <inheritdoc />
+    public void Dispose() =>
+        WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+
+    /// <summary>
+    /// Reloads active workspace metadata, permissions, and localized labels.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task LoadWorkspaceDataAsync()
+    {
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (accessible is null)
+        {
+            MigrationLabels unloadedLabels = await LoadLabelsAsync(localizer, workspaceId: null);
+            _labels = unloadedLabels;
+            _workspaceId = null;
+            _activeWorkspace = null;
+            _canMigrate = false;
+            ResetWizardState();
+            _loaded = true;
+            return;
+        }
+
+        Guid workspaceId = accessible.Workspace.Id;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
+
+        bool canMigrate = accessible.IsOwner;
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                principal,
+                accessible,
+                panelUserStore);
+
+            if (permissionService is not null)
+            {
+                canMigrate = await PanelActorResolver.IsAnyActorAllowedAsync(
+                    permissionService,
+                    workspaceId,
+                    actors,
+                    BuiltInPermissionKeys.UiWorkspaceMigration);
+            }
+            else if (actors.Any(static a => a.IsRoot || a.IsGlobalAdmin))
+            {
+                canMigrate = true;
+            }
+        }
+
+        MigrationLabels loadedLabels = await LoadLabelsAsync(localizer, workspaceId);
+
+        _labels = loadedLabels;
+        _workspaceId = workspaceId;
+        _activeWorkspace = accessible;
+        _canMigrate = canMigrate;
+        ResetWizardState();
+        _loaded = true;
+    }
+
+    /// <summary>
+    /// Handles workspace selection changes from <see cref="IWorkspaceSessionContext"/>.
+    /// </summary>
+    /// <param name="sender">The event sender.</param>
+    /// <param name="args">The event arguments.</param>
+    private async void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        await InvokeAsync(async () =>
+        {
+            await LoadWorkspaceDataAsync();
+            StateHasChanged();
+        });
+
+    /// <summary>
+    /// Updates the selected source chatbot and resets the input format to automatic detection.
+    /// </summary>
+    /// <param name="args">The select change event arguments.</param>
+    private void HandleSourceChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse(args.Value?.ToString(), ignoreCase: true, out LegacyBotSource parsed))
+        {
+            _selectedSource = parsed;
+            _selectedFormat = BotMigrationInputFormat.Auto;
+            if (_selectedSource != LegacyBotSource.PhantomBot)
+            {
+                _additionalFiles = [];
+                _connectionString = string.Empty;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Buffers the uploaded primary export or database file with a bounded 16 MiB chunk loop.
+    /// </summary>
+    /// <param name="args">The file change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous read operation.</returns>
+    private async Task HandlePrimaryFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        ClearMessages();
+        if (args.FileCount == 0)
+        {
+            _primaryFileBytes = null;
+            _primaryFileName = null;
+            return;
+        }
+
+        IBrowserFile file = args.File;
+        if (file.Size <= 0)
+        {
+            _errorMessage = "Selected migration file is empty.";
+            return;
+        }
+
+        if (file.Size > _maxUploadBytes)
+        {
+            _errorMessage = $"Migration upload exceeds the {_maxUploadBytes / (1024 * 1024)} MB limit.";
+            return;
+        }
+
+        try
+        {
+            byte[] content = await ReadBoundedBrowserFileAsync(file, _maxUploadBytes);
+            _primaryFileBytes = content;
+            _primaryFileName = file.Name;
+            _statusMessage = $"Loaded '{file.Name}' for migration preview.";
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException)
+        {
+            _errorMessage = RedactSensitiveText(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Buffers additional PhantomBot <c>./addons/*.txt</c> files with a bounded 16 MiB chunk loop per file.
+    /// </summary>
+    /// <param name="args">The file change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous read operation.</returns>
+    private async Task HandleAdditionalFilesSelectedAsync(InputFileChangeEventArgs args)
+    {
+        ClearMessages();
+        List<BufferedFileInput> loaded = [];
+
+        try
+        {
+            foreach (IBrowserFile file in args.GetMultipleFiles())
+            {
+                if (file.Size <= 0)
+                {
+                    continue;
+                }
+
+                if (file.Size > _maxUploadBytes)
+                {
+                    _errorMessage = $"Addon file '{file.Name}' exceeds the {_maxUploadBytes / (1024 * 1024)} MB limit.";
+                    return;
+                }
+
+                byte[] bytes = await ReadBoundedBrowserFileAsync(file, _maxUploadBytes);
+                loaded.Add(new BufferedFileInput(file.Name, bytes));
+            }
+
+            _additionalFiles = loaded;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException)
+        {
+            _errorMessage = RedactSensitiveText(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Executes a dry-run preview via <see cref="IBotMigrationService.PreviewAsync"/> and advances to Step 2.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous preview operation.</returns>
+    private async Task RunPreviewAsync()
+    {
+        ClearMessages();
+        if (!_canMigrate || !_workspaceId.HasValue)
+        {
+            return;
+        }
+
+        IBotMigrationService? migrationService = ServiceProvider.GetService<IBotMigrationService>();
+        if (migrationService is null)
+        {
+            _errorMessage = "Bot migration service is unavailable.";
+            return;
+        }
+
+        bool hasFile = _primaryFileBytes is { Length: > 0 };
+        bool hasRawText = !string.IsNullOrWhiteSpace(_rawTextPayload);
+        bool hasConnectionString = _selectedSource == LegacyBotSource.PhantomBot && !string.IsNullOrWhiteSpace(_connectionString);
+
+        if (!hasFile && !hasRawText && !hasConnectionString)
+        {
+            _errorMessage = "Upload an export file, paste an export payload, or supply a live database connection string before previewing.";
+            return;
+        }
+
+        _isPreviewing = true;
+        List<MemoryStream> ownedStreams = [];
+        try
+        {
+            MemoryStream? primaryStream = null;
+            if (_primaryFileBytes is { Length: > 0 })
+            {
+                primaryStream = new MemoryStream(_primaryFileBytes, writable: false);
+                ownedStreams.Add(primaryStream);
+            }
+
+            List<BotMigrationFileInput>? additionalInputs = null;
+            if (_selectedSource == LegacyBotSource.PhantomBot && _additionalFiles.Count > 0)
+            {
+                additionalInputs = new List<BotMigrationFileInput>(_additionalFiles.Count);
+                foreach (BufferedFileInput buffered in _additionalFiles)
+                {
+                    MemoryStream stream = new(buffered.Content, writable: false);
+                    ownedStreams.Add(stream);
+                    additionalInputs.Add(new BotMigrationFileInput(buffered.FileName, stream, $"./addons/{buffered.FileName}"));
+                }
+            }
+
+            BotMigrationRequest request = new(
+                Source: _selectedSource,
+                InputFormat: _selectedFormat,
+                PrimaryStream: primaryStream,
+                PrimaryFileName: _primaryFileName,
+                ConnectionString: hasConnectionString ? _connectionString : null,
+                DefaultPlatformId: _selectedPlatform,
+                AdditionalFiles: additionalInputs,
+                RawTextPayload: hasRawText ? _rawTextPayload : null);
+
+            BotMigrationPlan plan = await migrationService.PreviewAsync(request);
+
+            Dictionary<string, string> secretDrafts = new(StringComparer.OrdinalIgnoreCase);
+            foreach (ImportedSecretPlan secret in plan.Secrets)
+            {
+                secretDrafts[secret.SecretName] = string.Join(", ", secret.AllowedHostPatterns);
+            }
+
+            _plan = plan;
+            _commitResult = null;
+            _excludedItemKeys = new HashSet<string>(StringComparer.Ordinal);
+            _acknowledgedCSharpKeys = new HashSet<string>(StringComparer.Ordinal);
+            _commandPromotionOverrides = new Dictionary<string, bool>(StringComparer.Ordinal);
+            _secretHostDrafts = secretDrafts;
+            _diffTab = DiffTabMode.Original;
+            _currentStep = 2;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _errorMessage = RedactSensitiveText(ex.Message);
+        }
+        finally
+        {
+            foreach (MemoryStream stream in ownedStreams)
+            {
+                await stream.DisposeAsync();
+            }
+
+            _isPreviewing = false;
+        }
+    }
+
+    /// <summary>
+    /// Commits approved items from the preview plan via <see cref="IBotMigrationService.CommitAsync"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous commit operation.</returns>
+    private async Task CommitImportAsync()
+    {
+        ClearMessages();
+        if (!_canMigrate || !_workspaceId.HasValue || _plan is null)
+        {
+            return;
+        }
+
+        IBotMigrationService? migrationService = ServiceProvider.GetService<IBotMigrationService>();
+        if (migrationService is null)
+        {
+            _errorMessage = "Bot migration service is unavailable.";
+            return;
+        }
+
+        _isCommitting = true;
+        try
+        {
+            BotMigrationCommitOptions options = new(
+                ConflictResolution: _conflictResolution,
+                ImportCommands: _importCommands,
+                ImportTimers: _importTimers,
+                ImportCounters: _importCounters,
+                ImportQuotes: _importQuotes,
+                ImportSecrets: _importSecrets,
+                ImportViewers: _importViewers,
+                ImportRanks: _importRanks,
+                ImportKeyValues: _importKeyValues,
+                ImportActionBlocks: _importActionBlocks,
+                ExcludedItemKeys: _excludedItemKeys.Count > 0
+                    ? new HashSet<string>(_excludedItemKeys, StringComparer.Ordinal)
+                    : null,
+                SecretHostPatternOverrides: BuildSecretHostOverrides(),
+                PromotePrivilegedCommandsToActionBlocks: true,
+                CommandPromotionOverrides: _commandPromotionOverrides.Count > 0
+                    ? new Dictionary<string, bool>(_commandPromotionOverrides, StringComparer.Ordinal)
+                    : null);
+
+            BotMigrationCommitResult result = await migrationService.CommitAsync(_workspaceId.Value, _plan, options);
+            _commitResult = result;
+            _statusMessage = _labels.CommitComplete;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _errorMessage = RedactSensitiveText(ex.Message);
+        }
+        finally
+        {
+            _isCommitting = false;
+        }
+    }
+
+    /// <summary>
+    /// Builds the secret host allowlist override map from operator edits.
+    /// </summary>
+    /// <returns>A dictionary of secret names to trimmed host patterns, or <see langword="null"/> when empty.</returns>
+    private Dictionary<string, IReadOnlyList<string>>? BuildSecretHostOverrides()
+    {
+        if (_secretHostDrafts.Count == 0)
+        {
+            return null;
+        }
+
+        Dictionary<string, IReadOnlyList<string>> overrides = new(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, string> pair in _secretHostDrafts)
+        {
+            string[] hosts = pair.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            overrides[pair.Key] = hosts;
+        }
+
+        return overrides;
+    }
+
+    /// <summary>
+    /// Navigates to the specified wizard step when reachable.
+    /// </summary>
+    /// <param name="step">Target step number (1 through 4).</param>
+    private void GoToStep(int step)
+    {
+        if (step < 1 || step > 4)
+        {
+            return;
+        }
+
+        if (step > 1 && _plan is null)
+        {
+            return;
+        }
+
+        _currentStep = step;
+    }
+
+    /// <summary>
+    /// Resets the wizard back to Step 1 for another import run.
+    /// </summary>
+    private void ResetWizard()
+    {
+        ClearMessages();
+        ResetWizardState();
+    }
+
+    /// <summary>
+    /// Clears transient wizard inputs, preview state, and commit results.
+    /// </summary>
+    private void ResetWizardState()
+    {
+        _currentStep = 1;
+        _primaryFileBytes = null;
+        _primaryFileName = null;
+        _additionalFiles = [];
+        _rawTextPayload = string.Empty;
+        _connectionString = string.Empty;
+        _plan = null;
+        _commitResult = null;
+        _conflictResolution = BotMigrationConflictResolution.SkipExisting;
+        _diffTab = DiffTabMode.Original;
+        _importCommands = true;
+        _importTimers = true;
+        _importCounters = true;
+        _importQuotes = true;
+        _importSecrets = true;
+        _importViewers = true;
+        _importRanks = true;
+        _importKeyValues = true;
+        _importActionBlocks = true;
+        _excludedItemKeys = new HashSet<string>(StringComparer.Ordinal);
+        _acknowledgedCSharpKeys = new HashSet<string>(StringComparer.Ordinal);
+        _commandPromotionOverrides = new Dictionary<string, bool>(StringComparer.Ordinal);
+        _secretHostDrafts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Toggles whether a specific plan item key is excluded from commit.
+    /// </summary>
+    /// <param name="itemKey">The stable plan item key.</param>
+    private void ToggleItemExclusion(string itemKey)
+    {
+        if (!_excludedItemKeys.Add(itemKey))
+        {
+            _ = _excludedItemKeys.Remove(itemKey);
+        }
+    }
+
+    /// <summary>
+    /// Toggles the operator's review acknowledgement for a Streamer.bot C# review card.
+    /// </summary>
+    /// <param name="itemKey">The review card item key.</param>
+    private void ToggleCSharpAcknowledgement(string itemKey)
+    {
+        if (!_acknowledgedCSharpKeys.Add(itemKey))
+        {
+            _ = _acknowledgedCSharpKeys.Remove(itemKey);
+        }
+    }
+
+    /// <summary>
+    /// Sets whether a privileged slash command should promote to an Action Block or stay a plain command.
+    /// </summary>
+    /// <param name="itemKey">The command item key.</param>
+    /// <param name="promote">Whether to promote to an Action Block.</param>
+    private void SetCommandPromotion(string itemKey, bool promote)
+    {
+        _ = _excludedItemKeys.Remove(itemKey);
+        _commandPromotionOverrides[itemKey] = promote;
+    }
+
+    /// <summary>
+    /// Determines the effective Action Block promotion setting for a command plan.
+    /// </summary>
+    /// <param name="command">The planned command.</param>
+    /// <returns><see langword="true"/> if the command will be promoted to an Action Block; otherwise <see langword="false"/>.</returns>
+    private bool GetEffectivePromotionState(ImportedCommandPlan command) =>
+        _commandPromotionOverrides.TryGetValue(command.ItemKey, out bool overrideValue)
+            ? overrideValue
+            : command.PromoteToActionBlock;
+
+    /// <summary>
+    /// Gets the current comma-separated allowed host pattern draft for a secret.
+    /// </summary>
+    /// <param name="secret">The planned secret item.</param>
+    /// <returns>The editable host pattern string.</returns>
+    private string GetSecretHostDraft(ImportedSecretPlan secret) =>
+        _secretHostDrafts.TryGetValue(secret.SecretName, out string? draft)
+            ? draft
+            : string.Join(", ", secret.AllowedHostPatterns);
+
+    /// <summary>
+    /// Updates the editable host pattern draft for a secret.
+    /// </summary>
+    /// <param name="secretName">The secret name.</param>
+    /// <param name="value">The new comma-separated host pattern value.</param>
+    private void UpdateSecretHostDraft(string secretName, string? value) =>
+        _secretHostDrafts[secretName] = value ?? string.Empty;
+
+    /// <summary>
+    /// Reads an uploaded <see cref="IBrowserFile"/> in bounded 16 KiB chunks up to <paramref name="maxBytes"/>.
+    /// </summary>
+    /// <param name="file">The uploaded browser file.</param>
+    /// <param name="maxBytes">The maximum permitted byte length.</param>
+    /// <returns>The read bytes.</returns>
+    private static async Task<byte[]> ReadBoundedBrowserFileAsync(IBrowserFile file, long maxBytes)
+    {
+        await using MemoryStream buffer = new();
+        await using Stream source = file.OpenReadStream(maxBytes);
+        byte[] chunk = new byte[16 * 1024];
+        long totalRead = 0;
+
+        while (true)
+        {
+            int bytesRead = await source.ReadAsync(chunk);
+            if (bytesRead == 0)
+            {
+                break;
+            }
+
+            totalRead += bytesRead;
+            if (totalRead > maxBytes)
+            {
+                throw new InvalidDataException($"Migration upload exceeded the {maxBytes / (1024 * 1024)} MB limit.");
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, bytesRead));
+        }
+
+        return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Redacts any accidental echo of the live database connection string or secret values from error text.
+    /// </summary>
+    /// <param name="message">The raw exception or diagnostic message.</param>
+    /// <returns>A sanitized message safe for UI rendering.</returns>
+    private string RedactSensitiveText(string message)
+    {
+        string sanitized = message;
+        if (!string.IsNullOrWhiteSpace(_connectionString))
+        {
+            sanitized = sanitized.Replace(_connectionString, "[REDACTED]", StringComparison.Ordinal);
+        }
+
+        if (_plan is not null)
+        {
+            foreach (ImportedSecretPlan secret in _plan.Secrets)
+            {
+                if (!string.IsNullOrWhiteSpace(secret.PlaintextValue))
+                {
+                    sanitized = sanitized.Replace(secret.PlaintextValue, "[REDACTED]", StringComparison.Ordinal);
+                }
+            }
+        }
+
+        return sanitized;
+    }
+
+    /// <summary>
+    /// Returns the valid input format options for the selected source chatbot.
+    /// </summary>
+    /// <param name="source">The selected legacy bot source.</param>
+    /// <returns>Ordered input format choices.</returns>
+    private static IReadOnlyList<FormatOption> GetFormatOptions(LegacyBotSource source) =>
+        source switch
+        {
+            LegacyBotSource.PhantomBot =>
+            [
+                new(BotMigrationInputFormat.Auto, "Auto Detect"),
+                new(BotMigrationInputFormat.SqliteFile, "SQLite Database (.db / .sqlite)"),
+                new(BotMigrationInputFormat.H2SqlDump, "H2 SQL Dump (.h2.sql / .gz)"),
+                new(BotMigrationInputFormat.MySqlDump, "MySQL / MariaDB SQL Dump (.sql)"),
+                new(BotMigrationInputFormat.PostgreSqlDump, "PostgreSQL SQL Dump (.sql)"),
+                new(BotMigrationInputFormat.LiveMySql, "Live MySQL / MariaDB"),
+                new(BotMigrationInputFormat.LivePostgreSql, "Live PostgreSQL"),
+                new(BotMigrationInputFormat.CsvExport, "CSV Export (.csv)"),
+            ],
+            LegacyBotSource.Streamlabs =>
+            [
+                new(BotMigrationInputFormat.Auto, "Auto Detect"),
+                new(BotMigrationInputFormat.StreamlabsAcomg, "Streamlabs Export (.acomg)"),
+                new(BotMigrationInputFormat.JsonFile, "JSON Export (.json)"),
+                new(BotMigrationInputFormat.CsvExport, "CSV Export (.csv)"),
+                new(BotMigrationInputFormat.SqliteFile, "SQLite Database (.db)"),
+                new(BotMigrationInputFormat.ZipArchive, "ZIP Archive (.zip)"),
+            ],
+            LegacyBotSource.StreamElements =>
+            [
+                new(BotMigrationInputFormat.Auto, "Auto Detect"),
+                new(BotMigrationInputFormat.JsonFile, "JSON Export (.json)"),
+                new(BotMigrationInputFormat.CsvExport, "CSV Export (.csv)"),
+            ],
+            LegacyBotSource.Nightbot =>
+            [
+                new(BotMigrationInputFormat.Auto, "Auto Detect"),
+                new(BotMigrationInputFormat.JsonFile, "JSON Export (.json)"),
+            ],
+            LegacyBotSource.Firebot =>
+            [
+                new(BotMigrationInputFormat.Auto, "Auto Detect"),
+                new(BotMigrationInputFormat.JsonFile, "JSON Export (.json)"),
+                new(BotMigrationInputFormat.ZipArchive, "ZIP Archive (.zip)"),
+            ],
+            LegacyBotSource.StreamerBot =>
+            [
+                new(BotMigrationInputFormat.Auto, "Auto Detect"),
+                new(BotMigrationInputFormat.StreamerBotExportString, "Export String (SBAE...)"),
+                new(BotMigrationInputFormat.JsonFile, "JSON Export (.json)"),
+            ],
+            LegacyBotSource.MixItUp =>
+            [
+                new(BotMigrationInputFormat.Auto, "Auto Detect"),
+                new(BotMigrationInputFormat.MixItUpBackup, "Mix It Up Backup (.miu)"),
+                new(BotMigrationInputFormat.JsonFile, "JSON Export (.json)"),
+                new(BotMigrationInputFormat.XmlFile, "XML Export (.xml)"),
+                new(BotMigrationInputFormat.ZipArchive, "ZIP Archive (.zip)"),
+            ],
+            _ => [new(BotMigrationInputFormat.Auto, "Auto Detect")],
+        };
+
+    /// <summary>
+    /// Collects deduplicated Streamer.bot Execute C# Code review cards from the preview plan.
+    /// </summary>
+    /// <param name="plan">The previewed migration plan.</param>
+    /// <returns>The ordered list of C# review cards.</returns>
+    private static List<CSharpReviewCard> GetCSharpReviewCards(BotMigrationPlan plan)
+    {
+        List<CSharpReviewCard> cards = [];
+        HashSet<string> seenKeys = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (ImportedActionBlockPlan block in plan.ActionBlocks)
+        {
+            if (!block.RequiresBroadcasterReview)
+            {
+                continue;
+            }
+
+            if (seenKeys.Add(block.ItemKey))
+            {
+                cards.Add(new CSharpReviewCard(
+                    block.ItemKey,
+                    block.ProfileName,
+                    block.ReviewNotes ?? "This imported Action Block requires manual broadcaster review before enabling.",
+                    null));
+            }
+        }
+
+        int fallbackIndex = 0;
+        foreach (BotMigrationDiagnostic diagnostic in plan.Diagnostics)
+        {
+            if (diagnostic.Code != BotMigrationDiagnosticCode.StreamerBotCSharpReview)
+            {
+                continue;
+            }
+
+            string key = string.IsNullOrWhiteSpace(diagnostic.SourceKey)
+                ? $"csharp-review-{fallbackIndex++}"
+                : diagnostic.SourceKey;
+            if (seenKeys.Add(key))
+            {
+                cards.Add(new CSharpReviewCard(
+                    key,
+                    diagnostic.SourceKey ?? "Execute C# Code",
+                    diagnostic.Message,
+                    diagnostic.SourceFragment));
+            }
+        }
+
+        return cards;
+    }
+
+    /// <summary>
+    /// Collects commands flagged as privileged slash commands for explicit operator review.
+    /// </summary>
+    /// <param name="plan">The previewed migration plan.</param>
+    /// <returns>The ordered list of privileged command plans.</returns>
+    private static List<ImportedCommandPlan> GetPrivilegedCommands(BotMigrationPlan plan)
+    {
+        HashSet<string> flaggedKeys = new(StringComparer.OrdinalIgnoreCase);
+        foreach (BotMigrationDiagnostic diagnostic in plan.Diagnostics)
+        {
+            if (diagnostic.Code == BotMigrationDiagnosticCode.PrivilegedSlashCommand
+                && !string.IsNullOrWhiteSpace(diagnostic.SourceKey))
+            {
+                _ = flaggedKeys.Add(diagnostic.SourceKey);
+            }
+        }
+
+        List<ImportedCommandPlan> results = [];
+        foreach (ImportedCommandPlan command in plan.Commands)
+        {
+            bool hasCommandDiagnostic = command.Diagnostics is not null
+                && command.Diagnostics.Any(static d => d.Code == BotMigrationDiagnosticCode.PrivilegedSlashCommand);
+
+            if (command.PromoteToActionBlock
+                || !string.IsNullOrWhiteSpace(command.RequiredActionPermissionKey)
+                || command.BroadcasterOnly
+                || hasCommandDiagnostic
+                || flaggedKeys.Contains(command.ItemKey))
+            {
+                results.Add(command);
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Returns preview diagnostics not already rendered as dedicated C# review or privileged slash command cards.
+    /// </summary>
+    /// <param name="plan">The previewed migration plan.</param>
+    /// <returns>Filtered diagnostic entries.</returns>
+    private static List<BotMigrationDiagnostic> GetOtherDiagnostics(BotMigrationPlan plan) =>
+        [
+            .. plan.Diagnostics.Where(static d =>
+                d.Code != BotMigrationDiagnosticCode.StreamerBotCSharpReview
+                && d.Code != BotMigrationDiagnosticCode.PrivilegedSlashCommand)
+        ];
+
+    /// <summary>
+    /// Loads localized wizard strings from <see cref="IStreamActionsLocalizer"/> with literal English fallbacks.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional active workspace identifier.</param>
+    /// <returns>The resolved <see cref="MigrationLabels"/> instance.</returns>
+    private static async Task<MigrationLabels> LoadLabelsAsync(IStreamActionsLocalizer? localizer, Guid? workspaceId)
+    {
+        if (localizer is null)
+        {
+            return MigrationLabels.Default;
+        }
+
+        MigrationLabels d = MigrationLabels.Default;
+        return new MigrationLabels(
+            PageTitle: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.pageTitle", d.PageTitle),
+            Heading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.heading", d.Heading),
+            Subtitle: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.subtitle", d.Subtitle),
+            Loading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.loading", d.Loading),
+            NoWorkspace: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.noWorkspace", d.NoWorkspace),
+            UnauthorizedTitle: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.unauthorizedTitle", d.UnauthorizedTitle),
+            UnauthorizedBody: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.unauthorizedBody", d.UnauthorizedBody),
+            Step1Label: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.step1Label", d.Step1Label),
+            Step2Label: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.step2Label", d.Step2Label),
+            Step3Label: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.step3Label", d.Step3Label),
+            Step4Label: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.step4Label", d.Step4Label),
+            StepCompactPrefix: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.stepCompactPrefix", d.StepCompactPrefix),
+            StepCompactOf: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.stepCompactOf", d.StepCompactOf),
+            SourceHeading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.sourceHeading", d.SourceHeading),
+            SourceLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.sourceLabel", d.SourceLabel),
+            FormatLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.formatLabel", d.FormatLabel),
+            PlatformLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.platformLabel", d.PlatformLabel),
+            PrimaryFileLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.primaryFileLabel", d.PrimaryFileLabel),
+            AdditionalFilesLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.additionalFilesLabel", d.AdditionalFilesLabel),
+            RawPayloadLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.rawPayloadLabel", d.RawPayloadLabel),
+            ConnectionStringLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.connectionStringLabel", d.ConnectionStringLabel),
+            ConnectionStringHelp: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.connectionStringHelp", d.ConnectionStringHelp),
+            PreviewButton: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.previewButton", d.PreviewButton),
+            Previewing: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.previewing", d.Previewing),
+            ReviewHeading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.reviewHeading", d.ReviewHeading),
+            CategoriesHeading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.categoriesHeading", d.CategoriesHeading),
+            ConflictLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.conflictLabel", d.ConflictLabel),
+            ConflictSkip: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.conflictSkip", d.ConflictSkip),
+            ConflictOverwrite: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.conflictOverwrite", d.ConflictOverwrite),
+            CommandsDiffHeading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.commandsDiffHeading", d.CommandsDiffHeading),
+            TimersDiffHeading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.timersDiffHeading", d.TimersDiffHeading),
+            OriginalLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.originalLabel", d.OriginalLabel),
+            ConvertedLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.convertedLabel", d.ConvertedLabel),
+            IncludeLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.includeLabel", d.IncludeLabel),
+            ExcludeLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.excludeLabel", d.ExcludeLabel),
+            NextToSecurity: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.nextToSecurity", d.NextToSecurity),
+            BackToSource: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.backToSource", d.BackToSource),
+            SecurityHeading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.securityHeading", d.SecurityHeading),
+            NoSecurityWarnings: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.noSecurityWarnings", d.NoSecurityWarnings),
+            SecretRedactedBadge: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.secretRedactedBadge", d.SecretRedactedBadge),
+            SecretHostsLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.secretHostsLabel", d.SecretHostsLabel),
+            AcknowledgeReview: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.acknowledgeReview", d.AcknowledgeReview),
+            AcknowledgedBadge: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.acknowledgedBadge", d.AcknowledgedBadge),
+            ExcludeAutomation: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.excludeAutomation", d.ExcludeAutomation),
+            RestoreAutomation: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.restoreAutomation", d.RestoreAutomation),
+            PromoteActionBlock: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.promoteActionBlock", d.PromoteActionBlock),
+            KeepPlainCommand: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.keepPlainCommand", d.KeepPlainCommand),
+            ExcludeCommand: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.excludeCommand", d.ExcludeCommand),
+            RestoreCommand: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.restoreCommand", d.RestoreCommand),
+            NextToCommit: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.nextToCommit", d.NextToCommit),
+            BackToReview: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.backToReview", d.BackToReview),
+            CommitHeading: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.commitHeading", d.CommitHeading),
+            CommitSummary: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.commitSummary", d.CommitSummary),
+            CommitButton: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.commitButton", d.CommitButton),
+            Committing: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.committing", d.Committing),
+            CommitComplete: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.commitComplete", d.CommitComplete),
+            StartAnother: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.startAnother", d.StartAnother),
+            BackToSecurity: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.backToSecurity", d.BackToSecurity),
+            ImportedLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.importedLabel", d.ImportedLabel),
+            SkippedLabel: await ResolveUiStringAsync(localizer, workspaceId, _coreModule, "ui.migration.skippedLabel", d.SkippedLabel));
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback when no catalog entry exists.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Optional active workspace identifier.</param>
+    /// <param name="module">Catalog module name.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string module,
+        string key,
+        string fallback)
+    {
+        if (localizer is null || string.IsNullOrWhiteSpace(key))
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, module, key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Returns the localized display label for a wizard step number.
+    /// </summary>
+    /// <param name="step">The wizard step number (1 through 4).</param>
+    /// <returns>The step label.</returns>
+    private string GetStepLabel(int step) =>
+        step switch
+        {
+            1 => _labels.Step1Label,
+            2 => _labels.Step2Label,
+            3 => _labels.Step3Label,
+            4 => _labels.Step4Label,
+            _ => _labels.Step1Label,
+        };
+
+    /// <summary>
+    /// Computes the CSS class list for a horizontal stepper button.
+    /// </summary>
+    /// <param name="step">The button's step number.</param>
+    /// <returns>The CSS class string.</returns>
+    private string GetStepButtonClass(int step) =>
+        step == _currentStep
+            ? "sa-migration-step-btn sa-migration-step-active"
+            : step < _currentStep
+                ? "sa-migration-step-btn sa-migration-step-done"
+                : "sa-migration-step-btn";
+
+    /// <summary>
+    /// Computes the CSS class list for the compact progress fill element.
+    /// </summary>
+    /// <param name="step">The current wizard step number.</param>
+    /// <returns>The CSS class string.</returns>
+    private static string GetProgressFillClass(int step) =>
+        step switch
+        {
+            1 => "sa-migration-progress-fill sa-migration-progress-fill-1",
+            2 => "sa-migration-progress-fill sa-migration-progress-fill-2",
+            3 => "sa-migration-progress-fill sa-migration-progress-fill-3",
+            _ => "sa-migration-progress-fill sa-migration-progress-fill-4",
+        };
+
+    /// <summary>
+    /// Computes the CSS class list for a diff tab toggle button.
+    /// </summary>
+    /// <param name="tab">The target tab mode.</param>
+    /// <returns>The CSS class string.</returns>
+    private string GetDiffTabButtonClass(DiffTabMode tab) =>
+        _diffTab == tab
+            ? "sa-btn sa-btn-primary sa-touch-target sa-migration-diff-tab-btn"
+            : "sa-btn sa-btn-secondary sa-touch-target sa-migration-diff-tab-btn";
+
+    /// <summary>
+    /// Computes the CSS class list for a diff pane, collapsing the inactive tab below 1024 px.
+    /// </summary>
+    /// <param name="pane">The pane represented by the element.</param>
+    /// <returns>The CSS class string.</returns>
+    private string GetDiffPaneClass(DiffTabMode pane) =>
+        _diffTab == pane
+            ? "sa-migration-diff-pane"
+            : "sa-migration-diff-pane sa-migration-diff-pane-hidden-mobile";
+
+    /// <summary>
+    /// Computes the CSS class list for a diagnostic warning card.
+    /// </summary>
+    /// <param name="severity">The diagnostic severity.</param>
+    /// <returns>The CSS class string.</returns>
+    private static string GetDiagnosticCardClass(MigrationDiagnosticSeverity severity) =>
+        severity switch
+        {
+            MigrationDiagnosticSeverity.Error => "sa-migration-warning-card sa-migration-warning-card-danger",
+            MigrationDiagnosticSeverity.Warning => "sa-migration-warning-card sa-migration-warning-card-warning",
+            _ => "sa-migration-warning-card sa-migration-warning-card-info",
+        };
+
+    /// <summary>
+    /// Computes the CSS badge class list for a diagnostic severity.
+    /// </summary>
+    /// <param name="severity">The diagnostic severity.</param>
+    /// <returns>The CSS class string.</returns>
+    private static string GetSeverityBadgeClass(MigrationDiagnosticSeverity severity) =>
+        severity switch
+        {
+            MigrationDiagnosticSeverity.Error => "sa-badge sa-badge-danger",
+            MigrationDiagnosticSeverity.Warning => "sa-badge sa-badge-warning",
+            _ => "sa-badge sa-badge-info",
+        };
+
+    /// <summary>
+    /// Clears transient status and error banners.
+    /// </summary>
+    private void ClearMessages()
+    {
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+
+    /// <summary>
+    /// Represents a selectable legacy chatbot source entry.
+    /// </summary>
+    /// <param name="Source">The enum value.</param>
+    /// <param name="Label">The display label.</param>
+    private sealed record SourceOption(LegacyBotSource Source, string Label);
+
+    /// <summary>
+    /// Represents a selectable input format entry.
+    /// </summary>
+    /// <param name="Format">The enum value.</param>
+    /// <param name="Label">The display label.</param>
+    private sealed record FormatOption(BotMigrationInputFormat Format, string Label);
+
+    /// <summary>
+    /// Holds buffered uploaded addon file bytes.
+    /// </summary>
+    /// <param name="FileName">The logical file name.</param>
+    /// <param name="Content">The buffered file bytes.</param>
+    private sealed record BufferedFileInput(string FileName, byte[] Content);
+
+    /// <summary>
+    /// Represents a deduplicated Streamer.bot Execute C# Code review card.
+    /// </summary>
+    /// <param name="ItemKey">The stable item key.</param>
+    /// <param name="Title">The card heading.</param>
+    /// <param name="Message">The review guidance message.</param>
+    /// <param name="Fragment">Optional source snippet.</param>
+    private sealed record CSharpReviewCard(
+        string ItemKey,
+        string Title,
+        string Message,
+        string? Fragment);
+
+    /// <summary>
+    /// Holds localized UI strings for <see cref="MigrationWizard"/>.
+    /// </summary>
+    private sealed record MigrationLabels(
+        string PageTitle,
+        string Heading,
+        string Subtitle,
+        string Loading,
+        string NoWorkspace,
+        string UnauthorizedTitle,
+        string UnauthorizedBody,
+        string Step1Label,
+        string Step2Label,
+        string Step3Label,
+        string Step4Label,
+        string StepCompactPrefix,
+        string StepCompactOf,
+        string SourceHeading,
+        string SourceLabel,
+        string FormatLabel,
+        string PlatformLabel,
+        string PrimaryFileLabel,
+        string AdditionalFilesLabel,
+        string RawPayloadLabel,
+        string ConnectionStringLabel,
+        string ConnectionStringHelp,
+        string PreviewButton,
+        string Previewing,
+        string ReviewHeading,
+        string CategoriesHeading,
+        string ConflictLabel,
+        string ConflictSkip,
+        string ConflictOverwrite,
+        string CommandsDiffHeading,
+        string TimersDiffHeading,
+        string OriginalLabel,
+        string ConvertedLabel,
+        string IncludeLabel,
+        string ExcludeLabel,
+        string NextToSecurity,
+        string BackToSource,
+        string SecurityHeading,
+        string NoSecurityWarnings,
+        string SecretRedactedBadge,
+        string SecretHostsLabel,
+        string AcknowledgeReview,
+        string AcknowledgedBadge,
+        string ExcludeAutomation,
+        string RestoreAutomation,
+        string PromoteActionBlock,
+        string KeepPlainCommand,
+        string ExcludeCommand,
+        string RestoreCommand,
+        string NextToCommit,
+        string BackToReview,
+        string CommitHeading,
+        string CommitSummary,
+        string CommitButton,
+        string Committing,
+        string CommitComplete,
+        string StartAnother,
+        string BackToSecurity,
+        string ImportedLabel,
+        string SkippedLabel)
+    {
+        /// <summary>
+        /// Gets the default English fallback label set.
+        /// </summary>
+        public static MigrationLabels Default { get; } = new(
+            PageTitle: "Bot Migration Wizard",
+            Heading: "Bot Migration Wizard",
+            Subtitle: "Preview legacy chatbot imports, inspect converted {tag} templates, review security warnings, and commit approved items.",
+            Loading: "Loading bot migration wizard…",
+            NoWorkspace: "No accessible workspace is currently selected.",
+            UnauthorizedTitle: "Unauthorized",
+            UnauthorizedBody: "You do not have permission to preview or import legacy chatbot data (ui.workspace.migration is required).",
+            Step1Label: "Source & Input",
+            Step2Label: "Review & Diff",
+            Step3Label: "Security & Slash Commands",
+            Step4Label: "Commit & Results",
+            StepCompactPrefix: "Step",
+            StepCompactOf: "of",
+            SourceHeading: "Step 1: Source & Input",
+            SourceLabel: "Source Chatbot",
+            FormatLabel: "Input Format",
+            PlatformLabel: "Target Platform",
+            PrimaryFileLabel: "Primary Export or Database File (max 16 MB)",
+            AdditionalFilesLabel: "Additional PhantomBot Addon Text Files (./addons/*.txt, max 16 MB each)",
+            RawPayloadLabel: "Paste Export Payload (Streamer.bot SBAE... or JSON)",
+            ConnectionStringLabel: "Optional Live MySQL, MariaDB, or PostgreSQL Connection String",
+            ConnectionStringHelp: "Credentials are passed directly to the importer for preview and are never echoed in diagnostics or logs.",
+            PreviewButton: "Preview Import (Dry Run)",
+            Previewing: "Generating migration preview…",
+            ReviewHeading: "Step 2: Review & {tag} AST Conversion Diff",
+            CategoriesHeading: "Included Categories",
+            ConflictLabel: "Conflict Resolution",
+            ConflictSkip: "Skip Existing",
+            ConflictOverwrite: "Overwrite Existing",
+            CommandsDiffHeading: "Command {tag} AST Conversion Diff",
+            TimersDiffHeading: "Timer {tag} AST Conversion Diff",
+            OriginalLabel: "Original",
+            ConvertedLabel: "Converted",
+            IncludeLabel: "Include",
+            ExcludeLabel: "Exclude",
+            NextToSecurity: "Continue to Security Review",
+            BackToSource: "Back to Source & Input",
+            SecurityHeading: "Step 3: Security Warnings & Slash Commands",
+            NoSecurityWarnings: "No security warnings, secrets, C# reviews, or privileged slash commands were flagged in this preview.",
+            SecretRedactedBadge: "[REDACTED]",
+            SecretHostsLabel: "Allowed Host Patterns (comma-separated)",
+            AcknowledgeReview: "Acknowledge Review",
+            AcknowledgedBadge: "Acknowledged",
+            ExcludeAutomation: "Exclude Automation",
+            RestoreAutomation: "Restore Automation",
+            PromoteActionBlock: "Promote to Action Block",
+            KeepPlainCommand: "Keep as Plain Command",
+            ExcludeCommand: "Exclude Command",
+            RestoreCommand: "Restore Command",
+            NextToCommit: "Continue to Commit",
+            BackToReview: "Back to Review & Diff",
+            CommitHeading: "Step 4: Commit & Results",
+            CommitSummary: "Confirm your selections and commit approved items to the active workspace.",
+            CommitButton: "Commit Import",
+            Committing: "Committing migration import…",
+            CommitComplete: "Migration import completed.",
+            StartAnother: "Start Another Import",
+            BackToSecurity: "Back to Security Review",
+            ImportedLabel: "Imported",
+            SkippedLabel: "Skipped");
+    }
+}

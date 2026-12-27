@@ -1,0 +1,445 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-migration-wizard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-4);
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.sa-migration-subtitle {
+    margin: 0;
+    color: var(--sa-text-secondary);
+    font-size: var(--sa-text-sm);
+    overflow-wrap: anywhere;
+}
+
+.sa-migration-stepper {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    min-width: 0;
+}
+
+.sa-migration-stepper-compact {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-migration-step-compact-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    font-size: var(--sa-text-sm);
+    font-weight: 600;
+    color: var(--sa-text-primary);
+    overflow-wrap: anywhere;
+}
+
+.sa-migration-progress-track {
+    width: 100%;
+    height: 0.5rem;
+    border-radius: var(--sa-radius-full);
+    background-color: var(--sa-bg-surface-muted);
+    border: 1px solid var(--sa-border-subtle);
+    overflow: hidden;
+}
+
+.sa-migration-progress-fill {
+    height: 100%;
+    border-radius: var(--sa-radius-full);
+    background-color: var(--sa-accent);
+    transition: width 0.2s ease;
+}
+
+.sa-migration-progress-fill-1 {
+    width: 25%;
+}
+
+.sa-migration-progress-fill-2 {
+    width: 50%;
+}
+
+.sa-migration-progress-fill-3 {
+    width: 75%;
+}
+
+.sa-migration-progress-fill-4 {
+    width: 100%;
+}
+
+.sa-migration-stepper-full {
+    display: none;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-migration-step-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--sa-space-2);
+    width: 100%;
+    min-width: 0;
+    min-height: var(--sa-touch-min);
+    padding: var(--sa-space-2) var(--sa-space-3);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface);
+    color: var(--sa-text-secondary);
+    font-size: var(--sa-text-sm);
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.sa-migration-step-btn:focus-visible {
+    outline: 2px solid var(--sa-focus-ring);
+    outline-offset: 2px;
+}
+
+.sa-migration-step-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.sa-migration-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--sa-radius-full);
+    background-color: var(--sa-bg-surface-muted);
+    color: var(--sa-text-primary);
+    font-weight: 700;
+    font-size: var(--sa-text-xs);
+}
+
+.sa-migration-step-active {
+    border-color: var(--sa-accent);
+    background-color: var(--sa-accent-subtle);
+    color: var(--sa-accent-text);
+    font-weight: 600;
+}
+
+.sa-migration-step-active .sa-migration-step-num {
+    background-color: var(--sa-accent);
+    color: var(--sa-text-inverse);
+}
+
+.sa-migration-step-done {
+    border-color: var(--sa-success-border);
+    background-color: var(--sa-success-bg);
+    color: var(--sa-success);
+}
+
+.sa-migration-step-done .sa-migration-step-num {
+    background-color: var(--sa-success);
+    color: var(--sa-text-inverse);
+}
+
+.sa-migration-section-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-4);
+    min-width: 0;
+}
+
+.sa-migration-form-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sa-space-3);
+    min-width: 0;
+}
+
+.sa-migration-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+    min-width: 0;
+}
+
+.sa-migration-field .sa-input,
+.sa-migration-field .sa-select,
+.sa-migration-field .sa-textarea {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: var(--sa-touch-min);
+    box-sizing: border-box;
+}
+
+.sa-migration-checkbox-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-migration-checkbox-item {
+    display: flex;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-height: var(--sa-touch-min);
+    padding: var(--sa-space-2) var(--sa-space-3);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface);
+    color: var(--sa-text-primary);
+    font-size: var(--sa-text-sm);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.sa-migration-checkbox-item input[type="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex-shrink: 0;
+}
+
+.sa-migration-diff-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-migration-diff-tab-btn {
+    flex: 1 1 8rem;
+    min-height: var(--sa-touch-min);
+    justify-content: center;
+}
+
+.sa-migration-diff-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    min-width: 0;
+}
+
+.sa-migration-diff-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    padding: var(--sa-space-3);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface-muted);
+    min-width: 0;
+}
+
+.sa-migration-diff-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-migration-diff-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sa-migration-diff-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sa-space-3);
+    width: 100%;
+    min-width: 0;
+}
+
+.sa-migration-diff-pane {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+    min-width: 0;
+}
+
+.sa-migration-diff-pane-hidden-mobile {
+    display: none;
+}
+
+.sa-migration-diff-pane-label {
+    font-size: var(--sa-text-xs);
+    font-weight: 600;
+    color: var(--sa-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.sa-migration-code-block {
+    margin: 0;
+    padding: var(--sa-space-3);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-sm);
+    background-color: var(--sa-bg-surface);
+    color: var(--sa-text-primary);
+    font-family: var(--sa-font-mono);
+    font-size: var(--sa-text-xs);
+    line-height: var(--sa-line-height-base);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.sa-migration-warning-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-width: 0;
+}
+
+.sa-migration-warning-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+    padding: var(--sa-space-4);
+    border: 1px solid var(--sa-border-subtle);
+    border-radius: var(--sa-radius-md);
+    background-color: var(--sa-bg-surface-muted);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sa-migration-warning-card-info {
+    border-inline-start: 4px solid var(--sa-info-border);
+}
+
+.sa-migration-warning-card-warning {
+    border-inline-start: 4px solid var(--sa-warning-border);
+}
+
+.sa-migration-warning-card-danger {
+    border-inline-start: 4px solid var(--sa-danger-border);
+}
+
+.sa-migration-warning-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sa-migration-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-2);
+    min-width: 0;
+}
+
+.sa-migration-card-actions .sa-btn {
+    min-height: var(--sa-touch-min);
+    min-width: var(--sa-touch-min);
+}
+
+.sa-migration-footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-3);
+    min-width: 0;
+}
+
+.sa-migration-footer-actions .sa-btn {
+    min-height: var(--sa-touch-min);
+    min-width: var(--sa-touch-min);
+}
+
+.sa-migration-mono-code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.sa-migration-result-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-1);
+}
+
+@media (min-width: 768px) {
+    .sa-migration-stepper-compact {
+        display: none;
+    }
+
+    .sa-migration-stepper-full {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .sa-migration-form-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1024px) {
+    .sa-migration-diff-tabs {
+        display: none;
+    }
+
+    .sa-migration-diff-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .sa-migration-diff-pane-hidden-mobile {
+        display: flex;
+    }
+}
+
+@media (max-width: 1023px) {
+    .sa-migration-card-actions .sa-btn {
+        width: 100%;
+        justify-content: center;
+    }
+}
+
+@media (max-width: 767px) {
+    .sa-migration-footer-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .sa-migration-footer-actions .sa-btn {
+        width: 100%;
+        justify-content: center;
+    }
+}

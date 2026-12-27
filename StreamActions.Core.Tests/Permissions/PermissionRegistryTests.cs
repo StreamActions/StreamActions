@@ -129,6 +129,7 @@ public sealed class PermissionRegistryTests
     [InlineData(BuiltInPermissionKeys.UiDatastoreDelete, false, false, PlatformUserDesignations.Broadcaster)]
     [InlineData(BuiltInPermissionKeys.UiAuditLogRollback, false, false, PlatformUserDesignations.Broadcaster)]
     [InlineData(BuiltInPermissionKeys.UiWorkspaceBackup, false, false, PlatformUserDesignations.Broadcaster)]
+    [InlineData(BuiltInPermissionKeys.UiWorkspaceMigration, false, false, PlatformUserDesignations.Broadcaster)]
     [InlineData(BuiltInPermissionKeys.UiPublicCommandsView, false, false, PlatformUserDesignations.Everyone)]
     [InlineData(BuiltInPermissionKeys.UiPublicPollsView, false, false, PlatformUserDesignations.Everyone)]
     [InlineData(BuiltInPermissionKeys.UiPublicPollsVote, false, false, PlatformUserDesignations.Everyone)]

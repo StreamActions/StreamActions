@@ -38,6 +38,8 @@ using StreamActions.Core.Http;
 using StreamActions.Core.Localization;
 using StreamActions.Core.Loyalty;
 using StreamActions.Core.Messaging;
+using StreamActions.Core.Migration;
+using StreamActions.Core.Migration.Importers;
 using StreamActions.Core.Minigames;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Obs;
@@ -213,6 +215,16 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IActionBlockTriggerDispatcher>(static sp => sp.GetRequiredService<ActionBlockTriggerDispatcher>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ActionBlockTriggerDispatcher>(static sp => sp.GetRequiredService<ActionBlockTriggerDispatcher>()));
         services.TryAddSingleton<ActionBlockBindingService>();
+        services.TryAddSingleton<LegacyTagMigrationConverter>();
+        services.TryAddSingleton<SlashCommandMigrationAnalyzer>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotMigrationImporter, PhantomBotDatastoreImporter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotMigrationImporter, StreamlabsChatbotImporter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotMigrationImporter, StreamElementsImporter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotMigrationImporter, NightbotImporter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotMigrationImporter, FirebotImporter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotMigrationImporter, StreamerBotImporter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotMigrationImporter, MixItUpImporter>());
+        services.TryAddSingleton<IBotMigrationService, BotMigrationService>();
 
         services.TryAddSingleton<IModerationStore, InMemoryModerationStore>();
         services.TryAddSingleton<IAnnouncementQueueService, InMemoryAnnouncementQueueService>();

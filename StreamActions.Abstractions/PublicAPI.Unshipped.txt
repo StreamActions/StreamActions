@@ -130,6 +130,7 @@ const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTimersManag
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTimersView = "ui.timers.view" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiTokensManage = "ui.tokens.manage" -> string!
 const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiWorkspaceBackup = "ui.workspace.backup" -> string!
+const StreamActions.Abstractions.Permissions.BuiltInPermissionKeys.UiWorkspaceMigration = "ui.workspace.migration" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.Actions = "Actions" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.DefaultWorkspacePlanGroupName = "Default Workspace Plan" -> string!
 const StreamActions.Abstractions.Permissions.PermissionCategories.Features = "Features" -> string!

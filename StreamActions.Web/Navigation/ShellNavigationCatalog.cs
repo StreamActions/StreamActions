@@ -100,6 +100,7 @@ internal static class ShellNavigationCatalog
                 new UiNavItem("DataStore & Files", "/datastore", Icon: "database", RequiredPermission: BuiltInPermissionKeys.UiDatastoreView, SortOrder: 50, TitleKey: "ui.nav.datastore"),
                 new UiNavItem("Audit Log", "/audit-log", Icon: "file-text", RequiredPermission: BuiltInPermissionKeys.UiAuditLogView, SortOrder: 60, TitleKey: "ui.nav.auditLog"),
                 new UiNavItem("Backup & Export", "/workspace/backup", Icon: "archive", RequiredPermission: BuiltInPermissionKeys.UiWorkspaceBackup, SortOrder: 70, TitleKey: "ui.nav.workspaceBackup"),
+                new UiNavItem("Bot Migration", "/workspace/migration", Icon: "upload", RequiredPermission: BuiltInPermissionKeys.UiWorkspaceMigration, SortOrder: 75, TitleKey: "ui.nav.workspaceMigration"),
                 new UiNavItem("Verifier Tokens", "/tokens", Icon: "key", RequiredPermission: BuiltInPermissionKeys.UiTokensManage, SortOrder: 80, TitleKey: "ui.nav.verifierTokens"),
                 new UiNavItem("Plugins", "/admin/plugins", Icon: "package", RequiredPermission: BuiltInPermissionKeys.FeaturePlugins, SortOrder: 90, TitleKey: "ui.nav.plugins"),
             ],

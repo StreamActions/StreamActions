@@ -405,6 +405,11 @@ public static class BuiltInPermissionKeys
     public const string UiWorkspaceBackup = "ui.workspace.backup";
 
     /// <summary>
+    /// Allows previewing and importing legacy chatbot data into the workspace in the web panel.
+    /// </summary>
+    public const string UiWorkspaceMigration = "ui.workspace.migration";
+
+    /// <summary>
     /// Allows viewing polls and option results in the web panel.
     /// </summary>
     public const string UiPollsView = "ui.polls.view";
