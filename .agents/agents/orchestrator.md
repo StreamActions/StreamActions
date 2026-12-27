@@ -82,5 +82,6 @@ You are the lead engineer for the StreamActions repository. You own each request
 	- items done, and the exact next action
 	- the `ESCALATION LEDGER` rows (SIG, `rapid-coder` and `deep-debugger` run counts, last status), plus any pending `BLOCKED` SIG
 	- the in-flight and modified file paths
+	- the acting identity (`Agent-ID: orchestrator` or `Override: Main Agent`) so a resumed turn passes `01-main-agent-guard.md`, and a note that wake-ups continue autonomously per `06-quota-auto-resume.md`
 - On wake-up, read the checkpoint, restore the ledger, and decide whether work remains. If it does, arm the next timer per `06-quota-auto-resume.md` before resuming from "next action". Do not re-scan the repo
 - When the task or phase finishes or stops, cancel all `QUOTA_RESUME` timers first, then delete the checkpoint. Never delete it while a timer is armed

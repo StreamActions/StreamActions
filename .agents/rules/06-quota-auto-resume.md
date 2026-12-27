@@ -16,10 +16,15 @@ description: Automatically manages background auto-resume timers for 5-hour and 
   2. List background tasks with `manage_task` and cancel every existing `QUOTA_RESUME` timer that has the same label as one you are about to arm (never leave two timers with the same label)
   3. Arm one timer per stated quota, each with its own label. When both are stated, arm both
   4. Confirm the timers exist with `manage_task` `list`. If arming failed, tell the operator
-  5. End the turn immediately. Do not continue working into an exhausted quota
+  5. If the operator says the quota is exhausted, end the turn immediately. Do not continue working into an exhausted quota. If the operator does not say so, or it is unclear, keep working on the task with the timers armed, and end the turn only when a quota error occurs
 - If both quotas are exhausted, the `WEEKLY` timer is the authoritative wake. The `5H` wake may fail while the weekly quota is exhausted, which is expected and is not an error
 
 ## On `QUOTA_RESUME` wake-up
+- **Autonomous resume:** a wake is operator-authorized. Start with a one-line "resumed from checkpoint" status, then continue from the checkpoint's "next action" without asking for confirmation or restating the plan
+- Stop and ask only for: a `NEEDS_DECISION` result, work blocked on the operator, a command not on the allowlist in `05-sandbox-execution.md` (skip it and list it under `SKIPPED (permission)`), or a destructive action
+- The checkpoint records the acting identity (`orchestrator`, or `Override: Main Agent`), which satisfies `01-main-agent-guard.md` on the resumed turn
+- If a quota error recurs on resume, re-arm per the rules below using the stated or 305-minute duration, update the checkpoint, and end the turn
+
 1. Read `.agents/quota-checkpoint.md` and restore the ledger. If it is missing, treat the work as complete
 2. Decide whether actionable work remains in the checkpointed task/phase
 3. **Work remains:**
