@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using StreamActions.Integrations.Common;
 using System.Globalization;
 using System.Net;
@@ -27,9 +26,6 @@ namespace StreamActions.Integrations.Social.Mastodon;
 /// <see cref="ISocialPlatform"/> implementation for Mastodon supporting posts, mentions, quotes (with graceful degradation),
 /// reposts, visibility-safe filtering, edit-retrigger suppression, and idempotent status publishing.
 /// </summary>
-[DocParser("Mastodon Client API Intro", 297, "https://docs.joinmastodon.org/client/intro/", "mastodon/MastodonParser")]
-[DocParser("Mastodon OAuth Scopes", 297, "https://docs.joinmastodon.org/api/oauth-scopes/", "mastodon/MastodonParser")]
-[DocParser("Mastodon API Methods", 297, "https://docs.joinmastodon.org/methods/", "mastodon/MastodonParser")]
 public sealed class MastodonSocialPlatform : ISocialPlatform
 {
     /// <summary>

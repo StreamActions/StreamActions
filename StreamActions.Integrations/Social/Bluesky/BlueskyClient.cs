@@ -37,8 +37,9 @@ namespace StreamActions.Integrations.Social.Bluesky;
 /// and ES256 DPoP nonce retry, plus App Password session fallback), blob uploads, post record publishing,
 /// author feeds, read-only notification polling, batched <c>getPosts</c>, repost lists, and identity lookup.
 /// </summary>
-[DocParser("ATProto OAuth Specification", 298, "https://atproto.com/specs/oauth", "bluesky/BlueskyParser")]
-[DocParser("Bluesky API Docs", 298, "https://docs.bsky.app/", "bluesky/BlueskyParser")]
+[DocParser("Bluesky API Docs", 298, "https://endpoints.bsky.app/openapi.bluesky-app.json", "bluesky/BlueskyParser")]
+[DocParser("ATProto XRPC Specification", 298, "https://atproto.com/specs/xrpc", "bluesky/BlueskyParser")]
+[DocParser("ATProto DID Specification", 298, "https://atproto.com/specs/did", "bluesky/BlueskyParser")]
 public sealed class BlueskyClient
 {
     /// <summary>

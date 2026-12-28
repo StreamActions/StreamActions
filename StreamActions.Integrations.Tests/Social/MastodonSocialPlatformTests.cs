@@ -32,25 +32,87 @@ public sealed class MastodonSocialPlatformTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(MastodonClient))]
-    [InlineData(typeof(MastodonSocialPlatform))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void MastodonTypes_AreDecoratedWithExpectedDocParserAttributes(Type targetType)
+    public void MastodonClient_IsDecoratedWithExpectedDocParserAttributes()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
-
-        DocParserAttribute[] attributes = [.. targetType
+        DocParserAttribute[] attributes = [.. typeof(MastodonClient)
             .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
             .Cast<DocParserAttribute>()];
 
-        _ = attributes.Should().HaveCount(3);
-        _ = attributes.Should().OnlyContain(attr => attr.IssueId == 297 && attr.Parser == "mastodon/MastodonParser");
-        _ = attributes.Select(static attr => attr.Uri).Should().BeEquivalentTo(
-            "https://docs.joinmastodon.org/client/intro/",
-            "https://docs.joinmastodon.org/api/oauth-scopes/",
-            "https://docs.joinmastodon.org/methods/");
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "Mastodon Client API Intro",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/client/intro/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon OAuth Scopes",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/api/oauth-scopes/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon OAuth Spec",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/spec/oauth/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon API Methods",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/methods/statuses/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon Apps API",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/methods/apps/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon Instance API",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/methods/instance/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon Media API",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/methods/media/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon Accounts API",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/methods/accounts/",
+                Parser = "mastodon/MastodonParser"
+            },
+            new
+            {
+                FriendlyName = "Mastodon Notifications API",
+                IssueId = 297,
+                Uri = "https://docs.joinmastodon.org/methods/notifications/",
+                Parser = "mastodon/MastodonParser"
+            }
+        ]);
     }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void MastodonSocialPlatform_IsNotDecoratedWithDocParserAttribute() => _ = typeof(MastodonSocialPlatform)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 

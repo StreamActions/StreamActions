@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using StreamActions.Integrations.Common;
 using System.Text.Json;
 
@@ -25,7 +24,6 @@ namespace StreamActions.Integrations.Tips.Patreon;
 /// <summary>
 /// Verifies HMAC-MD5 signatures and parses Patreon JSON:API webhook deliveries.
 /// </summary>
-[DocParser("Patreon API and Webhooks", 290, "https://docs.patreon.com/", "patreon/PatreonParser")]
 public static class PatreonWebhookParser
 {
     /// <summary>

@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using StreamActions.Integrations.Common;
 using System.Globalization;
 using System.Text.Json;
@@ -28,8 +27,6 @@ namespace StreamActions.Integrations.Social.Bluesky;
 /// reposts, read-only notification polling, tombstone handling, batched subject enrichment, rich-text UTF-8 facets,
 /// and link-card publishing.
 /// </summary>
-[DocParser("ATProto OAuth Specification", 298, "https://atproto.com/specs/oauth", "bluesky/BlueskyParser")]
-[DocParser("Bluesky API Docs", 298, "https://docs.bsky.app/", "bluesky/BlueskyParser")]
 public sealed class BlueskySocialPlatform : ISocialPlatform
 {
     /// <summary>

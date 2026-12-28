@@ -33,27 +33,72 @@ public sealed class TiltifyClientAndWebhookTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(TiltifyClient))]
-    [InlineData(typeof(TiltifyWebhookParser))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void TiltifyTypes_AreDecoratedWithBothTiltifyDocParserAttributes(Type targetType)
+    public void TiltifyClient_IsDecoratedWithExpectedDocParserAttributes()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
+        DocParserAttribute[] attributes = [.. typeof(TiltifyClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Cast<DocParserAttribute>()];
 
-        DocParserAttribute[] attributes = [.. targetType.GetCustomAttributes(typeof(DocParserAttribute), inherit: false).Cast<DocParserAttribute>()];
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "Tiltify API v5 Reference",
+                IssueId = 294,
+                Uri = "https://v5api.tiltify.com/api/public/openapi",
+                Parser = "tiltify/TiltifyParser"
+            },
+            new
+            {
+                FriendlyName = "Tiltify API v5 Private Reference",
+                IssueId = 294,
+                Uri = "https://v5api.tiltify.com/api/private/openapi",
+                Parser = "tiltify/TiltifyParser"
+            },
+            new
+            {
+                FriendlyName = "Tiltify API v5 Docs",
+                IssueId = 294,
+                Uri = "https://developers.tiltify.com/docs/api/authorization/oauth",
+                Parser = "tiltify/TiltifyParser"
+            },
+            new
+            {
+                FriendlyName = "Tiltify API v5 Scopes",
+                IssueId = 294,
+                Uri = "https://developers.tiltify.com/docs/api/authorization/scopes",
+                Parser = "tiltify/TiltifyParser"
+            }
+        ]);
+    }
 
-        _ = attributes.Should().HaveCount(2);
-        _ = attributes.Should().Contain(static a =>
-            a.FriendlyName == "Tiltify API v5 Reference"
-            && a.IssueId == 294
-            && a.Uri == "https://developers.tiltify.com/api-reference"
-            && a.Parser == "tiltify/TiltifyParser");
-        _ = attributes.Should().Contain(static a =>
-            a.FriendlyName == "Tiltify API v5 Docs"
-            && a.IssueId == 294
-            && a.Uri == "https://developers.tiltify.com/docs"
-            && a.Parser == "tiltify/TiltifyParser");
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void TiltifyWebhookParser_IsDecoratedWithExpectedDocParserAttributes()
+    {
+        DocParserAttribute[] attributes = [.. typeof(TiltifyWebhookParser)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Cast<DocParserAttribute>()];
+
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "Tiltify API v5 Webhook Verification",
+                IssueId = 294,
+                Uri = "https://developers.tiltify.com/docs/webhooks/receiving-webhooks/verifying",
+                Parser = "tiltify/TiltifyParser"
+            },
+            new
+            {
+                FriendlyName = "Tiltify API v5 Webhook Events",
+                IssueId = 294,
+                Uri = "https://developers.tiltify.com/docs/webhooks/subscriptions/types-of-events",
+                Parser = "tiltify/TiltifyParser"
+            }
+        ]);
     }
 
     #endregion DocParserAttribute

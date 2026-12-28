@@ -36,25 +36,61 @@ public sealed class BlueskySocialPlatformTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(BlueskyClient))]
-    [InlineData(typeof(BlueskyDpopProofGenerator))]
-    [InlineData(typeof(BlueskySocialPlatform))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void BlueskyTypes_AreDecoratedWithExpectedDocParserAttributes(Type targetType)
+    public void BlueskyDpopProofGenerator_IsDecoratedWithExpectedDocParserAttribute()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
+        DocParserAttribute attribute = typeof(BlueskyDpopProofGenerator)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
 
-        DocParserAttribute[] attributes = [.. targetType
+        _ = attribute.FriendlyName.Should().Be("ATProto OAuth Specification");
+        _ = attribute.IssueId.Should().Be(298);
+        _ = attribute.Uri.Should().Be("https://atproto.com/specs/oauth");
+        _ = attribute.Parser.Should().Be("bluesky/BlueskyParser");
+    }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void BlueskyClient_IsDecoratedWithExpectedDocParserAttributes()
+    {
+        DocParserAttribute[] attributes = [.. typeof(BlueskyClient)
             .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
             .Cast<DocParserAttribute>()];
 
-        _ = attributes.Should().HaveCount(2);
-        _ = attributes.Should().OnlyContain(attr => attr.IssueId == 298 && attr.Parser == "bluesky/BlueskyParser");
-        _ = attributes.Select(static attr => attr.Uri).Should().BeEquivalentTo(
-            "https://atproto.com/specs/oauth",
-            "https://docs.bsky.app/");
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "Bluesky API Docs",
+                IssueId = 298,
+                Uri = "https://endpoints.bsky.app/openapi.bluesky-app.json",
+                Parser = "bluesky/BlueskyParser"
+            },
+            new
+            {
+                FriendlyName = "ATProto XRPC Specification",
+                IssueId = 298,
+                Uri = "https://atproto.com/specs/xrpc",
+                Parser = "bluesky/BlueskyParser"
+            },
+            new
+            {
+                FriendlyName = "ATProto DID Specification",
+                IssueId = 298,
+                Uri = "https://atproto.com/specs/did",
+                Parser = "bluesky/BlueskyParser"
+            }
+        ]);
     }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void BlueskySocialPlatform_IsNotDecoratedWithDocParserAttribute() => _ = typeof(BlueskySocialPlatform)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 

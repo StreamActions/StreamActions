@@ -27,16 +27,9 @@ public sealed class KofiWebhookParserTests
 
     [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void KofiWebhookParser_IsDecoratedWithExpectedDocParserAttribute()
-    {
-        object[] attributes = typeof(KofiWebhookParser).GetCustomAttributes(typeof(DocParserAttribute), inherit: false);
-
-        DocParserAttribute attribute = attributes.Should().ContainSingle().Which.Should().BeOfType<DocParserAttribute>().Subject;
-        _ = attribute.FriendlyName.Should().Be("Ko-fi Webhooks");
-        _ = attribute.IssueId.Should().Be(289);
-        _ = attribute.Uri.Should().Be("https://help.ko-fi.com/hc/en-us/articles/360004162298-Does-Ko-fi-have-an-API-or-webhook");
-        _ = attribute.Parser.Should().Be("kofi/KofiParser");
-    }
+    public void KofiWebhookParser_IsNotDecoratedWithDocParserAttribute() => _ = typeof(KofiWebhookParser)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 

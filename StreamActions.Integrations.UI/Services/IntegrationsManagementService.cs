@@ -2007,7 +2007,7 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
         {
             JustGivingApiTiers.Standard => 25_000,
             JustGivingApiTiers.Partner => 500_000,
-            JustGivingApiTiers.Free => throw new NotImplementedException(),
+            JustGivingApiTiers.Free => 1_000,
             _ => 1_000,
         };
 

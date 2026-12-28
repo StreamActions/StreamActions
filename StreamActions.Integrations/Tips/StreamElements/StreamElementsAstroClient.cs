@@ -30,7 +30,8 @@ namespace StreamActions.Integrations.Tips.StreamElements;
 /// <summary>
 /// Pure <see cref="ClientWebSocket"/> client for the StreamElements Astro WebSocket protocol (<c>wss://astro.streamelements.com/</c>).
 /// </summary>
-[DocParser("StreamElements Astro WebSocket API", 287, "https://docs.streamelements.com/developers/websockets/overview", "streamelements/StreamElementsParser")]
+[DocParser("StreamElements Astro WebSocket API", 287, "https://docs.streamelements.com/websockets", "streamelements/StreamElementsParser")]
+[DocParser("StreamElements Astro Channel Activities Topic", 287, "https://docs.streamelements.com/websockets/topics/channel-activities", "streamelements/StreamElementsParser")]
 public sealed class StreamElementsAstroClient : IAsyncDisposable
 {
     /// <summary>

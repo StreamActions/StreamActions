@@ -29,8 +29,8 @@ namespace StreamActions.Integrations.Charity.Tiltify;
 /// enforcing a ±5 minute replay window on ISO-8601 <c>X-Tiltify-Timestamp</c> and tolerating
 /// Tiltify's upstream misspelled <c>X-Tiltify-Verision</c> header.
 /// </summary>
-[DocParser("Tiltify API v5 Reference", 294, "https://developers.tiltify.com/api-reference", "tiltify/TiltifyParser")]
-[DocParser("Tiltify API v5 Docs", 294, "https://developers.tiltify.com/docs", "tiltify/TiltifyParser")]
+[DocParser("Tiltify API v5 Webhook Verification", 294, "https://developers.tiltify.com/docs/webhooks/receiving-webhooks/verifying", "tiltify/TiltifyParser")]
+[DocParser("Tiltify API v5 Webhook Events", 294, "https://developers.tiltify.com/docs/webhooks/subscriptions/types-of-events", "tiltify/TiltifyParser")]
 public static class TiltifyWebhookParser
 {
     /// <summary>

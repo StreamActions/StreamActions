@@ -29,7 +29,7 @@ namespace StreamActions.Integrations.Tips.TipeeeStream;
 /// HTTP client for TipeeeStream's two-step Socket.IO endpoint discovery (<c>/v2.0/site/socket</c>)
 /// and REST event history fallback (<c>/v1.0/events.json</c>).
 /// </summary>
-[DocParser("TipeeeStream API", 288, "https://www.tipeeestream.com/api-doc/", "tipeeestream/TipeeeStreamParser")]
+[DocParser("TipeeeStream API", 288, "https://api.tipeeestream.com/api-doc/events", "tipeeestream/TipeeeStreamParser")]
 public sealed class TipeeeStreamClient
 {
     /// <summary>

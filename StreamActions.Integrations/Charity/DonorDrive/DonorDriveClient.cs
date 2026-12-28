@@ -26,7 +26,14 @@ namespace StreamActions.Integrations.Charity.DonorDrive;
 /// Polling client for the DonorDrive Public API supporting curated and custom HTTPS tenants,
 /// conditional <c>If-None-Match</c> / <c>304 Not Modified</c> handling, and a strict 15-second minimum polling interval.
 /// </summary>
-[DocParser("DonorDrive Public API", 295, "https://github.com/DonorDrive/PublicAPI", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/overview.md", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API Participants", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/participants.md", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API Donations", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/donations.md", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API Incentives", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/incentives.md", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API Milestones", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/milestones.md", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API Donors", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/donors.md", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API Teams", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/teams.md", "donordrive/DonorDriveParser")]
+[DocParser("DonorDrive Public API Events", 295, "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/events.md", "donordrive/DonorDriveParser")]
 public sealed class DonorDriveClient
 {
     /// <summary>

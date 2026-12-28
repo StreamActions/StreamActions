@@ -32,25 +32,66 @@ public sealed class ThreadsSocialPlatformTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(ThreadsClient))]
-    [InlineData(typeof(ThreadsSocialPlatform))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void ThreadsTypes_AreDecoratedWithExpectedDocParserAttribute(Type targetType)
+    public void ThreadsClient_IsDecoratedWithExpectedDocParserAttributes()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
-
-        DocParserAttribute attribute = targetType
+        DocParserAttribute[] attributes = [.. typeof(ThreadsClient)
             .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
-            .Should().ContainSingle()
-            .Which.Should().BeOfType<DocParserAttribute>()
-            .Subject;
+            .Cast<DocParserAttribute>()];
 
-        _ = attribute.FriendlyName.Should().Be("Meta Threads API");
-        _ = attribute.IssueId.Should().Be(299);
-        _ = attribute.Uri.Should().Be("https://developers.facebook.com/docs/threads/");
-        _ = attribute.Parser.Should().Be("threads/ThreadsParser");
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "Meta Threads API",
+                IssueId = 299,
+                Uri = "https://developers.facebook.com/documentation/threads/reference/publishing",
+                Parser = "threads/ThreadsParser"
+            },
+            new
+            {
+                FriendlyName = "Meta Threads API User Reference",
+                IssueId = 299,
+                Uri = "https://developers.facebook.com/documentation/threads/reference/user",
+                Parser = "threads/ThreadsParser"
+            },
+            new
+            {
+                FriendlyName = "Meta Threads API Reply Management",
+                IssueId = 299,
+                Uri = "https://developers.facebook.com/documentation/threads/reference/reply-management",
+                Parser = "threads/ThreadsParser"
+            },
+            new
+            {
+                FriendlyName = "Meta Threads API Access Tokens and Permissions",
+                IssueId = 299,
+                Uri = "https://developers.facebook.com/documentation/threads/get-started/get-access-tokens-and-permissions",
+                Parser = "threads/ThreadsParser"
+            },
+            new
+            {
+                FriendlyName = "Meta Threads API Long-Lived Tokens",
+                IssueId = 299,
+                Uri = "https://developers.facebook.com/documentation/threads/get-started/long-lived-tokens",
+                Parser = "threads/ThreadsParser"
+            },
+            new
+            {
+                FriendlyName = "Meta Threads API Overview",
+                IssueId = 299,
+                Uri = "https://developers.facebook.com/documentation/threads/overview",
+                Parser = "threads/ThreadsParser"
+            }
+        ]);
     }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void ThreadsSocialPlatform_IsNotDecoratedWithDocParserAttribute() => _ = typeof(ThreadsSocialPlatform)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 

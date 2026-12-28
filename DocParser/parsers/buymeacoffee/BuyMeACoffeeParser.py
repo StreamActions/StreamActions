@@ -18,8 +18,8 @@
 #
 
 """
-Dual-format parser for Buy Me a Coffee OpenAPI JSON specifications and HTML
-developer portal documentation pages.
+Multi-format parser for Buy Me a Coffee OpenAPI JSON specifications, HTML
+developer portal documentation pages, and Markdown API references.
 """
 
 import json
@@ -39,26 +39,37 @@ from BaseParser import BaseParser
 
 class BuyMeACoffeeParser(BaseParser):
     """
-    Dual-format parser supporting Buy Me a Coffee OpenAPI JSON documents
-    (``paths``, ``webhooks``, and ``components.schemas``) as well as HTML
-    developer portal pages.
+    Multi-format parser supporting Buy Me a Coffee OpenAPI JSON documents
+    (``paths``, ``webhooks``, and ``components.schemas``), HTML developer portal
+    pages, and Markdown API reference documents.
     """
 
     _HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+    _HTML_TAG_RE = re.compile(
+        r"<\s*(?:!doctype|html|head|body|main|article|div|section|h[1-6])\b",
+        re.IGNORECASE,
+    )
+    _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+    _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+    _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$")
     _HTTP_ROUTE_RE = re.compile(
         r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+((?:/|https?://)[^\s<\"'`]+)"
     )
+    _MD_HTTP_ROUTE_RE = re.compile(
+        r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)[`*\t ]+((?:/|https?://)[^\s<\"'`),;`]+)"
+    )
+    _V1_PATH_RE = re.compile(r"(/v1(?:/[A-Za-z0-9_{}.:-]+)*)(?![A-Za-z0-9])")
     _EVENT_NAME_RE = re.compile(r"\b([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)\b")
     _NON_SLUG_RE = re.compile(r"[^a-z0-9\s_-]+")
     _WS_OR_DASH_RE = re.compile(r"[\s-]+")
 
     def parse(self, data: str) -> dict[str, Any]:
         """
-        Parse a Buy Me a Coffee OpenAPI JSON specification or HTML portal page
-        into ``toc`` and ``endpoints``.
+        Parse a Buy Me a Coffee OpenAPI JSON specification, HTML portal page, or
+        Markdown API reference into ``toc`` and ``endpoints``.
 
         Args:
-            data (str): Printable OpenAPI JSON or HTML document text.
+            data (str): Printable OpenAPI JSON, HTML, or Markdown document text.
 
         Returns:
             dict[str, Any]: Parsed documentation dictionary containing ``toc`` and
@@ -67,7 +78,9 @@ class BuyMeACoffeeParser(BaseParser):
         spec = self._tryParseOpenApi(data)
         if spec is not None:
             return self._parseOpenApi(spec)
-        return self._parseHtml(data)
+        if self._HTML_TAG_RE.search(data):
+            return self._parseHtml(data)
+        return self._parseMarkdown(data)
 
     def _tryParseOpenApi(self, data: str) -> dict[str, Any] | None:
         """
@@ -523,6 +536,247 @@ class BuyMeACoffeeParser(BaseParser):
             ret["endpoints"][endpoint_name] = entry
 
         return ret
+
+    def _parseMarkdown(self, data: str) -> dict[str, Any]:
+        """
+        Parse Buy Me a Coffee Markdown API reference documents (such as Docsify
+        ``apireference.md``), ignoring headings inside fenced code blocks.
+
+        Args:
+            data (str): Printable Markdown document text.
+
+        Returns:
+            dict[str, Any]: Parsed ``toc`` and ``endpoints`` dictionary.
+        """
+        content = self._stripFrontmatter(data)
+        sections = self._splitMarkdownSections(content)
+        ret: dict[str, Any] = {"toc": {}, "endpoints": {}}
+        if not sections:
+            return ret
+
+        has_non_h1 = any(section["level"] > 1 for section in sections)
+        default_category = "Buy Me a Coffee"
+        current_h2: str | None = None
+
+        for section in sections:
+            level = section["level"]
+            title = self._cleanText(section["title"])
+            if not title:
+                continue
+            if level == 1:
+                default_category = title
+                current_h2 = None
+                if has_non_h1:
+                    continue
+                category = default_category
+            elif level == 2:
+                current_h2 = title
+                category = default_category
+            else:
+                category = current_h2 or default_category
+
+            body_lines: list[str] = section["lines"]
+            body_text = "\n".join(body_lines)
+            combined_text = f"{title}\n{body_text}"
+            tables = self._extractMarkdownTables(body_lines)
+            description = self._extractMarkdownDescription(body_lines)
+            routes = self._extractMarkdownRoutes(combined_text)
+            v1_paths = sorted(
+                {match.group(1).rstrip(".,;:)") for match in self._V1_PATH_RE.finditer(combined_text)}
+            )
+            events = sorted(
+                {
+                    match.group(1)
+                    for match in self._EVENT_NAME_RE.finditer(combined_text)
+                    if not match.group(1).startswith(("api.", "www.", "developers."))
+                    and not match.group(1).endswith((".com", ".json", ".html", ".md"))
+                }
+            )
+
+            endpoint_name = self._uniqueEndpointName(title, category, ret["endpoints"])
+            toc_entry: dict[str, str] = {"endpoint": endpoint_name}
+            if description:
+                toc_entry["description"] = description
+            ret["toc"].setdefault(category, []).append(toc_entry)
+
+            entry: dict[str, Any] = {
+                "slug": f"#{self._slugify(title)}",
+                "category": category,
+                "source_type": "markdown",
+            }
+            if description:
+                entry["description"] = description
+            if routes:
+                entry["method"] = routes[0]["method"]
+                entry["path"] = routes[0]["path"]
+                entry["kind"] = "rest"
+                if len(routes) > 1:
+                    entry["routes"] = routes
+            elif v1_paths:
+                entry["path"] = v1_paths[0]
+                entry["kind"] = "rest"
+                if len(v1_paths) > 1:
+                    entry["routes"] = [{"path": path} for path in v1_paths]
+            elif events:
+                entry["kind"] = "webhook"
+            else:
+                entry["kind"] = "doc"
+            if events:
+                entry["event_types"] = events
+            if tables:
+                entry["tables"] = tables
+            ret["endpoints"][endpoint_name] = entry
+
+        return ret
+
+    def _extractMarkdownRoutes(self, text: str) -> list[dict[str, str]]:
+        """
+        Extract unique HTTP method and path routes from Markdown section text.
+
+        Args:
+            text (str): Combined heading and body text.
+
+        Returns:
+            list[dict[str, str]]: Ordered unique ``{"method", "path"}`` entries.
+        """
+        routes: list[dict[str, str]] = []
+        seen: set[tuple[str, str]] = set()
+        for match in self._MD_HTTP_ROUTE_RE.finditer(text):
+            method = match.group(1).upper()
+            path = match.group(2).rstrip(".,;:)")
+            key = (method, path)
+            if key not in seen:
+                seen.add(key)
+                routes.append({"method": method, "path": path})
+        return routes
+
+    def _stripFrontmatter(self, data: str) -> str:
+        """
+        Remove optional leading YAML frontmatter delimited by ``---``.
+
+        Args:
+            data (str): Raw Markdown document text.
+
+        Returns:
+            str: Markdown text without leading frontmatter.
+        """
+        normalized = data.replace("\r\n", "\n").replace("\r", "\n")
+        if normalized.startswith("---\n"):
+            end_idx = normalized.find("\n---\n", 4)
+            if end_idx != -1:
+                return normalized[end_idx + 5 :]
+        return normalized
+
+    def _splitMarkdownSections(self, markdown: str) -> list[dict[str, Any]]:
+        """
+        Split Markdown text into heading-scoped sections while ignoring
+        headings inside fenced code blocks.
+
+        Args:
+            markdown (str): Normalized Markdown text.
+
+        Returns:
+            list[dict[str, Any]]: Ordered section dictionaries.
+        """
+        sections: list[dict[str, Any]] = []
+        current: dict[str, Any] | None = None
+        fence_char: str | None = None
+        fence_len = 0
+
+        for line in markdown.split("\n"):
+            fence_match = self._FENCE_RE.match(line)
+            if fence_match:
+                marker = fence_match.group(1)
+                if fence_char is None:
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                elif marker[0] == fence_char and len(marker) >= fence_len:
+                    fence_char = None
+                    fence_len = 0
+                if current is not None:
+                    current["lines"].append(line)
+                continue
+
+            if fence_char is None:
+                heading_match = self._HEADING_RE.match(line)
+                if heading_match:
+                    current = {
+                        "level": len(heading_match.group(1)),
+                        "title": heading_match.group(2),
+                        "lines": [],
+                    }
+                    sections.append(current)
+                    continue
+
+            if current is not None:
+                current["lines"].append(line)
+
+        return sections
+
+    def _extractMarkdownTables(self, lines: list[str]) -> list[dict[str, Any]]:
+        """
+        Extract Markdown pipe tables from section lines.
+
+        Args:
+            lines (list[str]): Section body lines.
+
+        Returns:
+            list[dict[str, Any]]: Parsed tables with ``headers`` and ``rows``.
+        """
+        tables: list[dict[str, Any]] = []
+        idx = 0
+        total = len(lines)
+        while idx + 1 < total:
+            if "|" in lines[idx] and self._TABLE_SEP_RE.match(lines[idx + 1]):
+                headers = self._splitTableRow(lines[idx])
+                rows: list[list[str]] = []
+                idx += 2
+                while idx < total and "|" in lines[idx] and lines[idx].strip():
+                    rows.append(self._splitTableRow(lines[idx]))
+                    idx += 1
+                if headers or rows:
+                    tables.append({"headers": headers, "rows": rows})
+                continue
+            idx += 1
+        return tables
+
+    def _splitTableRow(self, row: str) -> list[str]:
+        """
+        Split a Markdown pipe table row into trimmed cells.
+
+        Args:
+            row (str): Single pipe-delimited row.
+
+        Returns:
+            list[str]: Cleaned cell values.
+        """
+        stripped = row.strip()
+        if stripped.startswith("|"):
+            stripped = stripped[1:]
+        if stripped.endswith("|"):
+            stripped = stripped[:-1]
+        return [self._cleanText(cell.strip("` ")) for cell in stripped.split("|")]
+
+    def _extractMarkdownDescription(self, lines: list[str]) -> str:
+        """
+        Extract the first prose paragraph line from a Markdown section.
+
+        Args:
+            lines (list[str]): Section body lines.
+
+        Returns:
+            str: Cleaned description text, or an empty string.
+        """
+        in_fence = False
+        for raw_line in lines:
+            stripped = raw_line.strip()
+            if self._FENCE_RE.match(stripped):
+                in_fence = not in_fence
+                continue
+            if in_fence or not stripped or stripped.startswith(("|", "-", "*", ">")):
+                continue
+            return self._cleanText(stripped.replace("`", ""))
+        return ""
 
     def _collectSiblings(self, heading: Tag) -> list[Tag]:
         """

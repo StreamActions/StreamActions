@@ -29,7 +29,10 @@ namespace StreamActions.Integrations.Tips.Streamlabs;
 /// <summary>
 /// HTTP client for Streamlabs OAuth2 authorization/token exchanges, socket token lookup, and donation history reconciliation.
 /// </summary>
-[DocParser("Streamlabs API", 286, "https://dev.streamlabs.com/llms.txt", "streamlabs/StreamlabsParser")]
+[DocParser("Streamlabs API", 286, "https://dev.streamlabs.com/reference/donations.md", "streamlabs/StreamlabsParser")]
+[DocParser("Streamlabs API OAuth Authorize", 286, "https://dev.streamlabs.com/reference/authorize.md", "streamlabs/StreamlabsParser")]
+[DocParser("Streamlabs API OAuth 2.0", 286, "https://dev.streamlabs.com/docs/oauth-2.md", "streamlabs/StreamlabsParser")]
+[DocParser("Streamlabs API Socket Token", 286, "https://dev.streamlabs.com/reference/sockettoken.md", "streamlabs/StreamlabsParser")]
 public sealed class StreamlabsClient
 {
     /// <summary>

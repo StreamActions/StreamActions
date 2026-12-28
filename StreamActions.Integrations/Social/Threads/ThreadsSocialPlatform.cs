@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using StreamActions.Integrations.Common;
 
 namespace StreamActions.Integrations.Social.Threads;
@@ -26,7 +25,6 @@ namespace StreamActions.Integrations.Social.Threads;
 /// mentions, 2-step text/link publishing, token health evaluation (60-day refresh and 90-day private-profile re-auth),
 /// and explicitly reporting <see cref="SupportsRepostRewards"/> as <see langword="false"/>.
 /// </summary>
-[DocParser("Meta Threads API", 299, "https://developers.facebook.com/docs/threads/", "threads/ThreadsParser")]
 public sealed class ThreadsSocialPlatform : ISocialPlatform
 {
     /// <summary>

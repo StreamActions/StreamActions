@@ -31,7 +31,6 @@ namespace StreamActions.Integrations.Social.Bluesky;
 /// and tracks per-origin <c>DPoP-Nonce</c> values required by ATProto OAuth 2.1 servers.
 /// </summary>
 [DocParser("ATProto OAuth Specification", 298, "https://atproto.com/specs/oauth", "bluesky/BlueskyParser")]
-[DocParser("Bluesky API Docs", 298, "https://docs.bsky.app/", "bluesky/BlueskyParser")]
 public sealed class BlueskyDpopProofGenerator : IDisposable
 {
     /// <summary>

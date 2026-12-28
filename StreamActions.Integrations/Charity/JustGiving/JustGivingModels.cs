@@ -385,6 +385,78 @@ public sealed record JustGivingDonation
 }
 
 /// <summary>
+/// Represents cursor-based pagination metadata returned by the JustGiving donations endpoint.
+/// </summary>
+public sealed record JustGivingCursorPagination
+{
+    /// <summary>
+    /// Gets the total number of pages available for the requested page size.
+    /// </summary>
+    [JsonPropertyName("totalPages")]
+    public int? TotalPages { get; init; }
+
+    /// <summary>
+    /// Gets the page size requested by the caller.
+    /// </summary>
+    [JsonPropertyName("pageSizeRequested")]
+    public int? PageSizeRequested { get; init; }
+
+    /// <summary>
+    /// Gets the number of donations returned in the current page.
+    /// </summary>
+    [JsonPropertyName("pageSizeReturned")]
+    public int? PageSizeReturned { get; init; }
+
+    /// <summary>
+    /// Gets the total number of matching donations across all pages.
+    /// </summary>
+    [JsonPropertyName("totalResults")]
+    public int? TotalResults { get; init; }
+
+    /// <summary>
+    /// Gets the opaque cursor token for requesting the next page of donations, if another page exists.
+    /// </summary>
+    [JsonPropertyName("nextPageCursor")]
+    public string? NextPageCursor { get; init; }
+}
+
+/// <summary>
+/// Represents a single cursor-paginated response from the JustGiving fundraising page donations endpoint.
+/// </summary>
+public sealed record JustGivingDonationsPage
+{
+    /// <summary>
+    /// Gets the fundraising page identifier returned by the endpoint.
+    /// </summary>
+    [JsonPropertyName("id")]
+    public string? Id { get; init; }
+
+    /// <summary>
+    /// Gets the fundraising page short name returned by the endpoint.
+    /// </summary>
+    [JsonPropertyName("page_short_name")]
+    public string? PageShortName { get; init; }
+
+    /// <summary>
+    /// Gets the error message returned by the endpoint when present.
+    /// </summary>
+    [JsonPropertyName("error_message")]
+    public string? ErrorMessage { get; init; }
+
+    /// <summary>
+    /// Gets the cursor pagination metadata returned with the page.
+    /// </summary>
+    [JsonPropertyName("pagination")]
+    public JustGivingCursorPagination? Pagination { get; init; }
+
+    /// <summary>
+    /// Gets the donations contained in the current page.
+    /// </summary>
+    [JsonPropertyName("donations")]
+    public IReadOnlyList<JustGivingDonation>? Donations { get; init; }
+}
+
+/// <summary>
 /// Provides defensive JSON and timestamp parsing helpers for JustGiving Blackbaud SKY API payloads,
 /// including legacy ASP.NET AJAX <c>/Date(epochMs+0000)/</c> strings.
 /// </summary>
@@ -470,6 +542,14 @@ internal static partial class JustGivingJsonParser
             }
         }
 
+        long? charityId = null;
+        if (TryGetProperty(root, ["charity"], out JsonElement charityElement) && charityElement.ValueKind == JsonValueKind.Object)
+        {
+            charityId = ReadInt64(charityElement, "id");
+        }
+
+        charityId ??= ReadInt64(root, "charityId");
+
         return new()
         {
             PageId = ReadInt64(root, "pageId"),
@@ -483,8 +563,84 @@ internal static partial class JustGivingJsonParser
             GrandTotalRaisedExcludingGiftAid = grandTotal,
             TotalEstimatedGiftAid = ReadDecimal(root, "totalEstimatedGiftAid"),
             EventDateUtc = ParseTimestampUtc(ReadString(root, "eventDate")),
-            CharityId = ReadInt64(root, "charityId"),
+            CharityId = charityId,
             Milestones = milestones
+        };
+    }
+
+    /// <summary>
+    /// Parses a cursor-paginated <see cref="JustGivingDonationsPage"/> from raw JSON.
+    /// </summary>
+    /// <param name="json">The raw JSON response body.</param>
+    /// <param name="pageShortName">Optional page short name assigned when omitted at the root or per item.</param>
+    /// <returns>The parsed donations page response.</returns>
+    internal static JustGivingDonationsPage ParseDonationsPage(string json, string? pageShortName = null)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        JsonElement root = document.RootElement;
+        JsonElement array = root;
+        string? responseId = null;
+        string? responsePageShortName = pageShortName;
+        string? errorMessage = null;
+        JustGivingCursorPagination? pagination = null;
+
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            responseId = ReadString(root, "id");
+            responsePageShortName = ReadString(root, "page_short_name", "pageShortName") ?? pageShortName;
+            errorMessage = ReadString(root, "error_message", "errorMessage");
+
+            if (TryGetProperty(root, ["pagination"], out JsonElement paginationElement) && paginationElement.ValueKind == JsonValueKind.Object)
+            {
+                pagination = new()
+                {
+                    TotalPages = ReadInt32(paginationElement, "totalPages"),
+                    PageSizeRequested = ReadInt32(paginationElement, "pageSizeRequested"),
+                    PageSizeReturned = ReadInt32(paginationElement, "pageSizeReturned"),
+                    TotalResults = ReadInt32(paginationElement, "totalResults"),
+                    NextPageCursor = ReadString(paginationElement, "nextPageCursor")
+                };
+            }
+
+            array = TryGetProperty(root, ["donations", "value"], out JsonElement nested)
+                ? nested
+                : default;
+        }
+
+        List<JustGivingDonation> results = [];
+        if (array.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in array.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                results.Add(new()
+                {
+                    Id = ReadString(item, "id", "donationId"),
+                    PageShortName = ReadString(item, "pageShortName", "page_short_name") ?? responsePageShortName,
+                    DonorDisplayName = ReadString(item, "donorDisplayName"),
+                    Message = ReadString(item, "message"),
+                    Amount = ReadDecimal(item, "amount"),
+                    CurrencyCode = ReadString(item, "currencyCode"),
+                    EstimatedTaxReclaim = ReadDecimal(item, "estimatedTaxReclaim"),
+                    DonorLocalAmount = ReadDecimal(item, "donorLocalAmount"),
+                    DonorLocalCurrencyCode = ReadString(item, "donorLocalCurrencyCode"),
+                    DonationDateUtc = ParseTimestampUtc(ReadString(item, "donationDate")),
+                    Status = ReadString(item, "status")
+                });
+            }
+        }
+
+        return new()
+        {
+            Id = responseId,
+            PageShortName = responsePageShortName,
+            ErrorMessage = errorMessage,
+            Pagination = pagination,
+            Donations = results
         };
     }
 
@@ -494,47 +650,8 @@ internal static partial class JustGivingJsonParser
     /// <param name="json">The raw JSON response body.</param>
     /// <param name="pageShortName">Optional page short name assigned when omitted per item.</param>
     /// <returns>The parsed donation list.</returns>
-    internal static IReadOnlyList<JustGivingDonation> ParseDonations(string json, string? pageShortName = null)
-    {
-        using JsonDocument document = JsonDocument.Parse(json);
-        JsonElement root = document.RootElement;
-        JsonElement array = root;
-        if (root.ValueKind == JsonValueKind.Object && TryGetProperty(root, ["donations", "value"], out JsonElement nested))
-        {
-            array = nested;
-        }
-
-        if (array.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
-
-        List<JustGivingDonation> results = [];
-        foreach (JsonElement item in array.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            results.Add(new()
-            {
-                Id = ReadString(item, "id", "donationId"),
-                PageShortName = ReadString(item, "pageShortName") ?? pageShortName,
-                DonorDisplayName = ReadString(item, "donorDisplayName"),
-                Message = ReadString(item, "message"),
-                Amount = ReadDecimal(item, "amount"),
-                CurrencyCode = ReadString(item, "currencyCode"),
-                EstimatedTaxReclaim = ReadDecimal(item, "estimatedTaxReclaim"),
-                DonorLocalAmount = ReadDecimal(item, "donorLocalAmount"),
-                DonorLocalCurrencyCode = ReadString(item, "donorLocalCurrencyCode"),
-                DonationDateUtc = ParseTimestampUtc(ReadString(item, "donationDate")),
-                Status = ReadString(item, "status")
-            });
-        }
-
-        return results;
-    }
+    internal static IReadOnlyList<JustGivingDonation> ParseDonations(string json, string? pageShortName = null) =>
+        ParseDonationsPage(json, pageShortName).Donations ?? [];
 
     /// <summary>
     /// Attempts to locate the first matching JSON property case-insensitively.
@@ -591,6 +708,22 @@ internal static partial class JustGivingJsonParser
                 JsonValueKind.Undefined or JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.Null => null,
                 _ => null
             };
+
+    /// <summary>
+    /// Reads a 32-bit integer property value.
+    /// </summary>
+    /// <param name="element">The parent JSON object.</param>
+    /// <param name="propertyNames">Candidate property names.</param>
+    /// <returns>The parsed integer value or <see langword="null"/>.</returns>
+    private static int? ReadInt32(JsonElement element, params string[] propertyNames) =>
+        !TryGetProperty(element, propertyNames, out JsonElement value) || value.ValueKind == JsonValueKind.Null
+            ? null
+            : value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int numeric)
+            ? numeric
+            : value.ValueKind == JsonValueKind.String
+            && int.TryParse(value.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed
+            : null;
 
     /// <summary>
     /// Reads a 64-bit integer property value.

@@ -32,22 +32,27 @@ public sealed class FourthwallClientAndWebhookTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(FourthwallClient))]
-    [InlineData(typeof(FourthwallWebhookParser))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void FourthwallTypes_AreDecoratedWithExpectedDocParserAttribute(Type targetType)
+    public void FourthwallClient_IsDecoratedWithExpectedDocParserAttribute()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
+        DocParserAttribute attribute = typeof(FourthwallClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
 
-        object[] attributes = targetType.GetCustomAttributes(typeof(DocParserAttribute), inherit: false);
-
-        DocParserAttribute attribute = attributes.Should().ContainSingle().Which.Should().BeOfType<DocParserAttribute>().Subject;
         _ = attribute.FriendlyName.Should().Be("Fourthwall Open API and Webhooks");
         _ = attribute.IssueId.Should().Be(292);
         _ = attribute.Uri.Should().Be("https://docs.fourthwall.com/llms.txt");
         _ = attribute.Parser.Should().Be("fourthwall/FourthwallParser");
     }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void FourthwallWebhookParser_IsNotDecoratedWithDocParserAttribute() => _ = typeof(FourthwallWebhookParser)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 

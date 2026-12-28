@@ -18,7 +18,7 @@
 #
 
 """
-Offline unit tests for the eight Tips, Memberships, Commerce, and Wishlist
+Offline unit tests for the seven Tips, Memberships, Commerce, and Wishlist
 ``DocParser`` implementations.
 """
 
@@ -34,7 +34,6 @@ for _subdir in (
     "streamlabs",
     "streamelements",
     "tipeeestream",
-    "kofi",
     "patreon",
     "buymeacoffee",
     "fourthwall",
@@ -46,7 +45,6 @@ for _subdir in (
 
 from BuyMeACoffeeParser import BuyMeACoffeeParser
 from FourthwallParser import FourthwallParser
-from KofiParser import KofiParser
 from PatreonParser import PatreonParser
 from StreamElementsParser import StreamElementsParser
 from StreamlabsParser import StreamlabsParser
@@ -223,38 +221,6 @@ SAMPLE_TIPEEESTREAM_HTML = """\
 </html>
 """
 
-SAMPLE_KOFI_HTML = """\
-<!DOCTYPE html>
-<html>
-  <body>
-    <article>
-      <h1 class="article-title">Ko-fi Webhooks</h1>
-      <div class="article-body">
-        <h2 id="event-types">Supported Event Types</h2>
-        <p>Ko-fi sends POST form payloads for Donation, Subscription, Shop Order, and Commission events.</p>
-        <ul>
-          <li><code>Donation</code> - One-time supporter payment</li>
-          <li><code>Subscription</code> - Recurring membership payment</li>
-          <li><code>Shop Order</code> - Digital or physical shop purchase</li>
-          <li><code>Commission</code> - Commission request payment</li>
-        </ul>
-        <h2 id="payload-fields">Payload Fields</h2>
-        <p>Each webhook payload contains a JSON string inside the data form field.</p>
-        <table>
-          <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
-          <tbody>
-            <tr><td>verification_token</td><td>string</td><td>Shared secret token for webhook checks</td></tr>
-            <tr><td>message_id</td><td>string</td><td>Unique event identifier</td></tr>
-            <tr><td>amount</td><td>string</td><td>Payment amount formatted as decimal text</td></tr>
-          </tbody>
-        </table>
-        <pre><code>{"message_id": "abc", "type": "Donation", "is_public": true}</code></pre>
-      </div>
-    </article>
-  </body>
-</html>
-"""
-
 SAMPLE_PATREON_HTML = """\
 <!DOCTYPE html>
 <html>
@@ -382,6 +348,53 @@ SAMPLE_BMC_HTML = """\
 </html>
 """
 
+SAMPLE_BMC_MD = """\
+---
+title: Buy Me a Coffee API
+---
+
+# Buy Me a Coffee API
+
+See apireference.md for full details.
+
+## Subscriptions
+
+### Active subscriptions
+
+GET /v1/subscriptions
+
+Lists active memberships for the creator.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| status | string | Filter subscriptions by status |
+
+## Supporters
+
+`GET` `/v1/supporters`
+
+Lists one-time supporters.
+
+## Extras
+
+Returns extras from `/v1/extras`.
+
+```markdown
+## Ignored Heading Inside Fence
+```
+
+## Members
+
+GET /v1/members
+POST /v1/members
+
+Manage creator memberships.
+
+## Webhook Notes
+
+Handles `membership.started` notifications referenced in apireference.md.
+"""
+
 SAMPLE_FOURTHWALL_LLMS = """\
 # Fourthwall Docs
 
@@ -458,7 +471,7 @@ SAMPLE_THRONE_HTML = """\
 class TipsAndCommerceParsersTests(unittest.TestCase):
     """
     Offline unit tests validating schema, extraction rules, diff behavior, CLI
-    file I/O, and non-200 HTTP error handling for all eight parsers.
+    file I/O, and non-200 HTTP error handling for all seven parsers.
     """
 
     def _assertValidSchema(self, result: dict) -> None:
@@ -558,28 +571,6 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
         self.assertEqual(result["endpoints"]["new-event"]["direction"], "listen")
         self.assertNotIn("Socket.IO Events - join-room", result["endpoints"])
 
-    def test_kofi_zendesk_html(self) -> None:
-        """
-        Verify KofiParser extracts Zendesk Help Center event types and payload
-        field definitions without treating event names as payload fields.
-        """
-        parser = KofiParser()
-        result = parser.parse(SAMPLE_KOFI_HTML)
-        self._assertValidSchema(result)
-        for event_name in ("Donation", "Subscription", "Shop Order", "Commission"):
-            self.assertIn(event_name, result["endpoints"])
-        field_names = [
-            f["name"] for f in result["endpoints"]["Payload Fields"]["fields"]
-        ]
-        self.assertIn("verification_token", field_names)
-        self.assertIn("message_id", field_names)
-        self.assertIn("is_public", field_names)
-        event_field_names = [
-            f["name"]
-            for f in result["endpoints"]["Supported Event Types"].get("fields", [])
-        ]
-        self.assertNotIn("Donation", event_field_names)
-
     def test_patreon_slate_html(self) -> None:
         """
         Verify PatreonParser extracts OAuth2, REST v2 endpoints, JSON:API
@@ -634,6 +625,48 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
             "donation.created",
             html_res["endpoints"]["Webhook Events"]["event_types"],
         )
+
+    def test_buymeacoffee_markdown(self) -> None:
+        """
+        Verify ``BuyMeACoffeeParser`` parses Docsify-style Markdown headings,
+        HTTP method/path routes, ``/v1/...`` paths, tables, and webhook events
+        while ignoring fenced headings.
+        """
+        parser = BuyMeACoffeeParser()
+        result = parser.parse(SAMPLE_BMC_MD)
+        self._assertValidSchema(result)
+
+        self.assertIn("Subscriptions", result["toc"])
+        self.assertNotIn("Ignored Heading Inside Fence", result["endpoints"])
+
+        subs_ep = result["endpoints"]["Active subscriptions"]
+        self.assertEqual(subs_ep["category"], "Subscriptions")
+        self.assertEqual(subs_ep["source_type"], "markdown")
+        self.assertEqual(subs_ep["kind"], "rest")
+        self.assertEqual(subs_ep["method"], "GET")
+        self.assertEqual(subs_ep["path"], "/v1/subscriptions")
+        self.assertEqual(subs_ep["tables"][0]["rows"][0][0], "status")
+
+        supporters_ep = result["endpoints"]["Supporters"]
+        self.assertEqual(supporters_ep["method"], "GET")
+        self.assertEqual(supporters_ep["path"], "/v1/supporters")
+
+        extras_ep = result["endpoints"]["Extras"]
+        self.assertEqual(extras_ep["kind"], "rest")
+        self.assertEqual(extras_ep["path"], "/v1/extras")
+
+        members_ep = result["endpoints"]["Members"]
+        self.assertEqual(
+            members_ep["routes"],
+            [
+                {"method": "GET", "path": "/v1/members"},
+                {"method": "POST", "path": "/v1/members"},
+            ],
+        )
+
+        webhook_ep = result["endpoints"]["Webhook Notes"]
+        self.assertEqual(webhook_ep["kind"], "webhook")
+        self.assertEqual(webhook_ep["event_types"], ["membership.started"])
 
     def test_fourthwall_llms_and_markdown(self) -> None:
         """
@@ -703,13 +736,6 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
                 "POST /v1.0/events.json",
             ),
             (
-                "kofi",
-                KofiParser(),
-                SAMPLE_KOFI_HTML,
-                SAMPLE_KOFI_HTML.replace("Shared secret token", "Verification secret token"),
-                "Payload Fields",
-            ),
-            (
                 "patreon",
                 PatreonParser(),
                 SAMPLE_PATREON_HTML,
@@ -753,7 +779,6 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
             ("streamlabs", StreamlabsParser(), "llms.txt", SAMPLE_STREAMLABS_LLMS),
             ("streamelements", StreamElementsParser(), "page.html", SAMPLE_STREAMELEMENTS_HTML),
             ("tipeeestream", TipeeeStreamParser(), "api.html", SAMPLE_TIPEEESTREAM_HTML),
-            ("kofi", KofiParser(), "webhooks.html", SAMPLE_KOFI_HTML),
             ("patreon", PatreonParser(), "docs.html", SAMPLE_PATREON_HTML),
             ("buymeacoffee", BuyMeACoffeeParser(), "openapi.json", SAMPLE_BMC_OPENAPI),
             ("fourthwall", FourthwallParser(), "llms.txt", SAMPLE_FOURTHWALL_LLMS),
@@ -789,7 +814,6 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
             ("streamlabs", StreamlabsParser()),
             ("streamelements", StreamElementsParser()),
             ("tipeeestream", TipeeeStreamParser()),
-            ("kofi", KofiParser()),
             ("patreon", PatreonParser()),
             ("buymeacoffee", BuyMeACoffeeParser()),
             ("fourthwall", FourthwallParser()),

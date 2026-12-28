@@ -38,7 +38,13 @@ namespace StreamActions.Integrations.Social.Mastodon;
 /// </summary>
 [DocParser("Mastodon Client API Intro", 297, "https://docs.joinmastodon.org/client/intro/", "mastodon/MastodonParser")]
 [DocParser("Mastodon OAuth Scopes", 297, "https://docs.joinmastodon.org/api/oauth-scopes/", "mastodon/MastodonParser")]
-[DocParser("Mastodon API Methods", 297, "https://docs.joinmastodon.org/methods/", "mastodon/MastodonParser")]
+[DocParser("Mastodon OAuth Spec", 297, "https://docs.joinmastodon.org/spec/oauth/", "mastodon/MastodonParser")]
+[DocParser("Mastodon API Methods", 297, "https://docs.joinmastodon.org/methods/statuses/", "mastodon/MastodonParser")]
+[DocParser("Mastodon Apps API", 297, "https://docs.joinmastodon.org/methods/apps/", "mastodon/MastodonParser")]
+[DocParser("Mastodon Instance API", 297, "https://docs.joinmastodon.org/methods/instance/", "mastodon/MastodonParser")]
+[DocParser("Mastodon Media API", 297, "https://docs.joinmastodon.org/methods/media/", "mastodon/MastodonParser")]
+[DocParser("Mastodon Accounts API", 297, "https://docs.joinmastodon.org/methods/accounts/", "mastodon/MastodonParser")]
+[DocParser("Mastodon Notifications API", 297, "https://docs.joinmastodon.org/methods/notifications/", "mastodon/MastodonParser")]
 public sealed partial class MastodonClient
 {
     /// <summary>

@@ -29,7 +29,7 @@ namespace StreamActions.Integrations.Tips.TipeeeStream;
 /// Realtime TipeeeStream Socket.IO v2 (Engine.IO v3) client that performs two-step endpoint discovery
 /// and emits <c>join-room</c> on every initial connect and reconnect.
 /// </summary>
-[DocParser("TipeeeStream API", 288, "https://www.tipeeestream.com/api-doc/", "tipeeestream/TipeeeStreamParser")]
+[DocParser("TipeeeStream Socket.IO API", 288, "https://api.tipeeestream.com/api-doc/socketio", "tipeeestream/TipeeeStreamParser")]
 public sealed class TipeeeStreamSocketClient : IAsyncDisposable
 {
     /// <summary>

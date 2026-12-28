@@ -43,7 +43,6 @@
     <Compile Include="parsers\donordrive\DonorDriveParser.py" />
     <Compile Include="parsers\fourthwall\FourthwallParser.py" />
     <Compile Include="parsers\justgiving\JustGivingParser.py" />
-    <Compile Include="parsers\kofi\KofiParser.py" />
     <Compile Include="parsers\mastodon\MastodonParser.py" />
     <Compile Include="parsers\patreon\PatreonParser.py" />
     <Compile Include="parsers\streamelements\StreamElementsParser.py" />
@@ -78,7 +77,6 @@
     <Folder Include="parsers\donordrive\" />
     <Folder Include="parsers\fourthwall\" />
     <Folder Include="parsers\justgiving\" />
-    <Folder Include="parsers\kofi\" />
     <Folder Include="parsers\mastodon\" />
     <Folder Include="parsers\patreon\" />
     <Folder Include="parsers\streamelements\" />

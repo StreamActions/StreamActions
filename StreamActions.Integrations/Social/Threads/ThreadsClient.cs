@@ -32,7 +32,12 @@ namespace StreamActions.Integrations.Social.Threads;
 /// 500-character/UTF-8-byte text enforcement, rolling 24-hour publish and API call quotas, mutually exclusive cursors,
 /// and polling for user threads, replies, conversations, and mentions.
 /// </summary>
-[DocParser("Meta Threads API", 299, "https://developers.facebook.com/docs/threads/", "threads/ThreadsParser")]
+[DocParser("Meta Threads API", 299, "https://developers.facebook.com/documentation/threads/reference/publishing", "threads/ThreadsParser")]
+[DocParser("Meta Threads API User Reference", 299, "https://developers.facebook.com/documentation/threads/reference/user", "threads/ThreadsParser")]
+[DocParser("Meta Threads API Reply Management", 299, "https://developers.facebook.com/documentation/threads/reference/reply-management", "threads/ThreadsParser")]
+[DocParser("Meta Threads API Access Tokens and Permissions", 299, "https://developers.facebook.com/documentation/threads/get-started/get-access-tokens-and-permissions", "threads/ThreadsParser")]
+[DocParser("Meta Threads API Long-Lived Tokens", 299, "https://developers.facebook.com/documentation/threads/get-started/long-lived-tokens", "threads/ThreadsParser")]
+[DocParser("Meta Threads API Overview", 299, "https://developers.facebook.com/documentation/threads/overview", "threads/ThreadsParser")]
 public sealed class ThreadsClient
 {
     /// <summary>

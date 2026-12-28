@@ -26,7 +26,6 @@ namespace StreamActions.Integrations.Tips.BuyMeACoffee;
 /// Verifies lowercase hex HMAC-SHA256 signatures and normalizes Buy Me a Coffee webhook payloads.
 /// </summary>
 [DocParser("Buy Me a Coffee Webhooks OpenAPI", 291, "https://cdn.buymeacoffee.com/assets/integrations/bmc-webhooks-openapi.json", "buymeacoffee/BuyMeACoffeeParser")]
-[DocParser("Buy Me a Coffee Developer Portal", 291, "https://developers.buymeacoffee.com/", "buymeacoffee/BuyMeACoffeeParser")]
 public static class BuyMeACoffeeWebhookParser
 {
     /// <summary>

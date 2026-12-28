@@ -33,21 +33,35 @@ public sealed class TipeeeStreamClientAndSocketTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(TipeeeStreamClient))]
-    [InlineData(typeof(TipeeeStreamSocketClient))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void TipeeeStreamTypes_AreDecoratedWithExpectedDocParserAttribute(Type targetType)
+    public void TipeeeStreamClient_IsDecoratedWithExpectedDocParserAttribute()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
+        DocParserAttribute attribute = typeof(TipeeeStreamClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
 
-        object[] attributes = targetType.GetCustomAttributes(typeof(DocParserAttribute), inherit: false);
-
-        _ = attributes.Should().ContainSingle();
-        DocParserAttribute attribute = (DocParserAttribute)attributes[0];
         _ = attribute.FriendlyName.Should().Be("TipeeeStream API");
         _ = attribute.IssueId.Should().Be(288);
-        _ = attribute.Uri.Should().Be("https://www.tipeeestream.com/api-doc/");
+        _ = attribute.Uri.Should().Be("https://api.tipeeestream.com/api-doc/events");
+        _ = attribute.Parser.Should().Be("tipeeestream/TipeeeStreamParser");
+    }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void TipeeeStreamSocketClient_IsDecoratedWithExpectedDocParserAttribute()
+    {
+        DocParserAttribute attribute = typeof(TipeeeStreamSocketClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
+
+        _ = attribute.FriendlyName.Should().Be("TipeeeStream Socket.IO API");
+        _ = attribute.IssueId.Should().Be(288);
+        _ = attribute.Uri.Should().Be("https://api.tipeeestream.com/api-doc/socketio");
         _ = attribute.Parser.Should().Be("tipeeestream/TipeeeStreamParser");
     }
 

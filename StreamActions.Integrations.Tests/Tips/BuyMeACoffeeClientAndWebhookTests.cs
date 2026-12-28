@@ -32,23 +32,36 @@ public sealed class BuyMeACoffeeClientAndWebhookTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(BuyMeACoffeeClient))]
-    [InlineData(typeof(BuyMeACoffeeWebhookParser))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void BuyMeACoffeeTypes_AreDecoratedWithBothExpectedDocParserAttributes(Type targetType)
+    public void BuyMeACoffeeClient_IsDecoratedWithExpectedDocParserAttribute()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
+        DocParserAttribute attribute = typeof(BuyMeACoffeeClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
 
-        DocParserAttribute[] attributes = [.. targetType.GetCustomAttributes(typeof(DocParserAttribute), inherit: false).Cast<DocParserAttribute>()];
+        _ = attribute.FriendlyName.Should().Be("Buy Me a Coffee Developer Portal");
+        _ = attribute.IssueId.Should().Be(291);
+        _ = attribute.Uri.Should().Be("https://developers.buymeacoffee.com/apireference.md");
+        _ = attribute.Parser.Should().Be("buymeacoffee/BuyMeACoffeeParser");
+    }
 
-        _ = attributes.Should().HaveCount(2);
-        _ = attributes.Should().OnlyContain(static a => a.IssueId == 291 && a.Parser == "buymeacoffee/BuyMeACoffeeParser");
-        _ = attributes.Select(static a => a.Uri).Should().BeEquivalentTo(
-        [
-            "https://cdn.buymeacoffee.com/assets/integrations/bmc-webhooks-openapi.json",
-            "https://developers.buymeacoffee.com/"
-        ]);
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void BuyMeACoffeeWebhookParser_IsDecoratedWithExpectedDocParserAttribute()
+    {
+        DocParserAttribute attribute = typeof(BuyMeACoffeeWebhookParser)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
+
+        _ = attribute.FriendlyName.Should().Be("Buy Me a Coffee Webhooks OpenAPI");
+        _ = attribute.IssueId.Should().Be(291);
+        _ = attribute.Uri.Should().Be("https://cdn.buymeacoffee.com/assets/integrations/bmc-webhooks-openapi.json");
+        _ = attribute.Parser.Should().Be("buymeacoffee/BuyMeACoffeeParser");
     }
 
     #endregion DocParserAttribute

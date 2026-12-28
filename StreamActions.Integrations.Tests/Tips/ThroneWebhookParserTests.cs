@@ -48,7 +48,7 @@ public sealed class ThroneWebhookParserTests
         DocParserAttribute attribute = attributes.Should().ContainSingle().Which.Should().BeOfType<DocParserAttribute>().Subject;
         _ = attribute.FriendlyName.Should().Be("Throne Webhooks");
         _ = attribute.IssueId.Should().Be(293);
-        _ = attribute.Uri.Should().Be("https://help.throne.com/en/articles/how-do-i-set-up-webhook-integration");
+        _ = attribute.Uri.Should().Be("https://help.throne.com/en/articles/15935990-how-do-i-set-up-webhook-integration");
         _ = attribute.Parser.Should().Be("throne/ThroneParser");
     }
 

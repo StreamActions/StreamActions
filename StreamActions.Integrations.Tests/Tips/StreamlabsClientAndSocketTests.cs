@@ -33,21 +33,60 @@ public sealed class StreamlabsClientAndSocketTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(StreamlabsClient))]
-    [InlineData(typeof(StreamlabsSocketClient))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void StreamlabsTypes_AreDecoratedWithExpectedDocParserAttribute(Type targetType)
+    public void StreamlabsClient_IsDecoratedWithExpectedDocParserAttributes()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
+        DocParserAttribute[] attributes = [.. typeof(StreamlabsClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Cast<DocParserAttribute>()];
 
-        object[] attributes = targetType.GetCustomAttributes(typeof(DocParserAttribute), inherit: false);
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "Streamlabs API",
+                IssueId = 286,
+                Uri = "https://dev.streamlabs.com/reference/donations.md",
+                Parser = "streamlabs/StreamlabsParser"
+            },
+            new
+            {
+                FriendlyName = "Streamlabs API OAuth Authorize",
+                IssueId = 286,
+                Uri = "https://dev.streamlabs.com/reference/authorize.md",
+                Parser = "streamlabs/StreamlabsParser"
+            },
+            new
+            {
+                FriendlyName = "Streamlabs API OAuth 2.0",
+                IssueId = 286,
+                Uri = "https://dev.streamlabs.com/docs/oauth-2.md",
+                Parser = "streamlabs/StreamlabsParser"
+            },
+            new
+            {
+                FriendlyName = "Streamlabs API Socket Token",
+                IssueId = 286,
+                Uri = "https://dev.streamlabs.com/reference/sockettoken.md",
+                Parser = "streamlabs/StreamlabsParser"
+            }
+        ]);
+    }
 
-        _ = attributes.Should().ContainSingle();
-        DocParserAttribute attribute = (DocParserAttribute)attributes[0];
-        _ = attribute.FriendlyName.Should().Be("Streamlabs API");
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void StreamlabsSocketClient_IsDecoratedWithExpectedDocParserAttribute()
+    {
+        DocParserAttribute attribute = typeof(StreamlabsSocketClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
+
+        _ = attribute.FriendlyName.Should().Be("Streamlabs Socket API");
         _ = attribute.IssueId.Should().Be(286);
-        _ = attribute.Uri.Should().Be("https://dev.streamlabs.com/llms.txt");
+        _ = attribute.Uri.Should().Be("https://dev.streamlabs.com/docs/socket-api.md");
         _ = attribute.Parser.Should().Be("streamlabs/StreamlabsParser");
     }
 

@@ -33,22 +33,27 @@ public sealed class PatreonClientAndWebhookTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(PatreonClient))]
-    [InlineData(typeof(PatreonWebhookParser))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void PatreonTypes_AreDecoratedWithExpectedDocParserAttribute(Type targetType)
+    public void PatreonClient_IsDecoratedWithExpectedDocParserAttribute()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
+        DocParserAttribute attribute = typeof(PatreonClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().ContainSingle()
+            .Which.Should().BeOfType<DocParserAttribute>()
+            .Subject;
 
-        object[] attributes = targetType.GetCustomAttributes(typeof(DocParserAttribute), inherit: false);
-
-        DocParserAttribute attribute = attributes.Should().ContainSingle().Which.Should().BeOfType<DocParserAttribute>().Subject;
         _ = attribute.FriendlyName.Should().Be("Patreon API and Webhooks");
         _ = attribute.IssueId.Should().Be(290);
         _ = attribute.Uri.Should().Be("https://docs.patreon.com/");
         _ = attribute.Parser.Should().Be("patreon/PatreonParser");
     }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void PatreonWebhookParser_IsNotDecoratedWithDocParserAttribute() => _ = typeof(PatreonWebhookParser)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 

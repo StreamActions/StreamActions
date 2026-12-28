@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using StreamActions.Integrations.Common;
 using System.Text.Json;
 
@@ -25,7 +24,6 @@ namespace StreamActions.Integrations.Tips.Kofi;
 /// <summary>
 /// Parses and verifies inbound Ko-fi <c>application/x-www-form-urlencoded</c> webhook payloads.
 /// </summary>
-[DocParser("Ko-fi Webhooks", 289, "https://help.ko-fi.com/hc/en-us/articles/360004162298-Does-Ko-fi-have-an-API-or-webhook", "kofi/KofiParser")]
 public static class KofiWebhookParser
 {
     /// <summary>

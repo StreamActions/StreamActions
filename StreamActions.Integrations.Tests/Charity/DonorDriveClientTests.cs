@@ -34,18 +34,71 @@ public sealed class DonorDriveClientTests
 
     [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void DonorDriveClient_IsDecoratedWithExpectedDocParserAttribute()
+    public void DonorDriveClient_IsDecoratedWithExpectedDocParserAttributes()
     {
-        DocParserAttribute attribute = typeof(DonorDriveClient)
+        DocParserAttribute[] attributes = [.. typeof(DonorDriveClient)
             .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
-            .Should().ContainSingle()
-            .Which.Should().BeOfType<DocParserAttribute>()
-            .Subject;
+            .Cast<DocParserAttribute>()];
 
-        _ = attribute.FriendlyName.Should().Be("DonorDrive Public API");
-        _ = attribute.IssueId.Should().Be(295);
-        _ = attribute.Uri.Should().Be("https://github.com/DonorDrive/PublicAPI");
-        _ = attribute.Parser.Should().Be("donordrive/DonorDriveParser");
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "DonorDrive Public API",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/overview.md",
+                Parser = "donordrive/DonorDriveParser"
+            },
+            new
+            {
+                FriendlyName = "DonorDrive Public API Participants",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/participants.md",
+                Parser = "donordrive/DonorDriveParser"
+            },
+            new
+            {
+                FriendlyName = "DonorDrive Public API Donations",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/donations.md",
+                Parser = "donordrive/DonorDriveParser"
+            },
+            new
+            {
+                FriendlyName = "DonorDrive Public API Incentives",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/incentives.md",
+                Parser = "donordrive/DonorDriveParser"
+            },
+            new
+            {
+                FriendlyName = "DonorDrive Public API Milestones",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/milestones.md",
+                Parser = "donordrive/DonorDriveParser"
+            },
+            new
+            {
+                FriendlyName = "DonorDrive Public API Donors",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/donors.md",
+                Parser = "donordrive/DonorDriveParser"
+            },
+            new
+            {
+                FriendlyName = "DonorDrive Public API Teams",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/teams.md",
+                Parser = "donordrive/DonorDriveParser"
+            },
+            new
+            {
+                FriendlyName = "DonorDrive Public API Events",
+                IssueId = 295,
+                Uri = "https://raw.githubusercontent.com/DonorDrive/PublicAPI/master/resources/events.md",
+                Parser = "donordrive/DonorDriveParser"
+            }
+        ]);
     }
 
     #endregion DocParserAttribute

@@ -239,7 +239,7 @@ public interface ICharityIntegrationService
     /// Polls a JustGiving fundraising page through the Blackbaud SKY API via <see cref="ISafeExternalHttpClient"/>.
     /// </summary>
     /// <param name="workspaceId">The target workspace identifier.</param>
-    /// <param name="accessToken">The Blackbaud bearer access token.</param>
+    /// <param name="accessToken">Optional Blackbaud bearer access token.</param>
     /// <param name="subscriptionKey">The mandatory <c>Bb-Api-Subscription-Key</c> value.</param>
     /// <param name="pageShortName">The JustGiving fundraising page short name.</param>
     /// <param name="tier">The Blackbaud SKY API subscription tier.</param>
@@ -247,7 +247,7 @@ public interface ICharityIntegrationService
     /// <returns>The parsed fundraising page summary.</returns>
     ValueTask<JustGivingFundraisingPage> PollJustGivingFundraisingPageAsync(
         Guid workspaceId,
-        string accessToken,
+        string? accessToken,
         string subscriptionKey,
         string pageShortName,
         JustGivingApiTiers tier = JustGivingApiTiers.Free,
@@ -257,22 +257,26 @@ public interface ICharityIntegrationService
     /// Polls JustGiving donations within a validated 3-month window through the Blackbaud SKY API via <see cref="ISafeExternalHttpClient"/>.
     /// </summary>
     /// <param name="workspaceId">The target workspace identifier.</param>
-    /// <param name="accessToken">The Blackbaud bearer access token.</param>
+    /// <param name="accessToken">Optional Blackbaud bearer access token.</param>
     /// <param name="subscriptionKey">The mandatory <c>Bb-Api-Subscription-Key</c> value.</param>
     /// <param name="pageShortName">The JustGiving fundraising page short name.</param>
     /// <param name="startUtc">The inclusive UTC start timestamp.</param>
     /// <param name="endUtc">The inclusive UTC end timestamp.</param>
     /// <param name="tier">The Blackbaud SKY API subscription tier.</param>
+    /// <param name="pageSize">Optional page size sent as <c>PageSize</c>.</param>
+    /// <param name="pageCursor">Optional cursor token sent as <c>PageCursor</c>.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>The parsed donation list.</returns>
     ValueTask<IReadOnlyList<JustGivingDonation>> PollJustGivingDonationsAsync(
         Guid workspaceId,
-        string accessToken,
+        string? accessToken,
         string subscriptionKey,
         string pageShortName,
         DateTimeOffset startUtc,
         DateTimeOffset endUtc,
         JustGivingApiTiers tier = JustGivingApiTiers.Free,
+        int? pageSize = null,
+        string? pageCursor = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -871,14 +875,13 @@ public sealed partial class CharityIntegrationService : ICharityIntegrationServi
     /// <inheritdoc/>
     public async ValueTask<JustGivingFundraisingPage> PollJustGivingFundraisingPageAsync(
         Guid workspaceId,
-        string accessToken,
+        string? accessToken,
         string subscriptionKey,
         string pageShortName,
         JustGivingApiTiers tier = JustGivingApiTiers.Free,
         CancellationToken cancellationToken = default)
     {
         EnsureValidWorkspaceId(workspaceId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
 
         Uri requestUri = JustGivingClient.BuildFundraisingPageUri(JustGivingClient.DefaultApiBaseUri, pageShortName);
@@ -891,16 +894,17 @@ public sealed partial class CharityIntegrationService : ICharityIntegrationServi
     /// <inheritdoc/>
     public async ValueTask<IReadOnlyList<JustGivingDonation>> PollJustGivingDonationsAsync(
         Guid workspaceId,
-        string accessToken,
+        string? accessToken,
         string subscriptionKey,
         string pageShortName,
         DateTimeOffset startUtc,
         DateTimeOffset endUtc,
         JustGivingApiTiers tier = JustGivingApiTiers.Free,
+        int? pageSize = null,
+        string? pageCursor = null,
         CancellationToken cancellationToken = default)
     {
         EnsureValidWorkspaceId(workspaceId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(pageShortName);
         JustGivingClient.ValidateDateRange(startUtc, endUtc, this._timeProvider);
@@ -908,14 +912,13 @@ public sealed partial class CharityIntegrationService : ICharityIntegrationServi
         Uri requestUri = JustGivingClient.BuildPageDonationsUri(
             JustGivingClient.DefaultApiBaseUri,
             pageShortName,
-            startUtc,
-            endUtc,
-            pageNum: null,
-            pageSize: null);
+            pageSize,
+            pageCursor);
         string body = await this
             .SendJustGivingRequestAsync(workspaceId, accessToken, subscriptionKey, requestUri, tier, cancellationToken)
             .ConfigureAwait(false);
-        IReadOnlyList<JustGivingDonation> donations = JustGivingJsonParser.ParseDonations(body, pageShortName.Trim());
+        JustGivingDonationsPage page = JustGivingJsonParser.ParseDonationsPage(body, pageShortName.Trim());
+        IReadOnlyList<JustGivingDonation> donations = page.Donations ?? [];
 
         foreach (JustGivingDonation donation in donations)
         {
@@ -1244,7 +1247,7 @@ public sealed partial class CharityIntegrationService : ICharityIntegrationServi
     /// Executes a quota-governed JustGiving Blackbaud SKY API request via <see cref="ISafeExternalHttpClient"/>.
     /// </summary>
     /// <param name="workspaceId">The target workspace identifier.</param>
-    /// <param name="accessToken">The bearer access token.</param>
+    /// <param name="accessToken">Optional bearer access token.</param>
     /// <param name="subscriptionKey">The mandatory <c>Bb-Api-Subscription-Key</c>.</param>
     /// <param name="requestUri">The target SKY API URI.</param>
     /// <param name="tier">The Blackbaud subscription tier.</param>
@@ -1252,7 +1255,7 @@ public sealed partial class CharityIntegrationService : ICharityIntegrationServi
     /// <returns>The raw JSON response body.</returns>
     private async ValueTask<string> SendJustGivingRequestAsync(
         Guid workspaceId,
-        string accessToken,
+        string? accessToken,
         string subscriptionKey,
         Uri requestUri,
         JustGivingApiTiers tier,
@@ -1278,10 +1281,13 @@ public sealed partial class CharityIntegrationService : ICharityIntegrationServi
         ISafeExternalHttpClient httpClient = this.RequireSafeHttpClient();
         Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["Authorization"] = $"Bearer {accessToken.Trim()}",
             [JustGivingClient.SubscriptionKeyHeader] = subscriptionKey.Trim(),
             ["Accept"] = "application/json"
         };
+        if (!string.IsNullOrWhiteSpace(accessToken))
+        {
+            headers["Authorization"] = $"Bearer {accessToken.Trim()}";
+        }
 
         SafeExternalHttpResponse response = await httpClient
             .SendAsync(new(requestUri.ToString(), HttpMethod.Get, headers, WorkspaceId: workspaceId), cancellationToken)

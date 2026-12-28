@@ -26,9 +26,12 @@ import json
 from pathlib import Path
 import re
 import sys
+import traceback
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup, Tag
+import requests
 
 _PARSERS_DIR = str(Path(__file__).resolve().parent.parent)
 if _PARSERS_DIR not in sys.path:
@@ -59,6 +62,63 @@ class JustGivingParser(BaseParser):
     )
     _NON_SLUG_RE = re.compile(r"[^a-z0-9\s_-]+")
     _WS_OR_DASH_RE = re.compile(r"[\s-]+")
+
+    def fetchUrl(self, url: str) -> str:
+        """
+        Fetch a URL and return printable response text, adding the OpenAPI
+        ``Accept`` header for Blackbaud SKY API export URLs.
+
+        URLs targeting ``developer.sky.blackbaud.com/developer/apis/`` with
+        ``export=true`` send ``Accept: application/vnd.oai.openapi+json`` along
+        with the ``streamactions.doc.parser/1`` User-Agent. Non-200 responses
+        write ``<out>.stderr.txt`` (or ``stderr.txt``) and exit with status 1.
+        All other URLs delegate to ``super().fetchUrl(url)``.
+
+        Args:
+            url (str): The URL to fetch.
+
+        Returns:
+            str: The printable response text.
+        """
+        parsed = urlsplit(url)
+        query = parse_qs(parsed.query)
+        is_blackbaud_export = (
+            parsed.hostname == "developer.sky.blackbaud.com"
+            and parsed.path.startswith("/developer/apis/")
+            and any(val.lower() == "true" for val in query.get("export", ()))
+        )
+        if not is_blackbaud_export:
+            return super().fetchUrl(url)
+
+        resp = requests.get(
+            url,
+            headers={
+                "User-Agent": "streamactions.doc.parser/1",
+                "Accept": "application/vnd.oai.openapi+json",
+            },
+        )
+        if resp.status_code != 200:
+            errorstr = "Encountered an error while fetching the URL"
+            out = getattr(self, "_out", None)
+            try:
+                fname = out + ".stderr.txt" if out else "stderr.txt"
+                errorstr = f"Error: HTTP status code {resp.status_code} for URL {url}\n"
+                if resp.headers:
+                    errorstr += (
+                        f"\nResponse headers:\n{json.dumps(dict(resp.headers), indent=4)}\n"
+                    )
+                if resp.text:
+                    errorstr += f"\nResponse body:\n{resp.text}\n"
+                with open(fname, "w", encoding="utf8") as err_file:
+                    err_file.write(errorstr)
+            except Exception:
+                print(errorstr)
+                print(
+                    "\n\nAdditionally, an exception was encountered while trying to write the error file:\n"
+                )
+                traceback.print_exc()
+            sys.exit(1)
+        return "".join(c for c in resp.text if c in self.printable)
 
     def parse(self, data: str) -> dict[str, Any]:
         """
@@ -119,10 +179,19 @@ class JustGivingParser(BaseParser):
         if isinstance(spec.get("info"), dict):
             info_desc = self._cleanText(str(spec["info"].get("description") or ""))
         global_quota_notes = self._extractQuotaLines(info_desc)
+        server_url = ""
+        servers = spec.get("servers")
+        if isinstance(servers, list):
+            for server in servers:
+                if isinstance(server, dict):
+                    candidate = server.get("url")
+                    if isinstance(candidate, str) and candidate.strip():
+                        server_url = candidate.strip().rstrip("/")
+                        break
 
         paths = spec.get("paths")
         if isinstance(paths, dict):
-            self._parseOpenApiPaths(paths, global_quota_notes, ret)
+            self._parseOpenApiPaths(paths, global_quota_notes, ret, server_url)
 
         components = spec.get("components")
         if isinstance(components, dict):
@@ -140,6 +209,7 @@ class JustGivingParser(BaseParser):
         paths: dict[str, Any],
         global_quota_notes: list[str],
         ret: dict[str, Any],
+        server_url: str = "",
     ) -> None:
         """
         Add OpenAPI ``paths`` operations into ``ret["toc"]`` and
@@ -149,19 +219,24 @@ class JustGivingParser(BaseParser):
             paths (dict[str, Any]): OpenAPI ``paths`` mapping.
             global_quota_notes (list[str]): Quota guidance extracted from API info.
             ret (dict[str, Any]): Output accumulator dictionary.
+            server_url (str): Optional OpenAPI server base URL.
         """
+        normalized_base = server_url.strip().rstrip("/")
         for path_str in sorted(paths):
             if path_str.startswith("x-"):
                 continue
             path_item = paths[path_str]
             if not isinstance(path_item, dict):
                 continue
+            normalized_path = path_str if path_str.startswith("/") else f"/{path_str}"
+            full_url = f"{normalized_base}{normalized_path}" if normalized_base else ""
+            surface_target = full_url or path_str
             methods = [m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)]
             shared_params = path_item.get("parameters") or []
             for method in methods:
                 operation = path_item[method]
                 tags = operation.get("tags") or []
-                api_surface = self._detectApiSurface(path_str)
+                api_surface = self._detectApiSurface(surface_target)
                 category = str(tags[0]).strip() if tags else (
                     f"JustGiving {api_surface.capitalize()}" if api_surface else "Paths"
                 )
@@ -172,7 +247,7 @@ class JustGivingParser(BaseParser):
                 )
                 title = self._cleanText(str(raw_name))
                 description = self._cleanText(str(operation.get("description") or ""))
-                slug = path_str if len(methods) == 1 else f"{path_str}#{method}"
+                slug = normalized_path if len(methods) == 1 else f"{normalized_path}#{method}"
                 endpoint_name = self._uniqueEndpointName(title, category, ret["endpoints"])
                 toc_entry: dict[str, str] = {"endpoint": endpoint_name}
                 if description:
@@ -199,6 +274,9 @@ class JustGivingParser(BaseParser):
                     "method": method.upper(),
                     "path": path_str,
                 }
+                if normalized_base:
+                    entry["base_url"] = normalized_base
+                    entry["full_url"] = full_url
                 if api_surface:
                     entry["api_surface"] = api_surface
                 if operation.get("operationId"):

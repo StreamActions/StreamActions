@@ -34,19 +34,9 @@ public sealed class StreamlabsCharityPollingClientTests
 
     [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void StreamlabsCharityPollingClient_IsDecoratedWithExpectedDocParserAttribute()
-    {
-        DocParserAttribute attribute = typeof(StreamlabsCharityPollingClient)
+    public void StreamlabsCharityPollingClient_IsNotDecoratedWithDocParserAttribute() => _ = typeof(StreamlabsCharityPollingClient)
             .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
-            .Should().ContainSingle()
-            .Which.Should().BeOfType<DocParserAttribute>()
-            .Subject;
-
-        _ = attribute.FriendlyName.Should().Be("Streamlabs Charity API");
-        _ = attribute.IssueId.Should().Be(286);
-        _ = attribute.Uri.Should().Be("https://dev.streamlabs.com/llms.txt");
-        _ = attribute.Parser.Should().Be("streamlabs/StreamlabsParser");
-    }
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 

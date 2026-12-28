@@ -16,6 +16,7 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Common.Attributes;
 using System.Text.Json.Serialization;
 
 namespace StreamActions.Discord.Models;
@@ -23,6 +24,7 @@ namespace StreamActions.Discord.Models;
 /// <summary>
 /// Represents thread-specific archive and lock metadata on a Discord thread channel.
 /// </summary>
+[DocParser("Discord Threads", 282, "https://docs.discord.com/developers/topics/threads", "discord/DiscordParser")]
 public sealed record DiscordThreadMetadata
 {
     #region Public Properties

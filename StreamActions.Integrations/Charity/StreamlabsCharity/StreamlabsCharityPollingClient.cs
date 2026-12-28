@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
@@ -28,7 +27,6 @@ namespace StreamActions.Integrations.Charity.StreamlabsCharity;
 /// Enforces a conservative 30-second minimum polling interval and degrades gracefully to socket-only mode
 /// on <c>404</c>, <c>410</c>, or <c>5xx</c> responses without throwing.
 /// </summary>
-[DocParser("Streamlabs Charity API", 286, "https://dev.streamlabs.com/llms.txt", "streamlabs/StreamlabsParser")]
 public sealed partial class StreamlabsCharityPollingClient
 {
     /// <summary>

@@ -29,11 +29,12 @@ using System.Text;
 namespace StreamActions.Integrations.Charity.JustGiving;
 
 /// <summary>
-/// Client for JustGiving via the Blackbaud SKY API (<c>https://api.sky.blackbaud.com/jg/...</c>),
+/// Client for JustGiving via the Blackbaud SKY API (<c>https://api.sky.blackbaud.com/jg/consumer/app/</c>),
 /// supporting OAuth2 with PKCE (<c>S256</c>) and <c>svv=jg</c>, mandatory <c>Bb-Api-Subscription-Key</c> header,
-/// 3-month maximum date-range validation, and <see cref="JustGivingQuotaGovernor"/> enforcement.
+/// optional bearer authentication, 3-month maximum date-range validation, and <see cref="JustGivingQuotaGovernor"/> enforcement.
 /// </summary>
-[DocParser("JustGiving Blackbaud SKY API", 296, "https://developer.blackbaud.com/skyapi/apis/justgiving", "justgiving/JustGivingParser")]
+[DocParser("JustGiving Blackbaud SKY API", 296, "https://developer.sky.blackbaud.com/developer/apis/jg-consumer?export=true&api-version=2022-04-01-preview", "justgiving/JustGivingParser")]
+[DocParser("JustGiving Developer Portal", 296, "https://apisupport.justgiving.com/for-developers", "justgiving/JustGivingParser")]
 public sealed class JustGivingClient
 {
     /// <summary>
@@ -57,9 +58,9 @@ public sealed class JustGivingClient
     public static Uri DefaultTokenUri { get; } = new("https://oauth2.sky.blackbaud.com/token");
 
     /// <summary>
-    /// Gets the canonical Blackbaud SKY API JustGiving base URI.
+    /// Gets the canonical Blackbaud SKY API JustGiving consumer base URI.
     /// </summary>
-    public static Uri DefaultApiBaseUri { get; } = new("https://api.sky.blackbaud.com/jg/");
+    public static Uri DefaultApiBaseUri { get; } = new("https://api.sky.blackbaud.com/jg/consumer/app/");
 
     /// <summary>
     /// Caller-owned HTTP client used for outgoing requests.
@@ -67,7 +68,7 @@ public sealed class JustGivingClient
     private readonly HttpClient _httpClient;
 
     /// <summary>
-    /// Validated SKY API JustGiving base URI ending with <c>/jg/</c>.
+    /// Validated SKY API JustGiving base URI under <c>/jg/</c>.
     /// </summary>
     private readonly Uri _apiBaseUri;
 
@@ -105,7 +106,7 @@ public sealed class JustGivingClient
     /// Initializes a new instance of the <see cref="JustGivingClient"/> class with customizable endpoints for offline testing.
     /// </summary>
     /// <param name="httpClient">The HTTP client instance used for outbound requests.</param>
-    /// <param name="apiBaseUri">Base URI ending with <c>/jg/</c>.</param>
+    /// <param name="apiBaseUri">Base URI under <c>/jg/</c> (defaults to <see cref="DefaultApiBaseUri"/>).</param>
     /// <param name="authorizeUri">OAuth2 authorization endpoint URI.</param>
     /// <param name="tokenUri">OAuth2 token endpoint URI.</param>
     /// <param name="quotaGovernor">Optional quota governor.</param>
@@ -293,7 +294,7 @@ public sealed class JustGivingClient
     }
 
     /// <summary>
-    /// Retrieves fundraising page totals and milestones from <c>GET /jg/v1/fundraising/pages/{pageShortName}</c>.
+    /// Retrieves fundraising page details and totals from <c>GET consumer/v1/fundraising/pages/{prefix}/{pageShortName}</c>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -302,25 +303,27 @@ public sealed class JustGivingClient
     /// <c>Retry-After</c>), and <c>5xx</c>.
     /// </para>
     /// </remarks>
-    /// <param name="accessToken">The bearer access token.</param>
     /// <param name="subscriptionKey">The mandatory Blackbaud <c>Bb-Api-Subscription-Key</c>.</param>
     /// <param name="pageShortName">The JustGiving fundraising page short name.</param>
+    /// <param name="accessToken">Optional bearer access token; when provided, sent as <c>Authorization: Bearer</c>.</param>
+    /// <param name="prefix">The page identifier prefix (<c>"page"</c> for claimed pages, <c>"ID"</c> for unclaimed pages).</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>The parsed <see cref="JustGivingFundraisingPage"/>.</returns>
     public async Task<JustGivingFundraisingPage> GetFundraisingPageAsync(
-        string accessToken,
         string subscriptionKey,
         string pageShortName,
+        string? accessToken = null,
+        string prefix = "page",
         CancellationToken cancellationToken = default)
     {
-        Uri requestUri = BuildFundraisingPageUri(this._apiBaseUri, pageShortName);
-        string json = await this.GetJsonAsync(accessToken, subscriptionKey, requestUri, cancellationToken).ConfigureAwait(false);
+        Uri requestUri = BuildFundraisingPageUri(this._apiBaseUri, pageShortName, prefix);
+        string json = await this.GetJsonAsync(subscriptionKey, requestUri, accessToken, cancellationToken).ConfigureAwait(false);
         return JustGivingJsonParser.ParseFundraisingPage(json);
     }
 
     /// <summary>
-    /// Retrieves fundraising page donations from <c>GET /jg/v1/fundraising/pages/{pageShortName}/donations</c>
-    /// after validating the 3-month non-future date window.
+    /// Retrieves a single cursor-paginated page of fundraising donations from
+    /// <c>GET consumer/v1/fundraising/pages/{prefix}/{pageShortName}/donations</c>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -328,100 +331,94 @@ public sealed class JustGivingClient
     /// until <c>00:00 UTC</c>), <c>404 Not Found</c>, <c>429 Too Many Requests</c> (honors <c>Retry-After</c>), and <c>5xx</c>.
     /// </para>
     /// </remarks>
-    /// <param name="accessToken">The bearer access token.</param>
     /// <param name="subscriptionKey">The mandatory Blackbaud <c>Bb-Api-Subscription-Key</c>.</param>
     /// <param name="pageShortName">The JustGiving fundraising page short name.</param>
-    /// <param name="startUtc">The inclusive UTC range start.</param>
-    /// <param name="endUtc">The inclusive UTC range end (at most 3 months after <paramref name="startUtc"/>, never in the future).</param>
-    /// <param name="pageNum">Optional 1-based page number.</param>
-    /// <param name="pageSize">Optional page size.</param>
+    /// <param name="pageSize">Optional page size sent as <c>PageSize</c>.</param>
+    /// <param name="pageCursor">Optional cursor token sent as <c>PageCursor</c>.</param>
+    /// <param name="accessToken">Optional bearer access token; when provided, sent as <c>Authorization: Bearer</c>.</param>
+    /// <param name="prefix">The page identifier prefix (<c>"page"</c> for claimed pages, <c>"ID"</c> for unclaimed pages).</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>The parsed list of <see cref="JustGivingDonation"/> records.</returns>
-    public async Task<IReadOnlyList<JustGivingDonation>> GetPageDonationsAsync(
-        string accessToken,
+    /// <returns>The parsed <see cref="JustGivingDonationsPage"/>.</returns>
+    public async Task<JustGivingDonationsPage> GetPageDonationsAsync(
         string subscriptionKey,
         string pageShortName,
-        DateTimeOffset startUtc,
-        DateTimeOffset endUtc,
-        int? pageNum = null,
         int? pageSize = null,
+        string? pageCursor = null,
+        string? accessToken = null,
+        string prefix = "page",
         CancellationToken cancellationToken = default)
     {
-        ValidateDateRange(startUtc, endUtc, this._timeProvider);
-        Uri requestUri = BuildPageDonationsUri(this._apiBaseUri, pageShortName, startUtc, endUtc, pageNum, pageSize);
-        string json = await this.GetJsonAsync(accessToken, subscriptionKey, requestUri, cancellationToken).ConfigureAwait(false);
-        return JustGivingJsonParser.ParseDonations(json, pageShortName.Trim());
+        Uri requestUri = BuildPageDonationsUri(this._apiBaseUri, pageShortName, pageSize, pageCursor, prefix);
+        string json = await this.GetJsonAsync(subscriptionKey, requestUri, accessToken, cancellationToken).ConfigureAwait(false);
+        return JustGivingJsonParser.ParseDonationsPage(json, pageShortName.Trim());
     }
 
     /// <summary>
-    /// Builds the SKY API fundraising page endpoint URI under <c>/jg/</c>.
+    /// Builds the SKY API fundraising page endpoint URI under <paramref name="apiBaseUri"/>.
     /// </summary>
-    /// <param name="apiBaseUri">The SKY API JustGiving base URI.</param>
+    /// <param name="apiBaseUri">The SKY API JustGiving consumer base URI.</param>
     /// <param name="pageShortName">The fundraising page short name.</param>
+    /// <param name="prefix">The page identifier prefix (<c>"page"</c> for claimed pages, <c>"ID"</c> for unclaimed pages).</param>
     /// <returns>The constructed endpoint <see cref="Uri"/>.</returns>
-    internal static Uri BuildFundraisingPageUri(Uri apiBaseUri, string pageShortName)
+    internal static Uri BuildFundraisingPageUri(Uri apiBaseUri, string pageShortName, string prefix = "page")
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
         ArgumentException.ThrowIfNullOrWhiteSpace(pageShortName);
-        return new(EnsureTrailingSlash(apiBaseUri), $"v1/fundraising/pages/{Uri.EscapeDataString(pageShortName.Trim())}");
+        return new(EnsureTrailingSlash(apiBaseUri), $"consumer/v1/fundraising/pages/{Uri.EscapeDataString(prefix.Trim())}/{Uri.EscapeDataString(pageShortName.Trim())}");
     }
 
     /// <summary>
-    /// Builds the SKY API fundraising page donations URI with ISO-8601 date-range and paging query parameters.
+    /// Builds the SKY API fundraising page donations URI with optional <c>PageSize</c> and <c>PageCursor</c> query parameters.
     /// </summary>
-    /// <param name="apiBaseUri">The SKY API JustGiving base URI.</param>
+    /// <param name="apiBaseUri">The SKY API JustGiving consumer base URI.</param>
     /// <param name="pageShortName">The fundraising page short name.</param>
-    /// <param name="startUtc">The inclusive UTC start timestamp.</param>
-    /// <param name="endUtc">The inclusive UTC end timestamp.</param>
-    /// <param name="pageNum">Optional 1-based page number.</param>
-    /// <param name="pageSize">Optional page size.</param>
+    /// <param name="pageSize">Optional page size sent as <c>PageSize</c>.</param>
+    /// <param name="pageCursor">Optional cursor token sent as <c>PageCursor</c>.</param>
+    /// <param name="prefix">The page identifier prefix (<c>"page"</c> for claimed pages, <c>"ID"</c> for unclaimed pages).</param>
     /// <returns>The constructed endpoint <see cref="Uri"/>.</returns>
     internal static Uri BuildPageDonationsUri(
         Uri apiBaseUri,
         string pageShortName,
-        DateTimeOffset startUtc,
-        DateTimeOffset endUtc,
-        int? pageNum,
-        int? pageSize)
+        int? pageSize = null,
+        string? pageCursor = null,
+        string prefix = "page")
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
         ArgumentException.ThrowIfNullOrWhiteSpace(pageShortName);
 
-        Uri baseEndpoint = new(EnsureTrailingSlash(apiBaseUri), $"v1/fundraising/pages/{Uri.EscapeDataString(pageShortName.Trim())}/donations");
-        NameValueCollection queryParameters = new()
-        {
-            ["startDate"] = startUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
-            ["endDate"] = endUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)
-        };
-
-        if (pageNum.HasValue)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageNum.Value);
-            queryParameters["pageNum"] = pageNum.Value.ToString(CultureInfo.InvariantCulture);
-        }
+        Uri baseEndpoint = new(EnsureTrailingSlash(apiBaseUri), $"consumer/v1/fundraising/pages/{Uri.EscapeDataString(prefix.Trim())}/{Uri.EscapeDataString(pageShortName.Trim())}/donations");
+        NameValueCollection queryParameters = [];
 
         if (pageSize.HasValue)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize.Value);
-            queryParameters["pageSize"] = pageSize.Value.ToString(CultureInfo.InvariantCulture);
+            queryParameters["PageSize"] = pageSize.Value.ToString(CultureInfo.InvariantCulture);
         }
 
-        return Util.BuildUri(baseEndpoint, queryParameters);
+        if (!string.IsNullOrWhiteSpace(pageCursor))
+        {
+            queryParameters["PageCursor"] = pageCursor.Trim();
+        }
+
+        return queryParameters.Count == 0
+            ? baseEndpoint
+            : Util.BuildUri(baseEndpoint, queryParameters);
     }
 
     /// <summary>
-    /// Executes a quota-governed authenticated GET request with mandatory <c>Bb-Api-Subscription-Key</c>.
+    /// Executes a quota-governed GET request with mandatory <c>Bb-Api-Subscription-Key</c> and optional bearer authentication.
     /// </summary>
-    /// <param name="accessToken">The bearer access token.</param>
     /// <param name="subscriptionKey">The Blackbaud subscription key.</param>
     /// <param name="requestUri">The target SKY API URI.</param>
+    /// <param name="accessToken">Optional bearer access token.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>The raw JSON response body.</returns>
     private async Task<string> GetJsonAsync(
-        string accessToken,
         string subscriptionKey,
         Uri requestUri,
-        CancellationToken cancellationToken)
+        string? accessToken = null,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
 
         if (!this.QuotaGovernor.TryAcquire(out string? blockReason, out _))
@@ -430,7 +427,11 @@ public sealed class JustGivingClient
         }
 
         using HttpRequestMessage request = new(HttpMethod.Get, requestUri);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken.Trim());
+        if (!string.IsNullOrWhiteSpace(accessToken))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken.Trim());
+        }
+
         _ = request.Headers.TryAddWithoutValidation(SubscriptionKeyHeader, subscriptionKey.Trim());
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
@@ -467,7 +468,7 @@ public sealed class JustGivingClient
 
         if (string.Equals(candidate.Host, "api.justgiving.com", StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("Legacy api.justgiving.com routes are not supported; use https://api.sky.blackbaud.com/jg/.", nameof(candidate));
+            throw new ArgumentException("Legacy api.justgiving.com routes are not supported; use https://api.sky.blackbaud.com/jg/consumer/app/.", nameof(candidate));
         }
 
         if (!allowLoopbackForTesting || !candidate.IsLoopback)
@@ -476,7 +477,7 @@ public sealed class JustGivingClient
                 || !string.Equals(candidate.Host, "api.sky.blackbaud.com", StringComparison.OrdinalIgnoreCase)
                 || !candidate.AbsolutePath.StartsWith("/jg", StringComparison.OrdinalIgnoreCase))
             {
-                throw new ArgumentException("JustGiving API requests must target https://api.sky.blackbaud.com/jg/.", nameof(candidate));
+                throw new ArgumentException("JustGiving API requests must target https://api.sky.blackbaud.com/jg/consumer/app/.", nameof(candidate));
             }
         }
 

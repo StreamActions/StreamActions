@@ -28,7 +28,7 @@ namespace StreamActions.Integrations.Tips.Streamlabs;
 /// Realtime Streamlabs Socket.IO v2 (Engine.IO v3) client that strictly discriminates standard donations,
 /// Streamlabs Charity donations, and relayed third-party platform events.
 /// </summary>
-[DocParser("Streamlabs API", 286, "https://dev.streamlabs.com/llms.txt", "streamlabs/StreamlabsParser")]
+[DocParser("Streamlabs Socket API", 286, "https://dev.streamlabs.com/docs/socket-api.md", "streamlabs/StreamlabsParser")]
 public sealed class StreamlabsSocketClient : IAsyncDisposable
 {
     /// <summary>

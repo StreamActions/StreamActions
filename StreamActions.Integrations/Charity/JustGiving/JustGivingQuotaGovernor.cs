@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.Http.Headers;
@@ -28,7 +27,6 @@ namespace StreamActions.Integrations.Charity.JustGiving;
 /// tier daily call caps resetting at <c>00:00 UTC</c>, <c>429 Retry-After</c> backoff,
 /// and clean <c>403 Forbidden</c> halting until the next <c>00:00 UTC</c> quota reset.
 /// </summary>
-[DocParser("JustGiving Blackbaud SKY API", 296, "https://developer.blackbaud.com/skyapi/apis/justgiving", "justgiving/JustGivingParser")]
 public sealed class JustGivingQuotaGovernor
 {
     /// <summary>

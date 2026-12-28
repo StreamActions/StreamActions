@@ -512,6 +512,53 @@ Clients must implement PAR, PKCE, and DPoP proofs.
 | maxSize | 1000000 |
 """
 
+SAMPLE_BLUESKY_OPENAPI = json.dumps(
+    {
+        "openapi": "3.1.0",
+        "info": {"title": "Bluesky AppView API", "version": "1.0.0"},
+        "paths": {
+            "/xrpc/app.bsky.feed.getAuthorFeed": {
+                "parameters": [
+                    {
+                        "name": "actor",
+                        "in": "query",
+                        "required": True,
+                        "schema": {"type": "string"},
+                    }
+                ],
+                "get": {
+                    "tags": ["app.bsky.feed"],
+                    "summary": "Get Author Feed",
+                    "operationId": "getAuthorFeed",
+                    "description": "Retrieve posts authored by an account.",
+                    "responses": {"200": {"description": "OK"}},
+                },
+            },
+            "/xrpc/app.bsky.actor.getProfile": {
+                "get": {
+                    "summary": "Get Profile",
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+            "/xrpc/com.atproto.sync.getBlob": {
+                "get": {
+                    "responses": {"200": {"description": "Blob bytes"}},
+                }
+            },
+            "/xrpc/custom.example.ping": {
+                "get": {"responses": {"200": {"description": "OK"}}},
+                "post": {"responses": {"200": {"description": "OK"}}},
+            },
+            "/health": {
+                "get": {
+                    "summary": "Health Check",
+                    "responses": {"200": {"description": "Healthy"}},
+                }
+            },
+        },
+    }
+)
+
 SAMPLE_THREADS_HTML = """\
 <!DOCTYPE html>
 <html>
@@ -695,6 +742,87 @@ class CharityAndSocialParsersTests(unittest.TestCase):
         self.assertTrue(
             openapi["endpoints"]["oauthPkce"]["auth_requirements"]["oauth2_pkce"]
         )
+
+    def test_justgiving_openapi_servers_and_api_surface(self) -> None:
+        """
+        Verify ``JustGivingParser`` combines OpenAPI ``servers[0].url`` with
+        each path to record ``base_url`` and ``full_url`` and detect
+        ``api_surface``, while preserving behavior when ``servers`` is absent
+        or empty.
+        """
+        parser = JustGivingParser()
+        cases = (
+            (
+                "consumer_server_url",
+                [{"url": "https://api.sky.blackbaud.com/jg/consumer/app"}],
+                "/consumer/v1/fundraising/pages/{pageShortName}",
+                "https://api.sky.blackbaud.com/jg/consumer/app",
+                "https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/{pageShortName}",
+                "consumer",
+            ),
+            (
+                "data_trailing_slash_and_relative_path",
+                [
+                    {},
+                    {"url": "   "},
+                    {"url": "https://api.sky.blackbaud.com/jg/data/app/"},
+                ],
+                "data/v1/campaigns",
+                "https://api.sky.blackbaud.com/jg/data/app",
+                "https://api.sky.blackbaud.com/jg/data/app/data/v1/campaigns",
+                "data",
+            ),
+            (
+                "empty_servers",
+                [],
+                "/jg/consumer/v1/donations",
+                None,
+                None,
+                "consumer",
+            ),
+            (
+                "missing_servers",
+                None,
+                "/jg/data/v1/campaigns",
+                None,
+                None,
+                "data",
+            ),
+        )
+        for (
+            name,
+            servers,
+            route_path,
+            expected_base,
+            expected_full,
+            expected_surface,
+        ) in cases:
+            with self.subTest(case=name):
+                spec: dict = {
+                    "openapi": "3.0.1",
+                    "info": {"title": "JustGiving API", "version": "1.0.0"},
+                    "paths": {
+                        route_path: {
+                            "get": {
+                                "summary": "Test Operation",
+                                "responses": {"200": {"description": "OK"}},
+                            }
+                        }
+                    },
+                }
+                if servers is not None:
+                    spec["servers"] = servers
+                result = parser.parse(json.dumps(spec))
+                entry = result["endpoints"]["Test Operation"]
+                self.assertEqual(entry["path"], route_path)
+                self.assertEqual(entry["api_surface"], expected_surface)
+                if expected_base is None:
+                    self.assertNotIn("base_url", entry)
+                    self.assertNotIn("full_url", entry)
+                else:
+                    self._assertValidSchema(result)
+                    self.assertEqual(entry["base_url"], expected_base)
+                    self.assertEqual(entry["full_url"], expected_full)
 
     def test_mastodon_hugo_html_and_markdown(self) -> None:
         """
@@ -962,6 +1090,114 @@ class CharityAndSocialParsersTests(unittest.TestCase):
                     stderr_text = err_path.read_text(encoding="utf-8")
                     self.assertIn("503", stderr_text)
                     self.assertIn("Service Unavailable", stderr_text)
+
+    def test_justgiving_fetch_url_accept_header(self) -> None:
+        """
+        Verify ``JustGivingParser.fetchUrl`` adds the OpenAPI ``Accept`` header
+        only for Blackbaud APIM ``export=true`` URLs and preserves non-200
+        ``.stderr.txt`` + exit(1) handling.
+        """
+        parser = JustGivingParser()
+        export_url = (
+            "https://developer.sky.blackbaud.com/developer/apis/"
+            "jg-consumer?export=true&api-version=2022-04-01-preview"
+        )
+        expected_headers = {
+            "User-Agent": "streamactions.doc.parser/1",
+            "Accept": "application/vnd.oai.openapi+json",
+        }
+        default_headers = {"User-Agent": "streamactions.doc.parser/1"}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with self.subTest(case="export_200"):
+                mock_resp = MagicMock()
+                mock_resp.status_code = 200
+                mock_resp.text = f"{SAMPLE_JUSTGIVING_OPENAPI}\x0b\x0c"
+                with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
+                    body = parser.fetchUrl(export_url)
+                mock_get.assert_called_once_with(export_url, headers=expected_headers)
+                self.assertNotIn("\x0b", body)
+                self.assertNotIn("\x0c", body)
+                self._assertValidSchema(parser.parse(body))
+
+            with self.subTest(case="export_500"):
+                out_path = Path(tmpdir) / "jg_export.json"
+                err_path = Path(f"{out_path}.stderr.txt")
+                mock_resp = MagicMock()
+                mock_resp.status_code = 500
+                mock_resp.headers = {"Content-Type": "text/plain"}
+                mock_resp.text = "Internal Server Error"
+                with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
+                    with self.assertRaises(SystemExit) as ctx:
+                        parser.parseFromUrl(export_url, str(out_path))
+                self.assertEqual(ctx.exception.code, 1)
+                mock_get.assert_called_once_with(export_url, headers=expected_headers)
+                self.assertTrue(err_path.exists())
+                stderr_text = err_path.read_text(encoding="utf-8")
+                self.assertIn("500", stderr_text)
+                self.assertIn("Internal Server Error", stderr_text)
+
+            for label, other_url in (
+                (
+                    "export_false",
+                    "https://developer.sky.blackbaud.com/developer/apis/jg-consumer?export=false",
+                ),
+                (
+                    "no_export_param",
+                    "https://developer.sky.blackbaud.com/developer/apis/jg-consumer",
+                ),
+                (
+                    "different_host",
+                    "https://developer.sky.blackbaud.com.example.invalid/developer/apis/jg-consumer?export=true",
+                ),
+            ):
+                with self.subTest(case=label):
+                    mock_resp = MagicMock()
+                    mock_resp.status_code = 200
+                    mock_resp.text = "<html><body><h1>Docs</h1></body></html>"
+                    with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
+                        parser.fetchUrl(other_url)
+                    mock_get.assert_called_once_with(other_url, headers=default_headers)
+
+    def test_bluesky_openapi_json(self) -> None:
+        """
+        Verify ``BlueskyParser`` parses OpenAPI JSON ``paths`` grouped by tag
+        or NSID prefix into schema-compliant ``toc`` and ``endpoints``.
+        """
+        parser = BlueskyParser()
+        result = parser.parse(SAMPLE_BLUESKY_OPENAPI)
+        self._assertValidSchema(result)
+
+        self.assertIn("app.bsky.feed", result["toc"])
+        self.assertIn("app.bsky.actor", result["toc"])
+        self.assertIn("com.atproto.sync", result["toc"])
+        self.assertIn("custom.example", result["toc"])
+        self.assertIn("Paths", result["toc"])
+
+        author_feed = result["endpoints"]["Get Author Feed"]
+        self.assertEqual(author_feed["category"], "app.bsky.feed")
+        self.assertEqual(author_feed["kind"], "xrpc")
+        self.assertEqual(author_feed["method"], "GET")
+        self.assertEqual(author_feed["path"], "/xrpc/app.bsky.feed.getAuthorFeed")
+        self.assertEqual(author_feed["slug"], "/xrpc/app.bsky.feed.getAuthorFeed")
+        self.assertEqual(author_feed["nsid"], "app.bsky.feed.getAuthorFeed")
+        self.assertIn("app.bsky.feed.getAuthorFeed", author_feed["nsids"])
+        self.assertEqual(author_feed["operation_id"], "getAuthorFeed")
+        self.assertEqual(author_feed["parameters"][0]["name"], "actor")
+        self.assertEqual(author_feed["responses"]["200"], "OK")
+        self.assertEqual(author_feed["source_type"], "openapi")
+
+        self.assertEqual(result["endpoints"]["Get Profile"]["category"], "app.bsky.actor")
+        self.assertIn("com.atproto.sync.getBlob", result["endpoints"])
+        self.assertEqual(
+            result["endpoints"]["custom.example.ping"]["slug"],
+            "/xrpc/custom.example.ping#get",
+        )
+        self.assertEqual(
+            result["endpoints"]["custom.example - custom.example.ping"]["slug"],
+            "/xrpc/custom.example.ping#post",
+        )
+        self.assertEqual(result["endpoints"]["Health Check"]["kind"], "rest")
 
 
 if __name__ == "__main__":

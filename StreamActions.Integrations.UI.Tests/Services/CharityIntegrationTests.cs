@@ -246,7 +246,7 @@ public sealed class CharityIntegrationTests
             FinalUri: new(request.Url)));
 
         CharityIntegrationService service = new(kv, safeHttp, coordinator, timeProvider: timeProvider);
-        Func<Task> act = async () => await service.PollJustGivingFundraisingPageAsync(workspaceId, "bb-tok", "bb-key", "my-page", JustGivingApiTiers.Free, ct);
+        Func<Task> act = async () => await service.PollJustGivingFundraisingPageAsync(workspaceId, accessToken: null, "bb-key", "my-page", JustGivingApiTiers.Free, ct);
 
         _ = (await act.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
@@ -254,7 +254,62 @@ public sealed class CharityIntegrationTests
         _ = diagnostics.JustGiving.IsQuotaExhaustedHalted.Should().BeTrue();
         _ = diagnostics.JustGiving.TimeUntilDailyReset.Should().Be(TimeSpan.FromHours(4));
         _ = diagnostics.JustGiving.NextDailyResetUtc.Should().Be(new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero));
-        _ = safeHttp.Requests.Should().ContainSingle().Which.Headers![JustGivingClient.SubscriptionKeyHeader].Should().Be("bb-key");
+        SafeExternalHttpRequest captured = safeHttp.Requests.Should().ContainSingle().Which;
+        _ = captured.Url.Should().Be("https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/page/my-page");
+        _ = captured.Headers![JustGivingClient.SubscriptionKeyHeader].Should().Be("bb-key");
+        _ = captured.Headers.Keys.Should().NotContain(static k => string.Equals(k, "Authorization", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    [Trait("Member", "PollJustGivingDonationsAsync")]
+    public async Task JustGiving_PollsDonationsWithCursorPaginationAndOptionalBearerToken()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        InMemoryWorkspaceKeyValueStore kv = new();
+        RecordingPlatformEventCoordinator coordinator = new();
+        DateTimeOffset now = new(2026, 12, 20, 20, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider timeProvider = new(now);
+
+        RecordingSafeExternalHttpClient safeHttp = new(request => new(
+            StatusCode: 200,
+            Body: """{"id":"42","page_short_name":"my-page","pagination":{"totalPages":2,"pageSizeRequested":50,"pageSizeReturned":1,"totalResults":51,"nextPageCursor":"cur-2"},"donations":[{"id":"jg-10","donorDisplayName":"Riley","message":"Cheers","amount":15.0,"currencyCode":"GBP","donationDate":"2026-12-20T19:00:00Z"}]}""",
+            Headers: new Dictionary<string, IReadOnlyList<string>>(),
+            FinalUri: new(request.Url)));
+
+        CharityIntegrationService service = new(kv, safeHttp, coordinator, timeProvider: timeProvider);
+        IReadOnlyList<JustGivingDonation> withoutToken = await service.PollJustGivingDonationsAsync(
+            workspaceId,
+            accessToken: null,
+            "bb-key",
+            "my-page",
+            now.AddDays(-7),
+            now,
+            JustGivingApiTiers.Free,
+            pageSize: 50,
+            pageCursor: "cur-1",
+            cancellationToken: ct);
+        IReadOnlyList<JustGivingDonation> withToken = await service.PollJustGivingDonationsAsync(
+            workspaceId,
+            accessToken: "bb-tok",
+            "bb-key",
+            "my-page",
+            now.AddDays(-7),
+            now,
+            JustGivingApiTiers.Free,
+            pageSize: 50,
+            pageCursor: "cur-2",
+            cancellationToken: ct);
+
+        _ = withoutToken.Should().ContainSingle().Which.Id.Should().Be("jg-10");
+        _ = withToken.Should().ContainSingle().Which.Id.Should().Be("jg-10");
+        _ = safeHttp.Requests.Should().HaveCount(2);
+        _ = safeHttp.Requests[0].Url.Should().Be("https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/page/my-page/donations?PageSize=50&PageCursor=cur-1");
+        _ = safeHttp.Requests[0].Headers![JustGivingClient.SubscriptionKeyHeader].Should().Be("bb-key");
+        _ = safeHttp.Requests[0].Headers!.Keys.Should().NotContain(static k => string.Equals(k, "Authorization", StringComparison.OrdinalIgnoreCase));
+        _ = safeHttp.Requests[1].Url.Should().Be("https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/page/my-page/donations?PageSize=50&PageCursor=cur-2");
+        _ = safeHttp.Requests[1].Headers!["Authorization"].Should().Be("Bearer bb-tok");
+        _ = coordinator.Events.Should().HaveCount(2).And.OnlyContain(static e => e.EventType == "core.stream.charity_donation");
     }
 
     [Fact]

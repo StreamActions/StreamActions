@@ -28,8 +28,10 @@ namespace StreamActions.Integrations.Charity.Tiltify;
 /// <summary>
 /// HTTP client for Tiltify API v5 OAuth2 authorization, token exchange, campaign facts, polls, rewards, milestones, and donations.
 /// </summary>
-[DocParser("Tiltify API v5 Reference", 294, "https://developers.tiltify.com/api-reference", "tiltify/TiltifyParser")]
-[DocParser("Tiltify API v5 Docs", 294, "https://developers.tiltify.com/docs", "tiltify/TiltifyParser")]
+[DocParser("Tiltify API v5 Reference", 294, "https://v5api.tiltify.com/api/public/openapi", "tiltify/TiltifyParser")]
+[DocParser("Tiltify API v5 Private Reference", 294, "https://v5api.tiltify.com/api/private/openapi", "tiltify/TiltifyParser")]
+[DocParser("Tiltify API v5 Docs", 294, "https://developers.tiltify.com/docs/api/authorization/oauth", "tiltify/TiltifyParser")]
+[DocParser("Tiltify API v5 Scopes", 294, "https://developers.tiltify.com/docs/api/authorization/scopes", "tiltify/TiltifyParser")]
 public sealed class TiltifyClient
 {
     /// <summary>

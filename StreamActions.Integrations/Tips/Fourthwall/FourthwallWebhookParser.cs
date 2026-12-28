@@ -16,7 +16,6 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using StreamActions.Common.Attributes;
 using StreamActions.Integrations.Common;
 using System.Text.Json;
 
@@ -25,7 +24,6 @@ namespace StreamActions.Integrations.Tips.Fourthwall;
 /// <summary>
 /// Verifies Base64 HMAC-SHA256 signatures and parses Fourthwall Open API and Platform App webhook deliveries.
 /// </summary>
-[DocParser("Fourthwall Open API and Webhooks", 292, "https://docs.fourthwall.com/llms.txt", "fourthwall/FourthwallParser")]
 public static class FourthwallWebhookParser
 {
     /// <summary>

@@ -28,8 +28,7 @@ namespace StreamActions.Integrations.Tips.BuyMeACoffee;
 /// <summary>
 /// HTTP client for Buy Me a Coffee REST v1 endpoints supporting Bearer authentication and Laravel-style pagination.
 /// </summary>
-[DocParser("Buy Me a Coffee Webhooks OpenAPI", 291, "https://cdn.buymeacoffee.com/assets/integrations/bmc-webhooks-openapi.json", "buymeacoffee/BuyMeACoffeeParser")]
-[DocParser("Buy Me a Coffee Developer Portal", 291, "https://developers.buymeacoffee.com/", "buymeacoffee/BuyMeACoffeeParser")]
+[DocParser("Buy Me a Coffee Developer Portal", 291, "https://developers.buymeacoffee.com/apireference.md", "buymeacoffee/BuyMeACoffeeParser")]
 public sealed class BuyMeACoffeeClient
 {
     /// <summary>

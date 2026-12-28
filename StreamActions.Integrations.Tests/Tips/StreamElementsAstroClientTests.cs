@@ -39,16 +39,29 @@ public sealed class StreamElementsAstroClientTests
 
     [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void StreamElementsAstroClient_IsDecoratedWithExpectedDocParserAttribute()
+    public void StreamElementsAstroClient_IsDecoratedWithExpectedDocParserAttributes()
     {
-        object[] attributes = typeof(StreamElementsAstroClient).GetCustomAttributes(typeof(DocParserAttribute), inherit: false);
+        DocParserAttribute[] attributes = [.. typeof(StreamElementsAstroClient)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Cast<DocParserAttribute>()];
 
-        _ = attributes.Should().ContainSingle();
-        DocParserAttribute attribute = (DocParserAttribute)attributes[0];
-        _ = attribute.FriendlyName.Should().Be("StreamElements Astro WebSocket API");
-        _ = attribute.IssueId.Should().Be(287);
-        _ = attribute.Uri.Should().Be("https://docs.streamelements.com/developers/websockets/overview");
-        _ = attribute.Parser.Should().Be("streamelements/StreamElementsParser");
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "StreamElements Astro WebSocket API",
+                IssueId = 287,
+                Uri = "https://docs.streamelements.com/websockets",
+                Parser = "streamelements/StreamElementsParser"
+            },
+            new
+            {
+                FriendlyName = "StreamElements Astro Channel Activities Topic",
+                IssueId = 287,
+                Uri = "https://docs.streamelements.com/websockets/topics/channel-activities",
+                Parser = "streamelements/StreamElementsParser"
+            }
+        ]);
     }
 
     #endregion DocParserAttribute

@@ -19,7 +19,7 @@
 
 """
 Multi-format parser for Bluesky Docusaurus HTML, ATProto specification
-HTML/Markdown, and ATProto Lexicon JSON schemas.
+HTML/Markdown, ATProto Lexicon JSON schemas, and OpenAPI JSON documents.
 """
 
 import json
@@ -39,12 +39,14 @@ from BaseParser import BaseParser
 
 class BlueskyParser(BaseParser):
     """
-    Triple-format parser handling ATProto Lexicon JSON (``lexicon``, ``id``,
-    ``defs``), Docusaurus HTML, and ATProto specification HTML/Markdown covering
-    ``com.atproto.*`` and ``app.bsky.*`` endpoints, OAuth 2.1 PAR/PKCE/DPoP
-    sections, and schema limits.
+    Multi-format parser handling ATProto Lexicon JSON (``lexicon``, ``id``,
+    ``defs``), OpenAPI JSON (``openapi``, ``paths``), Docusaurus HTML, and
+    ATProto specification HTML/Markdown covering ``com.atproto.*`` and
+    ``app.bsky.*`` endpoints, OAuth 2.1 PAR/PKCE/DPoP sections, and schema
+    limits.
     """
 
+    _HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
     _LIMIT_KEYS = (
         "maxLength",
         "maxGraphemes",
@@ -83,11 +85,13 @@ class BlueskyParser(BaseParser):
 
     def parse(self, data: str) -> dict[str, Any]:
         """
-        Parse an ATProto Lexicon JSON document, Docusaurus HTML page, or
-        ATProto specification Markdown file into ``toc`` and ``endpoints``.
+        Parse an ATProto Lexicon JSON document, OpenAPI JSON specification,
+        Docusaurus HTML page, or ATProto specification Markdown file into
+        ``toc`` and ``endpoints``.
 
         Args:
-            data (str): Printable Lexicon JSON, HTML, or Markdown document text.
+            data (str): Printable Lexicon JSON, OpenAPI JSON, HTML, or Markdown
+                document text.
 
         Returns:
             dict[str, Any]: Parsed documentation dictionary containing ``toc`` and
@@ -96,9 +100,189 @@ class BlueskyParser(BaseParser):
         lexicon = self._tryParseLexicon(data)
         if lexicon is not None:
             return self._parseLexicon(lexicon)
+        openapi = self._tryParseOpenApi(data)
+        if openapi is not None:
+            return self._parseOpenApi(openapi)
         if self._HTML_TAG_RE.search(data):
             return self._parseHtml(data)
         return self._parseMarkdown(data)
+
+    def _tryParseOpenApi(self, data: str) -> dict[str, Any] | None:
+        """
+        Attempt to decode input text as an OpenAPI JSON document containing
+        ``openapi`` and ``paths``.
+
+        Args:
+            data (str): Raw input text.
+
+        Returns:
+            dict[str, Any] | None: Decoded OpenAPI dictionary or ``None``.
+        """
+        stripped = data.lstrip()
+        if not stripped.startswith("{"):
+            return None
+        try:
+            loaded = json.loads(stripped)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(loaded, dict):
+            return None
+        if "openapi" in loaded and isinstance(loaded.get("paths"), dict):
+            return loaded
+        return None
+
+    def _parseOpenApi(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """
+        Parse OpenAPI ``paths`` operations grouped by tag or NSID prefix into
+        ``toc`` and ``endpoints``.
+
+        Args:
+            spec (dict[str, Any]): Decoded OpenAPI JSON specification.
+
+        Returns:
+            dict[str, Any]: Parsed ``toc`` and ``endpoints`` dictionary.
+        """
+        ret: dict[str, Any] = {"toc": {}, "endpoints": {}}
+        paths = spec.get("paths")
+        if not isinstance(paths, dict):
+            return ret
+
+        for path_str in sorted(paths):
+            if path_str.startswith("x-"):
+                continue
+            path_item = paths[path_str]
+            if not isinstance(path_item, dict):
+                continue
+            methods = [m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)]
+            shared_params = path_item.get("parameters") or []
+            matched_nsids = sorted(
+                {m.group(1).rstrip(".") for m in self._NSID_RE.finditer(path_str)}
+            )
+            path_nsid = (
+                matched_nsids[0]
+                if matched_nsids
+                else (
+                    path_str[len("/xrpc/") :].split("/", 1)[0].strip()
+                    if path_str.startswith("/xrpc/")
+                    else ""
+                )
+            )
+            nsids = sorted({*matched_nsids, *([path_nsid] if path_nsid else [])})
+            nsid_category = ""
+            if path_nsid:
+                parts = path_nsid.split(".")
+                nsid_category = ".".join(parts[:-1]) if len(parts) > 2 else path_nsid
+
+            for method in methods:
+                operation = path_item[method]
+                tags = [
+                    tag.strip()
+                    for tag in (operation.get("tags") or [])
+                    if isinstance(tag, str) and tag.strip()
+                ]
+                category = tags[0] if tags else (nsid_category or "Paths")
+                raw_name = (
+                    operation.get("summary")
+                    or operation.get("operationId")
+                    or path_nsid
+                    or f"{method.upper()} {path_str}"
+                )
+                title = self._cleanText(str(raw_name))
+                description = self._cleanText(str(operation.get("description") or ""))
+                slug = path_str if len(methods) == 1 else f"{path_str}#{method}"
+                endpoint_name = self._uniqueEndpointName(
+                    title, category, ret["endpoints"]
+                )
+                toc_entry: dict[str, str] = {"endpoint": endpoint_name}
+                if description:
+                    toc_entry["description"] = description
+                ret["toc"].setdefault(category, []).append(toc_entry)
+
+                parameters = self._extractOperationParams(
+                    shared_params, operation.get("parameters") or []
+                )
+                responses = self._extractResponses(operation.get("responses") or {})
+                entry: dict[str, Any] = {
+                    "slug": slug,
+                    "category": category,
+                    "kind": "xrpc" if "/xrpc/" in path_str else "rest",
+                    "method": method.upper(),
+                    "path": path_str,
+                    "source_type": "openapi",
+                }
+                if path_nsid:
+                    entry["nsid"] = path_nsid
+                if nsids:
+                    entry["nsids"] = nsids
+                if operation.get("operationId"):
+                    entry["operation_id"] = str(operation["operationId"])
+                if description:
+                    entry["description"] = description
+                if parameters:
+                    entry["parameters"] = parameters
+                if responses:
+                    entry["responses"] = responses
+                ret["endpoints"][endpoint_name] = entry
+
+        return ret
+
+    def _extractOperationParams(
+        self, shared: list[Any], local: list[Any]
+    ) -> list[dict[str, Any]]:
+        """
+        Combine path-level and operation-level OpenAPI parameters.
+
+        Args:
+            shared (list[Any]): Path-level parameter objects.
+            local (list[Any]): Operation-level parameter objects.
+
+        Returns:
+            list[dict[str, Any]]: Normalized parameter summaries.
+        """
+        params: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for raw in [*shared, *local]:
+            if not isinstance(raw, dict):
+                continue
+            name = str(raw.get("name") or "")
+            location = str(raw.get("in") or "")
+            if not name:
+                continue
+            key = (name, location)
+            if key in seen:
+                continue
+            seen.add(key)
+            info: dict[str, Any] = {"name": name}
+            if location:
+                info["in"] = location
+            if "required" in raw:
+                info["required"] = bool(raw["required"])
+            schema = raw.get("schema")
+            if isinstance(schema, dict) and isinstance(schema.get("type"), str):
+                info["type"] = schema["type"]
+            params.append(info)
+        return params
+
+    def _extractResponses(self, responses: dict[str, Any]) -> dict[str, str]:
+        """
+        Summarize OpenAPI response status codes and descriptions.
+
+        Args:
+            responses (dict[str, Any]): OpenAPI ``responses`` mapping.
+
+        Returns:
+            dict[str, str]: Sorted status-code-to-description mapping.
+        """
+        summary: dict[str, str] = {}
+        if not isinstance(responses, dict):
+            return summary
+        for code in sorted(responses):
+            resp_obj = responses[code]
+            if isinstance(resp_obj, dict):
+                summary[str(code)] = self._cleanText(
+                    str(resp_obj.get("description") or "")
+                )
+        return summary
 
     def _tryParseLexicon(self, data: str) -> dict[str, Any] | None:
         """

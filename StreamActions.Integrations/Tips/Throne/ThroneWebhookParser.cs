@@ -26,7 +26,7 @@ namespace StreamActions.Integrations.Tips.Throne;
 /// <summary>
 /// Verifies timestamped Ed25519 signatures and parses Throne wishlist webhook deliveries.
 /// </summary>
-[DocParser("Throne Webhooks", 293, "https://help.throne.com/en/articles/how-do-i-set-up-webhook-integration", "throne/ThroneParser")]
+[DocParser("Throne Webhooks", 293, "https://help.throne.com/en/articles/15935990-how-do-i-set-up-webhook-integration", "throne/ThroneParser")]
 public static class ThroneWebhookParser
 {
     /// <summary>

@@ -32,25 +32,38 @@ public sealed class JustGivingClientAndQuotaTests
 {
     #region DocParserAttribute
 
-    [Theory]
-    [InlineData(typeof(JustGivingClient))]
-    [InlineData(typeof(JustGivingQuotaGovernor))]
+    [Fact]
     [Trait("Member", "DocParserAttribute")]
-    public void JustGivingTypes_AreDecoratedWithExpectedDocParserAttribute(Type targetType)
+    public void JustGivingClient_IsDecoratedWithExpectedDocParserAttributes()
     {
-        ArgumentNullException.ThrowIfNull(targetType);
-
-        DocParserAttribute attribute = targetType
+        DocParserAttribute[] attributes = [.. typeof(JustGivingClient)
             .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
-            .Should().ContainSingle()
-            .Which.Should().BeOfType<DocParserAttribute>()
-            .Subject;
+            .Cast<DocParserAttribute>()];
 
-        _ = attribute.FriendlyName.Should().Be("JustGiving Blackbaud SKY API");
-        _ = attribute.IssueId.Should().Be(296);
-        _ = attribute.Uri.Should().Be("https://developer.blackbaud.com/skyapi/apis/justgiving");
-        _ = attribute.Parser.Should().Be("justgiving/JustGivingParser");
+        _ = attributes.Should().BeEquivalentTo(
+        [
+            new
+            {
+                FriendlyName = "JustGiving Blackbaud SKY API",
+                IssueId = 296,
+                Uri = "https://developer.sky.blackbaud.com/developer/apis/jg-consumer?export=true&api-version=2022-04-01-preview",
+                Parser = "justgiving/JustGivingParser"
+            },
+            new
+            {
+                FriendlyName = "JustGiving Developer Portal",
+                IssueId = 296,
+                Uri = "https://apisupport.justgiving.com/for-developers",
+                Parser = "justgiving/JustGivingParser"
+            }
+        ]);
     }
+
+    [Fact]
+    [Trait("Member", "DocParserAttribute")]
+    public void JustGivingQuotaGovernor_IsNotDecoratedWithDocParserAttribute() => _ = typeof(JustGivingQuotaGovernor)
+            .GetCustomAttributes(typeof(DocParserAttribute), inherit: false)
+            .Should().BeEmpty();
 
     #endregion DocParserAttribute
 
@@ -189,29 +202,130 @@ public sealed class JustGivingClientAndQuotaTests
     }
 
     [Fact]
+    [Trait("Member", "BuildFundraisingPageUri")]
+    public void BuildFundraisingPageUri_UsesConsumerAppPrefixAndEscapesSegments()
+    {
+        _ = JustGivingClient.DefaultApiBaseUri.Should().Be(new Uri("https://api.sky.blackbaud.com/jg/consumer/app/"));
+
+        Uri defaultPrefixUri = JustGivingClient.BuildFundraisingPageUri(JustGivingClient.DefaultApiBaseUri, "stream-aid");
+        Uri idPrefixUri = JustGivingClient.BuildFundraisingPageUri(JustGivingClient.DefaultApiBaseUri, "12345", prefix: "ID");
+        Action blankPrefix = () => _ = JustGivingClient.BuildFundraisingPageUri(JustGivingClient.DefaultApiBaseUri, "stream-aid", prefix: " ");
+        Action blankShortName = () => _ = JustGivingClient.BuildFundraisingPageUri(JustGivingClient.DefaultApiBaseUri, " ");
+
+        _ = defaultPrefixUri.Should().Be(new Uri("https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/page/stream-aid"));
+        _ = idPrefixUri.Should().Be(new Uri("https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/ID/12345"));
+        _ = blankPrefix.Should().Throw<ArgumentException>();
+        _ = blankShortName.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    [Trait("Member", "BuildPageDonationsUri")]
+    public void BuildPageDonationsUri_UsesConsumerEndpointWithPascalCaseCursorParameters()
+    {
+        Uri withoutQuery = JustGivingClient.BuildPageDonationsUri(JustGivingClient.DefaultApiBaseUri, "stream-aid");
+        Uri withCursor = JustGivingClient.BuildPageDonationsUri(
+            JustGivingClient.DefaultApiBaseUri,
+            "stream-aid",
+            pageSize: 25,
+            pageCursor: "cursor-abc");
+
+        _ = withoutQuery.Should().Be(new Uri("https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/page/stream-aid/donations"));
+        _ = withCursor.Should().Be(new Uri("https://api.sky.blackbaud.com/jg/consumer/app/consumer/v1/fundraising/pages/page/stream-aid/donations?PageSize=25&PageCursor=cursor-abc"));
+    }
+
+    [Fact]
+    [Trait("Member", "ParseFundraisingPage")]
+    public void ParseFundraisingPage_ReadsNestedCharityIdAndFallsBackToTopLevelCharityId()
+    {
+        JustGivingFundraisingPage nested = JustGivingJsonParser.ParseFundraisingPage("""{"pageId":1,"charity":{"id":98765,"name":"Example Charity"}}""");
+        JustGivingFundraisingPage fallback = JustGivingJsonParser.ParseFundraisingPage("""{"pageId":2,"charityId":54321}""");
+
+        _ = nested.CharityId.Should().Be(98765);
+        _ = fallback.CharityId.Should().Be(54321);
+    }
+
+    [Fact]
+    [Trait("Member", "ParseDonationsPage")]
+    public void ParseDonationsPage_CapturesCursorMetadataErrorMessageAndDelegatesFromParseDonations()
+    {
+        const string json = """
+            {
+              "id": "page-42",
+              "page_short_name": "stream-aid",
+              "error_message": "partial warning",
+              "pagination": {
+                "totalPages": 3,
+                "pageSizeRequested": 10,
+                "pageSizeReturned": 1,
+                "totalResults": 21,
+                "nextPageCursor": "cursor-next"
+              },
+              "donations": [
+                {
+                  "id": "jg-1",
+                  "donorDisplayName": "Alex",
+                  "amount": 20.0,
+                  "currencyCode": "GBP",
+                  "donationDate": "\/Date(1700000000000+0000)\/"
+                }
+              ]
+            }
+            """;
+
+        JustGivingDonationsPage page = JustGivingJsonParser.ParseDonationsPage(json);
+        IReadOnlyList<JustGivingDonation> donations = JustGivingJsonParser.ParseDonations(json);
+
+        _ = page.Should().BeEquivalentTo(new
+        {
+            Id = "page-42",
+            PageShortName = "stream-aid",
+            ErrorMessage = "partial warning",
+            Pagination = new
+            {
+                TotalPages = 3,
+                PageSizeRequested = 10,
+                PageSizeReturned = 1,
+                TotalResults = 21,
+                NextPageCursor = "cursor-next"
+            }
+        });
+        _ = page.Donations.Should().ContainSingle().Which.PageShortName.Should().Be("stream-aid");
+        _ = donations.Should().BeEquivalentTo(page.Donations);
+    }
+
+    [Fact]
     [Trait("Member", "GetPageDonationsAsync")]
     public async Task Client_SendsSubscriptionKeyParsesAjaxDatesAndHaltsOn403()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         string? observedSubKey = null;
+        string? observedPageAuth = null;
+        string? observedDonationsAuth = null;
+        string? observedPagePath = null;
+        string? observedDonationsQuery = null;
         bool returnForbidden = false;
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
         await using WebApplication app = builder.Build();
 
-        _ = app.MapGet("/jg/v1/fundraising/pages/{shortName}", (string shortName, HttpRequest request) =>
+        _ = app.MapGet("/jg/consumer/app/consumer/v1/fundraising/pages/{prefix}/{shortName}", (string prefix, string shortName, HttpRequest request) =>
         {
             observedSubKey = request.Headers[JustGivingClient.SubscriptionKeyHeader];
+            observedPageAuth = request.Headers.Authorization;
+            observedPagePath = request.Path.Value;
             return returnForbidden
                 ? Results.StatusCode(StatusCodes.Status403Forbidden)
-                : Results.Content($$"""{"pageId":42,"pageShortName":"{{shortName}}","title":"Stream Aid","currencyCode":"GBP","fundraisingTarget":500.0,"grandTotalRaisedExcludingGiftAid":250.0,"milestones":[{"id":"m1","name":"Halfway","targetAmount":250.0}]}""", "application/json");
+                : Results.Content($$$"""{"pageId":42,"pageShortName":"{{{shortName}}}","title":"Stream Aid","currencyCode":"GBP","fundraisingTarget":500.0,"grandTotalRaisedExcludingGiftAid":250.0,"charity":{"id":98765,"name":"{{{prefix}}} Charity"}}""", "application/json");
         });
-        _ = app.MapGet("/jg/v1/fundraising/pages/{shortName}/donations", (string shortName, HttpRequest request) =>
+        _ = app.MapGet("/jg/consumer/app/consumer/v1/fundraising/pages/{prefix}/{shortName}/donations", (string prefix, string shortName, HttpRequest request) =>
         {
+            _ = prefix;
             _ = shortName;
             observedSubKey = request.Headers[JustGivingClient.SubscriptionKeyHeader];
-            return Results.Content("""{"donations":[{"id":"jg-1","donorDisplayName":"Alex","message":"Go!","amount":20.0,"currencyCode":"GBP","donationDate":"\/Date(1700000000000+0000)\/","status":"Accepted"}]}""", "application/json");
+            observedDonationsAuth = request.Headers.Authorization;
+            observedDonationsQuery = request.QueryString.Value;
+            return Results.Content("""{"id":"page-42","page_short_name":"stream-aid","error_message":null,"pagination":{"totalPages":3,"pageSizeRequested":10,"pageSizeReturned":1,"totalResults":21,"nextPageCursor":"next-cursor-1"},"donations":[{"id":"jg-1","donorDisplayName":"Alex","message":"Go!","amount":20.0,"currencyCode":"GBP","donationDate":"\/Date(1700000000000+0000)\/","status":"Accepted"}]}""", "application/json");
         });
 
         await app.StartAsync(ct);
@@ -224,28 +338,43 @@ public sealed class JustGivingClientAndQuotaTests
             using HttpClient httpClient = new();
             JustGivingClient client = new(
                 httpClient,
-                new(baseUri, "/jg/"),
+                new(baseUri, "/jg/consumer/app/"),
                 JustGivingClient.DefaultAuthorizeUri,
                 JustGivingClient.DefaultTokenUri,
                 governor,
                 timeProvider,
                 allowLoopbackForTesting: true);
 
-            JustGivingFundraisingPage page = await client.GetFundraisingPageAsync("tok-1", "bb-sub-key", "stream-aid", ct);
-            IReadOnlyList<JustGivingDonation> donations = await client.GetPageDonationsAsync(
-                "tok-1",
+            JustGivingFundraisingPage page = await client.GetFundraisingPageAsync("bb-sub-key", "stream-aid", cancellationToken: ct);
+            JustGivingDonationsPage donationsPage = await client.GetPageDonationsAsync(
                 "bb-sub-key",
                 "stream-aid",
-                now.AddDays(-7),
-                now,
+                pageSize: 10,
+                pageCursor: "cur-0",
+                accessToken: "tok-1",
                 cancellationToken: ct);
 
             _ = observedSubKey.Should().Be("bb-sub-key");
-            _ = page.Milestones.Should().ContainSingle().Which.IsAchieved.Should().BeTrue();
-            _ = donations.Should().ContainSingle().Which.DonationDateUtc.Should().Be(new DateTimeOffset(2023, 11, 14, 22, 13, 20, TimeSpan.Zero));
+            _ = observedPageAuth.Should().BeNull();
+            _ = observedPagePath.Should().Be("/jg/consumer/app/consumer/v1/fundraising/pages/page/stream-aid");
+            _ = observedDonationsAuth.Should().Be("Bearer tok-1");
+            _ = observedDonationsQuery.Should().Be("?PageSize=10&PageCursor=cur-0");
+            _ = page.CharityId.Should().Be(98765);
+            _ = donationsPage.Id.Should().Be("page-42");
+            _ = donationsPage.PageShortName.Should().Be("stream-aid");
+            _ = donationsPage.ErrorMessage.Should().BeNull();
+            _ = donationsPage.Pagination.Should().BeEquivalentTo(new
+            {
+                TotalPages = 3,
+                PageSizeRequested = 10,
+                PageSizeReturned = 1,
+                TotalResults = 21,
+                NextPageCursor = "next-cursor-1"
+            });
+            _ = donationsPage.Donations.Should().ContainSingle().Which.DonationDateUtc.Should().Be(new DateTimeOffset(2023, 11, 14, 22, 13, 20, TimeSpan.Zero));
 
             returnForbidden = true;
-            Func<Task> act = () => client.GetFundraisingPageAsync("tok-1", "bb-sub-key", "stream-aid", ct);
+            Func<Task> act = () => client.GetFundraisingPageAsync("bb-sub-key", "stream-aid", "tok-1", cancellationToken: ct);
             _ = (await act.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             _ = governor.GetSnapshot().IsQuotaExhaustedHalted.Should().BeTrue();
         }
