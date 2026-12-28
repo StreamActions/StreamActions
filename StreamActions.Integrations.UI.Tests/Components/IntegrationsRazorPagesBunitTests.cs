@@ -16,8 +16,10 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using AngleSharp.Dom;
 using Bunit;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -758,6 +760,23 @@ public sealed class IntegrationsRazorPagesBunitTests
         {
             CultureInfo.CurrentUICulture = previous;
         }
+    }
+
+    /// <summary>
+    /// Verifies that the scrollable viewer handle registry table wrapper is keyboard-focusable with a region role and accessible label.
+    /// </summary>
+    [Fact]
+    [Trait("Member", nameof(IntegrationsSocial))]
+    public void IntegrationsSocial_WhenRendered_MakesHandleTableRegionKeyboardFocusable()
+    {
+        using IntegrationsBunitHarness harness = new();
+        IRenderedComponent<IntegrationsSocial> page = harness.Render<IntegrationsSocial>();
+
+        IElement tableWrap = page.Find(".sa-integrations-table-wrap");
+        using AssertionScope scope = new();
+        _ = tableWrap.GetAttribute("tabindex").Should().Be("0");
+        _ = tableWrap.GetAttribute("role").Should().Be("region");
+        _ = tableWrap.GetAttribute("aria-label").Should().NotBeNullOrWhiteSpace();
     }
 
     #endregion IntegrationsSocial

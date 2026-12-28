@@ -79,6 +79,11 @@ public sealed class IntegrationsPagesE2ETests
     private const string _hotReloadSettingsPath = "/_framework/dotnet-browser-tools/hot-reload-settings.json";
 
     /// <summary>
+    /// Path prefix for the Blazor Web runtime script where enhanced DOM patching can surface the shared-shell inline event handler CSP notice.
+    /// </summary>
+    private const string _blazorWebScriptPathPrefix = "/_framework/blazor.web.";
+
+    /// <summary>
     /// Shared Kestrel server and Playwright browser fixture.
     /// </summary>
     private readonly PlaywrightWebAppFixture _fixture;
@@ -373,16 +378,58 @@ public sealed class IntegrationsPagesE2ETests
 
     /// <summary>
     /// Returns <see langword="true"/> when a browser console error matches a known pre-existing shared-shell
-    /// CSP notice (<c>&lt;ImportMap /&gt;</c> or <c>MainLayout.razor</c> form <c>onchange</c>) or the optional .NET hot-reload probe 404.
+    /// CSP notice (<c>&lt;ImportMap /&gt;</c> or <c>MainLayout.razor</c> form <c>onchange</c>) across Chromium, Firefox, or WebKit,
+    /// or the optional .NET hot-reload probe 404.
     /// </summary>
     /// <param name="text">The browser console error text.</param>
     /// <param name="location">The reported source location string.</param>
     /// <param name="routePath">The route path under test.</param>
     /// <returns><see langword="true"/> if the message is known shared-shell noise; otherwise <see langword="false"/>.</returns>
-    private static bool IsKnownSharedShellConsoleError(string text, string location, string routePath) =>
-        (text.Contains("404 (Not Found)", StringComparison.OrdinalIgnoreCase) &&
-         location.Contains(_hotReloadSettingsPath, StringComparison.OrdinalIgnoreCase)) ||
-        (text.StartsWith("Executing inline script violates the following Content Security Policy directive 'script-src 'self''.", StringComparison.Ordinal) &&
-         location.Contains(routePath, StringComparison.OrdinalIgnoreCase)) ||
-        text.StartsWith("Executing inline event handler violates the following Content Security Policy directive 'script-src 'self''.", StringComparison.Ordinal);
+    internal static bool IsKnownSharedShellConsoleError(string text, string location, string routePath)
+    {
+        if (text.Contains("404 (Not Found)", StringComparison.OrdinalIgnoreCase) &&
+            location.Contains(_hotReloadSettingsPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        bool isRouteLocation = location.Contains(routePath, StringComparison.OrdinalIgnoreCase);
+        bool isSharedShellEventHandlerLocation =
+            isRouteLocation ||
+            location.Contains(_blazorWebScriptPathPrefix, StringComparison.OrdinalIgnoreCase);
+
+        if (isRouteLocation &&
+            text.StartsWith("Executing inline script violates the following Content Security Policy directive 'script-src 'self''.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (isSharedShellEventHandlerLocation &&
+            text.StartsWith("Executing inline event handler violates the following Content Security Policy directive 'script-src 'self''.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (text.StartsWith("[JavaScript Error: \"Content-Security-Policy:", StringComparison.Ordinal) &&
+            (text.Contains("\u201Cscript-src 'self'\u201D.", StringComparison.Ordinal) ||
+             text.Contains("\"script-src 'self'\".", StringComparison.Ordinal)))
+        {
+            if (isRouteLocation &&
+                text.Contains("blocked an inline script (script-src-elem) from being executed because it violates the following directive:", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (isSharedShellEventHandlerLocation &&
+                text.Contains("blocked an event handler (script-src-attr) from being executed because it violates the following directive:", StringComparison.Ordinal) &&
+                (!text.Contains("\nSource:", StringComparison.Ordinal) ||
+                 text.Contains("\nSource: this.form.submit()\"", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return isSharedShellEventHandlerLocation &&
+            text.StartsWith("Refused to execute a script because its hash, its nonce, or 'unsafe-inline' does not appear in the script-src directive of the Content Security Policy.", StringComparison.Ordinal);
+    }
 }

@@ -701,11 +701,13 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
                             ? message.ReplyToMessageId
                             : null;
 
+                        DateTimeOffset sentAt = this._timeProvider.GetUtcNow();
+
                         await platform
                             .SendMessageAsync(message.WorkspaceId, target.ChannelId, chunk, replyId, cancellationToken)
                             .ConfigureAwait(false);
 
-                        this.RecordSentMessage(target.PlatformId, target.ChannelId, chunk);
+                        this.RecordSentMessage(target.PlatformId, target.ChannelId, chunk, sentAt);
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1068,23 +1070,23 @@ public sealed partial class OutboundChatDispatcher : BackgroundService, IOutboun
     /// <param name="platformId">The target platform identifier.</param>
     /// <param name="channelId">The target channel identifier.</param>
     /// <param name="chunk">The sent chunk text.</param>
-    private void RecordSentMessage(string platformId, string channelId, string chunk)
+    /// <param name="sentAt">The UTC timestamp captured immediately before sending the chunk.</param>
+    private void RecordSentMessage(string platformId, string channelId, string chunk, DateTimeOffset sentAt)
     {
         if (this._options.DuplicateWindow <= TimeSpan.Zero)
         {
             return;
         }
 
-        DateTimeOffset now = this._timeProvider.GetUtcNow();
         DuplicateMessageKey key = new(platformId, channelId, chunk);
 
         lock (this._dedupLock)
         {
-            this._recentMessages[key] = now;
+            this._recentMessages[key] = sentAt;
 
             if (this._recentMessages.Count > _dedupPruneThreshold)
             {
-                DateTimeOffset cutoff = now - this._options.DuplicateWindow;
+                DateTimeOffset cutoff = sentAt - this._options.DuplicateWindow;
                 foreach (KeyValuePair<DuplicateMessageKey, DateTimeOffset> entry in this._recentMessages)
                 {
                     if (entry.Value <= cutoff)

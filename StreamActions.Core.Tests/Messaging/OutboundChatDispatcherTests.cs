@@ -368,6 +368,65 @@ public sealed class OutboundChatDispatcherTests
         }
     }
 
+    [Fact]
+    [Trait("Member", "DuplicateMessageGuard")]
+    public async Task DuplicateMessageGuardWhenTimeAdvancesDuringSendMeasuresWindowFromSendStart()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 11, 21, 15, 0, 0, TimeSpan.Zero));
+        bool advancedDuringFirstSend = false;
+        RecordingChatPlatform twitch = new("twitch")
+        {
+            IsModOrVip = false,
+            SupportsDuplicatesAsNonMod = false,
+            OnSendingMessage = message =>
+            {
+                if (!advancedDuringFirstSend && string.Equals(message, "Hello chat!", StringComparison.Ordinal))
+                {
+                    advancedDuringFirstSend = true;
+                    timeProvider.Advance(TimeSpan.FromSeconds(15));
+                }
+            },
+        };
+        DefaultStreamStatusProvider statusProvider = new();
+
+        using OutboundChatDispatcher dispatcher = new(
+            [twitch],
+            statusProvider,
+            timeProvider,
+            NullLogger<OutboundChatDispatcher>.Instance);
+
+        TaskCompletionSource firstSent = twitch.ExpectMessageCount(1);
+        TaskCompletionSource sentinelAfterSuppressed = twitch.ExpectMessageCount(2);
+        TaskCompletionSource afterWindowSent = twitch.ExpectMessageCount(3);
+
+        await dispatcher.StartAsync(ct);
+        try
+        {
+            await dispatcher.EnqueueAsync(new(workspaceId, "twitch", "chan1", "Hello chat!"), ct);
+            await firstSent.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            // Clock is already at t+15s because OnSendingMessage advanced it before SendMessageAsync returned.
+            await dispatcher.EnqueueAsync(new(workspaceId, "twitch", "chan1", "Hello chat!"), ct);
+            await dispatcher.EnqueueAsync(new(workspaceId, "twitch", "chan1", "Sentinel message"), ct);
+            await sentinelAfterSuppressed.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = twitch.SentMessages.Select(static m => m.Message).Should().Equal("Hello chat!", "Sentinel message");
+
+            // Advance 16s to t+31s: past the 30s window from send start (t+0), even though post-send was t+15s.
+            timeProvider.Advance(TimeSpan.FromSeconds(16));
+            await dispatcher.EnqueueAsync(new(workspaceId, "twitch", "chan1", "Hello chat!"), ct);
+            await afterWindowSent.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = twitch.SentMessages.Select(static m => m.Message).Should().Equal("Hello chat!", "Sentinel message", "Hello chat!");
+        }
+        finally
+        {
+            await dispatcher.StopAsync(ct);
+        }
+    }
+
     #endregion
 
     #region SimulcastRouting
@@ -893,6 +952,11 @@ public sealed class OutboundChatDispatcherTests
         public bool IsModOrVip { get; set; }
 
         /// <summary>
+        /// Gets or sets an optional callback invoked at the start of <see cref="SendMessageAsync"/> with the outgoing message text.
+        /// </summary>
+        public Action<string>? OnSendingMessage { get; set; }
+
+        /// <summary>
         /// Gets all recorded channel messages in send order.
         /// </summary>
         public IReadOnlyList<RecordedMessage> SentMessages => [.. this._sentMessages];
@@ -966,6 +1030,8 @@ public sealed class OutboundChatDispatcherTests
             string? replyToMessageId = null,
             CancellationToken cancellationToken = default)
         {
+            this.OnSendingMessage?.Invoke(message);
+
             lock (this._lock)
             {
                 this._sentMessages.Enqueue(new RecordedMessage(workspaceId, channelId, message, replyToMessageId));
