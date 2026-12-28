@@ -279,7 +279,7 @@ jobs:
                 }
 
                 core.info('Finding DocParsers...');
-                let { exitCode, stderr } = await exec.getExecOutput('uv', ['run', '--project', './DocParser', './DocParser/DocParserFinder.py', '--folder', '.', '--out', './.output/docparsers.json']);
+                let { exitCode, stderr } = await exec.getExecOutput('uv', ['run', '--project', './DocParser', './DocParser/DocParserFinder.py', '--folder', '.', '--out', './.output/docparsers.json'], { ignoreReturnCode: true });
 
                 if (exitCode !== 0) {
                     core.error('Encountered an error running DocParserFinder, exiting...');
@@ -348,11 +348,11 @@ jobs:
                         }
 
                         core.info('Running parser ' + docparser.parser + '...');
-                        let { exitCode, stderr } = await exec.getExecOutput('uv', parameters);
+                        let { exitCode, stderr } = await exec.getExecOutput('uv', parameters, { ignoreReturnCode: true });
 
                         if (exitCode !== 0) {
                             core.error('Encountered an error running the parser, skipping...');
-                            core.error(parameters);
+                            core.error(parameters.join(' '));
                             core.error(stderr);
                             try {
                                 fs.accessSync('./.output/' + name + '.json.stderr.txt');
