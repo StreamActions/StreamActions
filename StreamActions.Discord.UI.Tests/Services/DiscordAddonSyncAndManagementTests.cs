@@ -31,6 +31,7 @@ using StreamActions.Discord.UI.Plugins;
 using StreamActions.Discord.UI.Services;
 using StreamActions.Discord.UI.Tests.TestDoubles;
 using System.Globalization;
+using System.Text.Json;
 using Xunit;
 
 namespace StreamActions.Discord.UI.Tests.Services;
@@ -335,6 +336,311 @@ public sealed class DiscordAddonSyncAndManagementTests
             _ = secondCount.Should().Be(0);
             _ = postedUrls.Should().Contain(p => p.Contains("clips.twitch.tv/EpicClip", StringComparison.Ordinal));
             _ = postedUrls.Should().Contain(p => p.Contains("youtube.com/watch?v=abc", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordContentFeedConfig.ResolveChannelId))]
+    public async Task ContentFeedConfigWhenDeserializingLegacyJsonPreservesTwitchAndYouTubeRouting()
+    {
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        InMemoryWorkspaceKeyValueStore kvStore = new();
+        DiscordWorkspaceSessionProvider sessionProvider = CreateSessionProvider(workspaceId, new Uri("http://localhost:8080"), clock: clock);
+        DiscordContentFeedPosterService poster = new(kvStore, [], sessionProvider, clock);
+
+        await kvStore.SetAsync(
+            workspaceId,
+            "discord_settings",
+            "content_feed",
+            "config",
+            """{"enabled":true,"twitchClipsChannelId":"222222222222222222","youTubeVideosChannelId":"222222222222222299","maxItemsPerPoll":7}""",
+            TestContext.Current.CancellationToken);
+
+        DiscordContentFeedConfig loaded = await poster.GetConfigAsync(workspaceId, TestContext.Current.CancellationToken);
+
+        _ = loaded.Enabled.Should().BeTrue();
+        _ = loaded.MaxItemsPerPoll.Should().Be(7);
+        _ = loaded.PlatformChannelIds.Should().BeNull();
+        _ = loaded.PlatformActivityChannelIds.Should().BeNull();
+        _ = loaded.ResolveChannelId("twitch", "clip").Should().Be("222222222222222222");
+        _ = loaded.ResolveChannelId("YOUTUBE", "video").Should().Be("222222222222222299");
+        _ = loaded.HasAnyChannelForPlatform("twitch").Should().BeTrue();
+        _ = loaded.HasAnyChannelForPlatform("youtube").Should().BeTrue();
+        _ = loaded.HasAnyChannelForPlatform("mastodon").Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordContentFeedPosterService.PollAndPostAsync))]
+    public async Task PollAndPostAsyncWithSocialPlatformsRoutesByPlatformAndUsesAccentColors()
+    {
+        List<(string Path, string Body)> requests = [];
+        KestrelMockServer mock = await KestrelMockServer.StartAsync(async context =>
+        {
+            requests.Add((context.Request.Path.Value ?? string.Empty, context.Items["CapturedBody"]?.ToString() ?? string.Empty));
+            await KestrelMockServer.WriteJsonAsync(context, 200, new { id = "99010", channel_id = "222222222222222222" }).ConfigureAwait(false);
+        });
+
+        await using (mock.ConfigureAwait(false))
+        {
+            Guid workspaceId = Guid.NewGuid();
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+            InMemoryWorkspaceKeyValueStore kvStore = new();
+            DiscordWorkspaceSessionProvider sessionProvider = CreateSessionProvider(workspaceId, mock.BaseUri, clock: clock);
+
+            TrackingContentFeedProvider mastodon = new("mastodon")
+            {
+                Items = [new PlatformContentFeedItem("mastodon", "m-1", "Mastodon post", new Uri("https://mastodon.social/@user/1"), clock.GetUtcNow(), ContentType: "posts")],
+            };
+            TrackingContentFeedProvider bluesky = new("bluesky")
+            {
+                Items = [new PlatformContentFeedItem("bluesky", "b-1", "Bluesky post", new Uri("https://bsky.app/profile/user/post/1"), clock.GetUtcNow(), ContentType: "posts")],
+            };
+            TrackingContentFeedProvider threads = new("threads")
+            {
+                Items = [new PlatformContentFeedItem("threads", "t-1", "Threads post", new Uri("https://www.threads.net/@user/post/1"), clock.GetUtcNow(), ContentType: "posts")],
+            };
+            TrackingContentFeedProvider custom = new("customsocial")
+            {
+                Items = [new PlatformContentFeedItem("customsocial", "c-1", "Custom post", new Uri("https://example.com/post/1"), clock.GetUtcNow(), ContentType: "posts")],
+            };
+
+            DiscordContentFeedPosterService poster = new(kvStore, [mastodon, bluesky, threads, custom], sessionProvider, clock);
+            await poster.SaveConfigAsync(
+                workspaceId,
+                new DiscordContentFeedConfig(
+                    Enabled: true,
+                    PlatformChannelIds: new Dictionary<string, string>
+                    {
+                        ["Mastodon"] = "333333333333333301",
+                        ["bluesky"] = "333333333333333302",
+                        ["THREADS"] = "333333333333333303",
+                        ["customsocial"] = "333333333333333304",
+                    }),
+                TestContext.Current.CancellationToken);
+
+            int posted = await poster.PollAndPostAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            _ = posted.Should().Be(4);
+            _ = requests.Should().HaveCount(4);
+
+            AssertPostedColor(requests, "/channels/333333333333333301/messages", 0x6364FF);
+            AssertPostedColor(requests, "/channels/333333333333333302/messages", 0x0085FF);
+            AssertPostedColor(requests, "/channels/333333333333333303/messages", 0x101010);
+            AssertPostedColor(requests, "/channels/333333333333333304/messages", 0x5865F2);
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordContentFeedPosterService.PollAndPostAsync))]
+    public async Task PollAndPostAsyncWithActivityOverridesAndAliasesRoutesItemsAndFallsBackToPlatformDefault()
+    {
+        List<(string Path, string Body)> requests = [];
+        KestrelMockServer mock = await KestrelMockServer.StartAsync(async context =>
+        {
+            requests.Add((context.Request.Path.Value ?? string.Empty, context.Items["CapturedBody"]?.ToString() ?? string.Empty));
+            await KestrelMockServer.WriteJsonAsync(context, 200, new { id = "99020", channel_id = "444444444444444400" }).ConfigureAwait(false);
+        });
+
+        await using (mock.ConfigureAwait(false))
+        {
+            Guid workspaceId = Guid.NewGuid();
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+            InMemoryWorkspaceKeyValueStore kvStore = new();
+            DiscordWorkspaceSessionProvider sessionProvider = CreateSessionProvider(workspaceId, mock.BaseUri, clock: clock);
+
+            TrackingContentFeedProvider mastodon = new("mastodon")
+            {
+                Items =
+                [
+                    new PlatformContentFeedItem("mastodon", "p-1", "Post", new Uri("https://mastodon.social/@u/p1"), clock.GetUtcNow(), ContentType: "posts"),
+                    new PlatformContentFeedItem("mastodon", "m-1", "Mention", new Uri("https://mastodon.social/@u/m1"), clock.GetUtcNow(), ContentType: "mentions"),
+                    new PlatformContentFeedItem("mastodon", "r-1", "Reply", new Uri("https://mastodon.social/@u/r1"), clock.GetUtcNow(), ContentType: "reply"),
+                    new PlatformContentFeedItem("mastodon", "q-1", "Quote", new Uri("https://mastodon.social/@u/q1"), clock.GetUtcNow(), ContentType: "quote"),
+                    new PlatformContentFeedItem("mastodon", "rp-1", "Repost", new Uri("https://mastodon.social/@u/rp1"), clock.GetUtcNow(), ContentType: "reposts"),
+                    new PlatformContentFeedItem("mastodon", "other-1", "Other", new Uri("https://mastodon.social/@u/o1"), clock.GetUtcNow(), ContentType: "bookmark"),
+                ],
+            };
+
+            DiscordContentFeedPosterService poster = new(kvStore, [mastodon], sessionProvider, clock);
+            await poster.SaveConfigAsync(
+                workspaceId,
+                new DiscordContentFeedConfig(
+                    Enabled: true,
+                    PlatformChannelIds: new Dictionary<string, string>
+                    {
+                        ["mastodon"] = "444444444444444400",
+                    },
+                    PlatformActivityChannelIds: new Dictionary<string, IReadOnlyDictionary<string, string>>
+                    {
+                        ["Mastodon"] = new Dictionary<string, string>
+                        {
+                            ["Posts"] = "444444444444444401",
+                            ["Mentions"] = "444444444444444402",
+                            ["Reposts"] = "444444444444444403",
+                        },
+                    }),
+                TestContext.Current.CancellationToken);
+
+            int posted = await poster.PollAndPostAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            _ = posted.Should().Be(6);
+            _ = requests.Should().Contain(r => r.Path.EndsWith("/channels/444444444444444401/messages", StringComparison.Ordinal) && r.Body.Contains("https://mastodon.social/@u/p1", StringComparison.Ordinal));
+            _ = requests.Should().Contain(r => r.Path.EndsWith("/channels/444444444444444402/messages", StringComparison.Ordinal) && r.Body.Contains("https://mastodon.social/@u/m1", StringComparison.Ordinal));
+            _ = requests.Should().Contain(r => r.Path.EndsWith("/channels/444444444444444402/messages", StringComparison.Ordinal) && r.Body.Contains("https://mastodon.social/@u/r1", StringComparison.Ordinal));
+            _ = requests.Should().Contain(r => r.Path.EndsWith("/channels/444444444444444402/messages", StringComparison.Ordinal) && r.Body.Contains("https://mastodon.social/@u/q1", StringComparison.Ordinal));
+            _ = requests.Should().Contain(r => r.Path.EndsWith("/channels/444444444444444403/messages", StringComparison.Ordinal) && r.Body.Contains("https://mastodon.social/@u/rp1", StringComparison.Ordinal));
+            _ = requests.Should().Contain(r => r.Path.EndsWith("/channels/444444444444444400/messages", StringComparison.Ordinal) && r.Body.Contains("https://mastodon.social/@u/o1", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordContentFeedPosterService.PollAndPostAsync))]
+    public async Task PollAndPostAsyncWhenFeedContainsDiscordMentionsSanitizesEmbedAndSuppressesAllowedMentions()
+    {
+        List<string> bodies = [];
+        KestrelMockServer mock = await KestrelMockServer.StartAsync(async context =>
+        {
+            bodies.Add(context.Items["CapturedBody"]?.ToString() ?? string.Empty);
+            await KestrelMockServer.WriteJsonAsync(context, 200, new { id = "99030", channel_id = "555555555555555501" }).ConfigureAwait(false);
+        });
+
+        await using (mock.ConfigureAwait(false))
+        {
+            Guid workspaceId = Guid.NewGuid();
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+            InMemoryWorkspaceKeyValueStore kvStore = new();
+            DiscordWorkspaceSessionProvider sessionProvider = CreateSessionProvider(workspaceId, mock.BaseUri, clock: clock);
+
+            TrackingContentFeedProvider bluesky = new("bluesky")
+            {
+                Items =
+                [
+                    new PlatformContentFeedItem(
+                        "bluesky",
+                        "san-1",
+                        "Ping @everyone @here <@&123> <@!456> <@789> <#111> Update",
+                        new Uri("https://bsky.app/profile/alice/post/san1"),
+                        clock.GetUtcNow(),
+                        AuthorName: "Alice @everyone <@&123> <@!456> <@789> <#111> @here",
+                        ContentType: "posts @everyone <#111>"),
+                ],
+            };
+
+            DiscordContentFeedPosterService poster = new(kvStore, [bluesky], sessionProvider, clock);
+            await poster.SaveConfigAsync(
+                workspaceId,
+                new DiscordContentFeedConfig(
+                    Enabled: true,
+                    PlatformChannelIds: new Dictionary<string, string>
+                    {
+                        ["bluesky"] = "555555555555555501",
+                    }),
+                TestContext.Current.CancellationToken);
+
+            int posted = await poster.PollAndPostAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            _ = posted.Should().Be(1);
+            string body = bodies.Should().ContainSingle().Which;
+            using JsonDocument doc = JsonDocument.Parse(body);
+            JsonElement root = doc.RootElement;
+            JsonElement embed = root.GetProperty("embeds")[0];
+
+            string? title = embed.GetProperty("title").GetString();
+            string? author = embed.GetProperty("author").GetProperty("name").GetString();
+            string? footer = embed.GetProperty("footer").GetProperty("text").GetString();
+
+            _ = title.Should().Be("Ping Update");
+            _ = author.Should().Be("Alice");
+            _ = footer.Should().Be("bluesky • posts");
+
+            JsonElement allowedMentions = root.GetProperty("allowed_mentions");
+            _ = allowedMentions.GetProperty("parse").GetArrayLength().Should().Be(0);
+            _ = allowedMentions.GetProperty("replied_user").GetBoolean().Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordContentFeedPosterService.PollAndPostAsync))]
+    public async Task PollAndPostAsyncWhenProvidersAreUnconfiguredOrInvalidSkipsWithoutCallingProvider()
+    {
+        KestrelMockServer mock = await KestrelMockServer.StartAsync(async context => await KestrelMockServer.WriteJsonAsync(context, 200, new { id = "99040", channel_id = "666666666666666601" }).ConfigureAwait(false));
+
+        await using (mock.ConfigureAwait(false))
+        {
+            Guid workspaceId = Guid.NewGuid();
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+            InMemoryWorkspaceKeyValueStore kvStore = new();
+            DiscordWorkspaceSessionProvider sessionProvider = CreateSessionProvider(workspaceId, mock.BaseUri, clock: clock);
+
+            TrackingContentFeedProvider unconfigured = new("mastodon");
+            TrackingContentFeedProvider invalidSnowflake = new("threads");
+            TrackingContentFeedProvider configured = new("bluesky")
+            {
+                Items = [new PlatformContentFeedItem("bluesky", "ok-1", "Hello", new Uri("https://bsky.app/profile/u/post/ok1"), clock.GetUtcNow(), ContentType: "posts")],
+            };
+
+            DiscordContentFeedPosterService poster = new(kvStore, [unconfigured, invalidSnowflake, configured], sessionProvider, clock);
+            await poster.SaveConfigAsync(
+                workspaceId,
+                new DiscordContentFeedConfig(
+                    Enabled: true,
+                    PlatformChannelIds: new Dictionary<string, string>
+                    {
+                        ["threads"] = "not-a-snowflake",
+                        ["bluesky"] = "666666666666666601",
+                    }),
+                TestContext.Current.CancellationToken);
+
+            int posted = await poster.PollAndPostAsync(workspaceId, TestContext.Current.CancellationToken);
+
+            _ = posted.Should().Be(1);
+            _ = unconfigured.CallCount.Should().Be(0);
+            _ = invalidSnowflake.CallCount.Should().Be(0);
+            _ = configured.CallCount.Should().Be(1);
+        }
+    }
+
+    /// <summary>
+    /// Asserts that a request targeting <paramref name="expectedPathSuffix"/> carried the expected embed color.
+    /// </summary>
+    /// <param name="requests">The captured REST requests.</param>
+    /// <param name="expectedPathSuffix">The expected channel messages route suffix.</param>
+    /// <param name="expectedColor">The expected 24-bit RGB embed color.</param>
+    private static void AssertPostedColor(List<(string Path, string Body)> requests, string expectedPathSuffix, int expectedColor)
+    {
+        (string Path, string Body) match = requests.Should().ContainSingle(r => r.Path.EndsWith(expectedPathSuffix, StringComparison.Ordinal)).Which;
+        using JsonDocument doc = JsonDocument.Parse(match.Body);
+        _ = doc.RootElement.GetProperty("embeds")[0].GetProperty("color").GetInt32().Should().Be(expectedColor);
+    }
+
+    /// <summary>
+    /// Stub <see cref="IPlatformContentFeedProvider"/> that counts calls to <see cref="GetLatestItemsAsync"/>.
+    /// </summary>
+    /// <param name="platformId">The platform identifier reported by the provider.</param>
+    private sealed class TrackingContentFeedProvider(string platformId) : IPlatformContentFeedProvider
+    {
+        /// <inheritdoc />
+        public string PlatformId { get; } = platformId;
+
+        /// <summary>
+        /// Gets the number of times <see cref="GetLatestItemsAsync"/> was invoked.
+        /// </summary>
+        public int CallCount { get; private set; }
+
+        /// <summary>
+        /// Gets or sets the items returned by <see cref="GetLatestItemsAsync"/>.
+        /// </summary>
+        public IReadOnlyList<PlatformContentFeedItem> Items { get; set; } = [];
+
+        /// <inheritdoc />
+        public ValueTask<IReadOnlyList<PlatformContentFeedItem>> GetLatestItemsAsync(
+            Guid workspaceId,
+            int maxResults = 5,
+            CancellationToken cancellationToken = default)
+        {
+            this.CallCount++;
+            return ValueTask.FromResult(this.Items);
         }
     }
 

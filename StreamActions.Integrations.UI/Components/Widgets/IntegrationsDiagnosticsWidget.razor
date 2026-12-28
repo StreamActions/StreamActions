@@ -1,0 +1,440 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+@using StreamActions.Integrations.Charity.JustGiving
+
+@inject IServiceProvider ServiceProvider
+
+<div class="sa-form-grid" data-integrations-diagnostics-widget="true">
+    <div class="sa-mobile-card-header">
+        <strong>@_widgetTitle</strong>
+        <span class="sa-badge sa-badge-neutral" data-integrations-queued-webhooks="@_queuedWebhooks">
+            @_queuedLabel: @_queuedWebhooks
+        </span>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <p class="sa-form-help" role="alert">@_errorMessage</p>
+    }
+    else
+    {
+        <div class="sa-mobile-card-meta">
+            <span>@_lastTipLabel: <strong>@_lastTipSummary</strong></span>
+            <span>@_lastCharityLabel: <strong>@_lastCharitySummary</strong></span>
+        </div>
+
+        <div class="sa-mobile-card-meta" data-integrations-widget-sockets="true">
+            <span>Streamlabs: <strong>@_streamlabsState</strong></span>
+            <span>StreamElements: <strong>@_streamElementsState</strong></span>
+            <span>TipeeeStream: <strong>@_tipeeeStreamState</strong></span>
+        </div>
+
+        @if (_streamlabsShared)
+        {
+            <span class="sa-badge sa-badge-info" data-integrations-widget-shared-socket="true">@_sharedSocketBadge</span>
+        }
+
+        <div class="sa-mobile-card-meta" data-integrations-widget-charity="true">
+            <span>@_streamlabsCharityModeLabel: <strong>@_streamlabsCharityMode</strong></span>
+            <span>@_donorDriveCacheLabel: <strong>@_donorDrive304Hits</strong> (&gt;=@_donorDriveMinSeconds&#115;)</span>
+        </div>
+
+        @if (_justGivingQuota is not null)
+        {
+            double jgPercent = IntegrationsUiHelpers.ComputePercent(_justGivingQuota.DailyUsed, _justGivingQuota.DailyLimit);
+            <div data-integrations-widget-justgiving="true">
+                <div class="sa-mobile-card-meta">
+                    <span>@_justGivingQuotaLabel: <strong>@_justGivingQuota.DailyUsed / @_justGivingQuota.DailyLimit (@($"{jgPercent:0.#}%"))</strong></span>
+                    <span>Reset: <strong>@IntegrationsUiHelpers.FormatCountdown(_justGivingQuota.TimeUntilDailyReset)</strong> (00:00 UTC)</span>
+                </div>
+                <svg class="sa-poll-chart-bar-svg"
+                     viewBox="0 0 100 6"
+                     role="progressbar"
+                     aria-label="Daily JustGiving API Quota Gauge"
+                     aria-valuemin="0"
+                     aria-valuemax="@_justGivingQuota.DailyLimit"
+                     aria-valuenow="@_justGivingQuota.DailyUsed">
+                    <rect x="0" y="0" width="100" height="6" rx="2" fill="currentColor" opacity="0.15"></rect>
+                    <rect x="0" y="0" width="@IntegrationsUiHelpers.FormatSvgBarWidth(jgPercent)" height="6" rx="2" fill="currentColor"></rect>
+                </svg>
+            </div>
+        }
+
+        @if (_threadsHealth is not null)
+        {
+            <div class="sa-mobile-card-meta" data-integrations-widget-threads="true">
+                <span>@_threadsHealthLabel: <strong>@FormatThreadsTokenSummary(_threadsHealth)</strong></span>
+                @if (_threadsHealth.IsPrivateProfile == true)
+                {
+                    <span class="sa-badge @(_threadsHealth.NeedsManualPrivateProfileReauth == true ? "sa-badge-warning" : "sa-badge-neutral")" data-integrations-widget-threads-private="true">
+                        @FormatThreadsPrivateSummary(_threadsHealth)
+                    </span>
+                }
+            </div>
+        }
+    }
+
+    <nav class="sa-form-actions" aria-label="Integrations Quick Links">
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/integrations/tips">@_tipsLinkLabel</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/integrations/charity">@_charityLinkLabel</a>
+        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" href="/integrations/social">@_socialLinkLabel</a>
+    </nav>
+</div>
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional integrations management service resolved from DI.
+    /// </summary>
+    private IIntegrationsManagementService? _managementService;
+
+    /// <summary>
+    /// Optional integration ledger service fallback resolved from DI.
+    /// </summary>
+    private IWorkspaceIntegrationLedgerService? _ledgerService;
+
+    /// <summary>
+    /// Optional inbound webhook dispatcher fallback resolved from DI.
+    /// </summary>
+    private IIntegrationWebhookDispatcher? _webhookDispatcher;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether the widget has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Localized widget heading text.
+    /// </summary>
+    private string _widgetTitle = "Integrations Diagnostics";
+
+    /// <summary>
+    /// Localized queued webhooks badge label.
+    /// </summary>
+    private string _queuedLabel = "Queued Webhooks";
+
+    /// <summary>
+    /// Localized label for the latest tip summary.
+    /// </summary>
+    private string _lastTipLabel = "Last Tip";
+
+    /// <summary>
+    /// Localized label for the latest charity donation summary.
+    /// </summary>
+    private string _lastCharityLabel = "Last Charity Donation";
+
+    /// <summary>
+    /// Localized shared Streamlabs socket badge text.
+    /// </summary>
+    private string _sharedSocketBadge = "Shared EIO=3 (Tips + Charity)";
+
+    /// <summary>
+    /// Localized Streamlabs Charity mode label.
+    /// </summary>
+    private string _streamlabsCharityModeLabel = "Streamlabs Charity";
+
+    /// <summary>
+    /// Localized DonorDrive cache hits label.
+    /// </summary>
+    private string _donorDriveCacheLabel = "DonorDrive 304 Hits";
+
+    /// <summary>
+    /// Localized JustGiving quota label.
+    /// </summary>
+    private string _justGivingQuotaLabel = "JustGiving Quota";
+
+    /// <summary>
+    /// Localized Threads token health label.
+    /// </summary>
+    private string _threadsHealthLabel = "Threads Token Health";
+
+    /// <summary>
+    /// Localized link text for Tips &amp; Commerce.
+    /// </summary>
+    private string _tipsLinkLabel = "Tips & Commerce";
+
+    /// <summary>
+    /// Localized link text for Charity.
+    /// </summary>
+    private string _charityLinkLabel = "Charity";
+
+    /// <summary>
+    /// Localized link text for Social Media.
+    /// </summary>
+    private string _socialLinkLabel = "Social Media";
+
+    /// <summary>
+    /// Current queued inbound webhook count.
+    /// </summary>
+    private int _queuedWebhooks;
+
+    /// <summary>
+    /// Formatted latest tip summary or fallback message.
+    /// </summary>
+    private string _lastTipSummary = "None recorded yet";
+
+    /// <summary>
+    /// Formatted latest charity donation summary or fallback message.
+    /// </summary>
+    private string _lastCharitySummary = "None recorded yet";
+
+    /// <summary>
+    /// Streamlabs realtime socket status label.
+    /// </summary>
+    private string _streamlabsState = "Idle";
+
+    /// <summary>
+    /// Indicates whether the Streamlabs EIO=3 socket is reused across Tips and Charity.
+    /// </summary>
+    private bool _streamlabsShared;
+
+    /// <summary>
+    /// StreamElements realtime socket status label.
+    /// </summary>
+    private string _streamElementsState = "Idle";
+
+    /// <summary>
+    /// TipeeeStream realtime socket status label.
+    /// </summary>
+    private string _tipeeeStreamState = "Idle";
+
+    /// <summary>
+    /// Streamlabs Charity polling vs socket-only mode description.
+    /// </summary>
+    private string _streamlabsCharityMode = "Socket-Only";
+
+    /// <summary>
+    /// DonorDrive conditional cache hit count.
+    /// </summary>
+    private int _donorDrive304Hits;
+
+    /// <summary>
+    /// DonorDrive enforced minimum poll interval in seconds.
+    /// </summary>
+    private int _donorDriveMinSeconds = 15;
+
+    /// <summary>
+    /// JustGiving quota snapshot when available.
+    /// </summary>
+    private JustGivingQuotaSnapshot? _justGivingQuota;
+
+    /// <summary>
+    /// Threads token health model when available.
+    /// </summary>
+    private ThreadsTokenHealthUiModel? _threadsHealth;
+
+    /// <summary>
+    /// Optional user-facing error message when loading diagnostics fails.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        this._workspaceContext = this.ServiceProvider.GetService<IPanelWorkspaceContext>();
+        this._managementService = this.ServiceProvider.GetService<IIntegrationsManagementService>();
+        this._ledgerService = this.ServiceProvider.GetService<IWorkspaceIntegrationLedgerService>();
+        this._webhookDispatcher = this.ServiceProvider.GetService<IIntegrationWebhookDispatcher>();
+        this._localizer = this.ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged += this.OnWorkspaceChanged;
+        }
+
+        await this.LoadDiagnosticsAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this._disposed = true;
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged -= this.OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads diagnostics when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="args">Event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = this.InvokeAsync(async () =>
+        {
+            if (this._disposed)
+            {
+                return;
+            }
+
+            await this.LoadDiagnosticsAsync();
+            this.StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized widget copy and diagnostics into local buffers before mutating component state.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Widget load failures are rendered gracefully inside the widget body.")]
+    private async Task LoadDiagnosticsAsync()
+    {
+        Guid? workspaceId = this._workspaceContext?.ActiveWorkspaceId;
+
+        string widgetTitle = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.widgets.diagnostics", "Integrations Diagnostics");
+        string queuedLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.queuedWebhooks", "Queued Webhooks");
+        string lastTipLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.latestTipLabel", "Last Tip");
+        string lastCharityLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.latestCharityLabel", "Last Charity Donation");
+        string sharedSocketBadge = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.sharedSocketBadge", "Shared EIO=3 (Tips + Charity)");
+        string slcModeLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.streamlabsCharityModeLabel", "Streamlabs Charity");
+        string ddCacheLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.donorDriveCacheLabel", "DonorDrive 304 Hits");
+        string jgQuotaLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.justGivingQuotaLabel", "JustGiving Quota");
+        string threadsLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.threadsHealthLabel", "Threads Token Health");
+        string tipsLinkLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.openTipsLink", "Tips & Commerce");
+        string charityLinkLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.openCharityLink", "Charity");
+        string socialLinkLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.diagnostics.openSocialLink", "Social Media");
+        string noneText = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.noneRecorded", "None recorded yet");
+
+        int queued = this._webhookDispatcher?.QueuedCount ?? 0;
+        string tipSummary = noneText;
+        string charitySummary = noneText;
+        string streamlabsState = "Idle";
+        bool streamlabsShared = false;
+        string streamElementsState = "Idle";
+        string tipeeeStreamState = "Idle";
+        string slcMode = "Socket-Only";
+        int ddHits = 0;
+        int ddMinSeconds = 15;
+        JustGivingQuotaSnapshot? jgQuota = null;
+        ThreadsTokenHealthUiModel? threadsHealth = null;
+        string? error = null;
+
+        if (workspaceId is Guid resolvedWorkspaceId && resolvedWorkspaceId != Guid.Empty)
+        {
+            try
+            {
+                if (this._managementService is not null)
+                {
+                    IntegrationsDiagnosticsSnapshot snapshot = await this._managementService.GetDiagnosticsSnapshotAsync(resolvedWorkspaceId);
+                    queued = snapshot.QueuedWebhooks ?? queued;
+                    tipSummary = string.IsNullOrWhiteSpace(snapshot.LastTipSummary) ? noneText : snapshot.LastTipSummary;
+                    charitySummary = string.IsNullOrWhiteSpace(snapshot.LastCharitySummary) ? noneText : snapshot.LastCharitySummary;
+                    streamlabsState = snapshot.StreamlabsSocketState ?? "Idle";
+                    streamlabsShared = snapshot.StreamlabsSocketShared == true;
+                    streamElementsState = snapshot.StreamElementsSocketState ?? "Idle";
+                    tipeeeStreamState = snapshot.TipeeeStreamSocketState ?? "Idle";
+                    slcMode = snapshot.StreamlabsCharity?.FallbackToSocketOnly == true
+                        ? "Socket-only fallback"
+                        : snapshot.StreamlabsCharity?.IsConfigured == true
+                            ? "Polling + Socket"
+                            : "Socket-Only";
+                    ddHits = snapshot.DonorDrive?.NotModified304Hits ?? 0;
+                    ddMinSeconds = (int)(snapshot.DonorDrive?.MinimumPollInterval.TotalSeconds ?? 15);
+                    jgQuota = snapshot.JustGiving;
+                    threadsHealth = snapshot.ThreadsHealth;
+                }
+                else if (this._ledgerService is not null)
+                {
+                    (CultureInfo culture, TimeZoneInfo _) = await this._ledgerService.GetFormattingOptionsAsync(resolvedWorkspaceId);
+                    TipLedgerEntry? tip = await this._ledgerService.GetLastTipAsync(resolvedWorkspaceId);
+                    if (tip is not null)
+                    {
+                        string amount = CurrencyAmountHelper.FormatAmount(tip.Amount ?? 0m, tip.Currency, culture);
+                        string donor = string.IsNullOrWhiteSpace(tip.DonorName) ? "Anonymous" : tip.DonorName.Trim();
+                        tipSummary = $"{donor} ({amount})";
+                    }
+
+                    CharityDonationLedgerEntry? donation = await this._ledgerService.GetLastCharityDonationAsync(resolvedWorkspaceId);
+                    if (donation is not null)
+                    {
+                        string amount = CurrencyAmountHelper.FormatAmount(donation.Amount ?? 0m, donation.Currency, culture);
+                        string donor = string.IsNullOrWhiteSpace(donation.DonorName) ? "Anonymous" : donation.DonorName.Trim();
+                        charitySummary = $"{donor} ({amount})";
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+        }
+
+        if (this._disposed)
+        {
+            return;
+        }
+
+        this._widgetTitle = widgetTitle;
+        this._queuedLabel = queuedLabel;
+        this._lastTipLabel = lastTipLabel;
+        this._lastCharityLabel = lastCharityLabel;
+        this._sharedSocketBadge = sharedSocketBadge;
+        this._streamlabsCharityModeLabel = slcModeLabel;
+        this._donorDriveCacheLabel = ddCacheLabel;
+        this._justGivingQuotaLabel = jgQuotaLabel;
+        this._threadsHealthLabel = threadsLabel;
+        this._tipsLinkLabel = tipsLinkLabel;
+        this._charityLinkLabel = charityLinkLabel;
+        this._socialLinkLabel = socialLinkLabel;
+        this._queuedWebhooks = queued;
+        this._lastTipSummary = tipSummary;
+        this._lastCharitySummary = charitySummary;
+        this._streamlabsState = streamlabsState;
+        this._streamlabsShared = streamlabsShared;
+        this._streamElementsState = streamElementsState;
+        this._tipeeeStreamState = tipeeeStreamState;
+        this._streamlabsCharityMode = slcMode;
+        this._donorDrive304Hits = ddHits;
+        this._donorDriveMinSeconds = ddMinSeconds;
+        this._justGivingQuota = jgQuota;
+        this._threadsHealth = threadsHealth;
+        this._errorMessage = error;
+    }
+
+    /// <summary>
+    /// Formats a compact 60-day Threads token expiration summary.
+    /// </summary>
+    /// <param name="health">Threads health snapshot.</param>
+    /// <returns>Summary text.</returns>
+    private static string FormatThreadsTokenSummary(ThreadsTokenHealthUiModel health) =>
+        health.DaysUntilTokenExpiry.HasValue
+            ? $"{health.DaysUntilTokenExpiry.Value}d remaining (60-day token){(health.NeedsTokenRefresh == true ? " — refresh due" : string.Empty)}"
+            : "No 60-day token expiry recorded";
+
+    /// <summary>
+    /// Formats a compact 90-day private-profile manual re-authorization indicator.
+    /// </summary>
+    /// <param name="health">Threads health snapshot.</param>
+    /// <returns>Badge text.</returns>
+    private static string FormatThreadsPrivateSummary(ThreadsTokenHealthUiModel health) =>
+        health.DaysUntilPrivateReauth.HasValue
+            ? $"90d private re-auth: {health.DaysUntilPrivateReauth.Value}d{(health.NeedsManualPrivateProfileReauth == true ? " (action needed)" : string.Empty)}"
+            : "90d private re-auth tracked";
+}

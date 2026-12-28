@@ -1,0 +1,1019 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/integrations/tips"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<div class="sa-page-section" data-integrations-tips-page="true">
+    <div class="sa-mobile-card-header">
+        <h1>@_pageTitle</h1>
+        @if (_hasViewPermission || _hasManagePermission)
+        {
+            <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" data-tips-refresh="true" @onclick="RefreshAsync">@_refreshLabel</button>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" role="status" data-integrations-tips-status="true">
+            <div class="sa-banner-content">@_statusMessage</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-integrations-tips-error="true">
+            <div class="sa-banner-content">@_errorMessage</div>
+        </div>
+    }
+
+    @if (!_loaded)
+    {
+        <p class="sa-policy-notice">@_loadingLabel</p>
+    }
+    else if (_workspaceId is null || _workspaceId == Guid.Empty)
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" data-integrations-tips-no-workspace="true">
+            <div class="sa-banner-content">@_noWorkspaceLabel</div>
+        </div>
+    }
+    else if (!_hasViewPermission && !_hasManagePermission)
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-integrations-tips-unauthorized="true">
+            <div class="sa-banner-content"><p>@_unauthorizedLabel</p></div>
+        </div>
+    }
+    else
+    {
+        @if (_overview.RequiresHttpsGuidance == true)
+        {
+            <div class="sa-banner sa-banner-warning sa-page-section" role="note" data-integrations-https-guidance="true">
+                <div class="sa-banner-content">
+                    <strong>@_httpsGuidanceTitle</strong>
+                    <p>@_httpsGuidanceBody</p>
+                </div>
+            </div>
+        }
+
+        <section class="sa-page-section" aria-label="Recent Tips and Commerce Activity">
+            <div class="sa-metric-grid">
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_lastTipLabel</span>
+                    <strong>@FormatTipSummary(_overview.LastTip)</strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_lastMerchLabel</span>
+                    <strong>@FormatMerchSummary(_overview.LastMerch)</strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_lastWishlistLabel</span>
+                    <strong>@FormatWishlistSummary(_overview.LastWishlist)</strong>
+                </article>
+            </div>
+        </section>
+
+        <section class="sa-page-section" aria-labelledby="tips-providers-heading">
+            <h2 id="tips-providers-heading">@_providersHeading</h2>
+            <div class="sa-integrations-provider-grid">
+                @foreach (IntegrationProviderStatusModel provider in _overview.Providers ?? [])
+                {
+                    string providerId = provider.ProviderId ?? string.Empty;
+                    bool isEnabled = provider.IsEnabled == true;
+                    bool isConfigured = provider.IsConfigured == true;
+                    bool hasSecret = provider.HasSecretConfigured == true;
+
+                    <article class="sa-card sa-integrations-provider-card" data-provider-card="@providerId">
+                        <div class="sa-mobile-card-header">
+                            <h3>@provider.DisplayName</h3>
+                            <div class="sa-integrations-badge-row">
+                                <span class="sa-badge @(isConfigured ? "sa-badge-success" : "sa-badge-neutral")" data-provider-configured="@providerId">
+                                    @(isConfigured ? _configuredLabel : _notConfiguredLabel)
+                                </span>
+                                @if (!string.IsNullOrWhiteSpace(provider.SocketState))
+                                {
+                                    <span class="sa-badge @(provider.SocketState.StartsWith("Connected", StringComparison.OrdinalIgnoreCase) || provider.SocketState.StartsWith("Shared", StringComparison.OrdinalIgnoreCase) ? "sa-badge-info" : "sa-badge-neutral")">
+                                        @provider.SocketState
+                                    </span>
+                                }
+                            </div>
+                        </div>
+
+                        <label class="sa-checkbox-row sa-touch-target">
+                            <input type="checkbox"
+                                   checked="@isEnabled"
+                                   disabled="@(!_hasManagePermission)"
+                                   data-provider-toggle="@providerId"
+                                   @onchange="@(args => ToggleProviderAsync(providerId, args.Value is true))" />
+                            <span>@(isEnabled ? _enabledLabel : _disabledLabel)</span>
+                        </label>
+
+                        @if (!string.IsNullOrWhiteSpace(provider.SetupNote))
+                        {
+                            <p class="sa-form-help" data-provider-note="@providerId">@provider.SetupNote</p>
+                        }
+
+                        @if (provider.SupportsWebhook == true && !string.IsNullOrWhiteSpace(provider.WebhookUrl))
+                        {
+                            <div class="sa-form-field">
+                                <label for="@($"webhook-{providerId}")">Workspace Webhook URL</label>
+                                <div class="sa-integrations-copy-row">
+                                    <input id="@($"webhook-{providerId}")"
+                                           class="sa-input sa-integrations-mono"
+                                           type="text"
+                                           readonly
+                                           value="@provider.WebhookUrl"
+                                           data-webhook-url="@providerId" />
+                                    <button type="button"
+                                            class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                            data-copy-webhook="@providerId"
+                                            @onclick="@(() => CopyWebhookUrlAsync(provider.DisplayName ?? providerId, provider.WebhookUrl))">
+                                        @_copyUrlLabel
+                                    </button>
+                                </div>
+                            </div>
+                        }
+
+                        @if (provider.SupportsSecret == true)
+                        {
+                            <div class="sa-form-field">
+                                <label for="@($"secret-{providerId}")">@provider.SecretLabel</label>
+                                <input id="@($"secret-{providerId}")"
+                                       class="sa-input"
+                                       type="password"
+                                       autocomplete="new-password"
+                                       placeholder="@(hasSecret ? provider.MaskedSecretPlaceholder ?? IntegrationsManagementKeys.SecretMaskPlaceholder : _secretPlaceholder)"
+                                       value="@GetSecretDraft(providerId)"
+                                       disabled="@(!_hasManagePermission)"
+                                       data-secret-input="@providerId"
+                                       @oninput="@(args => SetSecretDraft(providerId, args.Value?.ToString()))" />
+                                @if (hasSecret)
+                                {
+                                    <span class="sa-form-help" data-secret-stored="@providerId">@_secretConfiguredLabel</span>
+                                }
+                                @if (_hasManagePermission)
+                                {
+                                    <div class="sa-form-actions">
+                                        <button type="button"
+                                                class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                                data-secret-save="@providerId"
+                                                @onclick="@(() => SaveSecretAsync(providerId, provider.DisplayName ?? providerId))">
+                                            Save Secret
+                                        </button>
+                                        @if (hasSecret)
+                                        {
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                    data-secret-clear="@providerId"
+                                                    @onclick="@(() => ClearSecretAsync(providerId, provider.DisplayName ?? providerId))">
+                                                @_clearSecretLabel
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="tips-dedup-heading" data-integrations-dedup-card="true">
+            <h2 id="tips-dedup-heading">@_dedupHeading</h2>
+            <p class="sa-form-help">@_dedupHelp</p>
+            <div class="sa-form-grid">
+                <label class="sa-checkbox-row sa-touch-target">
+                    <input type="checkbox"
+                           @bind="_allowRelayedTwitch"
+                           disabled="@(!_hasManagePermission)"
+                           data-dedup-twitch="true" />
+                    <span>@_allowRelayedTwitchLabel</span>
+                </label>
+                <label class="sa-checkbox-row sa-touch-target">
+                    <input type="checkbox"
+                           @bind="_allowRelayedYouTube"
+                           disabled="@(!_hasManagePermission)"
+                           data-dedup-youtube="true" />
+                    <span>@_allowRelayedYouTubeLabel</span>
+                </label>
+            </div>
+            @if (_hasManagePermission)
+            {
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-save-dedup="true"
+                            @onclick="SaveDedupAsync">
+                        @_saveDedupLabel
+                    </button>
+                </div>
+            }
+        </section>
+
+        @if (_hasTestEventsPermission || _hasManagePermission)
+        {
+            <section class="sa-card sa-page-section" aria-labelledby="tips-simulator-heading" data-integrations-simulator-card="true">
+                <h2 id="tips-simulator-heading">@_simulatorHeading</h2>
+                <p class="sa-form-help">@_simulatorHelp</p>
+
+                <div class="sa-form-grid">
+                    <div class="sa-form-field">
+                        <label for="sim-event-kind">Event Kind</label>
+                        <select id="sim-event-kind" class="sa-input" @bind="_simEventKind" data-sim-kind="true">
+                            <option value="tip">Tip</option>
+                            <option value="membership">Membership</option>
+                            <option value="charity">Charity Donation</option>
+                            <option value="merch">Merch Order</option>
+                            <option value="wishlist">Wishlist Gift</option>
+                            <option value="social_mention">Social Mention</option>
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="sim-actor">Actor Display Name</label>
+                        <input id="sim-actor" class="sa-input" type="text" @bind="_simActorName" data-sim-actor="true" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="sim-amount">Amount</label>
+                        <input id="sim-amount" class="sa-input" type="number" step="0.01" min="0" @bind="_simAmount" data-sim-amount="true" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="sim-currency">Currency (ISO-4217)</label>
+                        <input id="sim-currency" class="sa-input" type="text" maxlength="3" @bind="_simCurrency" data-sim-currency="true" />
+                    </div>
+                    @if (string.Equals(_simEventKind, "merch", StringComparison.Ordinal) || string.Equals(_simEventKind, "wishlist", StringComparison.Ordinal))
+                    {
+                        <div class="sa-form-field">
+                            <label for="sim-item">Item Name</label>
+                            <input id="sim-item" class="sa-input" type="text" @bind="_simItemName" data-sim-item="true" />
+                        </div>
+                    }
+                    <div class="sa-form-field">
+                        <label for="sim-message">Message Text (moderation screened)</label>
+                        <input id="sim-message" class="sa-input" type="text" @bind="_simMessageText" data-sim-message="true" />
+                    </div>
+                    @if (string.Equals(_simEventKind, "wishlist", StringComparison.Ordinal))
+                    {
+                        <label class="sa-checkbox-row sa-touch-target">
+                            <input type="checkbox" @bind="_simIsSurpriseGift" data-sim-surprise="true" />
+                            <span>Mark as Surprise Gift (masks item name)</span>
+                        </label>
+                    }
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_simTriggerCup" data-sim-cup-enabled="true" />
+                        <span>Drop safe symbolic test token into overlay physics cup</span>
+                    </label>
+                    @if (_simTriggerCup)
+                    {
+                        <div class="sa-form-field">
+                            <label for="sim-cup-slug">Overlay Cup Slug</label>
+                            <input id="sim-cup-slug" class="sa-input" type="text" @bind="_simCupSlug" data-sim-cup-slug="true" />
+                        </div>
+                    }
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-send-synthetic-event="true"
+                            @onclick="SendSyntheticTestEventAsync">
+                        @_simulatorButtonLabel
+                    </button>
+                </div>
+
+                @if (_simResult is not null)
+                {
+                    <div class="sa-banner @(_simResult.WasHeldForModeration == true ? "sa-banner-warning" : _simResult.Accepted == true ? "sa-banner-info" : "sa-banner-danger") sa-page-section"
+                         role="status"
+                         data-sim-result="true">
+                        <div class="sa-banner-content">
+                            <strong>@FormatSyntheticResultHeading(_simResult)</strong>
+                            <p>
+                                Provider: @_simResult.ProviderId | Kind: @_simResult.EventKind |
+                                Accepted: @(_simResult.Accepted == true ? "Yes" : "No") |
+                                Held for Moderation: @(_simResult.WasHeldForModeration == true ? "Yes" : "No")
+                                @if (!string.IsNullOrWhiteSpace(_simResult.Reason))
+                                {
+                                    <span> | Reason: @_simResult.Reason</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(_simResult.OverlayCupNote))
+                                {
+                                    <span> | Cup: @_simResult.OverlayCupNote</span>
+                                }
+                            </p>
+                        </div>
+                    </div>
+                }
+            </section>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional integrations management service resolved from DI.
+    /// </summary>
+    private IIntegrationsManagementService? _managementService;
+
+    /// <summary>
+    /// Optional navigation manager used to compute webhook URLs and local-host HTTPS guidance.
+    /// </summary>
+    private NavigationManager? _navigationManager;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Tracks whether initial load completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Tracks whether this component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Indicates whether the user may view integrations.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Indicates whether the user may manage providers and secrets.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Indicates whether the user may dispatch synthetic test events.
+    /// </summary>
+    private bool _hasTestEventsPermission;
+
+    /// <summary>
+    /// Transient status banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Active overview model for the page.
+    /// </summary>
+    private TipsOverviewModel _overview = new();
+
+    /// <summary>
+    /// Per-provider unsaved secret draft values never initialized from stored secrets.
+    /// </summary>
+    private readonly Dictionary<string, string> _secretDrafts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Editable flag allowing relayed Twitch events from aggregators.
+    /// </summary>
+    private bool _allowRelayedTwitch;
+
+    /// <summary>
+    /// Editable flag allowing relayed YouTube events from aggregators.
+    /// </summary>
+    private bool _allowRelayedYouTube;
+
+    /// <summary>
+    /// Selected synthetic test event kind.
+    /// </summary>
+    private string _simEventKind = "tip";
+
+    /// <summary>
+    /// Synthetic supporter display name.
+    /// </summary>
+    private string _simActorName = "Test Supporter";
+
+    /// <summary>
+    /// Synthetic monetary amount.
+    /// </summary>
+    private decimal? _simAmount = 5.00m;
+
+    /// <summary>
+    /// Synthetic currency code.
+    /// </summary>
+    private string _simCurrency = "USD";
+
+    /// <summary>
+    /// Synthetic merch or wishlist item name.
+    /// </summary>
+    private string _simItemName = "Sample Hoodie";
+
+    /// <summary>
+    /// Synthetic message text sent through moderation screening.
+    /// </summary>
+    private string _simMessageText = "Thanks for the great stream!";
+
+    /// <summary>
+    /// Indicates whether synthetic wishlist gifts are marked as surprise gifts.
+    /// </summary>
+    private bool _simIsSurpriseGift;
+
+    /// <summary>
+    /// Indicates whether synthetic test events also trigger a test cup drop.
+    /// </summary>
+    private bool _simTriggerCup;
+
+    /// <summary>
+    /// Target overlay cup slug for synthetic test drops.
+    /// </summary>
+    private string _simCupSlug = "tip-jar";
+
+    /// <summary>
+    /// Most recent synthetic test event result.
+    /// </summary>
+    private SyntheticTestEventResult? _simResult;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Tips & Commerce";
+
+    /// <summary>
+    /// Localized providers section heading.
+    /// </summary>
+    private string _providersHeading = "Tips, Memberships, Commerce & Wishlist Providers";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading integration activity…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view external integrations.";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized copy webhook URL button label.
+    /// </summary>
+    private string _copyUrlLabel = "Copy Webhook URL";
+
+    /// <summary>
+    /// Localized enabled state label.
+    /// </summary>
+    private string _enabledLabel = "Enabled";
+
+    /// <summary>
+    /// Localized disabled state label.
+    /// </summary>
+    private string _disabledLabel = "Disabled";
+
+    /// <summary>
+    /// Localized configured badge label.
+    /// </summary>
+    private string _configuredLabel = "Configured";
+
+    /// <summary>
+    /// Localized not-configured badge label.
+    /// </summary>
+    private string _notConfiguredLabel = "Not Configured";
+
+    /// <summary>
+    /// Localized secret-stored helper label.
+    /// </summary>
+    private string _secretConfiguredLabel = "Secret stored (masked)";
+
+    /// <summary>
+    /// Localized secret input placeholder.
+    /// </summary>
+    private string _secretPlaceholder = "Enter new secret to replace";
+
+    /// <summary>
+    /// Localized clear secret button label.
+    /// </summary>
+    private string _clearSecretLabel = "Clear Secret";
+
+    /// <summary>
+    /// Localized HTTPS guidance title.
+    /// </summary>
+    private string _httpsGuidanceTitle = "Public HTTPS Required for External Webhooks";
+
+    /// <summary>
+    /// Localized HTTPS guidance body copy.
+    /// </summary>
+    private string _httpsGuidanceBody = "This instance appears to be running on localhost, HTTP, or a private LAN host. Webhook-only providers (Ko-fi, Throne, Buy Me a Coffee, Fourthwall, and Tiltify) require a publicly reachable HTTPS reverse proxy or tunnel.";
+
+    /// <summary>
+    /// Localized latest tip label.
+    /// </summary>
+    private string _lastTipLabel = "Latest Tip";
+
+    /// <summary>
+    /// Localized latest merch label.
+    /// </summary>
+    private string _lastMerchLabel = "Latest Merch Order";
+
+    /// <summary>
+    /// Localized latest wishlist gift label.
+    /// </summary>
+    private string _lastWishlistLabel = "Latest Wishlist Gift";
+
+    /// <summary>
+    /// Localized deduplication card heading.
+    /// </summary>
+    private string _dedupHeading = "Aggregator Deduplication";
+
+    /// <summary>
+    /// Localized deduplication helper text.
+    /// </summary>
+    private string _dedupHelp = "When native Twitch or YouTube adapters are active in this workspace, relayed events from Streamlabs and StreamElements are suppressed by default to prevent duplicate alerts.";
+
+    /// <summary>
+    /// Localized allow-relayed-Twitch label.
+    /// </summary>
+    private string _allowRelayedTwitchLabel = "Allow relayed Twitch events from Streamlabs/StreamElements";
+
+    /// <summary>
+    /// Localized allow-relayed-YouTube label.
+    /// </summary>
+    private string _allowRelayedYouTubeLabel = "Allow relayed YouTube events from Streamlabs/StreamElements";
+
+    /// <summary>
+    /// Localized save deduplication button label.
+    /// </summary>
+    private string _saveDedupLabel = "Save Deduplication Settings";
+
+    /// <summary>
+    /// Localized simulator card heading.
+    /// </summary>
+    private string _simulatorHeading = "Synthetic Test-Event Simulator";
+
+    /// <summary>
+    /// Localized simulator help text.
+    /// </summary>
+    private string _simulatorHelp = "Dispatches an isolated test event marked with isTest=true through the event coordinator (including moderation checks) without mutating persisted ledgers.";
+
+    /// <summary>
+    /// Localized simulator trigger button label.
+    /// </summary>
+    private string _simulatorButtonLabel = "Send Synthetic Test Event";
+
+    /// <summary>
+    /// Localized empty activity fallback string.
+    /// </summary>
+    private string _noneRecordedLabel = "None recorded yet";
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        this._workspaceContext = this.ServiceProvider.GetService<IPanelWorkspaceContext>();
+        this._managementService = this.ServiceProvider.GetService<IIntegrationsManagementService>();
+        this._navigationManager = this.ServiceProvider.GetService<NavigationManager>();
+        this._localizer = this.ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged += this.OnWorkspaceChanged;
+            await this._workspaceContext.InitializeAsync();
+        }
+
+        await this.LoadPageAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this._disposed = true;
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged -= this.OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page data when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="args">Event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = this.InvokeAsync(async () =>
+        {
+            if (this._disposed)
+            {
+                return;
+            }
+
+            await this.LoadPageAsync();
+            this.StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized copy, permissions, and tips provider state into local buffers before mutating fields.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors are surfaced cleanly inside the page error banner.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = this._workspaceContext?.ActiveWorkspaceId;
+
+        string pageTitle = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.title", "Tips & Commerce");
+        string providersHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.providersHeading", "Tips, Memberships, Commerce & Wishlist Providers");
+        string loadingLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.loading", "Loading integration activity…");
+        string noWorkspaceLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.unauthorized", "You do not have permission to view external integrations.");
+        string refreshLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.refresh", "Refresh");
+        string copyUrlLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.copyUrl", "Copy Webhook URL");
+        string enabledLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.enabled", "Enabled");
+        string disabledLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.disabled", "Disabled");
+        string configuredLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.configured", "Configured");
+        string notConfiguredLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.notConfigured", "Not Configured");
+        string secretConfiguredLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.secretConfigured", "Secret stored (masked)");
+        string secretPlaceholder = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.secretPlaceholder", "Enter new secret to replace");
+        string clearSecretLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.clearSecret", "Clear Secret");
+        string httpsTitle = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.httpsGuidanceTitle", "Public HTTPS Required for External Webhooks");
+        string httpsBody = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.httpsGuidanceBody", "This instance appears to be running on localhost, HTTP, or a private LAN host. Webhook-only providers (Ko-fi, Throne, Buy Me a Coffee, Fourthwall, and Tiltify) require a publicly reachable HTTPS reverse proxy or tunnel.");
+        string lastTipLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.lastTip", "Latest Tip");
+        string lastMerchLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.lastMerch", "Latest Merch Order");
+        string lastWishlistLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.lastWishlist", "Latest Wishlist Gift");
+        string dedupHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.dedupHeading", "Aggregator Deduplication");
+        string dedupHelp = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.dedupHelp", "When native Twitch or YouTube adapters are active in this workspace, relayed events from Streamlabs and StreamElements are suppressed by default to prevent duplicate alerts.");
+        string allowTwitch = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.allowRelayedTwitch", "Allow relayed Twitch events from Streamlabs/StreamElements");
+        string allowYouTube = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.allowRelayedYouTube", "Allow relayed YouTube events from Streamlabs/StreamElements");
+        string saveDedup = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.saveDedup", "Save Deduplication Settings");
+        string simHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.simulatorHeading", "Synthetic Test-Event Simulator");
+        string simHelp = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.simulatorHelp", "Dispatches an isolated test event marked with isTest=true through the event coordinator (including moderation checks) without mutating persisted ledgers.");
+        string simButton = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.tips.simulatorButton", "Send Synthetic Test Event");
+        string noneRecorded = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.noneRecorded", "None recorded yet");
+
+        bool hasView = false;
+        bool hasManage = false;
+        bool hasTestEvents = false;
+        if (this._workspaceContext is not null && workspaceId is Guid activeWorkspaceId && activeWorkspaceId != Guid.Empty)
+        {
+            hasView = await this._workspaceContext.IsPermissionAllowedAsync(IntegrationsUiPermissions.UiIntegrationsView);
+            hasManage = await this._workspaceContext.IsPermissionAllowedAsync(IntegrationsUiPermissions.UiIntegrationsManage);
+            hasTestEvents = await this._workspaceContext.IsPermissionAllowedAsync(IntegrationsUiPermissions.UiIntegrationsTestEvents);
+        }
+
+        TipsOverviewModel overview = new();
+        string? loadError = null;
+        if ((hasView || hasManage) && workspaceId is Guid validId && validId != Guid.Empty && this._managementService is not null)
+        {
+            try
+            {
+                Uri? baseUri = this.TryGetBaseUri();
+                overview = await this._managementService.GetTipsOverviewAsync(validId, baseUri);
+            }
+            catch (Exception ex)
+            {
+                loadError = ex.Message;
+            }
+        }
+
+        if (this._disposed)
+        {
+            return;
+        }
+
+        this._pageTitle = pageTitle;
+        this._providersHeading = providersHeading;
+        this._loadingLabel = loadingLabel;
+        this._noWorkspaceLabel = noWorkspaceLabel;
+        this._unauthorizedLabel = unauthorizedLabel;
+        this._refreshLabel = refreshLabel;
+        this._copyUrlLabel = copyUrlLabel;
+        this._enabledLabel = enabledLabel;
+        this._disabledLabel = disabledLabel;
+        this._configuredLabel = configuredLabel;
+        this._notConfiguredLabel = notConfiguredLabel;
+        this._secretConfiguredLabel = secretConfiguredLabel;
+        this._secretPlaceholder = secretPlaceholder;
+        this._clearSecretLabel = clearSecretLabel;
+        this._httpsGuidanceTitle = httpsTitle;
+        this._httpsGuidanceBody = httpsBody;
+        this._lastTipLabel = lastTipLabel;
+        this._lastMerchLabel = lastMerchLabel;
+        this._lastWishlistLabel = lastWishlistLabel;
+        this._dedupHeading = dedupHeading;
+        this._dedupHelp = dedupHelp;
+        this._allowRelayedTwitchLabel = allowTwitch;
+        this._allowRelayedYouTubeLabel = allowYouTube;
+        this._saveDedupLabel = saveDedup;
+        this._simulatorHeading = simHeading;
+        this._simulatorHelp = simHelp;
+        this._simulatorButtonLabel = simButton;
+        this._noneRecordedLabel = noneRecorded;
+        this._workspaceId = workspaceId;
+        this._hasViewPermission = hasView;
+        this._hasManagePermission = hasManage;
+        this._hasTestEventsPermission = hasTestEvents;
+        this._overview = overview;
+        this._allowRelayedTwitch = overview.Deduplication?.AllowRelayedTwitchEvents == true;
+        this._allowRelayedYouTube = overview.Deduplication?.AllowRelayedYouTubeEvents == true;
+        this._errorMessage = loadError;
+        this._loaded = true;
+    }
+
+    /// <summary>
+    /// Refreshes provider statuses and activity summaries.
+    /// </summary>
+    private async Task RefreshAsync()
+    {
+        this._statusMessage = null;
+        this._errorMessage = null;
+        await this.LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Toggles enable/disable state for a provider.
+    /// </summary>
+    /// <param name="providerId">The canonical provider identifier.</param>
+    /// <param name="isEnabled">The desired enablement state.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Toggle errors are rendered safely in the error banner.")]
+    private async Task ToggleProviderAsync(string providerId, bool isEnabled)
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || !this._hasManagePermission)
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        try
+        {
+            await this._managementService.SaveProviderEnabledAsync(workspaceId, providerId, isEnabled);
+            await this.LoadPageAsync();
+            this._statusMessage = $"{IntegrationsUiHelpers.GetProviderDisplayName(providerId)} {(isEnabled ? "enabled" : "disabled")}.";
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Saves a new protected credential secret for <paramref name="providerId"/> and clears the input buffer immediately.
+    /// </summary>
+    /// <param name="providerId">The canonical provider identifier.</param>
+    /// <param name="displayName">Human-readable provider name.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Secret update errors are rendered safely in the error banner without echoing secrets.")]
+    private async Task SaveSecretAsync(string providerId, string displayName)
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || !this._hasManagePermission)
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        string? draft = this.GetSecretDraft(providerId);
+        try
+        {
+            bool changed = await this._managementService.SaveProviderSecretAsync(workspaceId, providerId, draft);
+            this._secretDrafts.Remove(providerId);
+            await this.LoadPageAsync();
+            this._statusMessage = changed
+                ? $"{displayName} secret updated."
+                : $"{displayName} secret unchanged.";
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Clears a stored credential secret for <paramref name="providerId"/>.
+    /// </summary>
+    /// <param name="providerId">The canonical provider identifier.</param>
+    /// <param name="displayName">Human-readable provider name.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Clear errors are rendered safely in the error banner.")]
+    private async Task ClearSecretAsync(string providerId, string displayName)
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || !this._hasManagePermission)
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        try
+        {
+            _ = await this._managementService.SaveProviderSecretAsync(workspaceId, providerId, secretValue: null, clearExisting: true);
+            this._secretDrafts.Remove(providerId);
+            await this.LoadPageAsync();
+            this._statusMessage = $"{displayName} secret cleared.";
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Saves aggregator deduplication toggles for Streamlabs and StreamElements.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Save errors are surfaced cleanly inside the page error banner.")]
+    private async Task SaveDedupAsync()
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || !this._hasManagePermission)
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        try
+        {
+            await this._managementService.SaveAggregatorDeduplicationAsync(
+                workspaceId,
+                new AggregatorDeduplicationConfig
+                {
+                    AllowRelayedTwitchEvents = this._allowRelayedTwitch,
+                    AllowRelayedYouTubeEvents = this._allowRelayedYouTube,
+                });
+            await this.LoadPageAsync();
+            this._statusMessage = "Aggregator deduplication settings saved.";
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Dispatches an isolated synthetic test event through the platform event coordinator.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Simulation errors are surfaced cleanly inside the page error banner.")]
+    private async Task SendSyntheticTestEventAsync()
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || (!this._hasTestEventsPermission && !this._hasManagePermission))
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        try
+        {
+            SyntheticTestEventResult result = await this._managementService.SendSyntheticTestEventAsync(
+                workspaceId,
+                new SyntheticTestEventRequest
+                {
+                    EventKind = this._simEventKind,
+                    ActorName = this._simActorName,
+                    Amount = this._simAmount,
+                    CurrencyCode = this._simCurrency,
+                    MessageText = this._simMessageText,
+                    ItemName = this._simItemName,
+                    IsSurpriseGift = this._simIsSurpriseGift,
+                    TriggerOverlayCup = this._simTriggerCup,
+                    OverlayCupSlug = this._simCupSlug,
+                });
+            this._simResult = result;
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Copies a provider webhook URL to the clipboard when browser JS interop is available.
+    /// </summary>
+    /// <param name="displayName">Human-readable provider name.</param>
+    /// <param name="webhookUrl">The webhook URL to copy.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Clipboard failures should never crash the management page.")]
+    private async Task CopyWebhookUrlAsync(string displayName, string webhookUrl)
+    {
+        IJSRuntime? jsRuntime = this.ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            this._statusMessage = $"{displayName} webhook URL ready to copy: {webhookUrl}";
+            return;
+        }
+
+        try
+        {
+            await jsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", webhookUrl);
+            this._statusMessage = $"{displayName} webhook URL copied to clipboard.";
+        }
+        catch (Exception)
+        {
+            this._statusMessage = $"{displayName} webhook URL ready to copy: {webhookUrl}";
+        }
+    }
+
+    /// <summary>
+    /// Returns the unsaved secret draft for <paramref name="providerId"/>.
+    /// </summary>
+    /// <param name="providerId">The canonical provider identifier.</param>
+    /// <returns>The draft string or empty string.</returns>
+    private string GetSecretDraft(string providerId) =>
+        this._secretDrafts.TryGetValue(providerId, out string? value) ? value : string.Empty;
+
+    /// <summary>
+    /// Stores an unsaved secret draft value for <paramref name="providerId"/>.
+    /// </summary>
+    /// <param name="providerId">The canonical provider identifier.</param>
+    /// <param name="value">The entered secret text.</param>
+    private void SetSecretDraft(string providerId, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            _ = this._secretDrafts.Remove(providerId);
+        }
+        else
+        {
+            this._secretDrafts[providerId] = value;
+        }
+    }
+
+    /// <summary>
+    /// Attempts to read the current panel base URI safely.
+    /// </summary>
+    /// <returns>The base <see cref="Uri"/> or <see langword="null"/>.</returns>
+    private Uri? TryGetBaseUri() =>
+        this._navigationManager is not null && Uri.TryCreate(this._navigationManager.BaseUri, UriKind.Absolute, out Uri? baseUri)
+            ? baseUri
+            : null;
+
+    /// <summary>
+    /// Formats a tip ledger entry for metric card display.
+    /// </summary>
+    /// <param name="entry">Optional tip entry.</param>
+    /// <returns>The summary text.</returns>
+    private string FormatTipSummary(TipLedgerEntry? entry) =>
+        entry is null
+            ? this._noneRecordedLabel
+            : $"{(string.IsNullOrWhiteSpace(entry.DonorName) ? "Anonymous" : entry.DonorName)} ({entry.FormattedAmount ?? CurrencyAmountHelper.FormatAmount(entry.Amount ?? 0m, entry.Currency, CultureInfo.InvariantCulture)})";
+
+    /// <summary>
+    /// Formats a merch order ledger entry for metric card display.
+    /// </summary>
+    /// <param name="entry">Optional merch entry.</param>
+    /// <returns>The summary text.</returns>
+    private string FormatMerchSummary(MerchOrderLedgerEntry? entry) =>
+        entry is null
+            ? this._noneRecordedLabel
+            : $"{(string.IsNullOrWhiteSpace(entry.BuyerName) ? "Anonymous" : entry.BuyerName)} — {entry.ItemName ?? "Item"}";
+
+    /// <summary>
+    /// Formats a wishlist gift ledger entry for metric card display.
+    /// </summary>
+    /// <param name="entry">Optional wishlist entry.</param>
+    /// <returns>The summary text.</returns>
+    private string FormatWishlistSummary(WishlistGiftLedgerEntry? entry) =>
+        entry is null
+            ? this._noneRecordedLabel
+            : $"{(string.IsNullOrWhiteSpace(entry.SenderName) ? "Anonymous" : entry.SenderName)} — {(entry.IsSurpriseGift == true ? WorkspaceIntegrationLedgerService.SurpriseGiftMask : entry.ItemName ?? "Gift")}";
+
+    /// <summary>
+    /// Formats a concise heading for the synthetic test-event result banner.
+    /// </summary>
+    /// <param name="result">The synthetic test event result.</param>
+    /// <returns>A readable outcome heading.</returns>
+    private static string FormatSyntheticResultHeading(SyntheticTestEventResult result) =>
+        result.WasHeldForModeration == true
+            ? "Synthetic Test Event Held for Moderation"
+            : result.Accepted == true
+                ? "Synthetic Test Event Accepted"
+                : "Synthetic Test Event Dropped";
+}

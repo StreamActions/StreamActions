@@ -275,6 +275,7 @@ public static class ClusterEventSerializer
         Register<OverlayControlEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),
         Register<OverlayCupUpdatedEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),
         Register<OverlayEmoteBurstEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),
+        Register<OverlayGoalBarUpdatedEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),
         Register<CounterUpdatedEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),
         Register<PlatformFollowReceivedEvent>(ClusterRoutingTarget.OwningSinkShard, static e => e.WorkspaceId),
         Register<PlatformSuspiciousUserMessageEvent>(ClusterRoutingTarget.OwningSinkShard, static e => e.WorkspaceId),

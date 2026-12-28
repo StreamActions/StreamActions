@@ -267,6 +267,11 @@ else
     private bool _deleteOnOffline;
 
     /// <summary>
+    /// Preserved content feed settings not directly edited on this page (such as max items per poll and additional platform routing).
+    /// </summary>
+    private DiscordContentFeedConfig _existingContentFeed = new();
+
+    /// <summary>
     /// Content feed poster enabled state.
     /// </summary>
     private bool _feedsEnabled;
@@ -405,6 +410,7 @@ else
         _liveChannelId = summary.LiveAnnouncement.AnnouncementChannelId ?? string.Empty;
         _liveMessageTemplate = summary.LiveAnnouncement.MessageTemplate;
         _deleteOnOffline = summary.LiveAnnouncement.DeleteOnOffline;
+        _existingContentFeed = summary.ContentFeed;
         _feedsEnabled = summary.ContentFeed.Enabled;
         _twitchClipsChannelId = summary.ContentFeed.TwitchClipsChannelId ?? string.Empty;
         _youtubeVideosChannelId = summary.ContentFeed.YouTubeVideosChannelId ?? string.Empty;
@@ -440,10 +446,12 @@ else
                     string.IsNullOrWhiteSpace(_liveChannelId) ? null : _liveChannelId.Trim(),
                     _liveMessageTemplate,
                     _deleteOnOffline),
-                new DiscordContentFeedConfig(
-                    _feedsEnabled,
-                    string.IsNullOrWhiteSpace(_twitchClipsChannelId) ? null : _twitchClipsChannelId.Trim(),
-                    string.IsNullOrWhiteSpace(_youtubeVideosChannelId) ? null : _youtubeVideosChannelId.Trim()),
+                _existingContentFeed with
+                {
+                    Enabled = _feedsEnabled,
+                    TwitchClipsChannelId = string.IsNullOrWhiteSpace(_twitchClipsChannelId) ? null : _twitchClipsChannelId.Trim(),
+                    YouTubeVideosChannelId = string.IsNullOrWhiteSpace(_youtubeVideosChannelId) ? null : _youtubeVideosChannelId.Trim(),
+                },
                 _existingRelay with
                 {
                     Enabled = _relayEnabled,

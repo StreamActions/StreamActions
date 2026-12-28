@@ -37,7 +37,21 @@
   <ItemGroup>
     <Compile Include="DocParserFinder.py" />
     <Compile Include="parsers\BaseParser.py" />
+    <Compile Include="parsers\bluesky\BlueskyParser.py" />
+    <Compile Include="parsers\buymeacoffee\BuyMeACoffeeParser.py" />
     <Compile Include="parsers\discord\DiscordParser.py" />
+    <Compile Include="parsers\donordrive\DonorDriveParser.py" />
+    <Compile Include="parsers\fourthwall\FourthwallParser.py" />
+    <Compile Include="parsers\justgiving\JustGivingParser.py" />
+    <Compile Include="parsers\kofi\KofiParser.py" />
+    <Compile Include="parsers\mastodon\MastodonParser.py" />
+    <Compile Include="parsers\patreon\PatreonParser.py" />
+    <Compile Include="parsers\streamelements\StreamElementsParser.py" />
+    <Compile Include="parsers\streamlabs\StreamlabsParser.py" />
+    <Compile Include="parsers\threads\ThreadsParser.py" />
+    <Compile Include="parsers\throne\ThroneParser.py" />
+    <Compile Include="parsers\tiltify\TiltifyParser.py" />
+    <Compile Include="parsers\tipeeestream\TipeeeStreamParser.py" />
     <Compile Include="parsers\twitch\TwitchEventSubReferenceParser.py" />
     <Compile Include="parsers\twitch\TwitchEventSubWebSocketMessagesParser.py" />
     <Compile Include="parsers\twitch\TwitchGenericDocumentationParser.py" />
@@ -58,7 +72,21 @@
   </ItemGroup>
   <ItemGroup>
     <Folder Include="parsers\" />
+    <Folder Include="parsers\bluesky\" />
+    <Folder Include="parsers\buymeacoffee\" />
     <Folder Include="parsers\discord\" />
+    <Folder Include="parsers\donordrive\" />
+    <Folder Include="parsers\fourthwall\" />
+    <Folder Include="parsers\justgiving\" />
+    <Folder Include="parsers\kofi\" />
+    <Folder Include="parsers\mastodon\" />
+    <Folder Include="parsers\patreon\" />
+    <Folder Include="parsers\streamelements\" />
+    <Folder Include="parsers\streamlabs\" />
+    <Folder Include="parsers\threads\" />
+    <Folder Include="parsers\throne\" />
+    <Folder Include="parsers\tiltify\" />
+    <Folder Include="parsers\tipeeestream\" />
     <Folder Include="parsers\twitch\" />
     <Folder Include="parsers\youtube\" />
   </ItemGroup>

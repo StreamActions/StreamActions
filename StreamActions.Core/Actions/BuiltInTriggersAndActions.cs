@@ -70,6 +70,39 @@ public static class BuiltInTriggerIds
     /// <summary>Fires when the stream goes offline.</summary>
     public const string StreamOffline = "core.stream.offline";
 
+    /// <summary>Fires when channel title or game/category metadata changes.</summary>
+    public const string ChannelUpdate = "core.stream.channel_update";
+
+    /// <summary>Fires when a viewer donates to a charity campaign.</summary>
+    public const string CharityDonation = "core.stream.charity_donation";
+
+    /// <summary>Fires when a charity campaign reaches a progress update or milestone.</summary>
+    public const string CharityMilestone = "core.stream.charity_milestone";
+
+    /// <summary>Fires when a charity campaign poll updates.</summary>
+    public const string CharityPollUpdate = "core.stream.charity_poll_update";
+
+    /// <summary>Fires when a viewer claims a charity campaign reward.</summary>
+    public const string CharityRewardClaimed = "core.stream.charity_reward_claimed";
+
+    /// <summary>Fires when a viewer places a merchandise order.</summary>
+    public const string MerchOrder = "core.stream.merch_order";
+
+    /// <summary>Fires when a viewer purchases a wishlist gift.</summary>
+    public const string WishlistGift = "core.stream.wishlist_gift";
+
+    /// <summary>Fires when a viewer contributes toward a crowdfunded wishlist item.</summary>
+    public const string WishlistContribution = "core.stream.wishlist_contribution";
+
+    /// <summary>Fires when a new social media post is published or detected.</summary>
+    public const string SocialPost = "core.social.post";
+
+    /// <summary>Fires when the channel is mentioned on a social platform.</summary>
+    public const string SocialMention = "core.social.mention";
+
+    /// <summary>Fires when a social post is reposted or boosted.</summary>
+    public const string SocialRepost = "core.social.repost";
+
     /// <summary>Fires when a poll or prediction ends.</summary>
     public const string PollOrPredictionEnd = "core.stream.poll_prediction_end";
 
@@ -579,6 +612,155 @@ public static class CoreActionBlockCatalogFactory
             "Fires when the primary stream goes offline.",
             [
                 new("platformId", "Platform ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "platformId"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.ChannelUpdate,
+            "core",
+            ["Stream Lifecycle"],
+            "On Channel Update",
+            "Fires when the channel title or game/category changes.",
+            [
+                new("platformId", "Platform ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "platformId"),
+                new("title", "Stream Title", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "title"),
+                new("categoryId", "Category ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "categoryId"),
+                new("categoryName", "Game / Category", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "categoryName"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.CharityDonation,
+            "core",
+            ["Stream Events", "Charity"],
+            "On Charity Donation",
+            "Fires when a viewer donates to a charity campaign.",
+            [
+                new("donorName", "Donor Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "donorName"),
+                new("amount", "Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "amount"),
+                new("currency", "Currency", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "currency"),
+                new("formattedAmount", "Formatted Amount", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "formattedAmount"),
+                new("charityName", "Charity Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "charityName"),
+                new("campaignId", "Campaign ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "campaignId"),
+                new("message", "Message", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "message"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.CharityMilestone,
+            "core",
+            ["Stream Events", "Charity"],
+            "On Charity Milestone",
+            "Fires when a charity campaign posts progress or hits a fundraising milestone.",
+            [
+                new("charityName", "Charity Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "charityName"),
+                new("campaignId", "Campaign ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "campaignId"),
+                new("currentAmount", "Current Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "currentAmount"),
+                new("goalAmount", "Goal Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "goalAmount"),
+                new("currency", "Currency", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "currency"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.CharityPollUpdate,
+            "core",
+            ["Stream Events", "Charity"],
+            "On Charity Poll Update",
+            "Fires when a charity campaign poll is created or updated.",
+            [
+                new("campaignId", "Campaign ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "campaignId"),
+                new("charityName", "Charity Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "charityName"),
+                new("title", "Poll Title", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "title"),
+                new("winningOutcome", "Leading / Winning Outcome", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "winningOutcome"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.CharityRewardClaimed,
+            "core",
+            ["Stream Events", "Charity"],
+            "On Charity Reward Claimed",
+            "Fires when a supporter claims a charity campaign incentive or reward.",
+            [
+                new("donorName", "Donor Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "donorName"),
+                new("campaignId", "Campaign ID", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "campaignId"),
+                new("charityName", "Charity Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "charityName"),
+                new("itemName", "Reward Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "itemName"),
+                new("amount", "Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "amount"),
+                new("currency", "Currency", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "currency"),
+                new("formattedAmount", "Formatted Amount", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "formattedAmount"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.MerchOrder,
+            "core",
+            ["Stream Events", "Monetization"],
+            "On Merch Order",
+            "Fires when a viewer purchases merchandise.",
+            [
+                new("donorName", "Buyer Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "donorName"),
+                new("amount", "Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "amount"),
+                new("currency", "Currency", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "currency"),
+                new("formattedAmount", "Formatted Amount", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "formattedAmount"),
+                new("itemName", "Item Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "itemName"),
+                new("message", "Message", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "message"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.WishlistGift,
+            "core",
+            ["Stream Events", "Monetization"],
+            "On Wishlist Gift",
+            "Fires when a viewer buys a gift from a creator wishlist.",
+            [
+                new("donorName", "Gifter Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "donorName"),
+                new("amount", "Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "amount"),
+                new("currency", "Currency", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "currency"),
+                new("formattedAmount", "Formatted Amount", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "formattedAmount"),
+                new("itemName", "Item Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "itemName"),
+                new("isSurpriseGift", "Is Surprise Gift", ActionInputKind.Boolean, PopulatedFromTriggerKey: "isSurpriseGift"),
+                new("message", "Message", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "message"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.WishlistContribution,
+            "core",
+            ["Stream Events", "Monetization"],
+            "On Wishlist Contribution",
+            "Fires when a viewer contributes toward a wishlist item.",
+            [
+                new("donorName", "Contributor Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "donorName"),
+                new("amount", "Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "amount"),
+                new("currency", "Currency", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "currency"),
+                new("formattedAmount", "Formatted Amount", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "formattedAmount"),
+                new("itemName", "Item Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "itemName"),
+                new("currentAmount", "Current Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "currentAmount"),
+                new("goalAmount", "Goal Amount", ActionInputKind.Decimal, PopulatedFromTriggerKey: "goalAmount"),
+                new("isSurpriseGift", "Is Surprise Gift", ActionInputKind.Boolean, PopulatedFromTriggerKey: "isSurpriseGift"),
+                new("message", "Message", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "message"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.SocialPost,
+            "core",
+            ["Social"],
+            "On Social Post",
+            "Fires when a social post is published or ingested.",
+            [
+                new("platform", "Platform", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "platform"),
+                new("authorName", "Author Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "authorName"),
+                new("text", "Post Text", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "text"),
+                new("url", "Post URL", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "url"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.SocialMention,
+            "core",
+            ["Social"],
+            "On Social Mention",
+            "Fires when the creator is mentioned on a social platform.",
+            [
+                new("platform", "Platform", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "platform"),
+                new("authorName", "Author Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "authorName"),
+                new("text", "Mention Text", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "text"),
+                new("url", "Post URL", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "url"),
+            ]),
+        new BuiltInTriggerDescriptor(
+            BuiltInTriggerIds.SocialRepost,
+            "core",
+            ["Social"],
+            "On Social Repost",
+            "Fires when a social post is reposted or boosted.",
+            [
+                new("platform", "Platform", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "platform"),
+                new("authorName", "Author Name", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "authorName"),
+                new("text", "Post Text", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "text"),
+                new("url", "Post URL", ActionInputKind.TemplateString, PopulatedFromTriggerKey: "url"),
             ]),
         new BuiltInTriggerDescriptor(
             BuiltInTriggerIds.PollOrPredictionEnd,

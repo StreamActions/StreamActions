@@ -244,6 +244,9 @@ public sealed class OverlayClusterBridgeHostedServiceTests
 
         /// <inheritdoc/>
         public Task OnCupUpdatedAsync(OverlayCupUpdatedEvent cupUpdated) => Task.CompletedTask;
+
+        /// <inheritdoc/>
+        public Task OnGoalBarUpdatedAsync(OverlayGoalBarUpdatedEvent goalEvent) => Task.CompletedTask;
     }
 
     /// <summary>

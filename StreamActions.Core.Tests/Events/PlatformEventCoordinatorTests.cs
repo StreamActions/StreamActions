@@ -25,6 +25,7 @@ using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Events;
 using StreamActions.Core.Moderation;
 using StreamActions.Core.Overlays;
+using StreamActions.Core.Timers;
 using StreamActions.Core.Workspaces;
 using System.Collections.Concurrent;
 using Xunit;
@@ -461,6 +462,346 @@ public sealed class PlatformEventCoordinatorTests
         _ = harness.ShoutoutService.Requests.Should().ContainSingle(static r => r.ToBroadcasterId == "u-good" && r.ViewerCount == 12);
     }
 
+    [Fact]
+    [Trait("Member", "CreateDefaultTriggers")]
+    public void CreateDefaultTriggersContainsAllStreamCharityMerchWishlistAndSocialTriggers()
+    {
+        IReadOnlyList<ITriggerDescriptor> triggers = CoreActionBlockCatalogFactory.CreateDefaultTriggers();
+        HashSet<string> ids = [.. triggers.Select(static t => t.TriggerId)];
+
+        _ = ids.Should().Contain(
+        [
+            BuiltInTriggerIds.ChannelUpdate,
+            BuiltInTriggerIds.CharityDonation,
+            BuiltInTriggerIds.CharityMilestone,
+            BuiltInTriggerIds.CharityPollUpdate,
+            BuiltInTriggerIds.CharityRewardClaimed,
+            BuiltInTriggerIds.MerchOrder,
+            BuiltInTriggerIds.WishlistGift,
+            BuiltInTriggerIds.WishlistContribution,
+            BuiltInTriggerIds.SocialPost,
+            BuiltInTriggerIds.SocialMention,
+            BuiltInTriggerIds.SocialRepost,
+        ]);
+    }
+
+    [Fact]
+    [Trait("Member", "ProcessEventAsync")]
+    public async Task ProcessEventAsyncWhenChannelUpdateArrivesUpdatesTrackerAndFiresTriggerWithoutEnqueueingAlert()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using CoordinatorTestHarness harness = new();
+
+        PlatformEventProcessingResult result = await harness.Coordinator.ProcessEventAsync(
+            new NormalizedPlatformEvent(
+                harness.WorkspaceId,
+                "twitch",
+                PlatformEventOrigin.Primary,
+                "ch-1",
+                "streamer",
+                "evt-update-trigger-1",
+                "channel.update",
+                Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["categoryId"] = "509658",
+                    ["categoryName"] = "Just Chatting",
+                    ["title"] = "Charity Prep",
+                }),
+            ct);
+
+        _ = result.Accepted.Should().BeTrue();
+        StreamSessionState? updatedState = harness.SessionTracker.GetSessionState(harness.WorkspaceId, "twitch");
+        _ = updatedState.Should().NotBeNull();
+        _ = updatedState!.CurrentGame.Should().Be("Just Chatting");
+        _ = updatedState.CurrentTitle.Should().Be("Charity Prep");
+        _ = harness.TriggerDispatcher.DispatchedEvents.Should().ContainSingle(static e =>
+            e.TriggerId == BuiltInTriggerIds.ChannelUpdate
+            && e.Payload["title"] == "Charity Prep"
+            && e.Payload["categoryName"] == "Just Chatting");
+        _ = harness.Overlay.TextAlerts.Should().BeEmpty();
+        _ = harness.Chat.Messages.Should().BeEmpty();
+    }
+
+    [Theory]
+    [Trait("Member", "ProcessEventAsync")]
+    [InlineData("charity")]
+    [InlineData("merch")]
+    [InlineData("wishlist")]
+    [InlineData("membership")]
+    public async Task ProcessEventAsyncWhenExtendedAlertCategoriesFailModerationHoldEvenForBroadcaster(string eventType)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using CoordinatorTestHarness harness = new();
+
+        _ = await harness.ModerationStore.UpsertFilterRuleAsync(new ModerationFilterRule
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = harness.WorkspaceId,
+            Name = "No Bad Words",
+            Category = ModerationFilterCategory.BannedPhrases,
+            RuleType = ModerationFilterRuleType.Phrase,
+            Pattern = "forbiddenword",
+            IsEnabled = true,
+        }, ct);
+
+        List<OverlayGoalBarUpdatedEvent> goalEvents = [];
+        using IDisposable goalSub = harness.EventBus.Subscribe<OverlayGoalBarUpdatedEvent>((e, cancellationToken) =>
+        {
+            goalEvents.Add(e);
+            return ValueTask.CompletedTask;
+        });
+
+        PlatformEventProcessingResult result = await harness.Coordinator.ProcessEventAsync(
+            new NormalizedPlatformEvent(
+                harness.WorkspaceId,
+                "twitch",
+                PlatformEventOrigin.Primary,
+                "ch-1",
+                "streamer",
+                $"held-{eventType}-1",
+                eventType,
+                ActorUserId: "broadcaster-1",
+                ActorLogin: "broadcaster",
+                ActorDisplayName: "Broadcaster",
+                ViewerMessageText: "Hello forbiddenword world",
+                Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["actorDesignations"] = nameof(PlatformUserDesignations.Broadcaster),
+                    ["amount"] = "25.00",
+                    ["currency"] = "USD",
+                }),
+            ct);
+
+        _ = result.Accepted.Should().BeFalse();
+        _ = result.WasHeldForModeration.Should().BeTrue();
+        _ = result.AnnouncementStatus.Should().Be(AnnouncementItemStatus.HeldForModeration);
+        _ = harness.Overlay.TextAlerts.Should().BeEmpty();
+        _ = harness.Chat.Messages.Should().BeEmpty();
+        _ = harness.TriggerDispatcher.DispatchedEvents.Should().BeEmpty();
+        _ = goalEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Member", "ProcessEventAsync")]
+    public async Task ProcessEventAsyncWhenIsTestTruePropagatesIsTestSkipsDedupAndTimersAndHonorsModerationHold()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using CoordinatorTestHarness harness = new();
+
+        WorkspaceCountdownTimer timer = await harness.CountdownTimerService.CreateTimerAsync(
+            new CreateCountdownTimerRequest(harness.WorkspaceId, "Charity Timer", "charity-timer", InitialDurationSeconds: 100),
+            ct);
+        _ = await harness.CountdownTimerService.UpsertPlatformTriggerAsync(
+            harness.WorkspaceId,
+            timer.Id,
+            "twitch",
+            isEnabled: true,
+            new CountdownTimerPlatformTriggerConfig
+            {
+                TipRule = new CountdownTimerAmountRule
+                {
+                    Enabled = true,
+                    UnitQuantity = 4m,
+                    IncreaseSeconds = 10,
+                    CalculationMode = CountdownTimerCalculationMode.DivisionRounding,
+                    RoundingMode = CountdownTimerRoundingMode.HalfUp,
+                    CurrencyMode = CountdownTimerCurrencyMode.ConvertToTargetCurrency,
+                    TargetCurrency = "USD",
+                },
+            },
+            ct);
+        _ = await harness.CountdownTimerService.StartAsync(harness.WorkspaceId, timer.Id, ct);
+
+        _ = await harness.ModerationStore.UpsertFilterRuleAsync(new ModerationFilterRule
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = harness.WorkspaceId,
+            Name = "No Bad Words",
+            Category = ModerationFilterCategory.BannedPhrases,
+            RuleType = ModerationFilterRuleType.Phrase,
+            Pattern = "forbiddenword",
+            IsEnabled = true,
+        }, ct);
+
+        TaskCompletionSource<OverlayGoalBarUpdatedEvent> goalTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable goalSub = harness.EventBus.Subscribe<OverlayGoalBarUpdatedEvent>((e, cancellationToken) =>
+        {
+            _ = goalTcs.TrySetResult(e);
+            return ValueTask.CompletedTask;
+        });
+
+        NormalizedPlatformEvent cleanTest = new(
+            harness.WorkspaceId,
+            "twitch",
+            PlatformEventOrigin.Primary,
+            "ch-1",
+            "streamer",
+            "test-msg-same-id",
+            "core.stream.charity_donation",
+            ActorUserId: "u-test",
+            ActorLogin: "tester",
+            ActorDisplayName: "Tester",
+            ViewerMessageText: "Clean test donation",
+            Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["isTest"] = "true",
+                ["amount"] = "5.00",
+                ["currency"] = "EUR",
+                ["provider"] = "twitch",
+            });
+
+        PlatformEventProcessingResult firstClean = await harness.Coordinator.ProcessEventAsync(cleanTest, ct);
+        PlatformEventProcessingResult secondClean = await harness.Coordinator.ProcessEventAsync(cleanTest, ct);
+        OverlayGoalBarUpdatedEvent goalEvent = await goalTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        _ = firstClean.Accepted.Should().BeTrue();
+        _ = secondClean.Accepted.Should().BeTrue();
+        _ = secondClean.IsDuplicateReplay.Should().BeFalse();
+        _ = (await harness.CountdownTimerService.GetTimerByIdAsync(harness.WorkspaceId, timer.Id, ct))!.RemainingSeconds.Should().Be(100);
+        _ = (await harness.QueueService.GetItemsAsync(harness.WorkspaceId, cancellationToken: ct)).Should().BeEmpty();
+        _ = goalEvent.IsTest.Should().BeTrue();
+        _ = goalEvent.GoalType.Should().Be("charity");
+        _ = goalEvent.CurrentValue.Should().Be(5.00m);
+
+        PlatformEventProcessingResult heldTest = await harness.Coordinator.ProcessEventAsync(
+            cleanTest with { ViewerMessageText = "Contains forbiddenword" },
+            ct);
+
+        _ = heldTest.Accepted.Should().BeFalse();
+        _ = heldTest.WasHeldForModeration.Should().BeTrue();
+        _ = heldTest.AnnouncementStatus.Should().Be(AnnouncementItemStatus.HeldForModeration);
+        _ = (await harness.QueueService.GetItemsAsync(harness.WorkspaceId, cancellationToken: ct)).Should().BeEmpty();
+        _ = harness.Overlay.TextAlerts.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [Trait("Member", "ProcessEventAsync")]
+    [InlineData("core.stream.charity_donation")]
+    [InlineData("core.stream.wishlist_gift")]
+    [InlineData("core.stream.wishlist_contribution")]
+    public async Task ProcessEventAsyncWhenNonTestCharityOrWishlistEventArrivesAppliesFxAndDivisionRoundingToCountdownTimer(string eventType)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using CoordinatorTestHarness harness = new();
+
+        WorkspaceCountdownTimer timer = await harness.CountdownTimerService.CreateTimerAsync(
+            new CreateCountdownTimerRequest(harness.WorkspaceId, "FX Timer", "fx-timer", InitialDurationSeconds: 100),
+            ct);
+        _ = await harness.CountdownTimerService.UpsertPlatformTriggerAsync(
+            harness.WorkspaceId,
+            timer.Id,
+            "twitch",
+            isEnabled: true,
+            new CountdownTimerPlatformTriggerConfig
+            {
+                TipRule = new CountdownTimerAmountRule
+                {
+                    Enabled = true,
+                    UnitQuantity = 4m,
+                    IncreaseSeconds = 10,
+                    CalculationMode = CountdownTimerCalculationMode.DivisionRounding,
+                    RoundingMode = CountdownTimerRoundingMode.HalfUp,
+                    CurrencyMode = CountdownTimerCurrencyMode.ConvertToTargetCurrency,
+                    TargetCurrency = "USD",
+                },
+            },
+            ct);
+        _ = await harness.CountdownTimerService.StartAsync(harness.WorkspaceId, timer.Id, ct);
+
+        // 5 EUR * 1.2 = 6 USD -> (6 / 4) * 10 = 15s added.
+        PlatformEventProcessingResult result = await harness.Coordinator.ProcessEventAsync(
+            new NormalizedPlatformEvent(
+                harness.WorkspaceId,
+                "twitch",
+                PlatformEventOrigin.Primary,
+                "ch-1",
+                "streamer",
+                $"fx-{eventType}",
+                eventType,
+                ActorUserId: "u-donor",
+                ActorLogin: "donor",
+                ActorDisplayName: "Donor",
+                Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["amount"] = "5.00",
+                    ["currency"] = "EUR",
+                }),
+            ct);
+
+        _ = result.Accepted.Should().BeTrue();
+        _ = (await harness.CountdownTimerService.GetTimerByIdAsync(harness.WorkspaceId, timer.Id, ct))!.RemainingSeconds.Should().Be(115);
+    }
+
+    [Theory]
+    [Trait("Member", "ProcessEventAsync")]
+    [InlineData("tip", "tips", "10.50", null, "10.50", null)]
+    [InlineData("channel.charity_campaign.progress", "charity", null, "250.00", "250.00", "1000.00")]
+    [InlineData("membership", "memberships", "9.99", null, "9.99", "50.00")]
+    public async Task ProcessEventAsyncWhenCleanGoalEventArrivesPublishesOverlayGoalBarUpdatedEvent(
+        string eventType,
+        string expectedGoalType,
+        string? amount,
+        string? currentAmount,
+        string expectedCurrent,
+        string? targetAmount)
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using CoordinatorTestHarness harness = new();
+
+        TaskCompletionSource<OverlayGoalBarUpdatedEvent> goalTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable sub = harness.EventBus.Subscribe<OverlayGoalBarUpdatedEvent>((e, cancellationToken) =>
+        {
+            _ = goalTcs.TrySetResult(e);
+            return ValueTask.CompletedTask;
+        });
+
+        Dictionary<string, string> metadata = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["currency"] = "USD",
+            ["provider"] = "twitch",
+        };
+        if (amount is not null)
+        {
+            metadata["amount"] = amount;
+        }
+
+        if (currentAmount is not null)
+        {
+            metadata["currentAmount"] = currentAmount;
+        }
+
+        if (targetAmount is not null)
+        {
+            metadata["targetAmount"] = targetAmount;
+        }
+
+        PlatformEventProcessingResult result = await harness.Coordinator.ProcessEventAsync(
+            new NormalizedPlatformEvent(
+                harness.WorkspaceId,
+                "twitch",
+                PlatformEventOrigin.Primary,
+                "ch-1",
+                "streamer",
+                $"goal-{eventType}",
+                eventType,
+                ActorUserId: "u-goal",
+                ActorLogin: "supporter",
+                ActorDisplayName: "Supporter",
+                Metadata: metadata),
+            ct);
+
+        OverlayGoalBarUpdatedEvent published = await goalTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        _ = result.Accepted.Should().BeTrue();
+        _ = published.WorkspaceId.Should().Be(harness.WorkspaceId);
+        _ = published.GoalType.Should().Be(expectedGoalType);
+        _ = published.CurrentValue.Should().Be(decimal.Parse(expectedCurrent, System.Globalization.CultureInfo.InvariantCulture));
+        _ = published.TargetValue.Should().Be(targetAmount is null ? null : decimal.Parse(targetAmount, System.Globalization.CultureInfo.InvariantCulture));
+        _ = published.Currency.Should().Be("USD");
+        _ = published.SourceProvider.Should().Be("twitch");
+        _ = published.IsTest.Should().BeFalse();
+    }
+
     #endregion
 
     /// <summary>
@@ -485,6 +826,7 @@ public sealed class PlatformEventCoordinatorTests
         public StubPermissionService PermissionService { get; } = new();
         public StreamSessionTracker SessionTracker { get; }
         public RecordingRaidShoutoutService ShoutoutService { get; } = new();
+        public CountdownTimerService CountdownTimerService { get; }
         public PlatformEventCoordinator Coordinator { get; }
 
         public CoordinatorTestHarness()
@@ -507,6 +849,9 @@ public sealed class PlatformEventCoordinatorTests
             this.GiftSubAggregator = new GiftSubDebounceAggregator(this.TimeProvider);
             this.EventSettingsStore = new StubWorkspaceEventSettingsStore(this.WorkspaceId);
             this.SessionTracker = new StreamSessionTracker(this.TimeProvider);
+            this.CountdownTimerService = new CountdownTimerService(
+                currencyExchangeRateService: new FixedExchangeRateService(1.2m),
+                timeProvider: this.TimeProvider);
 
             this.Coordinator = new PlatformEventCoordinator(
                 this.ReplayDeduplication,
@@ -521,15 +866,41 @@ public sealed class PlatformEventCoordinatorTests
                 permissionService: this.PermissionService,
                 timeProvider: this.TimeProvider,
                 streamSessionTracker: this.SessionTracker,
-                raidShoutoutService: this.ShoutoutService);
+                raidShoutoutService: this.ShoutoutService,
+                countdownTimerService: this.CountdownTimerService);
         }
 
         public void Dispose()
         {
+            this.CountdownTimerService.Dispose();
             this.SessionTracker.Dispose();
             this.GiftSubAggregator.Dispose();
             this.EventBus.Dispose();
         }
+    }
+
+    private sealed class FixedExchangeRateService(decimal rateToUsd) : ICurrencyExchangeRateService
+    {
+        public ValueTask<CurrencyConversionResult> ConvertAsync(
+            decimal amount,
+            string fromCurrency,
+            string toCurrency,
+            CancellationToken cancellationToken = default)
+        {
+            decimal rate = string.Equals(fromCurrency, toCurrency, StringComparison.OrdinalIgnoreCase) ? 1m : rateToUsd;
+            return ValueTask.FromResult(new CurrencyConversionResult(
+                amount,
+                fromCurrency.ToUpperInvariant(),
+                amount * rate,
+                toCurrency.ToUpperInvariant(),
+                rate,
+                false));
+        }
+
+        public ValueTask<IReadOnlyDictionary<string, decimal>> GetRatesAsync(
+            string baseCurrency,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyDictionary<string, decimal>>(new Dictionary<string, decimal> { ["USD"] = rateToUsd });
     }
 
     private sealed class RecordingRaidShoutoutService : IRaidShoutoutService

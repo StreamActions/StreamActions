@@ -57,6 +57,10 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         "gift_sub",
         "cheer",
         "tip",
+        "membership",
+        "charity",
+        "merch",
+        "wishlist",
         "raid",
         "redemption",
         "walk_on",
@@ -286,22 +290,27 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             ? settings.EventReplayDeduplicationTtlMinutes
             : _defaultReplayTtlMinutes;
 
-        // Step 1: Replay deduplication by MessageId (drop replay immediately).
-        ReplayDeduplicationResult dedupResult = await this._replayDeduplicationService.EvaluateAndRecordAsync(
-            platformEvent.WorkspaceId,
-            platformEvent.PlatformId,
-            platformEvent.MessageId,
-            platformEvent.EventType,
-            TimeSpan.FromMinutes(replayTtlMinutes),
-            cancellationToken).ConfigureAwait(false);
+        bool isTest = string.Equals(GetMetadata(platformEvent.Metadata, "isTest"), "true", StringComparison.OrdinalIgnoreCase);
 
-        if (dedupResult.IsDuplicate)
+        // Step 1: Replay deduplication by MessageId (drop replay immediately; skip persistence for synthetic test events).
+        if (!isTest)
         {
-            return new PlatformEventProcessingResult(
-                Accepted: false,
-                IsDuplicateReplay: true,
-                WasDropped: true,
-                Reason: "Duplicate event replay.");
+            ReplayDeduplicationResult dedupResult = await this._replayDeduplicationService.EvaluateAndRecordAsync(
+                platformEvent.WorkspaceId,
+                platformEvent.PlatformId,
+                platformEvent.MessageId,
+                platformEvent.EventType,
+                TimeSpan.FromMinutes(replayTtlMinutes),
+                cancellationToken).ConfigureAwait(false);
+
+            if (dedupResult.IsDuplicate)
+            {
+                return new PlatformEventProcessingResult(
+                    Accepted: false,
+                    IsDuplicateReplay: true,
+                    WasDropped: true,
+                    Reason: "Duplicate event replay.");
+            }
         }
 
         DateTimeOffset now = this._timeProvider.GetUtcNow();
@@ -352,7 +361,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                 alreadyFollowedPreviously = !followResult.IsFirstEverFollow;
             }
 
-            if (this._countdownTimerService is not null)
+            if (!isTest && this._countdownTimerService is not null)
             {
                 _ = await this._countdownTimerService.HandlePlatformEventAsync(
                     new CountdownTimerPlatformEventRequest(
@@ -427,7 +436,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                     cancellationToken).ConfigureAwait(false);
             }
 
-            if (this._countdownTimerService is not null)
+            if (!isTest && this._countdownTimerService is not null)
             {
                 _ = await this._countdownTimerService.HandlePlatformEventAsync(
                     new CountdownTimerPlatformEventRequest(
@@ -475,8 +484,6 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                 platformEvent.PlatformId,
                 categoryName,
                 title);
-
-            return new PlatformEventProcessingResult(Accepted: true);
         }
         else if (string.Equals(category, "subscribe", StringComparison.OrdinalIgnoreCase)
             || string.Equals(category, "resub", StringComparison.OrdinalIgnoreCase))
@@ -500,7 +507,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                     .ConfigureAwait(false);
             }
 
-            if (this._countdownTimerService is not null)
+            if (!isTest && this._countdownTimerService is not null)
             {
                 string? recipientUserId = !string.IsNullOrWhiteSpace(platformEvent.TargetUserId)
                     ? platformEvent.TargetUserId
@@ -555,7 +562,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                     .ConfigureAwait(false);
             }
 
-            if (this._countdownTimerService is not null)
+            if (!isTest && this._countdownTimerService is not null)
             {
                 _ = await this._countdownTimerService.HandlePlatformEventAsync(
                     new CountdownTimerPlatformEventRequest(
@@ -572,48 +579,18 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                     cancellationToken).ConfigureAwait(false);
             }
         }
-        else if (string.Equals(category, "cheer", StringComparison.OrdinalIgnoreCase) && this._countdownTimerService is not null)
+        else if (string.Equals(category, "cheer", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(category, "tip", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(category, "charity", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(category, "wishlist", StringComparison.OrdinalIgnoreCase))
         {
-            string? rawBits = GetMetadata(platformEvent.Metadata, "bits")
-                ?? GetMetadata(platformEvent.Metadata, "amount");
-            decimal? bitsAmount = TryParseInvariantDecimal(rawBits);
-
-            if (bitsAmount.HasValue)
+            if (!isTest)
             {
-                _ = await this._countdownTimerService.HandlePlatformEventAsync(
-                    new CountdownTimerPlatformEventRequest(
-                        WorkspaceId: platformEvent.WorkspaceId,
-                        PlatformId: platformEvent.PlatformId,
-                        EventType: "cheer",
-                        ActorUserId: platformEvent.ActorUserId,
-                        ActorDisplayName: platformEvent.ActorDisplayName ?? platformEvent.ActorLogin,
-                        Amount: bitsAmount.Value,
-                        OccurredAtUtc: occurredAt),
-                    cancellationToken).ConfigureAwait(false);
-            }
-        }
-        else if (string.Equals(category, "tip", StringComparison.OrdinalIgnoreCase) && this._countdownTimerService is not null)
-        {
-            string? rawAmount = GetMetadata(platformEvent.Metadata, "amount")
-                ?? GetMetadata(platformEvent.Metadata, "rawAmount");
-            decimal? tipAmount = TryParseInvariantDecimal(rawAmount);
-            string? currency = GetMetadata(platformEvent.Metadata, "currency") ?? "USD";
-            string? tipKind = GetMetadata(platformEvent.Metadata, "tipKind")
-                ?? GetMetadata(platformEvent.Metadata, "subType");
-
-            if (tipAmount.HasValue)
-            {
-                _ = await this._countdownTimerService.HandlePlatformEventAsync(
-                    new CountdownTimerPlatformEventRequest(
-                        WorkspaceId: platformEvent.WorkspaceId,
-                        PlatformId: platformEvent.PlatformId,
-                        EventType: "tip",
-                        SubEventType: tipKind,
-                        ActorUserId: platformEvent.ActorUserId,
-                        ActorDisplayName: platformEvent.ActorDisplayName ?? platformEvent.ActorLogin,
-                        Amount: tipAmount.Value,
-                        Currency: currency,
-                        OccurredAtUtc: occurredAt),
+                await this.TryForwardMonetaryEventToCountdownTimerAsync(
+                    platformEvent,
+                    category,
+                    triggerId,
+                    occurredAt,
                     cancellationToken).ConfigureAwait(false);
             }
         }
@@ -649,7 +626,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                     settings?.DefaultChatSyncMode,
                     isModerationHeld: true,
                     moderationHoldReason: modResult.Reason,
-                    matchedModerationRule: modResult.MatchedRuleName);
+                    matchedModerationRule: modResult.MatchedRuleName,
+                    isTest: isTest);
 
                 AnnouncementEnqueueResult heldEnqueueResult = await this._announcementQueueService
                     .EnqueueAsync(heldRequest, cancellationToken)
@@ -706,7 +684,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                     AnnouncementEnqueueRequest giftRequest = BuildGiftSubAnnouncementRequest(
                         payload,
                         platformEvent,
-                        settings?.DefaultChatSyncMode);
+                        settings?.DefaultChatSyncMode,
+                        isTest: isTest);
                     immediateEnqueueResult = await this._announcementQueueService
                         .EnqueueAsync(giftRequest, ct)
                         .ConfigureAwait(false);
@@ -760,13 +739,16 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
 
         if (_alertCategories.Contains(category))
         {
+            await this.TryPublishGoalBarUpdatedAsync(platformEvent, category, isTest, occurredAt, cancellationToken).ConfigureAwait(false);
+
             AnnouncementEnqueueRequest alertRequest = BuildAlertAnnouncementRequest(
                 platformEvent,
                 category,
                 settings?.DefaultChatSyncMode,
                 isModerationHeld: false,
                 moderationHoldReason: null,
-                matchedModerationRule: null);
+                matchedModerationRule: null,
+                isTest: isTest);
 
             AnnouncementEnqueueResult enqueueResult = await this._announcementQueueService
                 .EnqueueAsync(alertRequest, cancellationToken)
@@ -781,6 +763,89 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         }
 
         return new PlatformEventProcessingResult(Accepted: true);
+    }
+
+    /// <summary>
+    /// Forwards non-test <c>cheer</c>, <c>tip</c>, <c>charity</c> donation, and <c>wishlist</c> events to <see cref="ICountdownTimerService"/>.
+    /// </summary>
+    /// <param name="platformEvent">The normalized platform event.</param>
+    /// <param name="category">The normalized event category.</param>
+    /// <param name="triggerId">The resolved trigger identifier.</param>
+    /// <param name="occurredAt">The resolved event timestamp.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous forwarding operation.</returns>
+    private async ValueTask TryForwardMonetaryEventToCountdownTimerAsync(
+        NormalizedPlatformEvent platformEvent,
+        string category,
+        string? triggerId,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        if (this._countdownTimerService is null)
+        {
+            return;
+        }
+
+        string? rawAmount;
+        string? currency = null;
+        string? subEventType = null;
+        string timerEventType;
+
+        if (string.Equals(category, "cheer", StringComparison.OrdinalIgnoreCase))
+        {
+            rawAmount = GetMetadata(platformEvent.Metadata, "bits")
+                ?? GetMetadata(platformEvent.Metadata, "amount");
+            timerEventType = "cheer";
+        }
+        else if (string.Equals(category, "tip", StringComparison.OrdinalIgnoreCase))
+        {
+            rawAmount = GetMetadata(platformEvent.Metadata, "amount")
+                ?? GetMetadata(platformEvent.Metadata, "rawAmount");
+            currency = GetMetadata(platformEvent.Metadata, "currency") ?? "USD";
+            subEventType = GetMetadata(platformEvent.Metadata, "tipKind")
+                ?? GetMetadata(platformEvent.Metadata, "subType");
+            timerEventType = "tip";
+        }
+        else if (string.Equals(category, "charity", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(triggerId, BuiltInTriggerIds.CharityDonation, StringComparison.Ordinal))
+        {
+            rawAmount = GetMetadata(platformEvent.Metadata, "amount")
+                ?? GetMetadata(platformEvent.Metadata, "rawAmount");
+            currency = GetMetadata(platformEvent.Metadata, "currency") ?? "USD";
+            timerEventType = "charity";
+        }
+        else if (string.Equals(category, "wishlist", StringComparison.OrdinalIgnoreCase))
+        {
+            rawAmount = GetMetadata(platformEvent.Metadata, "amount")
+                ?? GetMetadata(platformEvent.Metadata, "rawAmount");
+            currency = GetMetadata(platformEvent.Metadata, "currency") ?? "USD";
+            timerEventType = string.Equals(triggerId, BuiltInTriggerIds.WishlistContribution, StringComparison.Ordinal)
+                ? "wishlist_contribution"
+                : "wishlist";
+        }
+        else
+        {
+            return;
+        }
+
+        decimal? parsedAmount = TryParseInvariantDecimal(rawAmount);
+        if (!parsedAmount.HasValue)
+        {
+            return;
+        }
+
+        _ = await this._countdownTimerService.HandlePlatformEventAsync(
+            new CountdownTimerPlatformEventRequest(
+                WorkspaceId: platformEvent.WorkspaceId,
+                PlatformId: platformEvent.PlatformId,
+                EventType: timerEventType,
+                SubEventType: subEventType,
+                ActorUserId: platformEvent.ActorUserId,
+                ActorDisplayName: platformEvent.ActorDisplayName ?? platformEvent.ActorLogin,
+                Amount: parsedAmount.Value,
+                Currency: currency,
+                OccurredAtUtc: occurredAt),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -883,7 +948,18 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             "walk_on" or "walkon" => ("walk_on", null),
             "stream.online" or "core.stream.online" => ("stream.online", BuiltInTriggerIds.StreamOnline),
             "stream.offline" or "core.stream.offline" => ("stream.offline", BuiltInTriggerIds.StreamOffline),
-            "channel.update" or "channelupdate" or "core.stream.channel_update" => ("channel.update", null),
+            "channel.update" or "channelupdate" or "core.stream.channel_update" => ("channel.update", BuiltInTriggerIds.ChannelUpdate),
+            "charity" or "charity_donation" or "charity.donate" or "channel.charity_campaign.donate" or "core.stream.charity_donation" => ("charity", BuiltInTriggerIds.CharityDonation),
+            "charity_milestone" or "charity.milestone" or "charity.progress" or "channel.charity_campaign.progress" or "core.stream.charity_milestone" => ("charity", BuiltInTriggerIds.CharityMilestone),
+            "charity_poll_update" or "charity.poll" or "core.stream.charity_poll_update" => ("charity", BuiltInTriggerIds.CharityPollUpdate),
+            "charity_reward_claimed" or "charity.reward" or "core.stream.charity_reward_claimed" => ("charity", BuiltInTriggerIds.CharityRewardClaimed),
+            "merch" or "merch_order" or "core.stream.merch_order" => ("merch", BuiltInTriggerIds.MerchOrder),
+            "wishlist" or "wishlist_gift" or "core.stream.wishlist_gift" => ("wishlist", BuiltInTriggerIds.WishlistGift),
+            "wishlist_contribution" or "core.stream.wishlist_contribution" => ("wishlist", BuiltInTriggerIds.WishlistContribution),
+            "membership" or "external_membership" => ("membership", BuiltInTriggerIds.Subscription),
+            "social_post" or "social.post" or "core.social.post" => ("social", BuiltInTriggerIds.SocialPost),
+            "social_mention" or "social.mention" or "core.social.mention" => ("social", BuiltInTriggerIds.SocialMention),
+            "social_repost" or "social.repost" or "core.social.repost" => ("social", BuiltInTriggerIds.SocialRepost),
             _ => (normalized, null),
         };
     }
@@ -925,6 +1001,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
 
             case "subscribe":
             case "resub":
+            case "membership":
                 payload["subscriberLogin"] = actorLogin;
                 payload["subscriberDisplayName"] = actorDisplay;
                 _ = payload.TryAdd("tier", "1");
@@ -985,6 +1062,60 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
                 }
 
                 break;
+
+            case "charity":
+                if (!string.IsNullOrWhiteSpace(actorDisplay))
+                {
+                    _ = payload.TryAdd("donorName", actorDisplay);
+                }
+
+                if (platformEvent.ViewerMessageText is not null)
+                {
+                    payload["message"] = platformEvent.ViewerMessageText;
+                }
+
+                break;
+
+            case "merch":
+                if (!string.IsNullOrWhiteSpace(actorDisplay))
+                {
+                    _ = payload.TryAdd("donorName", actorDisplay);
+                }
+
+                if (platformEvent.ViewerMessageText is not null)
+                {
+                    payload["message"] = platformEvent.ViewerMessageText;
+                }
+
+                break;
+
+            case "wishlist":
+                if (!string.IsNullOrWhiteSpace(actorDisplay))
+                {
+                    _ = payload.TryAdd("donorName", actorDisplay);
+                }
+
+                if (platformEvent.ViewerMessageText is not null)
+                {
+                    payload["message"] = platformEvent.ViewerMessageText;
+                }
+
+                break;
+
+            case "social":
+                _ = payload.TryAdd("platform", platformEvent.PlatformId);
+                if (!string.IsNullOrWhiteSpace(actorDisplay))
+                {
+                    _ = payload.TryAdd("authorName", actorDisplay);
+                }
+
+                if (platformEvent.ViewerMessageText is not null)
+                {
+                    payload["text"] = platformEvent.ViewerMessageText;
+                }
+
+                break;
+
             default:
                 break;
         }
@@ -1046,6 +1177,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     /// <param name="isModerationHeld">Whether the payload failed moderation screening.</param>
     /// <param name="moderationHoldReason">Optional moderation hold reason.</param>
     /// <param name="matchedModerationRule">Optional matched moderation rule name.</param>
+    /// <param name="isTest">Whether the event is a synthetic test event that must bypass queue persistence.</param>
     /// <returns>An <see cref="AnnouncementEnqueueRequest"/>.</returns>
     private static AnnouncementEnqueueRequest BuildAlertAnnouncementRequest(
         NormalizedPlatformEvent platformEvent,
@@ -1053,7 +1185,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         AnnouncementChatSyncMode? defaultChatSyncMode,
         bool isModerationHeld,
         string? moderationHoldReason,
-        string? matchedModerationRule)
+        string? matchedModerationRule,
+        bool isTest)
     {
         AnnouncementChatSyncMode? syncMode = ParseChatSyncMode(GetMetadata(platformEvent.Metadata, "chatSyncMode"))
             ?? defaultChatSyncMode;
@@ -1063,6 +1196,7 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
         string? overlayMessage = GetMetadata(platformEvent.Metadata, "overlayMessage") ?? defaultText;
         string? chatMessage = GetMetadata(platformEvent.Metadata, "chatMessage") ?? defaultText;
         bool keepAcrossStreams = !isModerationHeld
+            && !isTest
             && string.Equals(GetMetadata(platformEvent.Metadata, "keepAcrossStreams"), "true", StringComparison.OrdinalIgnoreCase);
 
         return new AnnouncementEnqueueRequest(
@@ -1084,7 +1218,8 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             MatchedModerationRule: matchedModerationRule,
             KeepAcrossStreams: keepAcrossStreams,
             OccurredAtUtc: platformEvent.OccurredAtUtc,
-            Metadata: platformEvent.Metadata);
+            Metadata: platformEvent.Metadata,
+            IsTest: isTest);
     }
 
     /// <summary>
@@ -1093,11 +1228,13 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
     /// <param name="payload">The emitted gift subscription announcement payload.</param>
     /// <param name="sourceEvent">The representative normalized platform event.</param>
     /// <param name="defaultChatSyncMode">Optional default chat sync mode from workspace settings.</param>
+    /// <param name="isTest">Whether the event is a synthetic test event that must bypass queue persistence.</param>
     /// <returns>An <see cref="AnnouncementEnqueueRequest"/>.</returns>
     private static AnnouncementEnqueueRequest BuildGiftSubAnnouncementRequest(
         GiftSubAnnouncementPayload payload,
         NormalizedPlatformEvent sourceEvent,
-        AnnouncementChatSyncMode? defaultChatSyncMode)
+        AnnouncementChatSyncMode? defaultChatSyncMode,
+        bool isTest)
     {
         AnnouncementChatSyncMode? syncMode = ParseChatSyncMode(GetMetadata(payload.Metadata, "chatSyncMode"))
             ?? defaultChatSyncMode;
@@ -1121,7 +1258,70 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             IsModerationHeld: false,
             KeepAcrossStreams: false,
             OccurredAtUtc: payload.OccurredAtUtc,
-            Metadata: payload.Metadata);
+            Metadata: payload.Metadata,
+            IsTest: isTest);
+    }
+
+    /// <summary>
+    /// Publishes an <see cref="OverlayGoalBarUpdatedEvent"/> onto <see cref="IEventBus"/> for clean
+    /// <c>tip</c>, <c>charity</c>, and <c>membership</c> events carrying a numeric progress or amount value.
+    /// </summary>
+    /// <param name="platformEvent">The normalized platform event.</param>
+    /// <param name="category">The normalized event category.</param>
+    /// <param name="isTest">Whether the event originated from a synthetic test dispatch.</param>
+    /// <param name="occurredAt">The resolved event timestamp.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous publish.</returns>
+    private async ValueTask TryPublishGoalBarUpdatedAsync(
+        NormalizedPlatformEvent platformEvent,
+        string category,
+        bool isTest,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        if (this._eventBus is null)
+        {
+            return;
+        }
+
+        string? goalType = category switch
+        {
+            "tip" => "tips",
+            "charity" => "charity",
+            "membership" => "memberships",
+            _ => null,
+        };
+
+        if (goalType is null)
+        {
+            return;
+        }
+
+        decimal? currentValue = TryParseInvariantDecimal(GetMetadata(platformEvent.Metadata, "currentAmount"))
+            ?? TryParseInvariantDecimal(GetMetadata(platformEvent.Metadata, "amount"))
+            ?? TryParseInvariantDecimal(GetMetadata(platformEvent.Metadata, "rawAmount"));
+
+        if (!currentValue.HasValue)
+        {
+            return;
+        }
+
+        decimal? targetValue = TryParseInvariantDecimal(GetMetadata(platformEvent.Metadata, "targetAmount"))
+            ?? TryParseInvariantDecimal(GetMetadata(platformEvent.Metadata, "goalAmount"));
+        string? currency = GetMetadata(platformEvent.Metadata, "currency");
+        string? sourceProvider = GetMetadata(platformEvent.Metadata, "provider") ?? platformEvent.PlatformId;
+
+        await this._eventBus.PublishAsync(
+            new OverlayGoalBarUpdatedEvent(
+                platformEvent.WorkspaceId,
+                goalType,
+                currentValue.Value,
+                targetValue,
+                currency,
+                sourceProvider,
+                isTest,
+                occurredAt),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1144,6 +1344,10 @@ public sealed class PlatformEventCoordinator : IPlatformEventCoordinator
             "resub" => $"{actor} resubscribed!{suffix}",
             "cheer" => $"{actor} cheered!{suffix}",
             "tip" => $"{actor} sent a tip!{suffix}",
+            "membership" => $"{actor} joined as a member!{suffix}",
+            "charity" => $"{actor} supported the charity campaign!{suffix}",
+            "merch" => $"{actor} placed a merch order!{suffix}",
+            "wishlist" => $"{actor} sent a wishlist gift!{suffix}",
             "raid" => $"{actor} is raiding!{suffix}",
             "redemption" => $"{actor} redeemed a reward!{suffix}",
             "walk_on" => $"{actor} arrived!{suffix}",

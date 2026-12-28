@@ -1,0 +1,945 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/integrations/charity"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+@using StreamActions.Integrations.Charity.DonorDrive
+@using StreamActions.Integrations.Charity.JustGiving
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<div class="sa-page-section" data-integrations-charity-page="true">
+    <div class="sa-mobile-card-header">
+        <h1>@_pageTitle</h1>
+        @if (_hasViewPermission || _hasManagePermission)
+        {
+            <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" data-charity-refresh="true" @onclick="RefreshAsync">@_refreshLabel</button>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" role="status" data-integrations-charity-status="true">
+            <div class="sa-banner-content">@_statusMessage</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-integrations-charity-error="true">
+            <div class="sa-banner-content">@_errorMessage</div>
+        </div>
+    }
+
+    @if (!_loaded)
+    {
+        <p class="sa-policy-notice">@_loadingLabel</p>
+    }
+    else if (_workspaceId is null || _workspaceId == Guid.Empty)
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" data-integrations-charity-no-workspace="true">
+            <div class="sa-banner-content">@_noWorkspaceLabel</div>
+        </div>
+    }
+    else if (!_hasViewPermission && !_hasManagePermission)
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-integrations-charity-unauthorized="true">
+            <div class="sa-banner-content"><p>@_unauthorizedLabel</p></div>
+        </div>
+    }
+    else
+    {
+        @if (_overview.RequiresHttpsGuidance == true)
+        {
+            <div class="sa-banner sa-banner-warning sa-page-section" role="note" data-integrations-https-guidance="true">
+                <div class="sa-banner-content">
+                    <strong>@_httpsGuidanceTitle</strong>
+                    <p>@_httpsGuidanceBody</p>
+                </div>
+            </div>
+        }
+
+        <section class="sa-page-section" aria-label="Charity Fundraising Summary">
+            <div class="sa-metric-grid">
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_lastDonationLabel</span>
+                    <strong>@FormatDonationSummary(_overview.LastDonation)</strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_campaignTotalLabel</span>
+                    <strong>@FormatAmount(_overview.CampaignTotals?.CurrentAmount, _overview.CampaignTotals?.Currency)</strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_campaignGoalLabel</span>
+                    <strong>@FormatAmount(_overview.CampaignTotals?.GoalAmount, _overview.CampaignTotals?.Currency)</strong>
+                </article>
+            </div>
+        </section>
+
+        IntegrationProviderStatusModel? tiltify = FindProvider(IntegrationProviderIds.Tiltify);
+        IntegrationProviderStatusModel? donorDrive = FindProvider(IntegrationProviderIds.DonorDrive);
+        IntegrationProviderStatusModel? justGiving = FindProvider(IntegrationProviderIds.JustGiving);
+        IntegrationProviderStatusModel? streamlabsCharity = FindProvider(IntegrationProviderIds.StreamlabsCharity);
+        JustGivingQuotaSnapshot? jgQuota = _overview.Diagnostics?.JustGiving;
+        DonorDriveDiagnostics? ddDiag = _overview.Diagnostics?.DonorDrive;
+        StreamlabsCharityDiagnostics? slcDiag = _overview.Diagnostics?.StreamlabsCharity;
+        double jgPercent = jgQuota is null ? 0d : IntegrationsUiHelpers.ComputePercent(jgQuota.DailyUsed, jgQuota.DailyLimit);
+
+        <section class="sa-card sa-page-section" aria-labelledby="tiltify-heading" data-provider-card="tiltify">
+            <div class="sa-mobile-card-header">
+                <h2 id="tiltify-heading">@_tiltifyHeading</h2>
+                <span class="sa-badge @(tiltify?.IsConfigured == true ? "sa-badge-success" : "sa-badge-neutral")">
+                    @(tiltify?.IsConfigured == true ? _configuredLabel : _notConfiguredLabel)
+                </span>
+            </div>
+            <label class="sa-checkbox-row sa-touch-target">
+                <input type="checkbox"
+                       checked="@(tiltify?.IsEnabled == true)"
+                       disabled="@(!_hasManagePermission)"
+                       data-provider-toggle="tiltify"
+                       @onchange="@(args => ToggleProviderAsync(IntegrationProviderIds.Tiltify, args.Value is true))" />
+                <span>@(tiltify?.IsEnabled == true ? _enabledLabel : _disabledLabel)</span>
+            </label>
+            <p class="sa-form-help">Hybrid signed webhook ingestion combined with periodic campaign, reward, milestone, and fact polling.</p>
+
+            @if (!string.IsNullOrWhiteSpace(tiltify?.WebhookUrl))
+            {
+                <div class="sa-form-field">
+                    <label for="webhook-tiltify">Tiltify Webhook URL</label>
+                    <div class="sa-integrations-copy-row">
+                        <input id="webhook-tiltify" class="sa-input sa-integrations-mono" type="text" readonly value="@tiltify.WebhookUrl" data-webhook-url="tiltify" />
+                        <button type="button" class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target" @onclick="@(() => CopyWebhookUrlAsync("Tiltify", tiltify.WebhookUrl))">@_copyUrlLabel</button>
+                    </div>
+                </div>
+            }
+
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="tiltify-secret">Webhook Signing Secret</label>
+                    <input id="tiltify-secret"
+                           class="sa-input"
+                           type="password"
+                           autocomplete="new-password"
+                           placeholder="@(tiltify?.HasSecretConfigured == true ? IntegrationsManagementKeys.SecretMaskPlaceholder : _secretPlaceholder)"
+                           value="@_tiltifySecretDraft"
+                           disabled="@(!_hasManagePermission)"
+                           data-secret-input="tiltify"
+                           @oninput="@(args => _tiltifySecretDraft = args.Value?.ToString() ?? string.Empty)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="tiltify-campaign-id">Campaign ID</label>
+                    <input id="tiltify-campaign-id" class="sa-input" type="text" @bind="_tiltifyCampaignId" disabled="@(!_hasManagePermission)" data-tiltify-campaign="true" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="tiltify-fact-id">Fact ID (optional)</label>
+                    <input id="tiltify-fact-id" class="sa-input" type="text" @bind="_tiltifyFactId" disabled="@(!_hasManagePermission)" data-tiltify-fact="true" />
+                </div>
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="donordrive-heading" data-provider-card="donordrive">
+            <div class="sa-mobile-card-header">
+                <h2 id="donordrive-heading">@_donorDriveHeading</h2>
+                <div class="sa-integrations-badge-row">
+                    <span class="sa-badge @(donorDrive?.IsConfigured == true ? "sa-badge-success" : "sa-badge-neutral")">
+                        @(donorDrive?.IsConfigured == true ? _configuredLabel : _notConfiguredLabel)
+                    </span>
+                    <span class="sa-badge sa-badge-info" data-donordrive-304-hits="@(ddDiag?.NotModified304Hits ?? 0)">
+                        304 Hits: @(ddDiag?.NotModified304Hits ?? 0)
+                    </span>
+                    <span class="sa-badge sa-badge-neutral">
+                        Min Interval: @((int)(ddDiag?.MinimumPollInterval.TotalSeconds ?? 15))s
+                    </span>
+                </div>
+            </div>
+            <label class="sa-checkbox-row sa-touch-target">
+                <input type="checkbox"
+                       checked="@(donorDrive?.IsEnabled == true)"
+                       disabled="@(!_hasManagePermission)"
+                       data-provider-toggle="donordrive"
+                       @onchange="@(args => ToggleProviderAsync(IntegrationProviderIds.DonorDrive, args.Value is true))" />
+                <span>@(donorDrive?.IsEnabled == true ? _enabledLabel : _disabledLabel)</span>
+            </label>
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="dd-preset">@_donorDrivePresetLabel</label>
+                    <select id="dd-preset"
+                            class="sa-input"
+                            value="@_donorDrivePresetId"
+                            disabled="@(!_hasManagePermission)"
+                            data-donordrive-preset="true"
+                            @onchange="OnDonorDrivePresetChanged">
+                        <option value="">Custom HTTPS Tenant</option>
+                        @foreach (DonorDriveTenantPreset preset in _overview.DonorDrivePresets ?? DonorDriveTenantPresets.All)
+                        {
+                            <option value="@preset.Id">@preset.DisplayName (@preset.BaseUri.Host)</option>
+                        }
+                    </select>
+                </div>
+                <div class="sa-form-field">
+                    <label for="dd-custom-url">@_donorDriveCustomUrlLabel</label>
+                    <input id="dd-custom-url"
+                           class="sa-input"
+                           type="url"
+                           placeholder="https://www.extra-life.org/"
+                           @bind="_donorDriveTenantUrl"
+                           disabled="@(!_hasManagePermission)"
+                           data-donordrive-url="true" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="dd-participant-id">Participant ID</label>
+                    <input id="dd-participant-id" class="sa-input" type="number" min="1" @bind="_donorDriveParticipantId" disabled="@(!_hasManagePermission)" data-donordrive-participant="true" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="dd-poll-interval">@_donorDrivePollIntervalLabel</label>
+                    <input id="dd-poll-interval" class="sa-input" type="number" min="15" @bind="_donorDrivePollIntervalSeconds" disabled="@(!_hasManagePermission)" data-donordrive-interval="true" />
+                </div>
+            </div>
+            <p class="sa-form-help">
+                Total polls: @(ddDiag?.TotalPolls ?? 0)
+                @if (!string.IsNullOrWhiteSpace(ddDiag?.LastETag))
+                {
+                    <span> | Last ETag: @ddDiag.LastETag</span>
+                }
+            </p>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="justgiving-heading" data-provider-card="justgiving">
+            <div class="sa-mobile-card-header">
+                <h2 id="justgiving-heading">@_justGivingHeading</h2>
+                <span class="sa-badge @(jgQuota?.IsQuotaExhaustedHalted == true ? "sa-badge-danger" : justGiving?.IsConfigured == true ? "sa-badge-success" : "sa-badge-neutral")">
+                    @(jgQuota?.IsQuotaExhaustedHalted == true ? "Quota Halted" : justGiving?.IsConfigured == true ? _configuredLabel : _notConfiguredLabel)
+                </span>
+            </div>
+            <label class="sa-checkbox-row sa-touch-target">
+                <input type="checkbox"
+                       checked="@(justGiving?.IsEnabled == true)"
+                       disabled="@(!_hasManagePermission)"
+                       data-provider-toggle="justgiving"
+                       @onchange="@(args => ToggleProviderAsync(IntegrationProviderIds.JustGiving, args.Value is true))" />
+                <span>@(justGiving?.IsEnabled == true ? _enabledLabel : _disabledLabel)</span>
+            </label>
+            <p class="sa-form-help">Blackbaud SKY API OAuth2 PKCE (S256). Daily call budget resets at 00:00 UTC.</p>
+
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="jg-subscription-key">Bb-Api-Subscription-Key</label>
+                    <input id="jg-subscription-key"
+                           class="sa-input"
+                           type="password"
+                           autocomplete="new-password"
+                           placeholder="@(justGiving?.HasSecretConfigured == true ? IntegrationsManagementKeys.SecretMaskPlaceholder : _secretPlaceholder)"
+                           value="@_justGivingSecretDraft"
+                           disabled="@(!_hasManagePermission)"
+                           data-secret-input="justgiving"
+                           @oninput="@(args => _justGivingSecretDraft = args.Value?.ToString() ?? string.Empty)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="jg-page-short-name">Fundraising Page Short Name</label>
+                    <input id="jg-page-short-name" class="sa-input" type="text" @bind="_justGivingPageShortName" disabled="@(!_hasManagePermission)" data-justgiving-page="true" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="jg-tier">@_justGivingTierLabel</label>
+                    <select id="jg-tier" class="sa-input" @bind="_justGivingTier" disabled="@(!_hasManagePermission)" data-justgiving-tier="true">
+                        <option value="@JustGivingApiTiers.Free">Free (1,000 / day)</option>
+                        <option value="@JustGivingApiTiers.Standard">Standard (25,000 / day)</option>
+                        <option value="@JustGivingApiTiers.Partner">Partner (500,000 / day)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="sa-integrations-quota-box" data-justgiving-quota-gauge="true">
+                <div class="sa-mobile-card-meta">
+                    <span>Used: <strong>@(jgQuota?.DailyUsed ?? 0) / @(jgQuota?.DailyLimit ?? 1000) (@($"{jgPercent:0.#}%"))</strong></span>
+                    <span data-justgiving-reset-countdown="true">Reset in: <strong>@IntegrationsUiHelpers.FormatCountdown(jgQuota?.TimeUntilDailyReset ?? TimeSpan.Zero)</strong> (00:00 UTC)</span>
+                </div>
+                <svg class="sa-poll-chart-bar-svg"
+                     viewBox="0 0 100 6"
+                     role="progressbar"
+                     aria-label="@_justGivingGaugeLabel"
+                     aria-valuemin="0"
+                     aria-valuemax="@(jgQuota?.DailyLimit ?? 1000)"
+                     aria-valuenow="@(jgQuota?.DailyUsed ?? 0)">
+                    <rect x="0" y="0" width="100" height="6" rx="2" fill="currentColor" opacity="0.15"></rect>
+                    <rect x="0" y="0" width="@IntegrationsUiHelpers.FormatSvgBarWidth(jgPercent)" height="6" rx="2" fill="currentColor"></rect>
+                </svg>
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="streamlabs-charity-heading" data-provider-card="streamlabs_charity">
+            <div class="sa-mobile-card-header">
+                <h2 id="streamlabs-charity-heading">@_streamlabsCharityHeading</h2>
+                <div class="sa-integrations-badge-row">
+                    <span class="sa-badge @(slcDiag?.IsSharedWithTips == true ? "sa-badge-info" : "sa-badge-neutral")" data-streamlabs-charity-socket-badge="true">
+                        @(slcDiag?.IsSharedWithTips == true ? "Shared EIO=3 (Tips + Charity)" : slcDiag?.IsSharedSocketConnected == true ? "Socket Connected" : "Socket Idle")
+                    </span>
+                    <span class="sa-badge @(slcDiag?.FallbackToSocketOnly == true ? "sa-badge-warning" : "sa-badge-neutral")" data-streamlabs-charity-mode="true">
+                        @(slcDiag?.FallbackToSocketOnly == true ? "Socket-Only Fallback" : _slcPreferPolling ? "Hybrid Polling + Socket" : "Socket-Only")
+                    </span>
+                </div>
+            </div>
+            <label class="sa-checkbox-row sa-touch-target">
+                <input type="checkbox"
+                       checked="@(streamlabsCharity?.IsEnabled == true)"
+                       disabled="@(!_hasManagePermission)"
+                       data-provider-toggle="streamlabs_charity"
+                       @onchange="@(args => ToggleProviderAsync(IntegrationProviderIds.StreamlabsCharity, args.Value is true))" />
+                <span>@(streamlabsCharity?.IsEnabled == true ? _enabledLabel : _disabledLabel)</span>
+            </label>
+            <p class="sa-form-help">@_streamlabsCharityNote</p>
+
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="slc-team-slug">Team Slug (optional / best-effort)</label>
+                    <input id="slc-team-slug" class="sa-input" type="text" @bind="_slcTeamSlug" disabled="@(!_hasManagePermission)" data-slc-team-slug="true" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="slc-campaign-slug">Campaign Slug (optional / best-effort)</label>
+                    <input id="slc-campaign-slug" class="sa-input" type="text" @bind="_slcCampaignSlug" disabled="@(!_hasManagePermission)" data-slc-campaign-slug="true" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="slc-widget-token">Milestone Widget Token (optional / best-effort)</label>
+                    <input id="slc-widget-token"
+                           class="sa-input"
+                           type="password"
+                           autocomplete="new-password"
+                           placeholder="@(streamlabsCharity?.HasSecretConfigured == true ? IntegrationsManagementKeys.SecretMaskPlaceholder : _secretPlaceholder)"
+                           value="@_slcWidgetTokenDraft"
+                           disabled="@(!_hasManagePermission)"
+                           data-secret-input="streamlabs_charity"
+                           @oninput="@(args => _slcWidgetTokenDraft = args.Value?.ToString() ?? string.Empty)" />
+                </div>
+                <label class="sa-checkbox-row sa-touch-target">
+                    <input type="checkbox" @bind="_slcPreferPolling" disabled="@(!_hasManagePermission)" data-slc-prefer-polling="true" />
+                    <span>Enable optional best-effort REST polling (falls back to socket-only on 404/410/5xx)</span>
+                </label>
+            </div>
+        </section>
+
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-actions sa-page-section">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-save-charity="true" @onclick="SaveCharityAsync">@_saveCharityLabel</button>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional integrations management service resolved from DI.
+    /// </summary>
+    private IIntegrationsManagementService? _managementService;
+
+    /// <summary>
+    /// Optional navigation manager used to compute webhook URLs and HTTPS guidance.
+    /// </summary>
+    private NavigationManager? _navigationManager;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Indicates whether initial page load completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Indicates whether the component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Indicates view permission state.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Indicates manage permission state.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Transient status banner text.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error banner text.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Loaded charity overview model.
+    /// </summary>
+    private CharityOverviewModel _overview = new();
+
+    /// <summary>
+    /// Editable Tiltify campaign ID.
+    /// </summary>
+    private string _tiltifyCampaignId = string.Empty;
+
+    /// <summary>
+    /// Editable Tiltify fact ID.
+    /// </summary>
+    private string _tiltifyFactId = string.Empty;
+
+    /// <summary>
+    /// Unsaved Tiltify webhook secret draft.
+    /// </summary>
+    private string _tiltifySecretDraft = string.Empty;
+
+    /// <summary>
+    /// Selected DonorDrive tenant preset ID.
+    /// </summary>
+    private string _donorDrivePresetId = string.Empty;
+
+    /// <summary>
+    /// Editable DonorDrive HTTPS tenant URL.
+    /// </summary>
+    private string _donorDriveTenantUrl = string.Empty;
+
+    /// <summary>
+    /// Editable DonorDrive participant ID.
+    /// </summary>
+    private long? _donorDriveParticipantId;
+
+    /// <summary>
+    /// Editable DonorDrive poll interval in seconds.
+    /// </summary>
+    private int _donorDrivePollIntervalSeconds = 15;
+
+    /// <summary>
+    /// Editable JustGiving page short name.
+    /// </summary>
+    private string _justGivingPageShortName = string.Empty;
+
+    /// <summary>
+    /// Selected JustGiving API subscription tier.
+    /// </summary>
+    private JustGivingApiTiers _justGivingTier = JustGivingApiTiers.Free;
+
+    /// <summary>
+    /// Unsaved JustGiving subscription key draft.
+    /// </summary>
+    private string _justGivingSecretDraft = string.Empty;
+
+    /// <summary>
+    /// Optional Streamlabs Charity team slug.
+    /// </summary>
+    private string _slcTeamSlug = string.Empty;
+
+    /// <summary>
+    /// Optional Streamlabs Charity campaign slug.
+    /// </summary>
+    private string _slcCampaignSlug = string.Empty;
+
+    /// <summary>
+    /// Unsaved Streamlabs Charity milestone widget token draft.
+    /// </summary>
+    private string _slcWidgetTokenDraft = string.Empty;
+
+    /// <summary>
+    /// Preference toggle for best-effort Streamlabs Charity REST polling.
+    /// </summary>
+    private bool _slcPreferPolling;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Charity Campaigns";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading integration activity…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view external integrations.";
+
+    /// <summary>
+    /// Localized refresh label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized copy webhook URL label.
+    /// </summary>
+    private string _copyUrlLabel = "Copy Webhook URL";
+
+    /// <summary>
+    /// Localized enabled state label.
+    /// </summary>
+    private string _enabledLabel = "Enabled";
+
+    /// <summary>
+    /// Localized disabled state label.
+    /// </summary>
+    private string _disabledLabel = "Disabled";
+
+    /// <summary>
+    /// Localized configured badge label.
+    /// </summary>
+    private string _configuredLabel = "Configured";
+
+    /// <summary>
+    /// Localized not-configured badge label.
+    /// </summary>
+    private string _notConfiguredLabel = "Not Configured";
+
+    /// <summary>
+    /// Localized secret placeholder text.
+    /// </summary>
+    private string _secretPlaceholder = "Enter new secret to replace";
+
+    /// <summary>
+    /// Localized HTTPS guidance title.
+    /// </summary>
+    private string _httpsGuidanceTitle = "Public HTTPS Required for External Webhooks";
+
+    /// <summary>
+    /// Localized HTTPS guidance body text.
+    /// </summary>
+    private string _httpsGuidanceBody = "This instance appears to be running on localhost, HTTP, or a private LAN host. Webhook-only providers (Ko-fi, Throne, Buy Me a Coffee, Fourthwall, and Tiltify) require a publicly reachable HTTPS reverse proxy or tunnel.";
+
+    /// <summary>
+    /// Localized latest donation label.
+    /// </summary>
+    private string _lastDonationLabel = "Latest Charity Donation";
+
+    /// <summary>
+    /// Localized campaign total label.
+    /// </summary>
+    private string _campaignTotalLabel = "Campaign Total";
+
+    /// <summary>
+    /// Localized campaign goal label.
+    /// </summary>
+    private string _campaignGoalLabel = "Campaign Goal";
+
+    /// <summary>
+    /// Localized Tiltify heading.
+    /// </summary>
+    private string _tiltifyHeading = "Tiltify Hybrid Sync";
+
+    /// <summary>
+    /// Localized DonorDrive heading.
+    /// </summary>
+    private string _donorDriveHeading = "DonorDrive Tenant & Conditional Polling";
+
+    /// <summary>
+    /// Localized DonorDrive preset label.
+    /// </summary>
+    private string _donorDrivePresetLabel = "Curated Tenant Preset";
+
+    /// <summary>
+    /// Localized DonorDrive custom URL label.
+    /// </summary>
+    private string _donorDriveCustomUrlLabel = "Custom HTTPS Tenant URL";
+
+    /// <summary>
+    /// Localized DonorDrive poll interval label.
+    /// </summary>
+    private string _donorDrivePollIntervalLabel = "Poll Interval (seconds, minimum 15)";
+
+    /// <summary>
+    /// Localized JustGiving heading.
+    /// </summary>
+    private string _justGivingHeading = "JustGiving (Blackbaud SKY API)";
+
+    /// <summary>
+    /// Localized JustGiving tier label.
+    /// </summary>
+    private string _justGivingTierLabel = "API Subscription Tier";
+
+    /// <summary>
+    /// Localized JustGiving quota gauge label.
+    /// </summary>
+    private string _justGivingGaugeLabel = "Daily JustGiving API Quota Gauge";
+
+    /// <summary>
+    /// Localized Streamlabs Charity heading.
+    /// </summary>
+    private string _streamlabsCharityHeading = "Streamlabs Charity (Optional / Best-Effort Polling)";
+
+    /// <summary>
+    /// Localized Streamlabs Charity explanation.
+    /// </summary>
+    private string _streamlabsCharityNote = "Reuses the shared Streamlabs EIO=3 Socket.IO connection automatically. Team slug, campaign slug, and milestone widget polling are optional and best-effort.";
+
+    /// <summary>
+    /// Localized save button label.
+    /// </summary>
+    private string _saveCharityLabel = "Save Charity Settings";
+
+    /// <summary>
+    /// Localized empty activity fallback.
+    /// </summary>
+    private string _noneRecordedLabel = "None recorded yet";
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        this._workspaceContext = this.ServiceProvider.GetService<IPanelWorkspaceContext>();
+        this._managementService = this.ServiceProvider.GetService<IIntegrationsManagementService>();
+        this._navigationManager = this.ServiceProvider.GetService<NavigationManager>();
+        this._localizer = this.ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged += this.OnWorkspaceChanged;
+            await this._workspaceContext.InitializeAsync();
+        }
+
+        await this.LoadPageAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this._disposed = true;
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged -= this.OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page data when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="args">Event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = this.InvokeAsync(async () =>
+        {
+            if (this._disposed)
+            {
+                return;
+            }
+
+            await this.LoadPageAsync();
+            this.StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized copy, permissions, settings, and live charity diagnostics into local variables before updating fields.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors are surfaced cleanly inside the error banner.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = this._workspaceContext?.ActiveWorkspaceId;
+
+        string pageTitle = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.title", "Charity Campaigns");
+        string loadingLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.loading", "Loading integration activity…");
+        string noWorkspaceLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.unauthorized", "You do not have permission to view external integrations.");
+        string refreshLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.refresh", "Refresh");
+        string copyUrlLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.copyUrl", "Copy Webhook URL");
+        string enabledLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.enabled", "Enabled");
+        string disabledLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.disabled", "Disabled");
+        string configuredLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.configured", "Configured");
+        string notConfiguredLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.notConfigured", "Not Configured");
+        string secretPlaceholder = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.secretPlaceholder", "Enter new secret to replace");
+        string httpsTitle = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.httpsGuidanceTitle", "Public HTTPS Required for External Webhooks");
+        string httpsBody = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.httpsGuidanceBody", "This instance appears to be running on localhost, HTTP, or a private LAN host. Webhook-only providers (Ko-fi, Throne, Buy Me a Coffee, Fourthwall, and Tiltify) require a publicly reachable HTTPS reverse proxy or tunnel.");
+        string lastDonationLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.lastDonation", "Latest Charity Donation");
+        string campaignTotalLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.campaignTotal", "Campaign Total");
+        string campaignGoalLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.campaignGoal", "Campaign Goal");
+        string tiltifyHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.tiltifyHeading", "Tiltify Hybrid Sync");
+        string donorDriveHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.donorDriveHeading", "DonorDrive Tenant & Conditional Polling");
+        string donorDrivePreset = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.donorDrivePreset", "Curated Tenant Preset");
+        string donorDriveCustomUrl = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.donorDriveCustomUrl", "Custom HTTPS Tenant URL");
+        string donorDrivePollInterval = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.donorDrivePollInterval", "Poll Interval (seconds, minimum 15)");
+        string justGivingHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.justGivingHeading", "JustGiving (Blackbaud SKY API)");
+        string justGivingTier = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.justGivingTier", "API Subscription Tier");
+        string justGivingGauge = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.justGivingGaugeLabel", "Daily JustGiving API Quota Gauge");
+        string slcHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.streamlabsCharityHeading", "Streamlabs Charity (Optional / Best-Effort Polling)");
+        string slcNote = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.streamlabsCharityNote", "Reuses the shared Streamlabs EIO=3 Socket.IO connection automatically. Team slug, campaign slug, and milestone widget polling are optional and best-effort.");
+        string saveCharity = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.charity.saveCharity", "Save Charity Settings");
+        string noneRecorded = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.noneRecorded", "None recorded yet");
+
+        bool hasView = false;
+        bool hasManage = false;
+        if (this._workspaceContext is not null && workspaceId is Guid activeId && activeId != Guid.Empty)
+        {
+            hasView = await this._workspaceContext.IsPermissionAllowedAsync(IntegrationsUiPermissions.UiIntegrationsView);
+            hasManage = await this._workspaceContext.IsPermissionAllowedAsync(IntegrationsUiPermissions.UiIntegrationsManage);
+        }
+
+        CharityOverviewModel overview = new();
+        string? loadError = null;
+        if ((hasView || hasManage) && workspaceId is Guid validId && validId != Guid.Empty && this._managementService is not null)
+        {
+            try
+            {
+                Uri? baseUri = this._navigationManager is not null && Uri.TryCreate(this._navigationManager.BaseUri, UriKind.Absolute, out Uri? parsed)
+                    ? parsed
+                    : null;
+                overview = await this._managementService.GetCharityOverviewAsync(validId, baseUri);
+            }
+            catch (Exception ex)
+            {
+                loadError = ex.Message;
+            }
+        }
+
+        if (this._disposed)
+        {
+            return;
+        }
+
+        CharityProviderSettings settings = overview.Settings ?? new();
+        this._pageTitle = pageTitle;
+        this._loadingLabel = loadingLabel;
+        this._noWorkspaceLabel = noWorkspaceLabel;
+        this._unauthorizedLabel = unauthorizedLabel;
+        this._refreshLabel = refreshLabel;
+        this._copyUrlLabel = copyUrlLabel;
+        this._enabledLabel = enabledLabel;
+        this._disabledLabel = disabledLabel;
+        this._configuredLabel = configuredLabel;
+        this._notConfiguredLabel = notConfiguredLabel;
+        this._secretPlaceholder = secretPlaceholder;
+        this._httpsGuidanceTitle = httpsTitle;
+        this._httpsGuidanceBody = httpsBody;
+        this._lastDonationLabel = lastDonationLabel;
+        this._campaignTotalLabel = campaignTotalLabel;
+        this._campaignGoalLabel = campaignGoalLabel;
+        this._tiltifyHeading = tiltifyHeading;
+        this._donorDriveHeading = donorDriveHeading;
+        this._donorDrivePresetLabel = donorDrivePreset;
+        this._donorDriveCustomUrlLabel = donorDriveCustomUrl;
+        this._donorDrivePollIntervalLabel = donorDrivePollInterval;
+        this._justGivingHeading = justGivingHeading;
+        this._justGivingTierLabel = justGivingTier;
+        this._justGivingGaugeLabel = justGivingGauge;
+        this._streamlabsCharityHeading = slcHeading;
+        this._streamlabsCharityNote = slcNote;
+        this._saveCharityLabel = saveCharity;
+        this._noneRecordedLabel = noneRecorded;
+        this._workspaceId = workspaceId;
+        this._hasViewPermission = hasView;
+        this._hasManagePermission = hasManage;
+        this._overview = overview;
+        this._tiltifyCampaignId = settings.TiltifyCampaignId ?? string.Empty;
+        this._tiltifyFactId = settings.TiltifyFactId ?? string.Empty;
+        this._donorDrivePresetId = settings.DonorDrivePresetId ?? string.Empty;
+        this._donorDriveTenantUrl = settings.DonorDriveTenantBaseUri?.ToString() ?? string.Empty;
+        this._donorDriveParticipantId = settings.DonorDriveParticipantId;
+        this._donorDrivePollIntervalSeconds = Math.Max(15, settings.DonorDrivePollIntervalSeconds ?? 15);
+        this._justGivingPageShortName = settings.JustGivingPageShortName ?? string.Empty;
+        this._justGivingTier = settings.JustGivingTier ?? JustGivingApiTiers.Free;
+        this._slcTeamSlug = settings.StreamlabsCharityTeamSlug ?? string.Empty;
+        this._slcCampaignSlug = settings.StreamlabsCharityCampaignSlug ?? string.Empty;
+        this._slcPreferPolling = settings.StreamlabsCharityPreferPolling == true;
+        this._errorMessage = loadError;
+        this._loaded = true;
+    }
+
+    /// <summary>
+    /// Refreshes charity settings and live diagnostics.
+    /// </summary>
+    private async Task RefreshAsync()
+    {
+        this._statusMessage = null;
+        this._errorMessage = null;
+        await this.LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Updates the DonorDrive custom HTTPS URL when a curated preset is chosen.
+    /// </summary>
+    /// <param name="args">Change event arguments.</param>
+    private void OnDonorDrivePresetChanged(ChangeEventArgs args)
+    {
+        string presetId = args.Value?.ToString() ?? string.Empty;
+        this._donorDrivePresetId = presetId;
+        DonorDriveTenantPreset? preset = DonorDriveTenantPresets.FindById(presetId);
+        if (preset is not null)
+        {
+            this._donorDriveTenantUrl = preset.BaseUri.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Toggles enablement for a charity provider.
+    /// </summary>
+    /// <param name="providerId">Canonical provider identifier.</param>
+    /// <param name="isEnabled">Desired enablement state.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Toggle errors are rendered safely in the error banner.")]
+    private async Task ToggleProviderAsync(string providerId, bool isEnabled)
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || !this._hasManagePermission)
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        try
+        {
+            await this._managementService.SaveProviderEnabledAsync(workspaceId, providerId, isEnabled);
+            await this.LoadPageAsync();
+            this._statusMessage = $"{IntegrationsUiHelpers.GetProviderDisplayName(providerId)} {(isEnabled ? "enabled" : "disabled")}.";
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Validates and persists all charity provider settings and any newly typed secrets.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Validation and save errors are surfaced safely in the error banner.")]
+    private async Task SaveCharityAsync()
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || !this._hasManagePermission)
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        try
+        {
+            _ = await this._managementService.SaveCharitySettingsAsync(
+                workspaceId,
+                new CharityProviderSettings
+                {
+                    TiltifyCampaignId = this._tiltifyCampaignId,
+                    TiltifyFactId = this._tiltifyFactId,
+                    DonorDrivePresetId = this._donorDrivePresetId,
+                    DonorDriveTenantBaseUri = this._overview.Settings?.DonorDriveTenantBaseUri,
+                    DonorDriveParticipantId = this._donorDriveParticipantId,
+                    DonorDrivePollIntervalSeconds = Math.Max(15, this._donorDrivePollIntervalSeconds),
+                    JustGivingPageShortName = this._justGivingPageShortName,
+                    JustGivingTier = this._justGivingTier,
+                    StreamlabsCharityTeamSlug = this._slcTeamSlug,
+                    StreamlabsCharityCampaignSlug = this._slcCampaignSlug,
+                    StreamlabsCharityPreferPolling = this._slcPreferPolling,
+                },
+                string.IsNullOrWhiteSpace(this._donorDriveTenantUrl) ? null : this._donorDriveTenantUrl);
+
+            if (!string.IsNullOrWhiteSpace(this._tiltifySecretDraft))
+            {
+                _ = await this._managementService.SaveProviderSecretAsync(workspaceId, IntegrationProviderIds.Tiltify, this._tiltifySecretDraft);
+                this._tiltifySecretDraft = string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(this._justGivingSecretDraft))
+            {
+                _ = await this._managementService.SaveProviderSecretAsync(workspaceId, IntegrationProviderIds.JustGiving, this._justGivingSecretDraft);
+                this._justGivingSecretDraft = string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(this._slcWidgetTokenDraft))
+            {
+                _ = await this._managementService.SaveProviderSecretAsync(workspaceId, IntegrationProviderIds.StreamlabsCharity, this._slcWidgetTokenDraft);
+                this._slcWidgetTokenDraft = string.Empty;
+            }
+
+            await this.LoadPageAsync();
+            this._statusMessage = "Charity settings saved.";
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Copies a webhook URL to the clipboard when browser JS interop is available.
+    /// </summary>
+    /// <param name="displayName">Provider display name.</param>
+    /// <param name="webhookUrl">Webhook URL string.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Clipboard failures should never disrupt the page.")]
+    private async Task CopyWebhookUrlAsync(string displayName, string webhookUrl)
+    {
+        IJSRuntime? jsRuntime = this.ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            this._statusMessage = $"{displayName} webhook URL ready to copy: {webhookUrl}";
+            return;
+        }
+
+        try
+        {
+            await jsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", webhookUrl);
+            this._statusMessage = $"{displayName} webhook URL copied to clipboard.";
+        }
+        catch (Exception)
+        {
+            this._statusMessage = $"{displayName} webhook URL ready to copy: {webhookUrl}";
+        }
+    }
+
+    /// <summary>
+    /// Finds a provider status model inside <see cref="_overview"/>.
+    /// </summary>
+    /// <param name="providerId">Canonical provider identifier.</param>
+    /// <returns>The matching status model or <see langword="null"/>.</returns>
+    private IntegrationProviderStatusModel? FindProvider(string providerId) =>
+        this._overview.Providers?.FirstOrDefault(p => string.Equals(p.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Formats a charity donation summary string.
+    /// </summary>
+    /// <param name="entry">Optional donation ledger entry.</param>
+    /// <returns>The display summary string.</returns>
+    private string FormatDonationSummary(CharityDonationLedgerEntry? entry) =>
+        entry is null
+            ? this._noneRecordedLabel
+            : $"{(string.IsNullOrWhiteSpace(entry.DonorName) ? "Anonymous" : entry.DonorName)} ({entry.FormattedAmount ?? CurrencyAmountHelper.FormatAmount(entry.Amount ?? 0m, entry.Currency, CultureInfo.InvariantCulture)})";
+
+    /// <summary>
+    /// Formats a campaign monetary amount or returns the empty fallback string.
+    /// </summary>
+    /// <param name="amount">Optional decimal amount.</param>
+    /// <param name="currency">Optional ISO-4217 currency code.</param>
+    /// <returns>Formatted amount text.</returns>
+    private string FormatAmount(decimal? amount, string? currency) =>
+        amount.HasValue
+            ? CurrencyAmountHelper.FormatAmount(amount.Value, currency, CultureInfo.InvariantCulture)
+            : this._noneRecordedLabel;
+}

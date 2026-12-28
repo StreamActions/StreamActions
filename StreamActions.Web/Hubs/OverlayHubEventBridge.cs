@@ -108,6 +108,11 @@ internal sealed partial class OverlayHubEventBridge : IHostedService, IDisposabl
     private IDisposable? _cupUpdatedSubscription;
 
     /// <summary>
+    /// Subscription handle for <see cref="OverlayGoalBarUpdatedEvent"/>.
+    /// </summary>
+    private IDisposable? _goalBarUpdatedSubscription;
+
+    /// <summary>
     /// Stored delegate reference for <see cref="ICountdownTimerService.TimerChanged"/> unsubscription.
     /// </summary>
     private EventHandler<CountdownTimerChangedEventArgs>? _timerChangedHandler;
@@ -154,6 +159,7 @@ internal sealed partial class OverlayHubEventBridge : IHostedService, IDisposabl
         this._songQueueSubscription = this._eventBus.Subscribe<SongQueueUpdatedEvent>(this.HandleSongQueueUpdatedAsync);
         this._emoteBurstSubscription = this._eventBus.Subscribe<OverlayEmoteBurstEvent>(this.HandleEmoteBurstAsync);
         this._cupUpdatedSubscription = this._eventBus.Subscribe<OverlayCupUpdatedEvent>(this.HandleCupUpdatedAsync);
+        this._goalBarUpdatedSubscription = this._eventBus.Subscribe<OverlayGoalBarUpdatedEvent>(this.HandleGoalBarUpdatedAsync);
 
         if (this._countdownTimerService is not null)
         {
@@ -205,6 +211,8 @@ internal sealed partial class OverlayHubEventBridge : IHostedService, IDisposabl
         this._emoteBurstSubscription = null;
         this._cupUpdatedSubscription?.Dispose();
         this._cupUpdatedSubscription = null;
+        this._goalBarUpdatedSubscription?.Dispose();
+        this._goalBarUpdatedSubscription = null;
 
         if (this._countdownTimerService is not null && this._timerChangedHandler is not null)
         {
@@ -338,6 +346,18 @@ internal sealed partial class OverlayHubEventBridge : IHostedService, IDisposabl
             .OnCupUpdatedAsync(evt)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Forwards an <see cref="OverlayGoalBarUpdatedEvent"/> to connected renderers in the workspace group.
+    /// </summary>
+    /// <param name="evt">The goal bar update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous broadcast.</returns>
+    private async ValueTask HandleGoalBarUpdatedAsync(OverlayGoalBarUpdatedEvent evt, CancellationToken cancellationToken) =>
+        await this._hubContext.Clients
+            .Group(OverlayHub.WorkspaceGroupName(evt.WorkspaceId))
+            .OnGoalBarUpdatedAsync(evt)
+            .ConfigureAwait(false);
 
     /// <summary>
     /// Bridges <see cref="ICountdownTimerService.TimerChanged"/> events asynchronously to <see cref="OverlayHub"/>.

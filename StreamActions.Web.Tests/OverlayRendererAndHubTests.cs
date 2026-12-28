@@ -851,6 +851,49 @@ public sealed class OverlayRendererAndHubTests
 
     #endregion
 
+    #region OverlayHubEventBridge
+
+    [Fact]
+    [Trait("Member", "HandleGoalBarUpdatedAsync")]
+    public async Task OverlayHubEventBridgeForwardsOverlayGoalBarUpdatedEventToWorkspaceGroup()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);
+        SpyOverlayHubContext hubContext = new();
+        TaskCompletionSource<(string GroupName, OverlayGoalBarUpdatedEvent Event)> receivedTcs =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        hubContext.GoalBarUpdatedTcs = receivedTcs;
+
+        using OverlayHubEventBridge bridge = new(eventBus, hubContext);
+        await bridge.StartAsync(ct);
+
+        Guid workspaceId = Guid.NewGuid();
+        OverlayGoalBarUpdatedEvent expected = new(
+            workspaceId,
+            "charity",
+            250.50m,
+            1000.00m,
+            "USD",
+            "twitch",
+            IsTest: false,
+            UpdatedAtUtc: new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+
+        try
+        {
+            await eventBus.PublishAsync(expected, ct);
+            (string groupName, OverlayGoalBarUpdatedEvent actual) = await receivedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = groupName.Should().Be(OverlayHub.WorkspaceGroupName(workspaceId));
+            _ = actual.Should().Be(expected);
+        }
+        finally
+        {
+            await bridge.StopAsync(ct);
+        }
+    }
+
+    #endregion
+
     #region Test Infrastructure
 
     /// <summary>
@@ -1185,6 +1228,12 @@ public sealed class OverlayRendererAndHubTests
         public List<(string GroupName, Guid OverlayId, int NewRevision)> OverlayUpdates => this._clients.OverlayUpdates;
 
         public List<(string GroupName, OverlayAlertDispatchDto Alert)> Alerts => this._clients.Alerts;
+
+        public TaskCompletionSource<(string GroupName, OverlayGoalBarUpdatedEvent Event)>? GoalBarUpdatedTcs
+        {
+            get => this._clients.GoalBarUpdatedTcs;
+            set => this._clients.GoalBarUpdatedTcs = value;
+        }
     }
 
     /// <summary>
@@ -1195,6 +1244,8 @@ public sealed class OverlayRendererAndHubTests
         public List<(string GroupName, Guid OverlayId, int NewRevision)> OverlayUpdates { get; } = [];
 
         public List<(string GroupName, OverlayAlertDispatchDto Alert)> Alerts { get; } = [];
+
+        public TaskCompletionSource<(string GroupName, OverlayGoalBarUpdatedEvent Event)>? GoalBarUpdatedTcs { get; set; }
 
         public IOverlayClient All => new SpyOverlayClient(this, "ALL");
 
@@ -1257,6 +1308,12 @@ public sealed class OverlayRendererAndHubTests
         public Task OnEmoteBurstAsync(OverlayEmoteBurstEvent emoteBurst) => Task.CompletedTask;
 
         public Task OnCupUpdatedAsync(OverlayCupUpdatedEvent cupUpdated) => Task.CompletedTask;
+
+        public Task OnGoalBarUpdatedAsync(OverlayGoalBarUpdatedEvent goalEvent)
+        {
+            _ = owner.GoalBarUpdatedTcs?.TrySetResult((groupName, goalEvent));
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>

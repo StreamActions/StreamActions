@@ -1,0 +1,105 @@
+{
+  "ui": {
+    "integrations": {
+      "displayName": "Integrations",
+      "categories": {
+        "tips": "Tips & Commerce",
+        "charity": "Charity",
+        "social": "Social Media"
+      },
+      "nav": {
+        "tips": "Tips & Commerce",
+        "charity": "Charity Campaigns",
+        "social": "Social Media"
+      },
+      "widgets": {
+        "diagnostics": "Integrations Diagnostics"
+      },
+      "common": {
+        "loading": "Loading integration activity…",
+        "noWorkspace": "No accessible workspace is currently selected.",
+        "unauthorized": "You do not have permission to view external integrations.",
+        "refresh": "Refresh",
+        "save": "Save Settings",
+        "saved": "Settings saved.",
+        "copyUrl": "Copy Webhook URL",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "configured": "Configured",
+        "notConfigured": "Not Configured",
+        "secretConfigured": "Secret stored (masked)",
+        "secretPlaceholder": "Enter new secret to replace",
+        "clearSecret": "Clear Secret",
+        "sendTestEvent": "Send Test Event",
+        "noneRecorded": "None recorded yet",
+        "httpsGuidanceTitle": "Public HTTPS Required for External Webhooks",
+        "httpsGuidanceBody": "This instance appears to be running on localhost, HTTP, or a private LAN host. Webhook-only providers (Ko-fi, Throne, Buy Me a Coffee, Fourthwall, and Tiltify) require a publicly reachable HTTPS reverse proxy or tunnel."
+      },
+      "tips": {
+        "title": "Tips & Commerce",
+        "providersHeading": "Tips, Memberships, Commerce & Wishlist Providers",
+        "lastTip": "Latest Tip",
+        "lastMerch": "Latest Merch Order",
+        "lastWishlist": "Latest Wishlist Gift",
+        "dedupHeading": "Aggregator Deduplication",
+        "dedupHelp": "When native Twitch or YouTube adapters are active in this workspace, relayed events from Streamlabs and StreamElements are suppressed by default to prevent duplicate alerts.",
+        "allowRelayedTwitch": "Allow relayed Twitch events from Streamlabs/StreamElements",
+        "allowRelayedYouTube": "Allow relayed YouTube events from Streamlabs/StreamElements",
+        "saveDedup": "Save Deduplication Settings",
+        "simulatorHeading": "Synthetic Test-Event Simulator",
+        "simulatorHelp": "Dispatches an isolated test event marked with isTest=true through the event coordinator (including moderation checks) without mutating persisted ledgers.",
+        "simulatorButton": "Send Synthetic Test Event",
+        "fourthwallNote": "Copy the signing secret directly from your Fourthwall dashboard webhook configuration.",
+        "throneNote": "Throne validates timestamped Ed25519 signatures (±5 min replay window). Surprise gifts conceal item names and thumbnails."
+      },
+      "charity": {
+        "title": "Charity Campaigns",
+        "providersHeading": "Charity Fundraising Providers",
+        "lastDonation": "Latest Charity Donation",
+        "campaignTotal": "Campaign Total",
+        "campaignGoal": "Campaign Goal",
+        "tiltifyHeading": "Tiltify Hybrid Sync",
+        "donorDriveHeading": "DonorDrive Tenant & Conditional Polling",
+        "donorDrivePreset": "Curated Tenant Preset",
+        "donorDriveCustomUrl": "Custom HTTPS Tenant URL",
+        "donorDrivePollInterval": "Poll Interval (seconds, minimum 15)",
+        "justGivingHeading": "JustGiving (Blackbaud SKY API)",
+        "justGivingTier": "API Subscription Tier",
+        "justGivingGaugeLabel": "Daily JustGiving API Quota Gauge",
+        "streamlabsCharityHeading": "Streamlabs Charity (Optional / Best-Effort Polling)",
+        "streamlabsCharityNote": "Reuses the shared Streamlabs EIO=3 Socket.IO connection automatically. Team slug, campaign slug, and milestone widget polling are optional and best-effort.",
+        "saveCharity": "Save Charity Settings"
+      },
+      "social": {
+        "title": "Social Media",
+        "providersHeading": "Connected Social Platforms",
+        "lastPost": "Latest Post",
+        "lastMention": "Latest Mention",
+        "lastRepost": "Latest Repost",
+        "pollingHeading": "Polling & Announcement Controls",
+        "threadsRepostUnsupported": "Threads does not expose repost/repost-reward endpoints via its upstream API. Repost rewards and repost polling are unsupported on Threads.",
+        "autoPostHeading": "Auto-Post Triggers, Templates & Dry-Run Preview",
+        "autoPostHelp": "Supported template tokens: {title}, {game}, {uptime}, {stream_url}, and {nl}. Periodic while-live posts enforce a minimum 180-minute interval.",
+        "previewButton": "Dry-Run / Test Post Preview",
+        "discordRoutingHeading": "Discord Content Feed Channel Routing",
+        "repostRewardsHeading": "Repost Rewards & Viewer Handle Registry",
+        "repostSearchPlaceholder": "Search viewer name, handle, or platform…",
+        "saveSocial": "Save Social Settings"
+      },
+      "diagnostics": {
+        "queuedWebhooks": "Queued Webhooks",
+        "latestTipLabel": "Last Tip",
+        "latestCharityLabel": "Last Charity Donation",
+        "socketsLabel": "Realtime Sockets",
+        "sharedSocketBadge": "Shared EIO=3 (Tips + Charity)",
+        "streamlabsCharityModeLabel": "Streamlabs Charity",
+        "donorDriveCacheLabel": "DonorDrive 304 Hits",
+        "justGivingQuotaLabel": "JustGiving Quota",
+        "threadsHealthLabel": "Threads Token Health",
+        "openTipsLink": "Tips & Commerce",
+        "openCharityLink": "Charity",
+        "openSocialLink": "Social Media"
+      }
+    }
+  }
+}

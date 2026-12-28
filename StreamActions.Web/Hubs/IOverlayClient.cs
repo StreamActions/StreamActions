@@ -140,4 +140,11 @@ public interface IOverlayClient
     /// <param name="cupUpdated">The cup update payload.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous broadcast.</returns>
     Task OnCupUpdatedAsync(OverlayCupUpdatedEvent cupUpdated);
+
+    /// <summary>
+    /// Forwards a live goal bar progress update to connected renderers.
+    /// </summary>
+    /// <param name="goalEvent">The goal bar update payload.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous broadcast.</returns>
+    Task OnGoalBarUpdatedAsync(OverlayGoalBarUpdatedEvent goalEvent);
 }

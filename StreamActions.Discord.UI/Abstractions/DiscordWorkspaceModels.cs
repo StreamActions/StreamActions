@@ -21,6 +21,7 @@ using StreamActions.Discord.Interactions;
 using StreamActions.Discord.Permissions;
 using StreamActions.Discord.RateLimiting;
 using StreamActions.Discord.Rest;
+using System.Diagnostics.CodeAnalysis;
 
 namespace StreamActions.Discord.UI.Abstractions;
 
@@ -408,17 +409,246 @@ public sealed record DiscordLiveAnnouncementConfig(
     bool DeleteOnOffline = false);
 
 /// <summary>
-/// Defines automatic content feed posting for Twitch clips and YouTube videos or Shorts.
+/// Defines automatic content feed posting for streaming and social platforms.
 /// </summary>
 /// <param name="Enabled">Whether automated content feed posting is enabled.</param>
-/// <param name="TwitchClipsChannelId">Target Discord channel ID for Twitch clips.</param>
-/// <param name="YouTubeVideosChannelId">Target Discord channel ID for YouTube videos and Shorts.</param>
+/// <param name="TwitchClipsChannelId">Legacy target Discord channel ID for Twitch clips.</param>
+/// <param name="YouTubeVideosChannelId">Legacy target Discord channel ID for YouTube videos and Shorts.</param>
 /// <param name="MaxItemsPerPoll">Maximum number of items inspected per platform per poll.</param>
+/// <param name="PlatformChannelIds">Optional per-platform default Discord channel snowflake IDs keyed by platform ID.</param>
+/// <param name="PlatformActivityChannelIds">Optional per-platform and per-activity-type Discord channel snowflake ID overrides (for example, <c>posts</c>, <c>mentions</c>, <c>reposts</c>, <c>clip</c>, or <c>video</c>).</param>
 public sealed record DiscordContentFeedConfig(
     bool Enabled = false,
     string? TwitchClipsChannelId = null,
     string? YouTubeVideosChannelId = null,
-    int MaxItemsPerPoll = 5);
+    int MaxItemsPerPoll = 5,
+    IReadOnlyDictionary<string, string>? PlatformChannelIds = null,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? PlatformActivityChannelIds = null)
+{
+    /// <summary>
+    /// Canonical alias for singular <c>post</c> activity keys.
+    /// </summary>
+    private static readonly string[] _postsAliases = ["posts"];
+
+    /// <summary>
+    /// Canonical alias for plural <c>posts</c> activity keys.
+    /// </summary>
+    private static readonly string[] _postAliases = ["post"];
+
+    /// <summary>
+    /// Canonical alias for singular mention-like activity keys (<c>mention</c>, <c>reply</c>, <c>quote</c>).
+    /// </summary>
+    private static readonly string[] _mentionsAliases = ["mentions"];
+
+    /// <summary>
+    /// Canonical aliases for plural <c>mentions</c> activity keys.
+    /// </summary>
+    private static readonly string[] _mentionAliases = ["mention", "reply", "quote"];
+
+    /// <summary>
+    /// Canonical alias for singular <c>repost</c> activity keys.
+    /// </summary>
+    private static readonly string[] _repostsAliases = ["reposts"];
+
+    /// <summary>
+    /// Canonical alias for plural <c>reposts</c> activity keys.
+    /// </summary>
+    private static readonly string[] _repostAliases = ["repost"];
+
+    /// <summary>
+    /// Canonical alias for singular <c>clip</c> activity keys.
+    /// </summary>
+    private static readonly string[] _clipsAliases = ["clips"];
+
+    /// <summary>
+    /// Canonical alias for plural <c>clips</c> activity keys.
+    /// </summary>
+    private static readonly string[] _clipAliases = ["clip"];
+
+    /// <summary>
+    /// Canonical alias for singular video-like activity keys (<c>video</c>, <c>short</c>).
+    /// </summary>
+    private static readonly string[] _videosAliases = ["videos"];
+
+    /// <summary>
+    /// Canonical aliases for plural <c>videos</c> activity keys.
+    /// </summary>
+    private static readonly string[] _videoAliases = ["video", "short"];
+
+    /// <summary>
+    /// Resolves the target Discord channel ID for <paramref name="platformId"/> and optional
+    /// <paramref name="contentType"/> in precedence order: activity override, platform default, then legacy fallback.
+    /// </summary>
+    /// <param name="platformId">The source platform identifier.</param>
+    /// <param name="contentType">Optional content or activity type (for example, <c>posts</c>, <c>mentions</c>, <c>reposts</c>, <c>clip</c>, or <c>video</c>).</param>
+    /// <returns>The trimmed Discord channel ID when configured; otherwise, <see langword="null"/>.</returns>
+    public string? ResolveChannelId(string platformId, string? contentType = null)
+    {
+        if (string.IsNullOrWhiteSpace(platformId))
+        {
+            return null;
+        }
+
+        string normalizedPlatform = platformId.Trim();
+
+        if (!string.IsNullOrWhiteSpace(contentType)
+            && TryGetCaseInsensitiveValue(this.PlatformActivityChannelIds, normalizedPlatform, out IReadOnlyDictionary<string, string>? activityChannels)
+            && activityChannels is not null)
+        {
+            string normalizedContentType = contentType.Trim();
+            if (TryGetNonEmptyChannel(activityChannels, normalizedContentType, out string? exactChannelId))
+            {
+                return exactChannelId;
+            }
+
+            foreach (string alias in GetContentTypeAliases(normalizedContentType))
+            {
+                if (TryGetNonEmptyChannel(activityChannels, alias, out string? aliasChannelId))
+                {
+                    return aliasChannelId;
+                }
+            }
+        }
+
+        return TryGetNonEmptyChannel(this.PlatformChannelIds, normalizedPlatform, out string? platformChannelId)
+            ? platformChannelId
+            : this.ResolveLegacyChannelId(normalizedPlatform);
+    }
+
+    /// <summary>
+    /// Determines whether at least one valid Discord channel snowflake is configured for <paramref name="platformId"/>
+    /// across legacy Twitch/YouTube fields, platform defaults, or activity overrides.
+    /// </summary>
+    /// <param name="platformId">The source platform identifier.</param>
+    /// <returns><see langword="true"/> when at least one valid Discord channel snowflake exists; otherwise, <see langword="false"/>.</returns>
+    public bool HasAnyChannelForPlatform(string platformId)
+    {
+        if (string.IsNullOrWhiteSpace(platformId))
+        {
+            return false;
+        }
+
+        string normalizedPlatform = platformId.Trim();
+
+        if (IsValidChannelId(this.ResolveLegacyChannelId(normalizedPlatform)))
+        {
+            return true;
+        }
+
+        if (TryGetNonEmptyChannel(this.PlatformChannelIds, normalizedPlatform, out string? platformChannelId)
+            && IsValidChannelId(platformChannelId))
+        {
+            return true;
+        }
+
+        if (TryGetCaseInsensitiveValue(this.PlatformActivityChannelIds, normalizedPlatform, out IReadOnlyDictionary<string, string>? activityChannels)
+            && activityChannels is not null)
+        {
+            foreach (string value in activityChannels.Values)
+            {
+                if (IsValidChannelId(value))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves legacy channel ID properties for <c>twitch</c> and <c>youtube</c>.
+    /// </summary>
+    /// <param name="platformId">The trimmed platform identifier.</param>
+    /// <returns>The trimmed legacy channel ID when configured; otherwise, <see langword="null"/>.</returns>
+    private string? ResolveLegacyChannelId(string platformId) =>
+        string.Equals(platformId, "twitch", StringComparison.OrdinalIgnoreCase)
+            ? string.IsNullOrWhiteSpace(this.TwitchClipsChannelId) ? null : this.TwitchClipsChannelId.Trim()
+            : string.Equals(platformId, "youtube", StringComparison.OrdinalIgnoreCase)
+                ? string.IsNullOrWhiteSpace(this.YouTubeVideosChannelId) ? null : this.YouTubeVideosChannelId.Trim()
+                : null;
+
+    /// <summary>
+    /// Returns canonical aliases for <paramref name="contentType"/>.
+    /// </summary>
+    /// <param name="contentType">The trimmed content or activity type.</param>
+    /// <returns>The matching canonical alias names, or an empty array when none apply.</returns>
+    private static string[] GetContentTypeAliases(string contentType) =>
+        contentType.ToUpperInvariant() switch
+        {
+            "POST" => _postsAliases,
+            "POSTS" => _postAliases,
+            "MENTION" or "REPLY" or "QUOTE" => _mentionsAliases,
+            "MENTIONS" => _mentionAliases,
+            "REPOST" => _repostsAliases,
+            "REPOSTS" => _repostAliases,
+            "CLIP" => _clipsAliases,
+            "CLIPS" => _clipAliases,
+            "VIDEO" or "SHORT" => _videosAliases,
+            "VIDEOS" => _videoAliases,
+            _ => [],
+        };
+
+    /// <summary>
+    /// Looks up a dictionary entry using trimmed case-insensitive ordinal key matching.
+    /// </summary>
+    /// <typeparam name="TValue">The dictionary value type.</typeparam>
+    /// <param name="dictionary">The optional source dictionary.</param>
+    /// <param name="key">The trimmed key to match.</param>
+    /// <param name="value">When this method returns <see langword="true"/>, the matching value.</param>
+    /// <returns><see langword="true"/> if a matching key was found; otherwise, <see langword="false"/>.</returns>
+    private static bool TryGetCaseInsensitiveValue<TValue>(
+        IReadOnlyDictionary<string, TValue>? dictionary,
+        string key,
+        [MaybeNullWhen(false)] out TValue value)
+    {
+        if (dictionary is not null)
+        {
+            foreach (KeyValuePair<string, TValue> entry in dictionary)
+            {
+                if (!string.IsNullOrWhiteSpace(entry.Key)
+                    && string.Equals(entry.Key.Trim(), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = entry.Value;
+                    return true;
+                }
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Attempts to read a trimmed non-whitespace channel ID from <paramref name="dictionary"/> by case-insensitive key.
+    /// </summary>
+    /// <param name="dictionary">The optional source dictionary.</param>
+    /// <param name="key">The trimmed key to look up.</param>
+    /// <param name="channelId">When this method returns <see langword="true"/>, the trimmed channel ID.</param>
+    /// <returns><see langword="true"/> if a non-whitespace value was found; otherwise, <see langword="false"/>.</returns>
+    private static bool TryGetNonEmptyChannel(
+        IReadOnlyDictionary<string, string>? dictionary,
+        string key,
+        [NotNullWhen(true)] out string? channelId)
+    {
+        if (TryGetCaseInsensitiveValue(dictionary, key, out string? value) && !string.IsNullOrWhiteSpace(value))
+        {
+            channelId = value.Trim();
+            return true;
+        }
+
+        channelId = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="channelId"/> trims to a valid Discord snowflake.
+    /// </summary>
+    /// <param name="channelId">The candidate channel ID.</param>
+    /// <returns><see langword="true"/> when valid; otherwise, <see langword="false"/>.</returns>
+    private static bool IsValidChannelId(string? channelId) =>
+        !string.IsNullOrWhiteSpace(channelId) && DiscordSnowflake.IsValid(channelId.Trim());
+}
 
 /// <summary>
 /// Defines one-way or bidirectional chat relay settings between a Discord channel and streaming chat.

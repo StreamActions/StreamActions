@@ -1,0 +1,52 @@
+/*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.sa-integrations-provider-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+    gap: var(--sa-space-4);
+}
+
+.sa-integrations-provider-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sa-space-3);
+}
+
+.sa-integrations-badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-2);
+}
+
+.sa-integrations-copy-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sa-space-2);
+    align-items: stretch;
+}
+
+.sa-integrations-copy-row > input {
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
+.sa-integrations-mono {
+    font-family: var(--sa-font-mono);
+    font-size: var(--sa-text-xs);
+}

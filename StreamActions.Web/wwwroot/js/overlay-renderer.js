@@ -1340,6 +1340,40 @@
             handleCupUpdatedEvent(cupEvent);
         });
 
+        conn.on("OnGoalBarUpdatedAsync", function (evt) {
+            if (!state.snapshot || !state.snapshot.definition || !Array.isArray(state.snapshot.definition.components) || !evt) {
+                return;
+            }
+            const targetGoalType = (evt.goalType || "").toLowerCase();
+            if (!targetGoalType) {
+                return;
+            }
+            let changed = false;
+            const components = state.snapshot.definition.components;
+            for (let i = 0; i < components.length; i++) {
+                const comp = components[i];
+                if (!comp || (comp.componentType || "").toLowerCase() !== "goal_bar") {
+                    continue;
+                }
+                const cfg = parseConfig(comp.configJson);
+                if ((cfg.goalType || "").toLowerCase() !== targetGoalType) {
+                    continue;
+                }
+                cfg.currentValue = evt.currentValue;
+                if (evt.targetValue !== null && evt.targetValue !== undefined) {
+                    cfg.targetValue = evt.targetValue;
+                }
+                if (evt.currency) {
+                    cfg.currency = evt.currency;
+                }
+                comp.configJson = JSON.stringify(cfg);
+                changed = true;
+            }
+            if (changed) {
+                renderSnapshot();
+            }
+        });
+
         conn.onreconnected(async function () {
             const snapshot = await conn.invoke("JoinOverlayAsync", state.overlayId, state.verifierToken, state.isEditorPreview);
             state.snapshot = snapshot;

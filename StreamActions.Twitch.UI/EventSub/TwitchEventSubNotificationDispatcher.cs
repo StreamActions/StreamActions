@@ -27,6 +27,11 @@ using System.Globalization;
 using TwitchChannelChatBadge = StreamActions.Twitch.EventSub.Channel.Chat.Objects.Badge;
 using TwitchChannelChatMessage = StreamActions.Twitch.EventSub.Channel.Chat.Message;
 using TwitchChannelUpdate = StreamActions.Twitch.EventSub.Channel.Update;
+using TwitchCharityAmount = StreamActions.Twitch.EventSub.Channel.CharityCampaign.Objects.Amount;
+using TwitchCharityCampaignProgress = StreamActions.Twitch.EventSub.Channel.CharityCampaign.CampaignProgress;
+using TwitchCharityCampaignStart = StreamActions.Twitch.EventSub.Channel.CharityCampaign.CampaignStart;
+using TwitchCharityCampaignStop = StreamActions.Twitch.EventSub.Channel.CharityCampaign.CampaignStop;
+using TwitchCharityDonate = StreamActions.Twitch.EventSub.Channel.CharityCampaign.Donate;
 using TwitchCheer = StreamActions.Twitch.EventSub.Channel.Cheer;
 using TwitchFollow = StreamActions.Twitch.EventSub.Channel.Follow;
 using TwitchModerate = StreamActions.Twitch.EventSub.Channel.Moderate.Moderate;
@@ -599,6 +604,60 @@ public sealed partial class TwitchEventSubNotificationDispatcher
                 fallbackChannelId,
                 fallbackChannelLogin),
 
+            EventSubEvent<TwitchCharityDonate> { Payload.Event: { } charityDonate } => BuildCharityDonateEvent(
+                workspaceId,
+                platformOrigin,
+                charityDonate,
+                messageId,
+                defaultOccurredAt,
+                fallbackChannelId,
+                fallbackChannelLogin),
+
+            EventSubEvent<TwitchCharityCampaignStart> { Payload.Event: { } charityStart } => BuildCharityCampaignEvent(
+                workspaceId,
+                platformOrigin,
+                TwitchCharityCampaignStart.Type,
+                charityStart.BroadcasterUserId,
+                charityStart.BroadcasterUserLogin,
+                charityStart.Id,
+                charityStart.CharityName,
+                charityStart.CurrentAmount,
+                charityStart.TargetAmount,
+                messageId,
+                ToUtcDateTimeOffset(charityStart.StartedAt, defaultOccurredAt),
+                fallbackChannelId,
+                fallbackChannelLogin),
+
+            EventSubEvent<TwitchCharityCampaignProgress> { Payload.Event: { } charityProgress } => BuildCharityCampaignEvent(
+                workspaceId,
+                platformOrigin,
+                "core.stream.charity_milestone",
+                charityProgress.BroadcasterUserId,
+                charityProgress.BroadcasterUserLogin,
+                charityProgress.Id,
+                charityProgress.CharityName,
+                charityProgress.CurrentAmount,
+                charityProgress.TargetAmount,
+                messageId,
+                defaultOccurredAt,
+                fallbackChannelId,
+                fallbackChannelLogin),
+
+            EventSubEvent<TwitchCharityCampaignStop> { Payload.Event: { } charityStop } => BuildCharityCampaignEvent(
+                workspaceId,
+                platformOrigin,
+                TwitchCharityCampaignStop.Type,
+                charityStop.BroadcasterUserId,
+                charityStop.BroadcasterUserLogin,
+                charityStop.Id,
+                charityStop.CharityName,
+                charityStop.CurrentAmount,
+                charityStop.TargetAmount,
+                messageId,
+                ToUtcDateTimeOffset(charityStop.StoppedAt, defaultOccurredAt),
+                fallbackChannelId,
+                fallbackChannelLogin),
+
             _ => null,
         };
 
@@ -966,6 +1025,166 @@ public sealed partial class TwitchEventSubNotificationDispatcher
             OccurredAtUtc: ToUtcDateTimeOffset(redemption.RedeemedAt, defaultOccurredAt),
             Metadata: metadata);
     }
+
+    /// <summary>
+    /// Builds a normalized <c>core.stream.charity_donation</c> event from a Twitch <c>channel.charity_campaign.donate</c> payload.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="platformOrigin">The workspace origin role.</param>
+    /// <param name="donate">The Twitch charity donation payload.</param>
+    /// <param name="messageId">The unique message identifier.</param>
+    /// <param name="occurredAtUtc">The UTC timestamp.</param>
+    /// <param name="fallbackChannelId">Fallback channel ID.</param>
+    /// <param name="fallbackChannelLogin">Fallback channel login.</param>
+    /// <returns>The normalized <see cref="NormalizedPlatformEvent"/>.</returns>
+    private static NormalizedPlatformEvent BuildCharityDonateEvent(
+        Guid workspaceId,
+        PlatformEventOrigin platformOrigin,
+        TwitchCharityDonate donate,
+        string messageId,
+        DateTimeOffset occurredAtUtc,
+        string fallbackChannelId,
+        string fallbackChannelLogin)
+    {
+        Dictionary<string, string> metadata = [];
+        AddMetadata(metadata, "provider", _twitchPlatformId);
+        AddMetadata(metadata, "campaignId", donate.CampaignId);
+        AddMetadata(metadata, "charityName", donate.CharityName);
+        AddMetadata(metadata, "donorName", donate.UserName ?? donate.UserLogin);
+
+        if (TryConvertMinorUnitAmount(donate.Amount, out decimal amountValue, out int decimalPlaces, out string? currency))
+        {
+            string formattedValue = FormatMinorUnitAmount(amountValue, decimalPlaces);
+            AddMetadata(metadata, "amount", formattedValue);
+            AddMetadata(metadata, "currency", currency);
+            AddMetadata(metadata, "formattedAmount", currency is not null ? $"{formattedValue} {currency}" : formattedValue);
+        }
+
+        return new NormalizedPlatformEvent(
+            workspaceId,
+            _twitchPlatformId,
+            platformOrigin,
+            ResolveChannelValue(donate.BroadcasterUserId, fallbackChannelId),
+            ResolveChannelValue(donate.BroadcasterUserLogin, fallbackChannelLogin),
+            messageId,
+            "core.stream.charity_donation",
+            ActorUserId: donate.UserId,
+            ActorLogin: donate.UserLogin,
+            ActorDisplayName: donate.UserName,
+            OccurredAtUtc: occurredAtUtc,
+            Metadata: metadata);
+    }
+
+    /// <summary>
+    /// Builds a normalized charity campaign lifecycle or progress event from Twitch charity start, progress, or stop payloads.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="platformOrigin">The workspace origin role.</param>
+    /// <param name="eventType">The normalized event type string.</param>
+    /// <param name="broadcasterUserId">The broadcaster user ID.</param>
+    /// <param name="broadcasterUserLogin">The broadcaster login name.</param>
+    /// <param name="campaignId">The charity campaign identifier.</param>
+    /// <param name="charityName">The charity display name.</param>
+    /// <param name="currentAmount">The current raised campaign amount.</param>
+    /// <param name="targetAmount">The target campaign fundraising goal amount.</param>
+    /// <param name="messageId">The unique message identifier.</param>
+    /// <param name="occurredAtUtc">The UTC timestamp.</param>
+    /// <param name="fallbackChannelId">Fallback channel ID.</param>
+    /// <param name="fallbackChannelLogin">Fallback channel login.</param>
+    /// <returns>The normalized <see cref="NormalizedPlatformEvent"/>.</returns>
+    private static NormalizedPlatformEvent BuildCharityCampaignEvent(
+        Guid workspaceId,
+        PlatformEventOrigin platformOrigin,
+        string eventType,
+        string? broadcasterUserId,
+        string? broadcasterUserLogin,
+        string? campaignId,
+        string? charityName,
+        TwitchCharityAmount? currentAmount,
+        TwitchCharityAmount? targetAmount,
+        string messageId,
+        DateTimeOffset occurredAtUtc,
+        string fallbackChannelId,
+        string fallbackChannelLogin)
+    {
+        Dictionary<string, string> metadata = [];
+        AddMetadata(metadata, "provider", _twitchPlatformId);
+        AddMetadata(metadata, "campaignId", campaignId);
+        AddMetadata(metadata, "charityName", charityName);
+
+        string? currency = null;
+        if (TryConvertMinorUnitAmount(currentAmount, out decimal currentValue, out int currentPlaces, out string? currentCurrency))
+        {
+            string formattedCurrent = FormatMinorUnitAmount(currentValue, currentPlaces);
+            currency = currentCurrency;
+            AddMetadata(metadata, "currentAmount", formattedCurrent);
+            AddMetadata(metadata, "formattedAmount", currentCurrency is not null ? $"{formattedCurrent} {currentCurrency}" : formattedCurrent);
+        }
+
+        if (TryConvertMinorUnitAmount(targetAmount, out decimal targetValue, out int targetPlaces, out string? targetCurrency))
+        {
+            AddMetadata(metadata, "targetAmount", FormatMinorUnitAmount(targetValue, targetPlaces));
+            currency ??= targetCurrency;
+        }
+
+        AddMetadata(metadata, "currency", currency);
+
+        return new NormalizedPlatformEvent(
+            workspaceId,
+            _twitchPlatformId,
+            platformOrigin,
+            ResolveChannelValue(broadcasterUserId, fallbackChannelId),
+            ResolveChannelValue(broadcasterUserLogin, fallbackChannelLogin),
+            messageId,
+            eventType,
+            OccurredAtUtc: occurredAtUtc,
+            Metadata: metadata);
+    }
+
+    /// <summary>
+    /// Converts a Twitch minor-unit <see cref="TwitchCharityAmount"/> to a major-unit <see cref="decimal"/>.
+    /// </summary>
+    /// <param name="amount">The Twitch charity monetary amount.</param>
+    /// <param name="convertedAmount">The converted major-unit decimal amount.</param>
+    /// <param name="decimalPlaces">The clamped decimal places used for formatting.</param>
+    /// <param name="currency">The normalized uppercase ISO-4217 currency code, if supplied.</param>
+    /// <returns><see langword="true"/> when <paramref name="amount"/> contained a numeric value; otherwise, <see langword="false"/>.</returns>
+    private static bool TryConvertMinorUnitAmount(
+        TwitchCharityAmount? amount,
+        out decimal convertedAmount,
+        out int decimalPlaces,
+        out string? currency)
+    {
+        if (amount?.Value is not int rawValue)
+        {
+            convertedAmount = 0m;
+            decimalPlaces = 0;
+            currency = null;
+            return false;
+        }
+
+        decimalPlaces = Math.Clamp(amount.DecimalPlaces ?? 0, 0, 28);
+        decimal divisor = 1m;
+        for (int i = 0; i < decimalPlaces; i++)
+        {
+            divisor *= 10m;
+        }
+
+        convertedAmount = rawValue / divisor;
+        currency = string.IsNullOrWhiteSpace(amount.Currency)
+            ? null
+            : amount.Currency.Trim().ToUpperInvariant();
+        return true;
+    }
+
+    /// <summary>
+    /// Formats a converted monetary decimal value using invariant culture and the currency's exact decimal precision.
+    /// </summary>
+    /// <param name="amount">The major-unit decimal value.</param>
+    /// <param name="decimalPlaces">The number of fractional digits to emit.</param>
+    /// <returns>The invariant formatted amount string.</returns>
+    private static string FormatMinorUnitAmount(decimal amount, int decimalPlaces) =>
+        amount.ToString(string.Create(CultureInfo.InvariantCulture, $"F{decimalPlaces}"), CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Maps Twitch chat badge sets and broadcaster ID match into <see cref="PlatformUserDesignations"/>.

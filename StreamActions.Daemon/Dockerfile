@@ -26,12 +26,14 @@ COPY StreamActions.Web.Abstractions/StreamActions.Web.Abstractions.csproj Stream
 COPY StreamActions.Twitch/StreamActions.Twitch.csproj StreamActions.Twitch/
 COPY StreamActions.YouTube/StreamActions.YouTube.csproj StreamActions.YouTube/
 COPY StreamActions.Discord/StreamActions.Discord.csproj StreamActions.Discord/
+COPY StreamActions.Integrations/StreamActions.Integrations.csproj StreamActions.Integrations/
 COPY StreamActions.Core/StreamActions.Core.csproj StreamActions.Core/
 COPY StreamActions.Database/StreamActions.Database.csproj StreamActions.Database/
 COPY StreamActions.Scripting/StreamActions.Scripting.csproj StreamActions.Scripting/
 COPY StreamActions.Twitch.UI/StreamActions.Twitch.UI.csproj StreamActions.Twitch.UI/
 COPY StreamActions.YouTube.UI/StreamActions.YouTube.UI.csproj StreamActions.YouTube.UI/
 COPY StreamActions.Discord.UI/StreamActions.Discord.UI.csproj StreamActions.Discord.UI/
+COPY StreamActions.Integrations.UI/StreamActions.Integrations.UI.csproj StreamActions.Integrations.UI/
 COPY StreamActions.Web/StreamActions.Web.csproj StreamActions.Web/
 COPY StreamActions.Daemon/StreamActions.Daemon.csproj StreamActions.Daemon/
 
@@ -43,12 +45,14 @@ COPY StreamActions.Web.Abstractions/ StreamActions.Web.Abstractions/
 COPY StreamActions.Twitch/ StreamActions.Twitch/
 COPY StreamActions.YouTube/ StreamActions.YouTube/
 COPY StreamActions.Discord/ StreamActions.Discord/
+COPY StreamActions.Integrations/ StreamActions.Integrations/
 COPY StreamActions.Core/ StreamActions.Core/
 COPY StreamActions.Database/ StreamActions.Database/
 COPY StreamActions.Scripting/ StreamActions.Scripting/
 COPY StreamActions.Twitch.UI/ StreamActions.Twitch.UI/
 COPY StreamActions.YouTube.UI/ StreamActions.YouTube.UI/
 COPY StreamActions.Discord.UI/ StreamActions.Discord.UI/
+COPY StreamActions.Integrations.UI/ StreamActions.Integrations.UI/
 COPY StreamActions.Web/ StreamActions.Web/
 COPY StreamActions.Daemon/ StreamActions.Daemon/
 

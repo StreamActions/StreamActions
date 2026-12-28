@@ -1795,13 +1795,24 @@ public sealed partial class CountdownTimerService : ICountdownTimerService, IDis
                     return await this.EvaluateMonetaryEventAsync(rule, label, request, cancellationToken).ConfigureAwait(false);
                 }
 
+            case "charity":
+            case "charity_donation":
+                return await this.EvaluateMonetaryEventAsync(config.TipRule, "Charity Donation", request, cancellationToken).ConfigureAwait(false);
+
+            case "wishlist":
+            case "wishlist_gift":
+                return await this.EvaluateMonetaryEventAsync(config.TipRule, "Wishlist Gift", request, cancellationToken).ConfigureAwait(false);
+
+            case "wishlist_contribution":
+                return await this.EvaluateMonetaryEventAsync(config.TipRule, "Wishlist Contribution", request, cancellationToken).ConfigureAwait(false);
+
             default:
                 return (0, string.Empty, null, null, false);
         }
     }
 
     /// <summary>
-    /// Evaluates a monetary event (tip, Super Chat, or sticker) against a <see cref="CountdownTimerAmountRule"/>.
+    /// Evaluates a monetary event (tip, Super Chat, sticker, charity donation, or wishlist gift/contribution) against a <see cref="CountdownTimerAmountRule"/>.
     /// </summary>
     private async ValueTask<(long DeltaSeconds, string Description, decimal? RawAmount, string? RawCurrency, bool MatchedRule)> EvaluateMonetaryEventAsync(
         CountdownTimerAmountRule? rule,

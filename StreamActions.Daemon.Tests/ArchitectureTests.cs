@@ -21,6 +21,8 @@ using Microsoft.EntityFrameworkCore;
 using NetArchTest.Rules;
 using StreamActions.Discord.Rest;
 using StreamActions.Discord.UI.Plugins;
+using StreamActions.Integrations.Common;
+using StreamActions.Integrations.UI.Plugins;
 using StreamActions.Twitch.UI.Plugins;
 using StreamActions.YouTube.Api;
 using StreamActions.YouTube.UI.Plugins;
@@ -387,6 +389,97 @@ public sealed class ArchitectureTests
         string[] referencedAssemblies = [.. assembly.GetReferencedAssemblies().Select(static a => a.Name ?? string.Empty)];
         _ = referencedAssemblies.Should().NotContain(static name =>
             name.StartsWith("StreamActions.Discord", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Verifies that <c>StreamActions.Integrations</c> references only <c>StreamActions.Common</c> within the solution and has zero host, persistence, or web dependencies.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "IntegrationsLibraryIsolation")]
+    public void StreamActionsIntegrations_HasZeroForbiddenDependencies()
+    {
+        Assembly assembly = typeof(IntegrationProviderIds).Assembly;
+        string[] forbiddenTargets =
+        [
+            "StreamActions.Core",
+            "StreamActions.Database",
+            "Microsoft.EntityFrameworkCore",
+            "Microsoft.AspNetCore",
+            .. GetStreamActionsWebTargets(),
+        ];
+
+        NetArchTest.Rules.TestResult result = Types.InAssembly(assembly)
+            .ShouldNot()
+            .HaveDependencyOnAny(forbiddenTargets)
+            .GetResult();
+
+        _ = result.IsSuccessful.Should().BeTrue(
+            $"Failing types: {string.Join(", ", result.FailingTypeNames ?? [])}");
+
+        string[] referencedAssemblies = [.. assembly.GetReferencedAssemblies().Select(static a => a.Name ?? string.Empty)];
+        _ = referencedAssemblies.Should().NotContain(static name =>
+            name.StartsWith("StreamActions.Core", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("StreamActions.Database", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("StreamActions.Web", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
+
+        string[] solutionReferences = [.. referencedAssemblies.Where(static n => n.StartsWith("StreamActions.", StringComparison.OrdinalIgnoreCase))];
+        _ = solutionReferences.Should().BeEquivalentTo(["StreamActions.Common"]);
+    }
+
+    /// <summary>
+    /// Verifies that <c>StreamActions.Integrations.UI</c> does not reference <c>StreamActions.Core</c>, <c>StreamActions.Database</c>, <c>StreamActions.Web</c>, or Entity Framework Core.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "IntegrationsUiPluginIsolation")]
+    public void StreamActionsIntegrationsUi_DoesNotReferenceHostOrDatabaseLayers()
+    {
+        Assembly assembly = typeof(IntegrationsPluginStartup).Assembly;
+        string[] forbiddenTargets =
+        [
+            "StreamActions.Core",
+            "StreamActions.Database",
+            "Microsoft.EntityFrameworkCore",
+            .. GetStreamActionsWebTargets(),
+        ];
+
+        NetArchTest.Rules.TestResult result = Types.InAssembly(assembly)
+            .ShouldNot()
+            .HaveDependencyOnAny(forbiddenTargets)
+            .GetResult();
+
+        _ = result.IsSuccessful.Should().BeTrue(
+            $"Failing types: {string.Join(", ", result.FailingTypeNames ?? [])}");
+
+        string[] referencedAssemblies = [.. assembly.GetReferencedAssemblies().Select(static a => a.Name ?? string.Empty)];
+        _ = referencedAssemblies.Should().NotContain(static name =>
+            string.Equals(name, "StreamActions.Core", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "StreamActions.Database", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "StreamActions.Web", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Verifies that <c>StreamActions.PluginCli</c> has zero dependency on <c>StreamActions.Integrations</c> or <c>StreamActions.Integrations.UI</c>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "PluginCliIsolation")]
+    public void StreamActionsPluginCli_DoesNotReferenceIntegrations()
+    {
+        Assembly assembly = Assembly.Load("StreamActions.PluginCli");
+
+        NetArchTest.Rules.TestResult result = Types.InAssembly(assembly)
+            .ShouldNot()
+            .HaveDependencyOnAny("StreamActions.Integrations", "StreamActions.Integrations.UI")
+            .GetResult();
+
+        _ = result.IsSuccessful.Should().BeTrue(
+            $"Failing types: {string.Join(", ", result.FailingTypeNames ?? [])}");
+
+        string[] referencedAssemblies = [.. assembly.GetReferencedAssemblies().Select(static a => a.Name ?? string.Empty)];
+        _ = referencedAssemblies.Should().NotContain(static name =>
+            name.StartsWith("StreamActions.Integrations", StringComparison.OrdinalIgnoreCase));
     }
 
     #endregion Plugin Isolation

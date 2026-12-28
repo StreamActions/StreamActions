@@ -1,0 +1,1641 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/integrations/social"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Diagnostics.CodeAnalysis
+@using StreamActions.Integrations.Social
+@using StreamActions.Integrations.Social.Bluesky
+@using StreamActions.Integrations.Social.Mastodon
+@using StreamActions.Integrations.Social.Threads
+@using StreamActions.Integrations.UI.Services.Social
+
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@_pageTitle</PageTitle>
+
+<div class="sa-page-section" data-integrations-social-page="true">
+    <div class="sa-mobile-card-header">
+        <h1>@_pageTitle</h1>
+        @if (_hasViewPermission || _hasManagePermission)
+        {
+            <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" data-social-refresh="true" @onclick="RefreshAsync">@_refreshLabel</button>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" role="status" data-integrations-social-status="true">
+            <div class="sa-banner-content">@_statusMessage</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-integrations-social-error="true">
+            <div class="sa-banner-content">@_errorMessage</div>
+        </div>
+    }
+
+    @if (!_loaded)
+    {
+        <p class="sa-policy-notice">@_loadingLabel</p>
+    }
+    else if (_workspaceId is null || _workspaceId == Guid.Empty)
+    {
+        <div class="sa-banner sa-banner-info sa-page-section" data-integrations-social-no-workspace="true">
+            <div class="sa-banner-content">@_noWorkspaceLabel</div>
+        </div>
+    }
+    else if (!_hasViewPermission && !_hasManagePermission)
+    {
+        <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-integrations-social-unauthorized="true">
+            <div class="sa-banner-content"><p>@_unauthorizedLabel</p></div>
+        </div>
+    }
+    else
+    {
+        <section class="sa-page-section" aria-label="Recent Social Activity">
+            <div class="sa-metric-grid">
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_lastPostLabel</span>
+                    <strong>@FormatSocialSummary(_overview.LastPost)</strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_lastMentionLabel</span>
+                    <strong>@FormatSocialSummary(_overview.LastMention)</strong>
+                </article>
+                <article class="sa-metric-card">
+                    <span class="sa-form-help">@_lastRepostLabel</span>
+                    <strong>@FormatSocialSummary(_overview.LastRepost)</strong>
+                </article>
+            </div>
+        </section>
+
+        IntegrationProviderStatusModel? mastodonStatus = FindProvider(IntegrationProviderIds.Mastodon);
+        IntegrationProviderStatusModel? blueskyStatus = FindProvider(IntegrationProviderIds.Bluesky);
+        IntegrationProviderStatusModel? threadsStatus = FindProvider(IntegrationProviderIds.Threads);
+        ThreadsTokenHealthUiModel threadsHealth = _overview.ThreadsHealth ?? new();
+        string sampleRendered = RenderPreviewSample(_goLiveTemplate);
+        SocialAutoPostPreviewItem mastodonCounter = SocialPostTextFormatter.Evaluate(
+            IntegrationProviderIds.Mastodon,
+            "Mastodon",
+            sampleRendered,
+            BuildMastodonSettings());
+        SocialAutoPostPreviewItem blueskyCounter = SocialPostTextFormatter.Evaluate(
+            IntegrationProviderIds.Bluesky,
+            "Bluesky",
+            sampleRendered,
+            BuildBlueskySettings());
+        SocialAutoPostPreviewItem threadsCounter = SocialPostTextFormatter.Evaluate(
+            IntegrationProviderIds.Threads,
+            "Threads",
+            sampleRendered,
+            BuildThreadsSettings());
+        int effectiveMastodonMax = _mastodonMaxCharacters is > 0 ? _mastodonMaxCharacters.Value : MastodonClient.DefaultMaxCharacters;
+        IReadOnlyList<SocialRegisteredHandle> filteredHandles = GetFilteredHandles();
+
+        <section class="sa-page-section" aria-labelledby="social-providers-heading">
+            <h2 id="social-providers-heading">@_providersHeading</h2>
+            <div class="sa-integrations-social-grid">
+                <article class="sa-card sa-integrations-social-card" data-provider-card="mastodon">
+                    <div class="sa-mobile-card-header">
+                        <h3>Mastodon</h3>
+                        <div class="sa-integrations-badge-row">
+                            <span class="sa-badge @(mastodonStatus?.IsConfigured == true ? "sa-badge-success" : "sa-badge-neutral")">
+                                @(mastodonStatus?.IsConfigured == true ? _configuredLabel : _notConfiguredLabel)
+                            </span>
+                            <span class="sa-badge sa-badge-info" data-mastodon-max-chars="@effectiveMastodonMax">
+                                @effectiveMastodonMax chars max
+                            </span>
+                        </div>
+                    </div>
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_mastodonEnabled" disabled="@(!_hasManagePermission)" data-provider-toggle="mastodon" />
+                        <span>@(_mastodonEnabled ? _enabledLabel : _disabledLabel)</span>
+                    </label>
+                    <div class="sa-form-field">
+                        <label for="mastodon-instance-url">Instance HTTPS URL</label>
+                        <input id="mastodon-instance-url" class="sa-input" type="url" placeholder="https://mastodon.social/" @bind="_mastodonInstanceUrl" disabled="@(!_hasManagePermission)" data-mastodon-instance="true" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="mastodon-handle">Account Handle</label>
+                        <input id="mastodon-handle" class="sa-input" type="text" placeholder="@@stream@example.social" @bind="_mastodonHandle" disabled="@(!_hasManagePermission)" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="mastodon-max-chars">Instance max_characters Limit</label>
+                        <input id="mastodon-max-chars" class="sa-input" type="number" min="50" @bind="_mastodonMaxCharacters" disabled="@(!_hasManagePermission)" data-mastodon-max-input="true" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="mastodon-secret">Access Token</label>
+                        <input id="mastodon-secret"
+                               class="sa-input"
+                               type="password"
+                               autocomplete="new-password"
+                               placeholder="@(mastodonStatus?.HasSecretConfigured == true ? IntegrationsManagementKeys.SecretMaskPlaceholder : _secretPlaceholder)"
+                               value="@_mastodonSecretDraft"
+                               disabled="@(!_hasManagePermission)"
+                               data-secret-input="mastodon"
+                               @oninput="@(args => _mastodonSecretDraft = args.Value?.ToString() ?? string.Empty)" />
+                    </div>
+                </article>
+
+                <article class="sa-card sa-integrations-social-card" data-provider-card="bluesky">
+                    <div class="sa-mobile-card-header">
+                        <h3>Bluesky</h3>
+                        <div class="sa-integrations-badge-row">
+                            <span class="sa-badge @(blueskyStatus?.IsConfigured == true ? "sa-badge-success" : "sa-badge-neutral")">
+                                @(blueskyStatus?.IsConfigured == true ? _configuredLabel : _notConfiguredLabel)
+                            </span>
+                            <span class="sa-badge sa-badge-info">
+                                @BlueskyRichTextHelper.MaxGraphemes graphemes / @BlueskyRichTextHelper.MaxUtf8Bytes bytes
+                            </span>
+                        </div>
+                    </div>
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_blueskyEnabled" disabled="@(!_hasManagePermission)" data-provider-toggle="bluesky" />
+                        <span>@(_blueskyEnabled ? _enabledLabel : _disabledLabel)</span>
+                    </label>
+                    <div class="sa-form-field">
+                        <label for="bluesky-auth-mode">Authentication Mode</label>
+                        <select id="bluesky-auth-mode" class="sa-input" @bind="_blueskyAuthMode" disabled="@(!_hasManagePermission)" data-bluesky-auth-mode="true">
+                            <option value="oauth">OAuth 2.1</option>
+                            <option value="app_password">App Password</option>
+                        </select>
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="bluesky-did">Account DID</label>
+                        <input id="bluesky-did" class="sa-input" type="text" placeholder="did:plc:example123" @bind="_blueskyDid" disabled="@(!_hasManagePermission)" data-bluesky-did="true" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="bluesky-pds">PDS Service HTTPS URL</label>
+                        <input id="bluesky-pds" class="sa-input" type="url" placeholder="https://bsky.social/" @bind="_blueskyServiceUrl" disabled="@(!_hasManagePermission)" data-bluesky-pds="true" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="bluesky-secret">@(string.Equals(_blueskyAuthMode, "app_password", StringComparison.Ordinal) ? "App Password" : "OAuth Access Token")</label>
+                        <input id="bluesky-secret"
+                               class="sa-input"
+                               type="password"
+                               autocomplete="new-password"
+                               placeholder="@(blueskyStatus?.HasSecretConfigured == true ? IntegrationsManagementKeys.SecretMaskPlaceholder : _secretPlaceholder)"
+                               value="@_blueskySecretDraft"
+                               disabled="@(!_hasManagePermission)"
+                               data-secret-input="bluesky"
+                               @oninput="@(args => _blueskySecretDraft = args.Value?.ToString() ?? string.Empty)" />
+                    </div>
+                </article>
+
+                <article class="sa-card sa-integrations-social-card" data-provider-card="threads">
+                    <div class="sa-mobile-card-header">
+                        <h3>Threads</h3>
+                        <div class="sa-integrations-badge-row">
+                            <span class="sa-badge @(threadsStatus?.IsConfigured == true ? "sa-badge-success" : "sa-badge-neutral")">
+                                @(threadsStatus?.IsConfigured == true ? _configuredLabel : _notConfiguredLabel)
+                            </span>
+                            <span class="sa-badge sa-badge-info">@ThreadsClient.MaxTextCharacters chars max</span>
+                        </div>
+                    </div>
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_threadsEnabled" disabled="@(!_hasManagePermission)" data-provider-toggle="threads" />
+                        <span>@(_threadsEnabled ? _enabledLabel : _disabledLabel)</span>
+                    </label>
+                    <div class="sa-integrations-badge-row">
+                        <span class="sa-badge @(threadsHealth.NeedsTokenRefresh == true ? "sa-badge-warning" : "sa-badge-neutral")" data-threads-token-countdown="true">
+                            @(threadsHealth.DaysUntilTokenExpiry.HasValue
+                                ? $"60-day token: {threadsHealth.DaysUntilTokenExpiry.Value}d remaining{(threadsHealth.NeedsTokenRefresh == true ? " (refresh due)" : string.Empty)}"
+                                : "60-day token expiry not recorded")
+                        </span>
+                        @if (_threadsIsPrivateProfile || threadsHealth.IsPrivateProfile == true)
+                        {
+                            <span class="sa-badge @(threadsHealth.NeedsManualPrivateProfileReauth == true ? "sa-badge-warning" : "sa-badge-info")" data-threads-private-reauth="true">
+                                @(threadsHealth.DaysUntilPrivateReauth.HasValue
+                                    ? $"90-day private-profile manual re-auth: {threadsHealth.DaysUntilPrivateReauth.Value}d{(threadsHealth.NeedsManualPrivateProfileReauth == true ? " (re-auth required)" : string.Empty)}"
+                                    : "90-day private-profile manual re-auth tracked")
+                            </span>
+                        }
+                    </div>
+                    <div class="sa-banner sa-banner-warning" role="note" data-threads-repost-unsupported="true">
+                        <div class="sa-banner-content">@_threadsRepostUnsupportedText</div>
+                    </div>
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_threadsIsPrivateProfile" disabled="@(!_hasManagePermission)" data-threads-private-toggle="true" />
+                        <span>Private profile (requires manual re-authorization every 90 days)</span>
+                    </label>
+                    <div class="sa-form-field">
+                        <label for="threads-user-id">Threads User ID</label>
+                        <input id="threads-user-id" class="sa-input" type="text" @bind="_threadsUserId" disabled="@(!_hasManagePermission)" />
+                    </div>
+                    <div class="sa-form-field">
+                        <label for="threads-secret">Long-Lived Access Token</label>
+                        <input id="threads-secret"
+                               class="sa-input"
+                               type="password"
+                               autocomplete="new-password"
+                               placeholder="@(threadsStatus?.HasSecretConfigured == true ? IntegrationsManagementKeys.SecretMaskPlaceholder : _secretPlaceholder)"
+                               value="@_threadsSecretDraft"
+                               disabled="@(!_hasManagePermission)"
+                               data-secret-input="threads"
+                               @oninput="@(args => _threadsSecretDraft = args.Value?.ToString() ?? string.Empty)" />
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="social-polling-heading" data-social-polling-card="true">
+            <h2 id="social-polling-heading">@_pollingHeading</h2>
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="mstdn-posts-delay">Mastodon Posts Delay (s, min 15)</label>
+                    <input id="mstdn-posts-delay" class="sa-input" type="number" min="15" @bind="_mastodonPostsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_mastodonPostsChat" disabled="@(!_hasManagePermission)" /><span>Announce posts in chat</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_mastodonPostsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue posts for Discord</span></label>
+                </div>
+                <div class="sa-form-field">
+                    <label for="mstdn-mentions-delay">Mastodon Mentions Delay (s, min 60)</label>
+                    <input id="mstdn-mentions-delay" class="sa-input" type="number" min="60" @bind="_mastodonMentionsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_mastodonMentionsChat" disabled="@(!_hasManagePermission)" /><span>Announce mentions in chat</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_mastodonMentionsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue mentions for Discord</span></label>
+                </div>
+                <div class="sa-form-field">
+                    <label for="mstdn-reposts-delay">Mastodon Reposts Delay (s, min 60)</label>
+                    <input id="mstdn-reposts-delay" class="sa-input" type="number" min="60" @bind="_mastodonRepostsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_mastodonRepostsReward" disabled="@(!_hasManagePermission)" /><span>Award repost rewards</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_mastodonRepostsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue reposts for Discord</span></label>
+                </div>
+                <div class="sa-form-field">
+                    <label for="bsky-posts-delay">Bluesky Posts Delay (s, min 15)</label>
+                    <input id="bsky-posts-delay" class="sa-input" type="number" min="15" @bind="_blueskyPostsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_blueskyPostsChat" disabled="@(!_hasManagePermission)" /><span>Announce posts in chat</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_blueskyPostsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue posts for Discord</span></label>
+                </div>
+                <div class="sa-form-field">
+                    <label for="bsky-mentions-delay">Bluesky Mentions Delay (s, min 60)</label>
+                    <input id="bsky-mentions-delay" class="sa-input" type="number" min="60" @bind="_blueskyMentionsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_blueskyMentionsChat" disabled="@(!_hasManagePermission)" /><span>Announce mentions in chat</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_blueskyMentionsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue mentions for Discord</span></label>
+                </div>
+                <div class="sa-form-field">
+                    <label for="bsky-reposts-delay">Bluesky Reposts Delay (s, min 60)</label>
+                    <input id="bsky-reposts-delay" class="sa-input" type="number" min="60" @bind="_blueskyRepostsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_blueskyRepostsReward" disabled="@(!_hasManagePermission)" /><span>Award repost rewards</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_blueskyRepostsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue reposts for Discord</span></label>
+                </div>
+                <div class="sa-form-field">
+                    <label for="threads-posts-delay">Threads Posts Delay (s, min 15)</label>
+                    <input id="threads-posts-delay" class="sa-input" type="number" min="15" @bind="_threadsPostsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_threadsPostsChat" disabled="@(!_hasManagePermission)" /><span>Announce posts in chat</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_threadsPostsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue posts for Discord</span></label>
+                </div>
+                <div class="sa-form-field">
+                    <label for="threads-mentions-delay">Threads Mentions Delay (s, min 60)</label>
+                    <input id="threads-mentions-delay" class="sa-input" type="number" min="60" @bind="_threadsMentionsDelay" disabled="@(!_hasManagePermission)" />
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_threadsMentionsChat" disabled="@(!_hasManagePermission)" /><span>Announce mentions in chat</span></label>
+                    <label class="sa-checkbox-row"><input type="checkbox" @bind="_threadsMentionsDiscord" disabled="@(!_hasManagePermission)" /><span>Queue mentions for Discord</span></label>
+                </div>
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="social-autopost-heading" data-social-autopost-card="true">
+            <h2 id="social-autopost-heading">@_autoPostHeading</h2>
+            <p class="sa-form-help">@_autoPostHelp</p>
+
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_goLiveEnabled" disabled="@(!_hasManagePermission)" data-autopost-golive-enabled="true" />
+                        <span>Go Live Auto-Post</span>
+                    </label>
+                    <label for="golive-cooldown">Cooldown (minutes, 1–480, default 15)</label>
+                    <input id="golive-cooldown" class="sa-input" type="number" min="1" max="480" @bind="_goLiveCooldownMinutes" disabled="@(!_hasManagePermission)" />
+                    <label for="golive-template">Go Live Template</label>
+                    <textarea id="golive-template"
+                              class="sa-input"
+                              rows="3"
+                              @bind="_goLiveTemplate"
+                              @bind:event="oninput"
+                              disabled="@(!_hasManagePermission)"
+                              data-autopost-golive-template="true"></textarea>
+                </div>
+                <div class="sa-form-field">
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_gameChangeEnabled" disabled="@(!_hasManagePermission)" data-autopost-game-enabled="true" />
+                        <span>Game / Category Change Auto-Post</span>
+                    </label>
+                    <label for="game-cooldown">Cooldown (minutes, 5–480, default 60)</label>
+                    <input id="game-cooldown" class="sa-input" type="number" min="5" max="480" @bind="_gameChangeCooldownMinutes" disabled="@(!_hasManagePermission)" />
+                    <label for="game-template">Game / Category Change Template</label>
+                    <textarea id="game-template"
+                              class="sa-input"
+                              rows="3"
+                              @bind="_gameChangeTemplate"
+                              disabled="@(!_hasManagePermission)"></textarea>
+                </div>
+                <div class="sa-form-field">
+                    <label class="sa-checkbox-row sa-touch-target">
+                        <input type="checkbox" @bind="_periodicEnabled" disabled="@(!_hasManagePermission)" data-autopost-periodic-enabled="true" />
+                        <span>Periodic While-Live Auto-Post</span>
+                    </label>
+                    <label for="periodic-interval">Interval (minutes, minimum 180)</label>
+                    <input id="periodic-interval" class="sa-input" type="number" min="180" max="1440" @bind="_periodicIntervalMinutes" disabled="@(!_hasManagePermission)" data-autopost-periodic-interval="true" />
+                    <label for="periodic-template">Periodic Template</label>
+                    <textarea id="periodic-template"
+                              class="sa-input"
+                              rows="3"
+                              @bind="_periodicTemplate"
+                              disabled="@(!_hasManagePermission)"></textarea>
+                </div>
+            </div>
+
+            <h3>Social Link Card</h3>
+            <div class="sa-form-grid">
+                <label class="sa-checkbox-row sa-touch-target">
+                    <input type="checkbox" @bind="_includeLinkCard" disabled="@(!_hasManagePermission)" data-link-card-enabled="true" />
+                    <span>Attach Link Card Preview</span>
+                </label>
+                <div class="sa-form-field">
+                    <label for="link-stream-url">Stream URL</label>
+                    <input id="link-stream-url" class="sa-input" type="url" placeholder="https://twitch.tv/example" @bind="_streamUrl" @bind:event="oninput" disabled="@(!_hasManagePermission)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="link-card-title">Link Card Title Override</label>
+                    <input id="link-card-title" class="sa-input" type="text" @bind="_linkCardTitle" disabled="@(!_hasManagePermission)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="link-card-desc">Link Card Description Override</label>
+                    <input id="link-card-desc" class="sa-input" type="text" @bind="_linkCardDescription" disabled="@(!_hasManagePermission)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="link-card-thumb">Link Card Thumbnail HTTPS URL (1 MiB cap)</label>
+                    <input id="link-card-thumb" class="sa-input" type="url" @bind="_linkCardThumbnailUrl" disabled="@(!_hasManagePermission)" />
+                </div>
+            </div>
+
+            <h3>Live Character, Grapheme &amp; UTF-8 Byte Counters</h3>
+            <div class="sa-metric-grid" data-social-live-counters="true">
+                <article class="sa-metric-card" data-counter-platform="mastodon">
+                    <span class="sa-form-help">Mastodon (max @effectiveMastodonMax chars)</span>
+                    <strong>@mastodonCounter.OriginalGraphemeCount / @effectiveMastodonMax graphemes · @mastodonCounter.OriginalUtf8ByteCount bytes</strong>
+                </article>
+                <article class="sa-metric-card" data-counter-platform="bluesky">
+                    <span class="sa-form-help">Bluesky (@BlueskyRichTextHelper.MaxGraphemes graphemes / @BlueskyRichTextHelper.MaxUtf8Bytes bytes)</span>
+                    <strong>@blueskyCounter.OriginalGraphemeCount / @BlueskyRichTextHelper.MaxGraphemes graphemes · @blueskyCounter.OriginalUtf8ByteCount / @BlueskyRichTextHelper.MaxUtf8Bytes bytes</strong>
+                </article>
+                <article class="sa-metric-card" data-counter-platform="threads">
+                    <span class="sa-form-help">Threads (@ThreadsClient.MaxTextCharacters chars)</span>
+                    <strong>@threadsCounter.OriginalGraphemeCount / @ThreadsClient.MaxTextCharacters chars · @threadsCounter.OriginalUtf8ByteCount / @ThreadsClient.MaxTextUtf8Bytes bytes</strong>
+                </article>
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button" class="sa-btn sa-btn-secondary sa-touch-target" data-social-preview-btn="true" @onclick="PreviewAutoPostAsync">
+                    @_previewButtonLabel
+                </button>
+            </div>
+
+            @if (_previewItems.Count > 0)
+            {
+                <div class="sa-integrations-preview-grid" data-social-preview-cards="true">
+                    @foreach (SocialAutoPostPreviewItem item in _previewItems)
+                    {
+                        <article class="sa-integrations-preview-card" data-preview-platform="@item.PlatformId">
+                            <div class="sa-mobile-card-header">
+                                <strong>@item.DisplayName</strong>
+                                <span class="sa-badge @(item.WasRejected ? "sa-badge-danger" : item.WasTruncated ? "sa-badge-warning" : "sa-badge-success")">
+                                    @(item.WasRejected ? "Rejected" : item.WasTruncated ? "Truncated" : "Ready")
+                                </span>
+                            </div>
+                            <p>@item.FinalText</p>
+                            <span class="sa-form-help">
+                                @item.FinalGraphemeCount graphemes · @item.FinalCharacterCount chars · @item.FinalUtf8ByteCount UTF-8 bytes
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(item.RejectionReason))
+                            {
+                                <span class="sa-form-help">@item.RejectionReason</span>
+                            }
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="social-discord-routing-heading" data-social-discord-routing-card="true">
+            <h2 id="social-discord-routing-heading">@_discordRoutingHeading</h2>
+            <p class="sa-form-help">Routes sanitized social posts, mentions, and reposts to Discord channels while preserving existing Twitch clip and YouTube video channel mappings.</p>
+            <label class="sa-checkbox-row sa-touch-target">
+                <input type="checkbox" @bind="_discordFeedsEnabled" disabled="@(!_hasManagePermission)" data-discord-feeds-enabled="true" />
+                <span>Enable Discord Content Feed Posting</span>
+            </label>
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="discord-mstdn">Mastodon Default Channel ID</label>
+                    <input id="discord-mstdn" class="sa-input" type="text" @bind="_discordMastodonChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-mstdn-posts">Mastodon Posts Override</label>
+                    <input id="discord-mstdn-posts" class="sa-input" type="text" @bind="_discordMastodonPostsChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-mstdn-mentions">Mastodon Mentions Override</label>
+                    <input id="discord-mstdn-mentions" class="sa-input" type="text" @bind="_discordMastodonMentionsChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-mstdn-reposts">Mastodon Reposts Override</label>
+                    <input id="discord-mstdn-reposts" class="sa-input" type="text" @bind="_discordMastodonRepostsChannel" disabled="@(!_hasManagePermission)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="discord-bsky">Bluesky Default Channel ID</label>
+                    <input id="discord-bsky" class="sa-input" type="text" @bind="_discordBlueskyChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-bsky-posts">Bluesky Posts Override</label>
+                    <input id="discord-bsky-posts" class="sa-input" type="text" @bind="_discordBlueskyPostsChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-bsky-mentions">Bluesky Mentions Override</label>
+                    <input id="discord-bsky-mentions" class="sa-input" type="text" @bind="_discordBlueskyMentionsChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-bsky-reposts">Bluesky Reposts Override</label>
+                    <input id="discord-bsky-reposts" class="sa-input" type="text" @bind="_discordBlueskyRepostsChannel" disabled="@(!_hasManagePermission)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="discord-threads">Threads Default Channel ID</label>
+                    <input id="discord-threads" class="sa-input" type="text" @bind="_discordThreadsChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-threads-posts">Threads Posts Override</label>
+                    <input id="discord-threads-posts" class="sa-input" type="text" @bind="_discordThreadsPostsChannel" disabled="@(!_hasManagePermission)" />
+                    <label for="discord-threads-mentions">Threads Mentions Override</label>
+                    <input id="discord-threads-mentions" class="sa-input" type="text" @bind="_discordThreadsMentionsChannel" disabled="@(!_hasManagePermission)" />
+                    <span class="sa-form-help">Repost routing is unsupported on Threads.</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="sa-card sa-page-section" aria-labelledby="social-repost-rewards-heading" data-social-repost-rewards-card="true">
+            <h2 id="social-repost-rewards-heading">@_repostRewardsHeading</h2>
+            <p class="sa-form-help">Applies to Mastodon and Bluesky only. Threads does not expose repost reward endpoints in its upstream API.</p>
+            <div class="sa-form-grid">
+                <label class="sa-checkbox-row sa-touch-target">
+                    <input type="checkbox" @bind="_repostEnabled" disabled="@(!_hasManagePermission)" data-repost-enabled="true" />
+                    <span>Enable Repost Loyalty Rewards</span>
+                </label>
+                <div class="sa-form-field">
+                    <label for="repost-points">Points per Qualifying Repost</label>
+                    <input id="repost-points" class="sa-input" type="number" min="0" @bind="_repostPointsAmount" disabled="@(!_hasManagePermission)" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="repost-cooldown">Per-Viewer Cooldown (minutes, default 240 / 4h)</label>
+                    <input id="repost-cooldown" class="sa-input" type="number" min="0" @bind="_repostCooldownMinutes" disabled="@(!_hasManagePermission)" />
+                </div>
+                <label class="sa-checkbox-row sa-touch-target">
+                    <input type="checkbox" @bind="_repostAnnounceInChat" disabled="@(!_hasManagePermission)" />
+                    <span>Announce Awarded Repost Rewards in Chat</span>
+                </label>
+                <div class="sa-form-field">
+                    <label for="repost-template">Chat Announcement Template</label>
+                    <input id="repost-template" class="sa-input" type="text" @bind="_repostAnnouncementTemplate" disabled="@(!_hasManagePermission)" />
+                </div>
+            </div>
+
+            <h3>Viewer Handle Registry</h3>
+            <div class="sa-form-field">
+                <label for="handle-search">Search Registered Handles</label>
+                <input id="handle-search"
+                       class="sa-input"
+                       type="search"
+                       placeholder="@_repostSearchPlaceholder"
+                       @bind="_handleSearchQuery"
+                       @bind:event="oninput"
+                       data-repost-handle-search="true" />
+            </div>
+            <div class="sa-integrations-table-wrap">
+                <table class="sa-integrations-table" data-repost-handles-table="true">
+                    <thead>
+                        <tr>
+                            <th scope="col">Viewer</th>
+                            <th scope="col">Platform</th>
+                            <th scope="col">Social Handle</th>
+                            <th scope="col">Account ID / DID</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (filteredHandles.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="4" class="sa-form-help">No matching viewer handles found.</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (SocialRegisteredHandle entry in filteredHandles)
+                            {
+                                <tr data-handle-row="@entry.Handle">
+                                    <td>@(entry.ViewerDisplayName ?? entry.ViewerUserId)</td>
+                                    <td>@SocialPostTextFormatter.GetDisplayName(entry.PlatformId ?? string.Empty)</td>
+                                    <td>@entry.Handle</td>
+                                    <td class="sa-integrations-mono">@entry.AccountId</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        @if (_hasManagePermission)
+        {
+            <div class="sa-form-actions sa-page-section">
+                <button type="button" class="sa-btn sa-btn-primary sa-touch-target" data-save-social="true" @onclick="SaveSocialAsync">@_saveSocialLabel</button>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// Optional workspace context resolved from DI.
+    /// </summary>
+    private IPanelWorkspaceContext? _workspaceContext;
+
+    /// <summary>
+    /// Optional integrations management service resolved from DI.
+    /// </summary>
+    private IIntegrationsManagementService? _managementService;
+
+    /// <summary>
+    /// Optional localizer resolved from DI.
+    /// </summary>
+    private IStreamActionsLocalizer? _localizer;
+
+    /// <summary>
+    /// Tracks whether initial load completed.
+    /// </summary>
+    private bool _loaded;
+
+    /// <summary>
+    /// Tracks whether this component has been disposed.
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// Active workspace identifier.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Indicates view permission state.
+    /// </summary>
+    private bool _hasViewPermission;
+
+    /// <summary>
+    /// Indicates manage permission state.
+    /// </summary>
+    private bool _hasManagePermission;
+
+    /// <summary>
+    /// Transient status banner message.
+    /// </summary>
+    private string? _statusMessage;
+
+    /// <summary>
+    /// Transient error banner message.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Loaded social overview model.
+    /// </summary>
+    private SocialOverviewModel _overview = new();
+
+    /// <summary>
+    /// Latest dry-run preview results.
+    /// </summary>
+    private IReadOnlyList<SocialAutoPostPreviewItem> _previewItems = [];
+
+    /// <summary>
+    /// Search filter text over registered viewer handles.
+    /// </summary>
+    private string _handleSearchQuery = string.Empty;
+
+    /// <summary>
+    /// Mastodon enabled flag.
+    /// </summary>
+    private bool _mastodonEnabled;
+
+    /// <summary>
+    /// Mastodon HTTPS instance URL.
+    /// </summary>
+    private string _mastodonInstanceUrl = string.Empty;
+
+    /// <summary>
+    /// Mastodon linked account handle.
+    /// </summary>
+    private string _mastodonHandle = string.Empty;
+
+    /// <summary>
+    /// Mastodon linked account ID.
+    /// </summary>
+    private string? _mastodonAccountId;
+
+    /// <summary>
+    /// Mastodon instance character limit override.
+    /// </summary>
+    private int? _mastodonMaxCharacters = MastodonClient.DefaultMaxCharacters;
+
+    /// <summary>
+    /// Unsaved Mastodon token draft.
+    /// </summary>
+    private string _mastodonSecretDraft = string.Empty;
+
+    /// <summary>
+    /// Mastodon posts polling delay in seconds.
+    /// </summary>
+    private int _mastodonPostsDelay = 15;
+
+    /// <summary>
+    /// Mastodon posts chat announcement toggle.
+    /// </summary>
+    private bool _mastodonPostsChat;
+
+    /// <summary>
+    /// Mastodon posts Discord announcement toggle.
+    /// </summary>
+    private bool _mastodonPostsDiscord;
+
+    /// <summary>
+    /// Mastodon mentions polling delay in seconds.
+    /// </summary>
+    private int _mastodonMentionsDelay = 60;
+
+    /// <summary>
+    /// Mastodon mentions chat announcement toggle.
+    /// </summary>
+    private bool _mastodonMentionsChat;
+
+    /// <summary>
+    /// Mastodon mentions Discord announcement toggle.
+    /// </summary>
+    private bool _mastodonMentionsDiscord;
+
+    /// <summary>
+    /// Mastodon reposts polling delay in seconds.
+    /// </summary>
+    private int _mastodonRepostsDelay = 60;
+
+    /// <summary>
+    /// Mastodon repost reward toggle.
+    /// </summary>
+    private bool _mastodonRepostsReward;
+
+    /// <summary>
+    /// Mastodon reposts Discord toggle.
+    /// </summary>
+    private bool _mastodonRepostsDiscord;
+
+    /// <summary>
+    /// Bluesky enabled flag.
+    /// </summary>
+    private bool _blueskyEnabled;
+
+    /// <summary>
+    /// Bluesky authentication mode (<c>oauth</c> or <c>app_password</c>).
+    /// </summary>
+    private string _blueskyAuthMode = "oauth";
+
+    /// <summary>
+    /// Bluesky account DID.
+    /// </summary>
+    private string _blueskyDid = string.Empty;
+
+    /// <summary>
+    /// Bluesky linked account handle.
+    /// </summary>
+    private string? _blueskyHandle;
+
+    /// <summary>
+    /// Bluesky PDS service HTTPS URL.
+    /// </summary>
+    private string _blueskyServiceUrl = BlueskyClient.DefaultServiceUri.ToString();
+
+    /// <summary>
+    /// Unsaved Bluesky token/app-password draft.
+    /// </summary>
+    private string _blueskySecretDraft = string.Empty;
+
+    /// <summary>
+    /// Bluesky posts polling delay in seconds.
+    /// </summary>
+    private int _blueskyPostsDelay = 15;
+
+    /// <summary>
+    /// Bluesky posts chat announcement toggle.
+    /// </summary>
+    private bool _blueskyPostsChat;
+
+    /// <summary>
+    /// Bluesky posts Discord announcement toggle.
+    /// </summary>
+    private bool _blueskyPostsDiscord;
+
+    /// <summary>
+    /// Bluesky mentions polling delay in seconds.
+    /// </summary>
+    private int _blueskyMentionsDelay = 60;
+
+    /// <summary>
+    /// Bluesky mentions chat announcement toggle.
+    /// </summary>
+    private bool _blueskyMentionsChat;
+
+    /// <summary>
+    /// Bluesky mentions Discord announcement toggle.
+    /// </summary>
+    private bool _blueskyMentionsDiscord;
+
+    /// <summary>
+    /// Bluesky reposts polling delay in seconds.
+    /// </summary>
+    private int _blueskyRepostsDelay = 60;
+
+    /// <summary>
+    /// Bluesky repost reward toggle.
+    /// </summary>
+    private bool _blueskyRepostsReward;
+
+    /// <summary>
+    /// Bluesky reposts Discord toggle.
+    /// </summary>
+    private bool _blueskyRepostsDiscord;
+
+    /// <summary>
+    /// Threads enabled flag.
+    /// </summary>
+    private bool _threadsEnabled;
+
+    /// <summary>
+    /// Threads user ID.
+    /// </summary>
+    private string _threadsUserId = string.Empty;
+
+    /// <summary>
+    /// Threads username.
+    /// </summary>
+    private string? _threadsHandle;
+
+    /// <summary>
+    /// Threads private-profile indicator toggle.
+    /// </summary>
+    private bool _threadsIsPrivateProfile;
+
+    /// <summary>
+    /// Preserved Threads 60-day token expiry UTC timestamp.
+    /// </summary>
+    private DateTimeOffset? _threadsTokenExpiresAtUtc;
+
+    /// <summary>
+    /// Preserved Threads 90-day private-profile grant expiry UTC timestamp.
+    /// </summary>
+    private DateTimeOffset? _threadsGrantExpiresAtUtc;
+
+    /// <summary>
+    /// Unsaved Threads token draft.
+    /// </summary>
+    private string _threadsSecretDraft = string.Empty;
+
+    /// <summary>
+    /// Threads posts polling delay in seconds.
+    /// </summary>
+    private int _threadsPostsDelay = 15;
+
+    /// <summary>
+    /// Threads posts chat announcement toggle.
+    /// </summary>
+    private bool _threadsPostsChat;
+
+    /// <summary>
+    /// Threads posts Discord announcement toggle.
+    /// </summary>
+    private bool _threadsPostsDiscord;
+
+    /// <summary>
+    /// Threads mentions polling delay in seconds.
+    /// </summary>
+    private int _threadsMentionsDelay = 60;
+
+    /// <summary>
+    /// Threads mentions chat announcement toggle.
+    /// </summary>
+    private bool _threadsMentionsChat;
+
+    /// <summary>
+    /// Threads mentions Discord announcement toggle.
+    /// </summary>
+    private bool _threadsMentionsDiscord;
+
+    /// <summary>
+    /// Go-live auto-post toggle.
+    /// </summary>
+    private bool _goLiveEnabled;
+
+    /// <summary>
+    /// Go-live auto-post cooldown in minutes.
+    /// </summary>
+    private int _goLiveCooldownMinutes = SocialWorkspaceDefaults.DefaultGoLiveCooldownMinutes;
+
+    /// <summary>
+    /// Go-live auto-post template text.
+    /// </summary>
+    private string _goLiveTemplate = SocialWorkspaceDefaults.DefaultGoLiveTemplate;
+
+    /// <summary>
+    /// Game-change auto-post toggle.
+    /// </summary>
+    private bool _gameChangeEnabled;
+
+    /// <summary>
+    /// Game-change auto-post cooldown in minutes.
+    /// </summary>
+    private int _gameChangeCooldownMinutes = SocialWorkspaceDefaults.DefaultGameChangeCooldownMinutes;
+
+    /// <summary>
+    /// Game-change auto-post template text.
+    /// </summary>
+    private string _gameChangeTemplate = SocialWorkspaceDefaults.DefaultGameChangeTemplate;
+
+    /// <summary>
+    /// Periodic while-live auto-post toggle.
+    /// </summary>
+    private bool _periodicEnabled;
+
+    /// <summary>
+    /// Periodic while-live interval in minutes.
+    /// </summary>
+    private int _periodicIntervalMinutes = SocialWorkspaceDefaults.MinPeriodicIntervalMinutes;
+
+    /// <summary>
+    /// Periodic while-live template text.
+    /// </summary>
+    private string _periodicTemplate = SocialWorkspaceDefaults.DefaultPeriodicTemplate;
+
+    /// <summary>
+    /// Include link card preview toggle.
+    /// </summary>
+    private bool _includeLinkCard;
+
+    /// <summary>
+    /// Default stream URI string.
+    /// </summary>
+    private string _streamUrl = string.Empty;
+
+    /// <summary>
+    /// Link card title override.
+    /// </summary>
+    private string _linkCardTitle = string.Empty;
+
+    /// <summary>
+    /// Link card description override.
+    /// </summary>
+    private string _linkCardDescription = string.Empty;
+
+    /// <summary>
+    /// Link card thumbnail HTTPS URI string.
+    /// </summary>
+    private string _linkCardThumbnailUrl = string.Empty;
+
+    /// <summary>
+    /// Discord content feed posting toggle.
+    /// </summary>
+    private bool _discordFeedsEnabled;
+
+    /// <summary>
+    /// Discord default channel ID for Mastodon.
+    /// </summary>
+    private string _discordMastodonChannel = string.Empty;
+
+    /// <summary>
+    /// Discord posts override channel ID for Mastodon.
+    /// </summary>
+    private string _discordMastodonPostsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord mentions override channel ID for Mastodon.
+    /// </summary>
+    private string _discordMastodonMentionsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord reposts override channel ID for Mastodon.
+    /// </summary>
+    private string _discordMastodonRepostsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord default channel ID for Bluesky.
+    /// </summary>
+    private string _discordBlueskyChannel = string.Empty;
+
+    /// <summary>
+    /// Discord posts override channel ID for Bluesky.
+    /// </summary>
+    private string _discordBlueskyPostsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord mentions override channel ID for Bluesky.
+    /// </summary>
+    private string _discordBlueskyMentionsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord reposts override channel ID for Bluesky.
+    /// </summary>
+    private string _discordBlueskyRepostsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord default channel ID for Threads.
+    /// </summary>
+    private string _discordThreadsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord posts override channel ID for Threads.
+    /// </summary>
+    private string _discordThreadsPostsChannel = string.Empty;
+
+    /// <summary>
+    /// Discord mentions override channel ID for Threads.
+    /// </summary>
+    private string _discordThreadsMentionsChannel = string.Empty;
+
+    /// <summary>
+    /// Repost rewards enabled toggle.
+    /// </summary>
+    private bool _repostEnabled;
+
+    /// <summary>
+    /// Repost reward loyalty points amount.
+    /// </summary>
+    private long _repostPointsAmount = 50;
+
+    /// <summary>
+    /// Repost reward cooldown in minutes.
+    /// </summary>
+    private int _repostCooldownMinutes = SocialWorkspaceDefaults.DefaultRepostRewardCooldownMinutes;
+
+    /// <summary>
+    /// Repost reward chat announcement toggle.
+    /// </summary>
+    private bool _repostAnnounceInChat;
+
+    /// <summary>
+    /// Repost reward chat announcement template.
+    /// </summary>
+    private string _repostAnnouncementTemplate = SocialWorkspaceDefaults.DefaultRepostRewardAnnouncementTemplate;
+
+    /// <summary>
+    /// Localized page title.
+    /// </summary>
+    private string _pageTitle = "Social Media";
+
+    /// <summary>
+    /// Localized loading message.
+    /// </summary>
+    private string _loadingLabel = "Loading integration activity…";
+
+    /// <summary>
+    /// Localized no-workspace message.
+    /// </summary>
+    private string _noWorkspaceLabel = "No accessible workspace is currently selected.";
+
+    /// <summary>
+    /// Localized unauthorized message.
+    /// </summary>
+    private string _unauthorizedLabel = "You do not have permission to view external integrations.";
+
+    /// <summary>
+    /// Localized refresh button label.
+    /// </summary>
+    private string _refreshLabel = "Refresh";
+
+    /// <summary>
+    /// Localized enabled state label.
+    /// </summary>
+    private string _enabledLabel = "Enabled";
+
+    /// <summary>
+    /// Localized disabled state label.
+    /// </summary>
+    private string _disabledLabel = "Disabled";
+
+    /// <summary>
+    /// Localized configured badge label.
+    /// </summary>
+    private string _configuredLabel = "Configured";
+
+    /// <summary>
+    /// Localized not-configured badge label.
+    /// </summary>
+    private string _notConfiguredLabel = "Not Configured";
+
+    /// <summary>
+    /// Localized secret placeholder text.
+    /// </summary>
+    private string _secretPlaceholder = "Enter new secret to replace";
+
+    /// <summary>
+    /// Localized providers section heading.
+    /// </summary>
+    private string _providersHeading = "Connected Social Platforms";
+
+    /// <summary>
+    /// Localized latest post label.
+    /// </summary>
+    private string _lastPostLabel = "Latest Post";
+
+    /// <summary>
+    /// Localized latest mention label.
+    /// </summary>
+    private string _lastMentionLabel = "Latest Mention";
+
+    /// <summary>
+    /// Localized latest repost label.
+    /// </summary>
+    private string _lastRepostLabel = "Latest Repost";
+
+    /// <summary>
+    /// Localized polling heading.
+    /// </summary>
+    private string _pollingHeading = "Polling & Announcement Controls";
+
+    /// <summary>
+    /// Localized Threads repost unsupported notice.
+    /// </summary>
+    private string _threadsRepostUnsupportedText = "Threads does not expose repost/repost-reward endpoints via its upstream API. Repost rewards and repost polling are unsupported on Threads.";
+
+    /// <summary>
+    /// Localized auto-post section heading.
+    /// </summary>
+    private string _autoPostHeading = "Auto-Post Triggers, Templates & Dry-Run Preview";
+
+    /// <summary>
+    /// Localized auto-post helper copy.
+    /// </summary>
+    private string _autoPostHelp = "Supported template tokens: {title}, {game}, {uptime}, {stream_url}, and {nl}. Periodic while-live posts enforce a minimum 180-minute interval.";
+
+    /// <summary>
+    /// Localized dry-run preview button label.
+    /// </summary>
+    private string _previewButtonLabel = "Dry-Run / Test Post Preview";
+
+    /// <summary>
+    /// Localized Discord routing heading.
+    /// </summary>
+    private string _discordRoutingHeading = "Discord Content Feed Channel Routing";
+
+    /// <summary>
+    /// Localized repost rewards heading.
+    /// </summary>
+    private string _repostRewardsHeading = "Repost Rewards & Viewer Handle Registry";
+
+    /// <summary>
+    /// Localized search placeholder text.
+    /// </summary>
+    private string _repostSearchPlaceholder = "Search viewer name, handle, or platform…";
+
+    /// <summary>
+    /// Localized save button label.
+    /// </summary>
+    private string _saveSocialLabel = "Save Social Settings";
+
+    /// <summary>
+    /// Localized empty activity fallback string.
+    /// </summary>
+    private string _noneRecordedLabel = "None recorded yet";
+
+    /// <inheritdoc/>
+    protected override async Task OnInitializedAsync()
+    {
+        this._workspaceContext = this.ServiceProvider.GetService<IPanelWorkspaceContext>();
+        this._managementService = this.ServiceProvider.GetService<IIntegrationsManagementService>();
+        this._localizer = this.ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged += this.OnWorkspaceChanged;
+            await this._workspaceContext.InitializeAsync();
+        }
+
+        await this.LoadPageAsync();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        this._disposed = true;
+        if (this._workspaceContext is not null)
+        {
+            this._workspaceContext.WorkspaceChanged -= this.OnWorkspaceChanged;
+        }
+    }
+
+    /// <summary>
+    /// Reloads page state when the active workspace changes.
+    /// </summary>
+    /// <param name="sender">Event source.</param>
+    /// <param name="args">Event arguments.</param>
+    private void OnWorkspaceChanged(object? sender, EventArgs args) =>
+        _ = this.InvokeAsync(async () =>
+        {
+            if (this._disposed)
+            {
+                return;
+            }
+
+            await this.LoadPageAsync();
+            this.StateHasChanged();
+        });
+
+    /// <summary>
+    /// Loads localized copy, permissions, social configuration, Threads health, Discord routing, and handles.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Page load errors are surfaced safely in the error banner.")]
+    private async Task LoadPageAsync()
+    {
+        Guid? workspaceId = this._workspaceContext?.ActiveWorkspaceId;
+
+        string pageTitle = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.title", "Social Media");
+        string loadingLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.loading", "Loading integration activity…");
+        string noWorkspaceLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.noWorkspace", "No accessible workspace is currently selected.");
+        string unauthorizedLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.unauthorized", "You do not have permission to view external integrations.");
+        string refreshLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.refresh", "Refresh");
+        string enabledLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.enabled", "Enabled");
+        string disabledLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.disabled", "Disabled");
+        string configuredLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.configured", "Configured");
+        string notConfiguredLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.notConfigured", "Not Configured");
+        string secretPlaceholder = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.secretPlaceholder", "Enter new secret to replace");
+        string providersHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.providersHeading", "Connected Social Platforms");
+        string lastPostLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.lastPost", "Latest Post");
+        string lastMentionLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.lastMention", "Latest Mention");
+        string lastRepostLabel = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.lastRepost", "Latest Repost");
+        string pollingHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.pollingHeading", "Polling & Announcement Controls");
+        string threadsUnsupported = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.threadsRepostUnsupported", "Threads does not expose repost/repost-reward endpoints via its upstream API. Repost rewards and repost polling are unsupported on Threads.");
+        string autoPostHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.autoPostHeading", "Auto-Post Triggers, Templates & Dry-Run Preview");
+        string autoPostHelp = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.autoPostHelp", "Supported template tokens: {title}, {game}, {uptime}, {stream_url}, and {nl}. Periodic while-live posts enforce a minimum 180-minute interval.");
+        string previewButton = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.previewButton", "Dry-Run / Test Post Preview");
+        string discordHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.discordRoutingHeading", "Discord Content Feed Channel Routing");
+        string repostHeading = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.repostRewardsHeading", "Repost Rewards & Viewer Handle Registry");
+        string repostSearch = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.repostSearchPlaceholder", "Search viewer name, handle, or platform…");
+        string saveSocial = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.social.saveSocial", "Save Social Settings");
+        string noneRecorded = await IntegrationsUiHelpers.ResolveUiStringAsync(this._localizer, workspaceId, "ui.integrations.common.noneRecorded", "None recorded yet");
+
+        bool hasView = false;
+        bool hasManage = false;
+        if (this._workspaceContext is not null && workspaceId is Guid activeId && activeId != Guid.Empty)
+        {
+            hasView = await this._workspaceContext.IsPermissionAllowedAsync(IntegrationsUiPermissions.UiIntegrationsView);
+            hasManage = await this._workspaceContext.IsPermissionAllowedAsync(IntegrationsUiPermissions.UiIntegrationsManage);
+        }
+
+        SocialOverviewModel overview = new();
+        string? loadError = null;
+        if ((hasView || hasManage) && workspaceId is Guid validId && validId != Guid.Empty && this._managementService is not null)
+        {
+            try
+            {
+                overview = await this._managementService.GetSocialOverviewAsync(validId);
+            }
+            catch (Exception ex)
+            {
+                loadError = ex.Message;
+            }
+        }
+
+        if (this._disposed)
+        {
+            return;
+        }
+
+        SocialWorkspaceConfig config = overview.Config ?? SocialWorkspaceConfig.CreateDefault();
+        SocialPlatformSettings mastodon = config.GetPlatform(IntegrationProviderIds.Mastodon);
+        SocialPlatformSettings bluesky = config.GetPlatform(IntegrationProviderIds.Bluesky);
+        SocialPlatformSettings threads = config.GetPlatform(IntegrationProviderIds.Threads);
+        SocialAutoPostSettings autoPost = (config.AutoPost ?? new SocialAutoPostSettings()).Normalize();
+        SocialRepostRewardSettings rewards = (config.RepostRewards ?? new SocialRepostRewardSettings()).Normalize();
+        SocialProviderMetadata metadata = overview.Metadata ?? new();
+        DiscordSocialRoutingConfig routing = overview.DiscordRouting ?? new();
+
+        this._pageTitle = pageTitle;
+        this._loadingLabel = loadingLabel;
+        this._noWorkspaceLabel = noWorkspaceLabel;
+        this._unauthorizedLabel = unauthorizedLabel;
+        this._refreshLabel = refreshLabel;
+        this._enabledLabel = enabledLabel;
+        this._disabledLabel = disabledLabel;
+        this._configuredLabel = configuredLabel;
+        this._notConfiguredLabel = notConfiguredLabel;
+        this._secretPlaceholder = secretPlaceholder;
+        this._providersHeading = providersHeading;
+        this._lastPostLabel = lastPostLabel;
+        this._lastMentionLabel = lastMentionLabel;
+        this._lastRepostLabel = lastRepostLabel;
+        this._pollingHeading = pollingHeading;
+        this._threadsRepostUnsupportedText = threadsUnsupported;
+        this._autoPostHeading = autoPostHeading;
+        this._autoPostHelp = autoPostHelp;
+        this._previewButtonLabel = previewButton;
+        this._discordRoutingHeading = discordHeading;
+        this._repostRewardsHeading = repostHeading;
+        this._repostSearchPlaceholder = repostSearch;
+        this._saveSocialLabel = saveSocial;
+        this._noneRecordedLabel = noneRecorded;
+        this._workspaceId = workspaceId;
+        this._hasViewPermission = hasView;
+        this._hasManagePermission = hasManage;
+        this._overview = overview;
+
+        this._mastodonEnabled = mastodon.Enabled == true;
+        this._mastodonInstanceUrl = mastodon.InstanceUrl?.ToString() ?? string.Empty;
+        this._mastodonHandle = mastodon.LinkedAccountHandle ?? string.Empty;
+        this._mastodonAccountId = mastodon.LinkedAccountId;
+        this._mastodonMaxCharacters = mastodon.GetEffectiveMaxCharacters(IntegrationProviderIds.Mastodon);
+        this._mastodonPostsDelay = mastodon.GetEffectivePollDelaySeconds(SocialPollType.Posts);
+        this._mastodonPostsChat = mastodon.GetPollSettings(SocialPollType.Posts).EnableChatAnnouncements == true;
+        this._mastodonPostsDiscord = mastodon.GetPollSettings(SocialPollType.Posts).EnableDiscordAnnouncements == true;
+        this._mastodonMentionsDelay = mastodon.GetEffectivePollDelaySeconds(SocialPollType.Mentions);
+        this._mastodonMentionsChat = mastodon.GetPollSettings(SocialPollType.Mentions).EnableChatAnnouncements == true;
+        this._mastodonMentionsDiscord = mastodon.GetPollSettings(SocialPollType.Mentions).EnableDiscordAnnouncements == true;
+        this._mastodonRepostsDelay = mastodon.GetEffectivePollDelaySeconds(SocialPollType.Reposts);
+        this._mastodonRepostsReward = mastodon.GetPollSettings(SocialPollType.Reposts).EnableRepostRewards == true;
+        this._mastodonRepostsDiscord = mastodon.GetPollSettings(SocialPollType.Reposts).EnableDiscordAnnouncements == true;
+
+        this._blueskyEnabled = bluesky.Enabled == true;
+        this._blueskyAuthMode = metadata.BlueskyAuthMode ?? "oauth";
+        this._blueskyDid = bluesky.LinkedAccountId ?? string.Empty;
+        this._blueskyHandle = bluesky.LinkedAccountHandle;
+        this._blueskyServiceUrl = (bluesky.ServiceUrl ?? BlueskyClient.DefaultServiceUri).ToString();
+        this._blueskyPostsDelay = bluesky.GetEffectivePollDelaySeconds(SocialPollType.Posts);
+        this._blueskyPostsChat = bluesky.GetPollSettings(SocialPollType.Posts).EnableChatAnnouncements == true;
+        this._blueskyPostsDiscord = bluesky.GetPollSettings(SocialPollType.Posts).EnableDiscordAnnouncements == true;
+        this._blueskyMentionsDelay = bluesky.GetEffectivePollDelaySeconds(SocialPollType.Mentions);
+        this._blueskyMentionsChat = bluesky.GetPollSettings(SocialPollType.Mentions).EnableChatAnnouncements == true;
+        this._blueskyMentionsDiscord = bluesky.GetPollSettings(SocialPollType.Mentions).EnableDiscordAnnouncements == true;
+        this._blueskyRepostsDelay = bluesky.GetEffectivePollDelaySeconds(SocialPollType.Reposts);
+        this._blueskyRepostsReward = bluesky.GetPollSettings(SocialPollType.Reposts).EnableRepostRewards == true;
+        this._blueskyRepostsDiscord = bluesky.GetPollSettings(SocialPollType.Reposts).EnableDiscordAnnouncements == true;
+
+        this._threadsEnabled = threads.Enabled == true;
+        this._threadsUserId = threads.LinkedAccountId ?? string.Empty;
+        this._threadsHandle = threads.LinkedAccountHandle;
+        this._threadsIsPrivateProfile = metadata.ThreadsIsPrivateProfile == true;
+        this._threadsTokenExpiresAtUtc = metadata.ThreadsTokenExpiresAtUtc;
+        this._threadsGrantExpiresAtUtc = metadata.ThreadsPermissionGrantExpiresAtUtc;
+        this._threadsPostsDelay = threads.GetEffectivePollDelaySeconds(SocialPollType.Posts);
+        this._threadsPostsChat = threads.GetPollSettings(SocialPollType.Posts).EnableChatAnnouncements == true;
+        this._threadsPostsDiscord = threads.GetPollSettings(SocialPollType.Posts).EnableDiscordAnnouncements == true;
+        this._threadsMentionsDelay = threads.GetEffectivePollDelaySeconds(SocialPollType.Mentions);
+        this._threadsMentionsChat = threads.GetPollSettings(SocialPollType.Mentions).EnableChatAnnouncements == true;
+        this._threadsMentionsDiscord = threads.GetPollSettings(SocialPollType.Mentions).EnableDiscordAnnouncements == true;
+
+        this._goLiveEnabled = autoPost.GoLiveEnabled == true;
+        this._goLiveCooldownMinutes = (int)autoPost.GetEffectiveGoLiveCooldown().TotalMinutes;
+        this._goLiveTemplate = autoPost.GoLiveTemplate ?? SocialWorkspaceDefaults.DefaultGoLiveTemplate;
+        this._gameChangeEnabled = autoPost.GameChangeEnabled == true;
+        this._gameChangeCooldownMinutes = (int)autoPost.GetEffectiveGameChangeCooldown().TotalMinutes;
+        this._gameChangeTemplate = autoPost.GameChangeTemplate ?? SocialWorkspaceDefaults.DefaultGameChangeTemplate;
+        this._periodicEnabled = autoPost.PeriodicWhileLiveEnabled == true;
+        this._periodicIntervalMinutes = (int)autoPost.GetEffectivePeriodicInterval().TotalMinutes;
+        this._periodicTemplate = autoPost.PeriodicTemplate ?? SocialWorkspaceDefaults.DefaultPeriodicTemplate;
+        this._includeLinkCard = autoPost.IncludeLinkCard == true;
+        this._streamUrl = autoPost.StreamUrl?.ToString() ?? string.Empty;
+        this._linkCardTitle = autoPost.LinkCardTitle ?? string.Empty;
+        this._linkCardDescription = autoPost.LinkCardDescription ?? string.Empty;
+        this._linkCardThumbnailUrl = autoPost.LinkCardThumbnailUrl?.ToString() ?? string.Empty;
+
+        this._discordFeedsEnabled = routing.Enabled == true;
+        this._discordMastodonChannel = routing.MastodonChannelId ?? string.Empty;
+        this._discordMastodonPostsChannel = routing.MastodonPostsChannelId ?? string.Empty;
+        this._discordMastodonMentionsChannel = routing.MastodonMentionsChannelId ?? string.Empty;
+        this._discordMastodonRepostsChannel = routing.MastodonRepostsChannelId ?? string.Empty;
+        this._discordBlueskyChannel = routing.BlueskyChannelId ?? string.Empty;
+        this._discordBlueskyPostsChannel = routing.BlueskyPostsChannelId ?? string.Empty;
+        this._discordBlueskyMentionsChannel = routing.BlueskyMentionsChannelId ?? string.Empty;
+        this._discordBlueskyRepostsChannel = routing.BlueskyRepostsChannelId ?? string.Empty;
+        this._discordThreadsChannel = routing.ThreadsChannelId ?? string.Empty;
+        this._discordThreadsPostsChannel = routing.ThreadsPostsChannelId ?? string.Empty;
+        this._discordThreadsMentionsChannel = routing.ThreadsMentionsChannelId ?? string.Empty;
+
+        this._repostEnabled = rewards.Enabled == true;
+        this._repostPointsAmount = rewards.GetEffectivePointsAmount();
+        this._repostCooldownMinutes = (int)rewards.GetEffectiveCooldown().TotalMinutes;
+        this._repostAnnounceInChat = rewards.AnnounceInChat == true;
+        this._repostAnnouncementTemplate = rewards.AnnouncementTemplate ?? SocialWorkspaceDefaults.DefaultRepostRewardAnnouncementTemplate;
+        this._errorMessage = loadError;
+        this._loaded = true;
+    }
+
+    /// <summary>
+    /// Refreshes social overview data from storage.
+    /// </summary>
+    private async Task RefreshAsync()
+    {
+        this._statusMessage = null;
+        this._errorMessage = null;
+        await this.LoadPageAsync();
+    }
+
+    /// <summary>
+    /// Computes dry-run preview cards across Mastodon, Bluesky, and Threads.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Preview errors are surfaced cleanly inside the page error banner.")]
+    private async Task PreviewAutoPostAsync()
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null)
+        {
+            return;
+        }
+
+        this._errorMessage = null;
+        try
+        {
+            Uri? streamUri = TryParseAbsoluteUri(this._streamUrl);
+            this._previewItems = await this._managementService.PreviewSocialAutoPostAsync(
+                workspaceId,
+                this._goLiveTemplate,
+                title: string.IsNullOrWhiteSpace(this._linkCardTitle) ? "Live Stream Preview" : this._linkCardTitle,
+                game: "StreamActions Showcase",
+                uptime: TimeSpan.FromMinutes(45),
+                streamUri);
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Persists social settings, platform metadata, Discord routing, enable toggles, and newly entered secrets.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Save errors are surfaced cleanly inside the page error banner.")]
+    private async Task SaveSocialAsync()
+    {
+        if (this._workspaceId is not Guid workspaceId || this._managementService is null || !this._hasManagePermission)
+        {
+            return;
+        }
+
+        this._statusMessage = null;
+        this._errorMessage = null;
+        try
+        {
+            SocialWorkspaceConfig updatedConfig = new()
+            {
+                Platforms = new Dictionary<string, SocialPlatformSettings>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [IntegrationProviderIds.Mastodon] = this.BuildMastodonSettings(),
+                    [IntegrationProviderIds.Bluesky] = this.BuildBlueskySettings(),
+                    [IntegrationProviderIds.Threads] = this.BuildThreadsSettings(),
+                },
+                AutoPost = new SocialAutoPostSettings
+                {
+                    GoLiveEnabled = this._goLiveEnabled,
+                    GoLiveCooldownMinutes = this._goLiveCooldownMinutes,
+                    GoLiveTemplate = this._goLiveTemplate,
+                    GameChangeEnabled = this._gameChangeEnabled,
+                    GameChangeCooldownMinutes = this._gameChangeCooldownMinutes,
+                    GameChangeTemplate = this._gameChangeTemplate,
+                    PeriodicWhileLiveEnabled = this._periodicEnabled,
+                    PeriodicIntervalMinutes = Math.Max(SocialWorkspaceDefaults.MinPeriodicIntervalMinutes, this._periodicIntervalMinutes),
+                    PeriodicTemplate = this._periodicTemplate,
+                    IncludeLinkCard = this._includeLinkCard,
+                    StreamUrl = TryParseAbsoluteUri(this._streamUrl),
+                    LinkCardTitle = string.IsNullOrWhiteSpace(this._linkCardTitle) ? null : this._linkCardTitle.Trim(),
+                    LinkCardDescription = string.IsNullOrWhiteSpace(this._linkCardDescription) ? null : this._linkCardDescription.Trim(),
+                    LinkCardThumbnailUrl = TryParseAbsoluteUri(this._linkCardThumbnailUrl),
+                },
+                RepostRewards = new SocialRepostRewardSettings
+                {
+                    Enabled = this._repostEnabled,
+                    PointsAmount = Math.Max(0, this._repostPointsAmount),
+                    CooldownMinutes = Math.Max(0, this._repostCooldownMinutes),
+                    AnnounceInChat = this._repostAnnounceInChat,
+                    AnnouncementTemplate = this._repostAnnouncementTemplate,
+                },
+            };
+
+            SocialProviderMetadata updatedMetadata = new()
+            {
+                BlueskyAuthMode = this._blueskyAuthMode,
+                ThreadsIsPrivateProfile = this._threadsIsPrivateProfile,
+                ThreadsTokenExpiresAtUtc = this._threadsTokenExpiresAtUtc,
+                ThreadsPermissionGrantExpiresAtUtc = this._threadsGrantExpiresAtUtc,
+            };
+
+            DiscordSocialRoutingConfig routing = new()
+            {
+                Enabled = this._discordFeedsEnabled,
+                MastodonChannelId = this._discordMastodonChannel,
+                MastodonPostsChannelId = this._discordMastodonPostsChannel,
+                MastodonMentionsChannelId = this._discordMastodonMentionsChannel,
+                MastodonRepostsChannelId = this._discordMastodonRepostsChannel,
+                BlueskyChannelId = this._discordBlueskyChannel,
+                BlueskyPostsChannelId = this._discordBlueskyPostsChannel,
+                BlueskyMentionsChannelId = this._discordBlueskyMentionsChannel,
+                BlueskyRepostsChannelId = this._discordBlueskyRepostsChannel,
+                ThreadsChannelId = this._discordThreadsChannel,
+                ThreadsPostsChannelId = this._discordThreadsPostsChannel,
+                ThreadsMentionsChannelId = this._discordThreadsMentionsChannel,
+            };
+
+            _ = await this._managementService.SaveSocialSettingsAsync(workspaceId, updatedConfig, updatedMetadata, routing);
+            await this._managementService.SaveProviderEnabledAsync(workspaceId, IntegrationProviderIds.Mastodon, this._mastodonEnabled);
+            await this._managementService.SaveProviderEnabledAsync(workspaceId, IntegrationProviderIds.Bluesky, this._blueskyEnabled);
+            await this._managementService.SaveProviderEnabledAsync(workspaceId, IntegrationProviderIds.Threads, this._threadsEnabled);
+
+            if (!string.IsNullOrWhiteSpace(this._mastodonSecretDraft))
+            {
+                _ = await this._managementService.SaveProviderSecretAsync(workspaceId, IntegrationProviderIds.Mastodon, this._mastodonSecretDraft);
+                this._mastodonSecretDraft = string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(this._blueskySecretDraft))
+            {
+                _ = await this._managementService.SaveProviderSecretAsync(workspaceId, IntegrationProviderIds.Bluesky, this._blueskySecretDraft);
+                this._blueskySecretDraft = string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(this._threadsSecretDraft))
+            {
+                _ = await this._managementService.SaveProviderSecretAsync(workspaceId, IntegrationProviderIds.Threads, this._threadsSecretDraft);
+                this._threadsSecretDraft = string.Empty;
+            }
+
+            await this.LoadPageAsync();
+            this._statusMessage = "Social media settings saved.";
+        }
+        catch (Exception ex)
+        {
+            this._errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Builds the editable Mastodon platform settings record.
+    /// </summary>
+    /// <returns>The constructed <see cref="SocialPlatformSettings"/>.</returns>
+    private SocialPlatformSettings BuildMastodonSettings() => new()
+    {
+        PlatformId = IntegrationProviderIds.Mastodon,
+        Enabled = this._mastodonEnabled,
+        LinkedAccountId = this._mastodonAccountId,
+        LinkedAccountHandle = this._mastodonHandle,
+        InstanceUrl = TryParseAbsoluteUri(this._mastodonInstanceUrl),
+        MaxCharacters = this._mastodonMaxCharacters is > 0 ? this._mastodonMaxCharacters : MastodonClient.DefaultMaxCharacters,
+        Posts = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(15, this._mastodonPostsDelay),
+            EnableChatAnnouncements = this._mastodonPostsChat,
+            EnableDiscordAnnouncements = this._mastodonPostsDiscord,
+        },
+        Mentions = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(60, this._mastodonMentionsDelay),
+            EnableChatAnnouncements = this._mastodonMentionsChat,
+            EnableDiscordAnnouncements = this._mastodonMentionsDiscord,
+        },
+        Reposts = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(60, this._mastodonRepostsDelay),
+            EnableRepostRewards = this._mastodonRepostsReward,
+            EnableDiscordAnnouncements = this._mastodonRepostsDiscord,
+        },
+    };
+
+    /// <summary>
+    /// Builds the editable Bluesky platform settings record.
+    /// </summary>
+    /// <returns>The constructed <see cref="SocialPlatformSettings"/>.</returns>
+    private SocialPlatformSettings BuildBlueskySettings() => new()
+    {
+        PlatformId = IntegrationProviderIds.Bluesky,
+        Enabled = this._blueskyEnabled,
+        LinkedAccountId = this._blueskyDid,
+        LinkedAccountHandle = this._blueskyHandle,
+        ServiceUrl = TryParseAbsoluteUri(this._blueskyServiceUrl) ?? BlueskyClient.DefaultServiceUri,
+        Posts = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(15, this._blueskyPostsDelay),
+            EnableChatAnnouncements = this._blueskyPostsChat,
+            EnableDiscordAnnouncements = this._blueskyPostsDiscord,
+        },
+        Mentions = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(60, this._blueskyMentionsDelay),
+            EnableChatAnnouncements = this._blueskyMentionsChat,
+            EnableDiscordAnnouncements = this._blueskyMentionsDiscord,
+        },
+        Reposts = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(60, this._blueskyRepostsDelay),
+            EnableRepostRewards = this._blueskyRepostsReward,
+            EnableDiscordAnnouncements = this._blueskyRepostsDiscord,
+        },
+    };
+
+    /// <summary>
+    /// Builds the editable Threads platform settings record (repost rewards always disabled).
+    /// </summary>
+    /// <returns>The constructed <see cref="SocialPlatformSettings"/>.</returns>
+    private SocialPlatformSettings BuildThreadsSettings() => new()
+    {
+        PlatformId = IntegrationProviderIds.Threads,
+        Enabled = this._threadsEnabled,
+        LinkedAccountId = this._threadsUserId,
+        LinkedAccountHandle = this._threadsHandle,
+        Posts = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(15, this._threadsPostsDelay),
+            EnableChatAnnouncements = this._threadsPostsChat,
+            EnableDiscordAnnouncements = this._threadsPostsDiscord,
+        },
+        Mentions = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = Math.Max(60, this._threadsMentionsDelay),
+            EnableChatAnnouncements = this._threadsMentionsChat,
+            EnableDiscordAnnouncements = this._threadsMentionsDiscord,
+        },
+        Reposts = new SocialPollTypeSettings
+        {
+            PollDelaySeconds = 60,
+            EnableRepostRewards = false,
+            EnableDiscordAnnouncements = false,
+        },
+    };
+
+    /// <summary>
+    /// Filters registered viewer handles using the active live search query.
+    /// </summary>
+    /// <returns>Matching handle rows.</returns>
+    private IReadOnlyList<SocialRegisteredHandle> GetFilteredHandles()
+    {
+        IReadOnlyList<SocialRegisteredHandle> handles = this._overview.RegisteredHandles ?? [];
+        if (string.IsNullOrWhiteSpace(this._handleSearchQuery))
+        {
+            return handles;
+        }
+
+        string needle = this._handleSearchQuery.Trim();
+        return
+        [
+            .. handles.Where(h =>
+                (h.ViewerDisplayName?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true)
+                || (h.ViewerUserId?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true)
+                || (h.Handle?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true)
+                || (h.PlatformId?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true)
+                || (h.AccountId?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true)),
+        ];
+    }
+
+    /// <summary>
+    /// Renders sample template text for real-time counter feedback.
+    /// </summary>
+    /// <param name="template">Template string being edited.</param>
+    /// <returns>Sample rendered text.</returns>
+    private string RenderPreviewSample(string? template) =>
+        string.IsNullOrWhiteSpace(template)
+            ? string.Empty
+            : template
+                .Replace("{title}", string.IsNullOrWhiteSpace(this._linkCardTitle) ? "Live Stream Preview" : this._linkCardTitle.Trim(), StringComparison.OrdinalIgnoreCase)
+                .Replace("{game}", "StreamActions Showcase", StringComparison.OrdinalIgnoreCase)
+                .Replace("{uptime}", "0h 45m", StringComparison.OrdinalIgnoreCase)
+                .Replace("{stream_url}", this._streamUrl.Trim(), StringComparison.OrdinalIgnoreCase)
+                .Replace("{nl}", "\n", StringComparison.OrdinalIgnoreCase)
+                .Trim();
+
+    /// <summary>
+    /// Finds a provider status model inside <see cref="_overview"/>.
+    /// </summary>
+    /// <param name="providerId">Canonical provider identifier.</param>
+    /// <returns>Matching status model or <see langword="null"/>.</returns>
+    private IntegrationProviderStatusModel? FindProvider(string providerId) =>
+        this._overview.Providers?.FirstOrDefault(p => string.Equals(p.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Formats a social ledger entry summary for metric card display.
+    /// </summary>
+    /// <param name="entry">Optional social ledger entry.</param>
+    /// <returns>Formatted display summary.</returns>
+    private string FormatSocialSummary(SocialLedgerEntry? entry) =>
+        entry is null
+            ? this._noneRecordedLabel
+            : $"{(string.IsNullOrWhiteSpace(entry.AuthorDisplayName) ? entry.AuthorName ?? "Unknown" : entry.AuthorDisplayName)}: {entry.Text ?? string.Empty}";
+
+    /// <summary>
+    /// Attempts to parse an absolute URI string safely.
+    /// </summary>
+    /// <param name="rawUrl">Candidate URI string.</param>
+    /// <returns>Parsed <see cref="Uri"/> or <see langword="null"/>.</returns>
+    private static Uri? TryParseAbsoluteUri(string? rawUrl) =>
+        !string.IsNullOrWhiteSpace(rawUrl) && Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out Uri? parsed)
+            ? parsed
+            : null;
+}

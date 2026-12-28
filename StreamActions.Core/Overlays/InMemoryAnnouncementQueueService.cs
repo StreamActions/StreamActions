@@ -1038,6 +1038,25 @@ public sealed partial class InMemoryAnnouncementQueueService(
 
         if (request.IsTest)
         {
+            if (request.IsModerationHeld)
+            {
+                MutableQueueItem heldTestItem = CreateMutableItem(
+                    itemId,
+                    request,
+                    AnnouncementItemStatus.HeldForModeration,
+                    syncMode,
+                    keepAcrossStreams: false,
+                    enqueuedAtUtc: now,
+                    sortOrder: 0);
+
+                return new AnnouncementEnqueueResult(
+                    itemId,
+                    AnnouncementItemStatus.HeldForModeration,
+                    WasDropped: false,
+                    DispatchedImmediately: false,
+                    Item: heldTestItem.ToSnapshot());
+            }
+
             AnnouncementHoldScope testScope = isFollow ? AnnouncementHoldScope.FollowAlerts : AnnouncementHoldScope.All;
             QueuePauseReason testHolds = this.GetActiveHoldReasonsLocked(request.WorkspaceId, testScope, channelForHold);
             if (request.BypassManualPauseOnTest)

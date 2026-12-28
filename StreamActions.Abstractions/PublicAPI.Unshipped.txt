@@ -3310,6 +3310,9 @@ override StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.ToString() -> 
 override StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.GetHashCode() -> int
 override StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.ToString() -> string!
+override StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.GetHashCode() -> int
+override StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.ToString() -> string!
 override StreamActions.Abstractions.Overlays.CupConfigureRequest.Equals(object? obj) -> bool
 override StreamActions.Abstractions.Overlays.CupConfigureRequest.GetHashCode() -> int
 override StreamActions.Abstractions.Overlays.CupConfigureRequest.ToString() -> string!
@@ -3334,6 +3337,8 @@ static StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.operator !=(Stre
 static StreamActions.Abstractions.Events.OverlayEmoteBurstEvent.operator ==(StreamActions.Abstractions.Events.OverlayEmoteBurstEvent? left, StreamActions.Abstractions.Events.OverlayEmoteBurstEvent? right) -> bool
 static StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.operator !=(StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? left, StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? right) -> bool
 static StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.operator ==(StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? left, StreamActions.Abstractions.Events.OverlayEmoteBurstParticle? right) -> bool
+static StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.operator !=(StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent? left, StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent? right) -> bool
+static StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.operator ==(StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent? left, StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent? right) -> bool
 static StreamActions.Abstractions.Overlays.CupConfigureRequest.operator !=(StreamActions.Abstractions.Overlays.CupConfigureRequest? left, StreamActions.Abstractions.Overlays.CupConfigureRequest? right) -> bool
 static StreamActions.Abstractions.Overlays.CupConfigureRequest.operator ==(StreamActions.Abstractions.Overlays.CupConfigureRequest? left, StreamActions.Abstractions.Overlays.CupConfigureRequest? right) -> bool
 static StreamActions.Abstractions.Overlays.CupDropRequest.operator !=(StreamActions.Abstractions.Overlays.CupDropRequest? left, StreamActions.Abstractions.Overlays.CupDropRequest? right) -> bool
@@ -3425,6 +3430,27 @@ StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.PlatformId.get -> st
 StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.PlatformId.init -> void
 StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.SizePx.get -> int
 StreamActions.Abstractions.Events.OverlayEmoteBurstParticle.SizePx.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.<Clone>$() -> StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent!
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.Currency.get -> string?
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.Currency.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.CurrentValue.get -> decimal
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.CurrentValue.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.Deconstruct(out System.Guid WorkspaceId, out string! GoalType, out decimal CurrentValue, out decimal? TargetValue, out string? Currency, out string? SourceProvider, out bool IsTest, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.Equals(StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent? other) -> bool
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.GoalType.get -> string!
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.GoalType.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.IsTest.get -> bool
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.IsTest.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.OverlayGoalBarUpdatedEvent(System.Guid WorkspaceId, string! GoalType, decimal CurrentValue, decimal? TargetValue, string? Currency, string? SourceProvider, bool IsTest, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.SourceProvider.get -> string?
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.SourceProvider.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.TargetValue.get -> decimal?
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.TargetValue.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.WorkspaceId.get -> System.Guid
+StreamActions.Abstractions.Events.OverlayGoalBarUpdatedEvent.WorkspaceId.init -> void
 StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode
 StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode.DenominationBreakdown = 1 -> StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode
 StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode.PerCheermoteFragment = 0 -> StreamActions.Abstractions.Overlays.CupCheermoteSpawnMode

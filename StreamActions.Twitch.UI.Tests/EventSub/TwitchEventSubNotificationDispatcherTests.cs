@@ -36,6 +36,11 @@ using Xunit;
 using TwitchChannelChatBody = StreamActions.Twitch.EventSub.Common.ChatMessage.Message;
 using TwitchChannelChatMessage = StreamActions.Twitch.EventSub.Channel.Chat.Message;
 using TwitchChannelUpdate = StreamActions.Twitch.EventSub.Channel.Update;
+using TwitchCharityAmount = StreamActions.Twitch.EventSub.Channel.CharityCampaign.Objects.Amount;
+using TwitchCharityCampaignProgress = StreamActions.Twitch.EventSub.Channel.CharityCampaign.CampaignProgress;
+using TwitchCharityCampaignStart = StreamActions.Twitch.EventSub.Channel.CharityCampaign.CampaignStart;
+using TwitchCharityCampaignStop = StreamActions.Twitch.EventSub.Channel.CharityCampaign.CampaignStop;
+using TwitchCharityDonate = StreamActions.Twitch.EventSub.Channel.CharityCampaign.Donate;
 using TwitchCheer = StreamActions.Twitch.EventSub.Channel.Cheer;
 using TwitchFollow = StreamActions.Twitch.EventSub.Channel.Follow;
 using TwitchModerate = StreamActions.Twitch.EventSub.Channel.Moderate.Moderate;
@@ -1056,6 +1061,195 @@ public sealed class TwitchEventSubNotificationDispatcherTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         _ = count.Should().Be(0);
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenCharityCampaignDonateReceivedNormalizesMinorUnitAmountAndMetadata()
+    {
+        RecordingCoordinator coordinator = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(coordinator);
+        Guid workspaceId = Guid.NewGuid();
+
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchCharityDonate>
+            {
+                Metadata = CreateMetadata(TwitchCharityDonate.Type),
+                Payload = new EventPayload<TwitchCharityDonate>
+                {
+                    Event = new TwitchCharityDonate
+                    {
+                        Id = "don-1",
+                        CampaignId = "camp-42",
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "host",
+                        UserId = "2002",
+                        UserLogin = "generous",
+                        UserName = "GenerousDonor",
+                        CharityName = "StreamAid",
+                        Amount = new TwitchCharityAmount { Value = 2500, DecimalPlaces = 2, Currency = "usd" },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        NormalizedPlatformEvent evt = coordinator.CapturedEvents.Should().ContainSingle().Subject;
+        _ = evt.EventType.Should().Be("core.stream.charity_donation");
+        _ = evt.ActorUserId.Should().Be("2002");
+        _ = evt.ActorLogin.Should().Be("generous");
+        _ = evt.ActorDisplayName.Should().Be("GenerousDonor");
+        _ = evt.Metadata!["provider"].Should().Be("twitch");
+        _ = evt.Metadata["campaignId"].Should().Be("camp-42");
+        _ = evt.Metadata["charityName"].Should().Be("StreamAid");
+        _ = evt.Metadata["donorName"].Should().Be("GenerousDonor");
+        _ = evt.Metadata["amount"].Should().Be("25.00");
+        _ = evt.Metadata["currency"].Should().Be("USD");
+        _ = evt.Metadata["formattedAmount"].Should().Be("25.00 USD");
+    }
+
+    [Theory]
+    [Trait("Member", "DispatchAsync")]
+    [InlineData(1000, 0, "jpy", "1000", "JPY", "1000 JPY")]
+    [InlineData(1234, 3, "bhd", "1.234", "BHD", "1.234 BHD")]
+    public async Task DispatchAsyncWhenCharityDonateUsesNonTwoDecimalCurrencyConvertsAccurately(
+        int minorValue,
+        int decimalPlaces,
+        string currency,
+        string expectedAmount,
+        string expectedCurrency,
+        string expectedFormatted)
+    {
+        RecordingCoordinator coordinator = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(coordinator);
+
+        await dispatcher.DispatchAsync(
+            Guid.NewGuid(),
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchCharityDonate>
+            {
+                Metadata = CreateMetadata(TwitchCharityDonate.Type),
+                Payload = new EventPayload<TwitchCharityDonate>
+                {
+                    Event = new TwitchCharityDonate
+                    {
+                        CampaignId = "camp-99",
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "host",
+                        UserId = "2003",
+                        UserLogin = "donor",
+                        CharityName = "WorldHelp",
+                        Amount = new TwitchCharityAmount { Value = minorValue, DecimalPlaces = decimalPlaces, Currency = currency },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        NormalizedPlatformEvent evt = coordinator.CapturedEvents.Should().ContainSingle().Subject;
+        _ = evt.Metadata!["amount"].Should().Be(expectedAmount);
+        _ = evt.Metadata["currency"].Should().Be(expectedCurrency);
+        _ = evt.Metadata["formattedAmount"].Should().Be(expectedFormatted);
+        _ = evt.Metadata["donorName"].Should().Be("donor");
+    }
+
+    [Fact]
+    [Trait("Member", "DispatchAsync")]
+    public async Task DispatchAsyncWhenCharityCampaignStartProgressAndStopReceivedNormalizesEventsAndGoals()
+    {
+        RecordingCoordinator coordinator = new();
+        TwitchEventSubNotificationDispatcher dispatcher = new(coordinator);
+        Guid workspaceId = Guid.NewGuid();
+        DateTime startedAt = new(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+        DateTime stoppedAt = new(2026, 6, 1, 14, 0, 0, DateTimeKind.Utc);
+
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchCharityCampaignStart>
+            {
+                Metadata = CreateMetadata(TwitchCharityCampaignStart.Type),
+                Payload = new EventPayload<TwitchCharityCampaignStart>
+                {
+                    Event = new TwitchCharityCampaignStart
+                    {
+                        Id = "camp-77",
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "host",
+                        CharityName = "CleanWater",
+                        CurrentAmount = new TwitchCharityAmount { Value = 0, DecimalPlaces = 2, Currency = "USD" },
+                        TargetAmount = new TwitchCharityAmount { Value = 100000, DecimalPlaces = 2, Currency = "USD" },
+                        StartedAt = startedAt,
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchCharityCampaignProgress>
+            {
+                Metadata = CreateMetadata(TwitchCharityCampaignProgress.Type),
+                Payload = new EventPayload<TwitchCharityCampaignProgress>
+                {
+                    Event = new TwitchCharityCampaignProgress
+                    {
+                        Id = "camp-77",
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "host",
+                        CharityName = "CleanWater",
+                        CurrentAmount = new TwitchCharityAmount { Value = 25050, DecimalPlaces = 2, Currency = "USD" },
+                        TargetAmount = new TwitchCharityAmount { Value = 100000, DecimalPlaces = 2, Currency = "USD" },
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await dispatcher.DispatchAsync(
+            workspaceId,
+            PlatformEventOrigin.Primary,
+            new EventSubEvent<TwitchCharityCampaignStop>
+            {
+                Metadata = CreateMetadata(TwitchCharityCampaignStop.Type),
+                Payload = new EventPayload<TwitchCharityCampaignStop>
+                {
+                    Event = new TwitchCharityCampaignStop
+                    {
+                        Id = "camp-77",
+                        BroadcasterUserId = "1001",
+                        BroadcasterUserLogin = "host",
+                        CharityName = "CleanWater",
+                        CurrentAmount = new TwitchCharityAmount { Value = 100000, DecimalPlaces = 2, Currency = "USD" },
+                        TargetAmount = new TwitchCharityAmount { Value = 100000, DecimalPlaces = 2, Currency = "USD" },
+                        StoppedAt = stoppedAt,
+                    },
+                },
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        _ = coordinator.CapturedEvents.Should().HaveCount(3);
+
+        NormalizedPlatformEvent start = coordinator.CapturedEvents[0];
+        _ = start.EventType.Should().Be(TwitchCharityCampaignStart.Type);
+        _ = start.OccurredAtUtc.Should().Be(new DateTimeOffset(startedAt, TimeSpan.Zero));
+        _ = start.Metadata!["provider"].Should().Be("twitch");
+        _ = start.Metadata["campaignId"].Should().Be("camp-77");
+        _ = start.Metadata["currentAmount"].Should().Be("0.00");
+        _ = start.Metadata["targetAmount"].Should().Be("1000.00");
+
+        NormalizedPlatformEvent progress = coordinator.CapturedEvents[1];
+        _ = progress.EventType.Should().Be("core.stream.charity_milestone");
+        _ = progress.Metadata!["charityName"].Should().Be("CleanWater");
+        _ = progress.Metadata["currentAmount"].Should().Be("250.50");
+        _ = progress.Metadata["targetAmount"].Should().Be("1000.00");
+        _ = progress.Metadata["formattedAmount"].Should().Be("250.50 USD");
+
+        NormalizedPlatformEvent stop = coordinator.CapturedEvents[2];
+        _ = stop.EventType.Should().Be(TwitchCharityCampaignStop.Type);
+        _ = stop.OccurredAtUtc.Should().Be(new DateTimeOffset(stoppedAt, TimeSpan.Zero));
+        _ = stop.Metadata!["currentAmount"].Should().Be("1000.00");
+        _ = stop.Metadata["targetAmount"].Should().Be("1000.00");
     }
 
     [Fact]

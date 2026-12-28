@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="StreamActions.Web.Tests" />
     <InternalsVisibleTo Include="StreamActions.YouTube.UI.Tests" />
     <InternalsVisibleTo Include="StreamActions.Discord.UI.Tests" />
+    <InternalsVisibleTo Include="StreamActions.Integrations.UI.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -44,6 +45,8 @@
     <ProjectReference Include="..\StreamActions.YouTube\StreamActions.YouTube.csproj" />
     <ProjectReference Include="..\StreamActions.Discord.UI\StreamActions.Discord.UI.csproj" />
     <ProjectReference Include="..\StreamActions.Discord\StreamActions.Discord.csproj" />
+    <ProjectReference Include="..\StreamActions.Integrations.UI\StreamActions.Integrations.UI.csproj" />
+    <ProjectReference Include="..\StreamActions.Integrations\StreamActions.Integrations.csproj" />
     <ProjectReference Include="..\StreamActions.Web.Abstractions\StreamActions.Web.Abstractions.csproj" />
     <ProjectReference Include="..\StreamActions.Web\StreamActions.Web.csproj" />
   </ItemGroup>

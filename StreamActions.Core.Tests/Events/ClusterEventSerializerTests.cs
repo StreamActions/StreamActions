@@ -137,6 +137,7 @@ public sealed class ClusterEventSerializerTests
                 ClusterRoutingTarget.BroadcastAll,
                 ws),
             (new CounterUpdatedEvent(ws, "deaths", CounterScopeMode.Global, string.Empty, 41, 42, now), ClusterRoutingTarget.BroadcastAll, ws),
+            (new OverlayGoalBarUpdatedEvent(ws, "charity", 125.50m, 500.00m, "USD", "twitch", false, now), ClusterRoutingTarget.BroadcastAll, ws),
             (new PlatformFollowReceivedEvent(ws, "twitch", "ch1", "u1", "viewer", now), ClusterRoutingTarget.OwningSinkShard, ws),
             (
                 new PlatformSuspiciousUserMessageEvent(

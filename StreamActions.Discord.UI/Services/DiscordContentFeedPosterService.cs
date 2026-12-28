@@ -27,12 +27,13 @@ using StreamActions.Discord.UI.Abstractions;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace StreamActions.Discord.UI.Services;
 
 /// <summary>
-/// Polls registered <see cref="IPlatformContentFeedProvider"/> instances (<c>twitch</c> clips and
-/// <c>youtube</c> videos/Shorts), deduplicates posted items in <see cref="IWorkspaceKeyValueStore"/>,
+/// Polls registered <see cref="IPlatformContentFeedProvider"/> instances across streaming and social platforms,
+/// deduplicates posted items in <see cref="IWorkspaceKeyValueStore"/>, sanitizes Discord mentions,
 /// and posts newly published items to configured Discord channels.
 /// </summary>
 public sealed partial class DiscordContentFeedPosterService
@@ -67,6 +68,15 @@ public sealed partial class DiscordContentFeedPosterService
     /// Cached JSON serializer options.
     /// </summary>
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Allowed-mentions policy that suppresses all Discord user, role, broadcast, and reply pings.
+    /// </summary>
+    private static readonly DiscordAllowedMentions _suppressedMentions = new()
+    {
+        Parse = [],
+        RepliedUser = false,
+    };
 
     #endregion Private Constants
 
@@ -233,11 +243,12 @@ public sealed partial class DiscordContentFeedPosterService
 
             foreach (IPlatformContentFeedProvider provider in this._feedProviders)
             {
-                string? targetChannelId = ResolveChannelForPlatform(config, provider.PlatformId);
-                if (string.IsNullOrWhiteSpace(targetChannelId) || !DiscordSnowflake.IsValid(targetChannelId))
+                if (!config.HasAnyChannelForPlatform(provider.PlatformId))
                 {
                     continue;
                 }
+
+                string section = provider.PlatformId.Trim().ToLower(CultureInfo.InvariantCulture);
 
                 try
                 {
@@ -252,7 +263,12 @@ public sealed partial class DiscordContentFeedPosterService
                             continue;
                         }
 
-                        string section = provider.PlatformId.Trim().ToLower(CultureInfo.InvariantCulture);
+                        string? targetChannelId = config.ResolveChannelId(provider.PlatformId, item.ContentType);
+                        if (string.IsNullOrWhiteSpace(targetChannelId) || !DiscordSnowflake.IsValid(targetChannelId))
+                        {
+                            continue;
+                        }
+
                         string? alreadyPosted = await this._kvStore
                             .GetStringAsync(workspaceId, PostedTable, section, item.ContentId.Trim(), ct: cancellationToken)
                             .ConfigureAwait(false);
@@ -262,31 +278,35 @@ public sealed partial class DiscordContentFeedPosterService
                             continue;
                         }
 
+                        string sanitizedTitle = SanitizeEmbedText(item.Title);
+                        string sanitizedAuthor = SanitizeEmbedText(item.AuthorName);
+                        string sanitizedFooter = SanitizeEmbedText($"{item.PlatformId} • {item.ContentType ?? "content"}");
+
                         DiscordEmbed embed = new()
                         {
-                            Title = item.Title,
+                            Title = !string.IsNullOrWhiteSpace(sanitizedTitle) ? sanitizedTitle : null,
                             Url = item.Url,
-                            Color = string.Equals(section, "twitch", StringComparison.Ordinal) ? 0x9146FF : 0xFF0000,
+                            Color = ResolveEmbedColor(section),
                             Timestamp = item.PublishedAtUtc ?? this._timeProvider.GetUtcNow(),
-                            Author = !string.IsNullOrWhiteSpace(item.AuthorName)
-                                ? new DiscordEmbedAuthor { Name = item.AuthorName }
+                            Author = !string.IsNullOrWhiteSpace(sanitizedAuthor)
+                                ? new DiscordEmbedAuthor { Name = sanitizedAuthor }
                                 : null,
                             Image = item.ThumbnailUrl is not null
                                 ? new DiscordEmbedMedia { Url = item.ThumbnailUrl }
                                 : null,
-                            Footer = new DiscordEmbedFooter
-                            {
-                                Text = $"{item.PlatformId} • {item.ContentType ?? "content"}",
-                            },
+                            Footer = !string.IsNullOrWhiteSpace(sanitizedFooter)
+                                ? new DiscordEmbedFooter { Text = sanitizedFooter }
+                                : null,
                         };
 
                         _ = await lease.RestClient
                             .SendMessageAsync(
-                                targetChannelId.Trim(),
+                                targetChannelId,
                                 new DiscordCreateMessageRequest
                                 {
                                     Content = item.Url.AbsoluteUri,
                                     Embeds = [embed],
+                                    AllowedMentions = _suppressedMentions,
                                 },
                                 lease.WorkspaceRateLimitKey,
                                 cancellationToken)
@@ -324,16 +344,61 @@ public sealed partial class DiscordContentFeedPosterService
     #region Private Methods
 
     /// <summary>
-    /// Resolves the target Discord channel ID configured for <paramref name="platformId"/>.
+    /// Resolves the Discord embed accent color for <paramref name="platformId"/>.
     /// </summary>
-    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Normalized lowercase platform ID keys match store sections.")]
-    private static string? ResolveChannelForPlatform(DiscordContentFeedConfig config, string platformId) =>
-        platformId.Trim().ToLower(CultureInfo.InvariantCulture) switch
+    /// <param name="platformId">The normalized lowercase platform identifier.</param>
+    /// <returns>The 24-bit RGB embed accent color.</returns>
+    private static int ResolveEmbedColor(string platformId) =>
+        platformId switch
         {
-            "twitch" => config.TwitchClipsChannelId,
-            "youtube" => config.YouTubeVideosChannelId,
-            _ => null,
+            "twitch" => 0x9146FF,
+            "youtube" => 0xFF0000,
+            "mastodon" => 0x6364FF,
+            "bluesky" => 0x0085FF,
+            "threads" => 0x101010,
+            _ => 0x5865F2,
         };
+
+    /// <summary>
+    /// Strips Discord broadcast, role, user, nickname, and channel mention tokens from embed text.
+    /// </summary>
+    /// <param name="value">The raw text to sanitize.</param>
+    /// <returns>The sanitized text with mention tokens stripped and repeated horizontal whitespace collapsed.</returns>
+    private static string SanitizeEmbedText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        string current = value;
+        while (true)
+        {
+            string next = DiscordMentionRegex().Replace(current, string.Empty);
+            if (string.Equals(next, current, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = next;
+        }
+
+        return MultipleWhitespaceRegex().Replace(current, " ").Trim();
+    }
+
+    /// <summary>
+    /// Matches Discord broadcast, role, user, nickname, and channel mention tokens.
+    /// </summary>
+    /// <returns>A compiled regular expression matching Discord mention syntax.</returns>
+    [GeneratedRegex(@"@(?:everyone|here)\b|<@(?:&|!)?\d+>|<#\d+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DiscordMentionRegex();
+
+    /// <summary>
+    /// Matches runs of two or more horizontal whitespace characters left after stripping mention tokens.
+    /// </summary>
+    /// <returns>A compiled regular expression matching repeated spaces or tabs.</returns>
+    [GeneratedRegex(@"[ \t]{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex MultipleWhitespaceRegex();
 
     /// <summary>
     /// Acquires a <see cref="DiscordWorkspaceSessionLease"/> for <paramref name="workspaceId"/>.
