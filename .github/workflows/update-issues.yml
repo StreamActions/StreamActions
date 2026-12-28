@@ -299,8 +299,20 @@ jobs:
                 let docparsers = JSON.parse(fs.readFileSync('./.output/docparsers.json', 'utf8'));
 
                 core.info('Found ' + Object.keys(docparsers).length + ' DocParsers');
+                const seenDocParsers = new Set();
                 for (let file of Object.keys(docparsers)) {
                     for (let docparser of docparsers[file]) {
+                        const docparserKey = JSON.stringify([
+                            docparser.friendlyname,
+                            docparser.issue,
+                            docparser.url,
+                            docparser.parser
+                        ]);
+                        if (seenDocParsers.has(docparserKey)) {
+                            core.info('Skipping duplicate DocParser ' + docparser.friendlyname + ' (issue ' + docparser.issue + ') from ' + file + '...');
+                            continue;
+                        }
+                        seenDocParsers.add(docparserKey);
                         core.startGroup(docparser.friendlyname);
                         let name = encodeURIComponent(docparser.friendlyname);
                         if (!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(docparser.parser)) {
@@ -399,7 +411,7 @@ jobs:
                                 let section = '__HEADER';
                                 let category = '__header';
                                 let hasChanges = false;
-                                for (let line of issue.body.split('\n')) {
+                                for (let line of (issue.body ?? '').split('\n')) {
                                     line = line.replace('\r', '');
                                     core.debug('Line: ' + line);
                                     if (line.startsWith('# ')) {
