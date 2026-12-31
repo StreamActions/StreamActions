@@ -56,6 +56,7 @@ public sealed class OverlayStudioAndRendererE2ETests
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "SmallScreenGuard")]
+    [InlineData(360, 800)]
     [InlineData(390, 844)]
     [InlineData(768, 1024)]
     public async Task OverlayEditorMobileAndPortraitTabletShowsSmallScreenGuardAndSupportsContinueAnyway(int width, int height)
@@ -95,6 +96,7 @@ public sealed class OverlayStudioAndRendererE2ETests
             });
 
             _ = (await page.Locator("[data-small-screen-guard='true']").CountAsync()).Should().Be(0);
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 
@@ -159,8 +161,10 @@ public sealed class OverlayStudioAndRendererE2ETests
     [Trait("Member", "Overlays")]
     [InlineData(360, 800, true)]
     [InlineData(390, 844, true)]
+    [InlineData(768, 1024, false)]
     [InlineData(1024, 768, false)]
     [InlineData(1440, 900, false)]
+    [InlineData(1920, 1080, false)]
     public async Task OverlaysAndLiveQueueDrawerRespondAcrossViewportsWithZeroOverflow(int width, int height, bool isMobileSheet)
     {
         IBrowserContext context = await this._fixture.CreateContextAsync(
@@ -239,7 +243,9 @@ public sealed class OverlayStudioAndRendererE2ETests
     [Trait("Member", "MediaLibrary")]
     [InlineData(360, 800)]
     [InlineData(390, 844)]
+    [InlineData(768, 1024)]
     [InlineData(1440, 900)]
+    [InlineData(1920, 1080)]
     public async Task MediaLibraryRendersWithZeroHorizontalOverflow(int width, int height)
     {
         IBrowserContext context = await this._fixture.CreateContextAsync(
@@ -299,6 +305,7 @@ public sealed class OverlayStudioAndRendererE2ETests
                 this._fixture.SeededWorkspace.Id,
                 this._fixture.SeededOverlay.Id);
             _ = visibleCount.Should().BeGreaterThanOrEqualTo(1);
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 
@@ -307,32 +314,95 @@ public sealed class OverlayStudioAndRendererE2ETests
     #region Accessibility
 
     /// <summary>
-    /// Runs Deque AxeCore WCAG 2.2 AA accessibility audits on <c>/overlays</c> and <c>/overlays/media</c>.
+    /// Runs Deque AxeCore WCAG 2.2 AA accessibility audits on <c>/overlays</c>, <c>/overlays/media</c>, and <c>/overlays/editor/{id}</c>
+    /// in both Light and Dark themes on phone and desktop viewports.
     /// </summary>
-    /// <param name="route">The target route.</param>
-    /// <param name="readySelector">The selector confirming page hydration.</param>
+    /// <param name="theme">The UI theme cookie value (<c>"light"</c> or <c>"dark"</c>).</param>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous accessibility audit.</returns>
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "Accessibility")]
-    [InlineData("/overlays", "[data-overlays-panic-strip='true']")]
-    [InlineData("/overlays/media", "[data-media-gallery-section='true']")]
-    public async Task OverlaysPagesPassWcag22AaAccessibilityAudit(string route, string readySelector)
+    [InlineData("light", 390, 844)]
+    [InlineData("light", 1440, 900)]
+    [InlineData("dark", 390, 844)]
+    [InlineData("dark", 1440, 900)]
+    public async Task OverlaysPagesPassWcag22AaAccessibilityAudit(string theme, int width, int height)
     {
+        (string Route, string ReadySelector)[] pages =
+        [
+            ("/overlays", "[data-overlays-panic-strip='true']"),
+            ("/overlays/media", "[data-media-gallery-section='true']"),
+        ];
+
         IBrowserContext context = await this._fixture.CreateContextAsync(
-            1440,
-            900,
+            width,
+            height,
+            hasTouch: width < 768,
+            theme: theme,
             authenticated: true);
         await using (context.ConfigureAwait(false))
         {
-            IPage page = await context.NewPageAsync();
+            foreach ((string route, string readySelector) in pages)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(route),
+                        readySelector);
 
-            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
-                page,
-                this._fixture.BuildUri(route),
-                readySelector);
+                    string? appliedTheme = await page.Locator("html").GetAttributeAsync("data-theme");
+                    _ = appliedTheme.Should().Be(theme);
 
-            await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
+
+            IPage editorPage = await context.NewPageAsync();
+            try
+            {
+                string editorPath = $"/overlays/editor/{this._fixture.SeededOverlay.Id:D}";
+                if (width < 1024)
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        editorPage,
+                        this._fixture.BuildUri(editorPath),
+                        "[data-small-screen-guard='true']");
+
+                    string? guardTheme = await editorPage.Locator("html").GetAttributeAsync("data-theme");
+                    _ = guardTheme.Should().Be(theme);
+
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(editorPage);
+
+                    await editorPage.Locator("[data-small-screen-continue='true']").ClickAsync();
+                    await editorPage.Locator("[data-overlay-editor-studio='true']")
+                        .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(editorPage);
+                }
+                else
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        editorPage,
+                        this._fixture.BuildUri(editorPath),
+                        "[data-overlay-editor-studio='true'][data-overlay-studio-interactive='true']");
+
+                    string? appliedTheme = await editorPage.Locator("html").GetAttributeAsync("data-theme");
+                    _ = appliedTheme.Should().Be(theme);
+
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(editorPage);
+                }
+            }
+            finally
+            {
+                await editorPage.CloseAsync();
+            }
         }
     }
 

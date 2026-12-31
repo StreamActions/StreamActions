@@ -260,5 +260,52 @@ public sealed class DualTokenBucketRateLimiterTests
         _ = localBucket.Remaining.Should().Be(1); // Token should be returned
     }
 
+    [Fact]
+    [Trait("Member", "WaitForRateLimit")]
+    public async Task WaitForRateLimit_ReturnsFalseAndReturnsToken_WhenTimeoutExceedsFiveSecondsAndLocalTimesOut()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(20), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(20), timeProvider);
+
+        localBucket.UpdateRemaining(0);
+        localBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(20).Ticks);
+
+        DualTokenBucketRateLimiter limiter = new(localBucket, globalBucket);
+
+        Task<bool> waitTask = limiter.WaitForRateLimit(TimeSpan.FromSeconds(6), TestContext.Current.CancellationToken);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        timeProvider.Advance(TimeSpan.FromSeconds(6));
+        bool result = await waitTask.ConfigureAwait(true);
+
+        _ = result.Should().BeFalse();
+        _ = globalBucket.Remaining.Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Member", "WaitForRateLimit")]
+    public async Task WaitForRateLimit_ThrowsOperationCanceledExceptionAndReturnsToken_WhenInfiniteTimeoutCanceledMidWait()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter localBucket = new(1, TimeSpan.FromSeconds(20), timeProvider);
+        using TokenBucketRateLimiter globalBucket = new(1, TimeSpan.FromSeconds(20), timeProvider);
+
+        localBucket.UpdateRemaining(0);
+        localBucket.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(20).Ticks);
+
+        using CancellationTokenSource cts = new();
+        DualTokenBucketRateLimiter limiter = new(localBucket, globalBucket);
+
+        Task<bool> waitTask = limiter.WaitForRateLimit(Timeout.InfiniteTimeSpan, cts.Token);
+        _ = waitTask.IsCompleted.Should().BeFalse();
+
+        await cts.CancelAsync().ConfigureAwait(true);
+
+        Func<Task> act = async () => _ = await waitTask.ConfigureAwait(true);
+        _ = await act.Should().ThrowAsync<OperationCanceledException>().ConfigureAwait(true);
+        _ = globalBucket.Remaining.Should().Be(1);
+    }
+
     #endregion WaitForRateLimit
 }

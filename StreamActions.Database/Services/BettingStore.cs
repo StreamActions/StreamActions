@@ -239,9 +239,14 @@ public sealed class BettingStore : IBettingStore
                         foreach (WorkspaceBettingOption opt in pool.Options.OrderBy(static o => o.OptionNumber))
                         {
                             WorkspaceBettingOption clonedOpt = CloneOption(opt);
+                            if (clonedOpt.Id == Guid.Empty)
+                            {
+                                clonedOpt.Id = Guid.CreateVersion7();
+                            }
+
                             clonedOpt.PoolId = existing.Id;
                             clonedOpt.WorkspaceId = existing.WorkspaceId;
-                            existing.Options.Add(clonedOpt);
+                            _ = db.WorkspaceBettingOptions.Add(clonedOpt);
                         }
                     }
 

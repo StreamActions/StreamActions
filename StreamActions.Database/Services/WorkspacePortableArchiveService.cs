@@ -982,7 +982,11 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     JsonNode? child = obj[key];
                     if (child is not null)
                     {
-                        obj[key] = RemapJsonNode(child, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+                        JsonNode remappedChild = RemapJsonNode(child, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+                        if (!ReferenceEquals(remappedChild, child))
+                        {
+                            obj[key] = remappedChild;
+                        }
                     }
                 }
 
@@ -994,7 +998,11 @@ public sealed class WorkspacePortableArchiveService : IWorkspacePortableArchiveS
                     JsonNode? item = array[i];
                     if (item is not null)
                     {
-                        array[i] = RemapJsonNode(item, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+                        JsonNode remappedItem = RemapJsonNode(item, sourceWorkspaceId, targetWorkspaceId, mediaAssetIdMap);
+                        if (!ReferenceEquals(remappedItem, item))
+                        {
+                            array[i] = remappedItem;
+                        }
                     }
                 }
 

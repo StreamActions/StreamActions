@@ -19,6 +19,7 @@
 using StreamActions.Common.Extensions;
 using StreamActions.Common.Net;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -430,4 +431,101 @@ public class HttpResponseMessageExtensionsTests
     }
 
     #endregion ReadFromJsonAsync
+
+    #region PrefixedStream
+
+    /// <summary>
+    /// Creates an instance of the private <c>PrefixedStream</c> wrapper via reflection.
+    /// </summary>
+    /// <param name="firstByte">The prefetched first byte.</param>
+    /// <param name="inner">The inner backing stream.</param>
+    /// <returns>The constructed <see cref="Stream"/> instance.</returns>
+    private static Stream CreatePrefixedStream(byte firstByte, Stream inner)
+    {
+        Type? prefixedStreamType = typeof(HttpResponseMessageExtensions).GetNestedType("PrefixedStream", BindingFlags.NonPublic);
+        _ = prefixedStreamType.Should().NotBeNull();
+        return (Stream)Activator.CreateInstance(prefixedStreamType!, firstByte, inner)!;
+    }
+
+    [Fact]
+    [Trait("Member", "PrefixedStream")]
+    public void PrefixedStream_CapabilitiesAndUnsupportedMembers_BehaveAsReadOnlyNonSeekableStream()
+    {
+        using MemoryStream inner = new([2, 3, 4]);
+        using Stream stream = CreatePrefixedStream(1, inner);
+
+        _ = stream.CanRead.Should().BeTrue();
+        _ = stream.CanSeek.Should().BeFalse();
+        _ = stream.CanWrite.Should().BeFalse();
+
+        Action getLength = () => _ = stream.Length;
+        Action getPosition = () => _ = stream.Position;
+        Action setPosition = () => stream.Position = 0;
+        Action flush = () => stream.Flush();
+        Action seek = () => _ = stream.Seek(0, SeekOrigin.Begin);
+        Action setLength = () => stream.SetLength(10);
+        Action write = () => stream.Write([1], 0, 1);
+
+        _ = getLength.Should().Throw<NotSupportedException>();
+        _ = getPosition.Should().Throw<NotSupportedException>();
+        _ = setPosition.Should().Throw<NotSupportedException>();
+        _ = flush.Should().Throw<NotSupportedException>();
+        _ = seek.Should().Throw<NotSupportedException>();
+        _ = setLength.Should().Throw<NotSupportedException>();
+        _ = write.Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
+    [Trait("Member", "PrefixedStream")]
+    public void PrefixedStream_Read_CoversNullZeroSingleMultiAndSubsequentReads()
+    {
+        using MemoryStream inner = new([2, 3, 4]);
+        using Stream stream = CreatePrefixedStream(1, inner);
+
+        Action readNull = () => _ = stream.Read(null!, 0, 1);
+        _ = readNull.Should().Throw<ArgumentNullException>().WithParameterName("buffer");
+
+        byte[] single = new byte[1];
+        _ = stream.Read(single, 0, 0).Should().Be(0);
+        _ = stream.Read(single, 0, 1).Should().Be(1);
+        _ = single.Should().Equal([1]);
+
+        byte[] rest = new byte[4];
+        _ = stream.Read(rest, 0, rest.Length).Should().Be(3);
+        _ = rest.AsSpan(0, 3).ToArray().Should().Equal([2, 3, 4]);
+
+        using MemoryStream innerMulti = new([20, 30]);
+        using Stream multiStream = CreatePrefixedStream(10, innerMulti);
+        byte[] combined = new byte[4];
+        _ = multiStream.Read(combined, 0, combined.Length).Should().Be(3);
+        _ = combined.AsSpan(0, 3).ToArray().Should().Equal([10, 20, 30]);
+    }
+
+    [Fact]
+    [Trait("Member", "PrefixedStream")]
+    public async Task PrefixedStream_ReadAsync_CoversEmptySingleMultiArrayAndSubsequentReads()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        using MemoryStream inner = new([2, 3, 4]);
+        await using Stream stream = CreatePrefixedStream(1, inner);
+
+        _ = (await stream.ReadAsync(Memory<byte>.Empty, ct)).Should().Be(0);
+
+        byte[] single = new byte[1];
+        _ = (await stream.ReadAsync(single.AsMemory(), ct)).Should().Be(1);
+        _ = single.Should().Equal([1]);
+
+        byte[] rest = new byte[4];
+        _ = (await stream.ReadAsync(rest, ct)).Should().Be(3);
+        _ = rest.AsSpan(0, 3).ToArray().Should().Equal([2, 3, 4]);
+
+        using MemoryStream innerMulti = new([20, 30]);
+        await using Stream multiStream = CreatePrefixedStream(10, innerMulti);
+        byte[] combined = new byte[4];
+        _ = (await multiStream.ReadAsync(combined.AsMemory(), ct)).Should().Be(3);
+        _ = combined.AsSpan(0, 3).ToArray().Should().Equal([10, 20, 30]);
+    }
+
+    #endregion PrefixedStream
 }

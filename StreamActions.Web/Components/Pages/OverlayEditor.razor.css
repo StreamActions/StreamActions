@@ -350,3 +350,21 @@
     flex-direction: column;
     gap: var(--sa-space-1);
 }
+
+@media (max-width: 1023px) {
+    .sa-studio-workspace,
+    .sa-studio-workspace.sa-studio-hide-left,
+    .sa-studio-workspace.sa-studio-hide-right,
+    .sa-studio-workspace.sa-studio-hide-left.sa-studio-hide-right {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sa-studio-sidebar {
+        max-height: none;
+    }
+
+    .sa-studio-name-input {
+        width: 100%;
+        min-width: 0;
+    }
+}

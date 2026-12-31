@@ -72,6 +72,20 @@ public sealed class AccessibilityAxeCoreTests
         ("/datastore", "[data-ds-files-section='true']"),
         ("/audit-log", "[data-audit-timeline-section='true']"),
         ("/workspace/backup", "[data-backup-export-section='true']"),
+        ("/workspace/migration", "[data-migration-wizard='true']"),
+    ];
+
+    /// <summary>
+    /// Plugin inventory, YouTube Live, and Discord plugin routes audited across Light and Dark themes on mobile and desktop viewports.
+    /// </summary>
+    private static readonly (string Path, string ReadySelector)[] _pluginAndPlatformRoutes =
+    [
+        ("/admin/plugins", "[data-workspace-plugins-section='true']"),
+        ("/youtube/live", "[data-youtube-broadcast-card='true'], [data-youtube-live-not-connected='true'], [data-youtube-live-unauthorized='true'], [data-youtube-live-no-workspace='true']"),
+        ("/discord/addon", "[data-discord-rolesync-card='true'], [data-discord-addon-unauthorized='true'], [data-discord-addon-no-workspace='true']"),
+        ("/discord/commands", "[data-discord-commands-card='true'], [data-discord-commands-unauthorized='true'], [data-discord-commands-no-workspace='true']"),
+        ("/discord/moderation", "[data-discord-moderation-card='true'], [data-discord-moderation-unauthorized='true'], [data-discord-moderation-no-workspace='true']"),
+        ("/discord/server", "[data-discord-onboarding-card='true'], [data-discord-server-not-connected='true'], [data-discord-server-unauthorized='true'], [data-discord-server-no-workspace='true']"),
     ];
 
     /// <summary>
@@ -353,6 +367,162 @@ public sealed class AccessibilityAxeCoreTests
                     await page.CloseAsync();
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Audits plugin inventory, YouTube Live, Discord plugin pages, and <c>/ytplayer</c> with Deque AxeCore against WCAG 2.2 Level AA rules
+    /// in both Light and Dark themes on phone and desktop viewports.
+    /// </summary>
+    /// <param name="theme">The UI theme cookie value (<c>"light"</c> or <c>"dark"</c>).</param>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous accessibility sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "PluginAndPlatformRoutes")]
+    [InlineData("light", 390, 844)]
+    [InlineData("light", 1440, 900)]
+    [InlineData("dark", 390, 844)]
+    [InlineData("dark", 1440, 900)]
+    public async Task PluginPlatformAndYtPlayerPagesInLightAndDarkThemesPassWcag22AaAxeCoreAudit(
+        string theme,
+        int width,
+        int height)
+    {
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: width < 768,
+            theme: theme,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            foreach ((string path, string readySelector) in _pluginAndPlatformRoutes)
+            {
+                IPage page = await context.NewPageAsync();
+                try
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        page,
+                        this._fixture.BuildUri(path),
+                        readySelector);
+
+                    string? appliedTheme = await page.Locator("html").GetAttributeAsync("data-theme");
+                    _ = appliedTheme.Should().Be(theme);
+
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+                }
+                finally
+                {
+                    await page.CloseAsync();
+                }
+            }
+
+            IPage ytPlayerPage = await context.NewPageAsync();
+            try
+            {
+                if (width < 768)
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        ytPlayerPage,
+                        this._fixture.BuildUri("/ytplayer"),
+                        "[data-small-screen-guard='true']");
+
+                    string? guardTheme = await ytPlayerPage.Locator("html").GetAttributeAsync("data-theme");
+                    _ = guardTheme.Should().Be(theme);
+
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(ytPlayerPage);
+
+                    await ytPlayerPage.Locator("[data-small-screen-continue='true']").ClickAsync();
+                    await ytPlayerPage.Locator("[data-ytplayer-host='true']")
+                        .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(ytPlayerPage);
+                }
+                else
+                {
+                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                        ytPlayerPage,
+                        this._fixture.BuildUri("/ytplayer"),
+                        "[data-ytplayer-host='true']");
+
+                    string? appliedTheme = await ytPlayerPage.Locator("html").GetAttributeAsync("data-theme");
+                    _ = appliedTheme.Should().Be(theme);
+
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(ytPlayerPage);
+                }
+            }
+            finally
+            {
+                await ytPlayerPage.CloseAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Audits RTL Arabic (<c>ar</c>) rendering on <c>/permissions</c> and <c>/c/{slug}/polls</c>
+    /// with Deque AxeCore against WCAG 2.2 Level AA rules in both Light and Dark themes on phone and desktop viewports.
+    /// </summary>
+    /// <param name="theme">The UI theme cookie value (<c>"light"</c> or <c>"dark"</c>).</param>
+    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="height">The viewport height in CSS pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous RTL accessibility audit.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "RtlAccessibility")]
+    [InlineData("light", 390, 844)]
+    [InlineData("light", 1440, 900)]
+    [InlineData("dark", 390, 844)]
+    [InlineData("dark", 1440, 900)]
+    public async Task RtlPagesInLightAndDarkThemesPassWcag22AaAxeCoreAudit(
+        string theme,
+        int width,
+        int height)
+    {
+        IBrowserContext authContext = await this._fixture.CreateContextAsync(
+            width,
+            height,
+            hasTouch: width < 768,
+            theme: theme,
+            culture: "ar",
+            authenticated: true);
+        await using (authContext.ConfigureAwait(false))
+        {
+            IPage page = await authContext.NewPageAsync();
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/permissions"),
+                "[data-permissions-mode='List']");
+
+            string? appliedTheme = await page.Locator("html").GetAttributeAsync("data-theme");
+            _ = appliedTheme.Should().Be(theme);
+
+            await ResponsiveUiAssertions.AssertRtlLogicalMirroringAsync(
+                page,
+                expectDesktopSidebarMirroring: width >= 1024);
+            await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
+        }
+
+        IBrowserContext portalContext = await this._fixture.CreateViewerContextAsync(
+            width,
+            height,
+            hasTouch: width < 768,
+            theme: theme,
+            culture: "ar",
+            signedInViewer: false);
+        await using (portalContext.ConfigureAwait(false))
+        {
+            IPage page = await portalContext.NewPageAsync();
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri($"/c/{this._fixture.WorkspaceSlug}/polls"),
+                "[data-portal-polls-page='true']");
+
+            string? appliedTheme = await page.Locator("html").GetAttributeAsync("data-theme");
+            _ = appliedTheme.Should().Be(theme);
+
+            await ResponsiveUiAssertions.AssertRtlLogicalMirroringAsync(page);
+            await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(page);
         }
     }
 

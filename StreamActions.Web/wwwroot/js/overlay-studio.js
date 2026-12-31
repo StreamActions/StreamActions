@@ -19,15 +19,15 @@
 const controllers = new Map();
 let nextControllerId = 1;
 
-function roundTo(value, step) {
+export function roundTo(value, step) {
     return Math.round(value / step) * step;
 }
 
-function clamp(value, min, max) {
+export function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
 
-function collectSnapTargets(canvasEl, draggedId, canvasWidth, canvasHeight) {
+export function collectSnapTargets(canvasEl, draggedId, canvasWidth, canvasHeight) {
     const xTargets = [0, canvasWidth / 2, canvasWidth];
     const yTargets = [0, canvasHeight / 2, canvasHeight];
     const children = canvasEl.querySelectorAll("[data-editor-component-id]");
@@ -46,7 +46,7 @@ function collectSnapTargets(canvasEl, draggedId, canvasWidth, canvasHeight) {
     return { xTargets, yTargets };
 }
 
-function findSmartSnap(candidateEdges, targets, threshold) {
+export function findSmartSnap(candidateEdges, targets, threshold) {
     let bestDelta = null;
     let bestTarget = null;
     for (const edge of candidateEdges) {

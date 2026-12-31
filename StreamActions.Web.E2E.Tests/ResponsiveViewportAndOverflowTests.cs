@@ -29,6 +29,39 @@ namespace StreamActions.Web.E2E.Tests;
 public sealed class ResponsiveViewportAndOverflowTests
 {
     /// <summary>
+    /// Touch-emulated smartphone and portrait-tablet canonical viewports resized within a single shared context.
+    /// </summary>
+    private static readonly ViewportSize[] _touchViewports =
+    [
+        new ViewportSize { Width = 360, Height = 800 },
+        new ViewportSize { Width = 390, Height = 844 },
+        new ViewportSize { Width = 768, Height = 1024 },
+    ];
+
+    /// <summary>
+    /// Non-touch landscape-tablet, laptop, and widescreen desktop canonical viewports resized within a single shared context.
+    /// </summary>
+    private static readonly ViewportSize[] _desktopViewports =
+    [
+        new ViewportSize { Width = 1024, Height = 768 },
+        new ViewportSize { Width = 1440, Height = 900 },
+        new ViewportSize { Width = 1920, Height = 1080 },
+    ];
+
+    /// <summary>
+    /// Plugin management, YouTube Live, and Discord plugin routes audited across all canonical viewports.
+    /// </summary>
+    private static readonly (string Path, string ReadySelector)[] _pluginAndPlatformRoutes =
+    [
+        ("/admin/plugins", "[data-workspace-plugins-section='true']"),
+        ("/youtube/live", "[data-youtube-broadcast-card='true'], [data-youtube-live-not-connected='true'], [data-youtube-live-unauthorized='true'], [data-youtube-live-no-workspace='true']"),
+        ("/discord/addon", "[data-discord-rolesync-card='true'], [data-discord-addon-unauthorized='true'], [data-discord-addon-no-workspace='true']"),
+        ("/discord/commands", "[data-discord-commands-card='true'], [data-discord-commands-unauthorized='true'], [data-discord-commands-no-workspace='true']"),
+        ("/discord/moderation", "[data-discord-moderation-card='true'], [data-discord-moderation-unauthorized='true'], [data-discord-moderation-no-workspace='true']"),
+        ("/discord/server", "[data-discord-onboarding-card='true'], [data-discord-server-not-connected='true'], [data-discord-server-unauthorized='true'], [data-discord-server-no-workspace='true']"),
+    ];
+
+    /// <summary>
     /// Management and automation routes audited across responsive viewports.
     /// </summary>
     private static readonly (string Path, string ReadySelector)[] _managementAutomationRoutes =
@@ -119,207 +152,192 @@ public sealed class ResponsiveViewportAndOverflowTests
     #region ResponsiveViewportOverflow
 
     /// <summary>
-    /// Supplies the matrix of routes, authentication requirements, optional readiness selectors, and canonical viewports for horizontal overflow verification.
+    /// Verifies that every core public and authenticated route renders with zero horizontal overflow across all six canonical viewports.
     /// </summary>
-    /// <returns>Test cases combining each audited route with every canonical viewport size.</returns>
-    public static TheoryData<string, bool, string?, int, int> GetViewportOverflowMatrix()
-    {
-        TheoryData<string, bool, string?, int, int> data = [];
-        (string Path, bool Authenticated, string? ReadySelector)[] routes =
-        [
-            ("/login", false, "h1"),
-            ("/access-denied", false, "h1"),
-            ("/", true, "#home-heading"),
-            ("/permissions", true, "[data-permissions-mode='List']"),
-            ("/admin/global-permissions", true, "[data-permissions-mode='List']"),
-            ("/admin/auth", true, "[data-admin-users-mfa='true']"),
-            ("/workspace/platforms", true, "[data-workspace-mfa-policy='true']"),
-            ("/account/mfa", true, "#enrolled-mfa-heading"),
-            ("/search", true, "[data-search-page='true']"),
-        ];
-
-        foreach ((string path, bool authenticated, string? readySelector) in routes)
-        {
-            foreach (ViewportSize viewport in ResponsiveUiAssertions.CanonicalViewports)
-            {
-                data.Add(path, authenticated, readySelector, viewport.Width, viewport.Height);
-            }
-        }
-
-        return data;
-    }
-
-    /// <summary>
-    /// Verifies that every core public and authenticated route renders with zero horizontal overflow across all canonical viewports.
-    /// </summary>
-    /// <param name="path">The target route path.</param>
-    /// <param name="authenticated">Whether the browser context is authenticated.</param>
-    /// <param name="readySelector">Optional readiness selector to wait for before measuring.</param>
-    /// <param name="width">The viewport width in CSS pixels.</param>
-    /// <param name="height">The viewport height in CSS pixels.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous browser assertion.</returns>
+    /// <param name="hasTouch">Whether to sweep the touch viewports (<c>360x800</c>, <c>390x844</c>, <c>768x1024</c>) or desktop viewports (<c>1024x768</c>, <c>1440x900</c>, <c>1920x1080</c>).</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "MainLayout")]
-    [MemberData(nameof(GetViewportOverflowMatrix))]
-    public async Task PagesAcrossCanonicalViewportsHaveZeroHorizontalOverflow(
-        string path,
-        bool authenticated,
-        string? readySelector,
-        int width,
-        int height)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PagesAcrossCanonicalViewportsHaveZeroHorizontalOverflow(bool hasTouch)
     {
-        IBrowserContext context = await this._fixture.CreateContextAsync(
-            width,
-            height,
-            authenticated: authenticated);
-        await using (context.ConfigureAwait(false))
+        (string Path, string ReadySelector)[] anonymousRoutes =
+        [
+            ("/login", ".sa-auth-card h1"),
+            ("/access-denied", "h1"),
+            ("/setup", "[data-setup-mode]"),
+        ];
+
+        (string Path, string ReadySelector)[] authenticatedRoutes =
+        [
+            ("/", "#home-heading"),
+            ("/permissions", "[data-permissions-mode='List']"),
+            ("/admin/global-permissions", "[data-permissions-mode='List']"),
+            ("/admin/auth", "[data-admin-users-mfa='true']"),
+            ("/workspace/platforms", "[data-workspace-mfa-policy='true']"),
+            ("/account/mfa", "#enrolled-mfa-heading"),
+            ("/search", "[data-search-page='true']"),
+        ];
+
+        ViewportSize[] viewports = hasTouch ? _touchViewports : _desktopViewports;
+
+        IBrowserContext anonymousContext = await this._fixture.CreateContextAsync(
+            viewports[0].Width,
+            viewports[0].Height,
+            hasTouch: hasTouch,
+            authenticated: false);
+        await using (anonymousContext.ConfigureAwait(false))
         {
-            IPage page = await context.NewPageAsync();
+            await this.AssertRoutesAcrossViewportsAsync(anonymousContext, anonymousRoutes, viewports);
+        }
 
-            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
-                page,
-                this._fixture.BuildUri(path),
-                readySelector);
-
-            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+        IBrowserContext authenticatedContext = await this._fixture.CreateContextAsync(
+            viewports[0].Width,
+            viewports[0].Height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (authenticatedContext.ConfigureAwait(false))
+        {
+            await this.AssertRoutesAcrossViewportsAsync(authenticatedContext, authenticatedRoutes, viewports);
         }
     }
 
     /// <summary>
-    /// Verifies that all management and automation routes render with zero horizontal overflow across representative responsive viewports.
+    /// Verifies that all management and automation routes render with zero horizontal overflow across all six canonical viewports.
     /// </summary>
-    /// <param name="width">The viewport width in CSS pixels.</param>
-    /// <param name="height">The viewport height in CSS pixels.</param>
-    /// <param name="hasTouch">Whether touch emulation is enabled for the viewport.</param>
+    /// <param name="hasTouch">Whether to sweep the touch viewports or the desktop viewports.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "ManagementAutomationRoutes")]
-    [InlineData(360, 800, true)]
-    [InlineData(390, 844, true)]
-    [InlineData(768, 1024, true)]
-    [InlineData(1440, 900, false)]
-    public async Task ManagementAndAutomationPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(
-        int width,
-        int height,
-        bool hasTouch)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManagementAndAutomationPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(bool hasTouch)
     {
+        ViewportSize[] viewports = hasTouch ? _touchViewports : _desktopViewports;
         IBrowserContext context = await this._fixture.CreateContextAsync(
-            width,
-            height,
+            viewports[0].Width,
+            viewports[0].Height,
             hasTouch: hasTouch,
             authenticated: true);
         await using (context.ConfigureAwait(false))
         {
-            foreach ((string path, string readySelector) in _managementAutomationRoutes)
-            {
-                IPage page = await context.NewPageAsync();
-                try
-                {
-                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
-                        page,
-                        this._fixture.BuildUri(path),
-                        readySelector);
-
-                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
-                }
-                finally
-                {
-                    await page.CloseAsync();
-                }
-            }
+            await this.AssertRoutesAcrossViewportsAsync(context, _managementAutomationRoutes, viewports);
         }
     }
 
     /// <summary>
-    /// Verifies that all instance/workspace settings, localization, datastore, audit log, and backup routes render with zero horizontal overflow across representative responsive viewports.
+    /// Verifies that all instance/workspace settings, localization, datastore, audit log, and backup routes render with zero horizontal overflow across all six canonical viewports.
     /// </summary>
-    /// <param name="width">The viewport width in CSS pixels.</param>
-    /// <param name="height">The viewport height in CSS pixels.</param>
-    /// <param name="hasTouch">Whether touch emulation is enabled for the viewport.</param>
+    /// <param name="hasTouch">Whether to sweep the touch viewports or the desktop viewports.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "SettingsAndOperationsRoutes")]
-    [InlineData(360, 800, true)]
-    [InlineData(390, 844, true)]
-    [InlineData(768, 1024, true)]
-    [InlineData(1440, 900, false)]
-    public async Task SettingsAndOperationsPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(
-        int width,
-        int height,
-        bool hasTouch)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SettingsAndOperationsPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(bool hasTouch)
     {
+        ViewportSize[] viewports = hasTouch ? _touchViewports : _desktopViewports;
         IBrowserContext context = await this._fixture.CreateContextAsync(
-            width,
-            height,
+            viewports[0].Width,
+            viewports[0].Height,
             hasTouch: hasTouch,
             authenticated: true);
         await using (context.ConfigureAwait(false))
         {
-            foreach ((string path, string readySelector) in _settingsAndOperationsRoutes)
-            {
-                IPage page = await context.NewPageAsync();
-                try
-                {
-                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
-                        page,
-                        this._fixture.BuildUri(path),
-                        readySelector);
-
-                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
-                }
-                finally
-                {
-                    await page.CloseAsync();
-                }
-            }
+            await this.AssertRoutesAcrossViewportsAsync(context, _settingsAndOperationsRoutes, viewports);
         }
     }
 
     /// <summary>
-    /// Verifies that all Twitch plugin management routes render with zero horizontal overflow across representative responsive viewports.
+    /// Verifies that all Twitch plugin management routes render with zero horizontal overflow across all six canonical viewports.
     /// </summary>
-    /// <param name="width">The viewport width in CSS pixels.</param>
-    /// <param name="height">The viewport height in CSS pixels.</param>
-    /// <param name="hasTouch">Whether touch emulation is enabled for the viewport.</param>
+    /// <param name="hasTouch">Whether to sweep the touch viewports or the desktop viewports.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "TwitchManagementRoutes")]
-    [InlineData(360, 800, true)]
-    [InlineData(390, 844, true)]
-    [InlineData(768, 1024, true)]
-    [InlineData(1440, 900, false)]
-    public async Task TwitchPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(
-        int width,
-        int height,
-        bool hasTouch)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwitchPagesAcrossResponsiveViewportsHaveZeroHorizontalOverflow(bool hasTouch)
     {
+        ViewportSize[] viewports = hasTouch ? _touchViewports : _desktopViewports;
         IBrowserContext context = await this._fixture.CreateContextAsync(
-            width,
-            height,
+            viewports[0].Width,
+            viewports[0].Height,
             hasTouch: hasTouch,
             authenticated: true);
         await using (context.ConfigureAwait(false))
         {
-            foreach ((string path, string readySelector) in _twitchManagementRoutes)
-            {
-                IPage page = await context.NewPageAsync();
-                try
-                {
-                    await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
-                        page,
-                        this._fixture.BuildUri(path),
-                        readySelector);
+            await this.AssertRoutesAcrossViewportsAsync(context, _twitchManagementRoutes, viewports);
+        }
+    }
 
-                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
-                }
-                finally
+    /// <summary>
+    /// Verifies that plugin inventory, YouTube Live, and Discord plugin routes render cleanly with zero horizontal overflow across all six canonical viewports.
+    /// </summary>
+    /// <param name="hasTouch">Whether to sweep the touch viewports or the desktop viewports.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "PluginAndPlatformRoutes")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PluginAndPlatformPagesAcrossCanonicalViewportsHaveZeroHorizontalOverflow(bool hasTouch)
+    {
+        ViewportSize[] viewports = hasTouch ? _touchViewports : _desktopViewports;
+        IBrowserContext context = await this._fixture.CreateContextAsync(
+            viewports[0].Width,
+            viewports[0].Height,
+            hasTouch: hasTouch,
+            authenticated: true);
+        await using (context.ConfigureAwait(false))
+        {
+            await this.AssertRoutesAcrossViewportsAsync(context, _pluginAndPlatformRoutes, viewports);
+        }
+    }
+
+    /// <summary>
+    /// Navigates each route once inside <paramref name="context"/> and resizes across <paramref name="viewports"/>
+    /// to verify zero horizontal overflow efficiently.
+    /// </summary>
+    /// <param name="context">The browser context to reuse across routes.</param>
+    /// <param name="routes">The routes and readiness selectors to verify.</param>
+    /// <param name="viewports">The ordered viewport sizes to test per route.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous viewport sweep.</returns>
+    private async Task AssertRoutesAcrossViewportsAsync(
+        IBrowserContext context,
+        (string Path, string ReadySelector)[] routes,
+        ViewportSize[] viewports)
+    {
+        foreach ((string path, string readySelector) in routes)
+        {
+            IPage page = await context.NewPageAsync().ConfigureAwait(false);
+            try
+            {
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri(path),
+                    readySelector).ConfigureAwait(false);
+
+                for (int index = 0; index < viewports.Length; index++)
                 {
-                    await page.CloseAsync();
+                    ViewportSize viewport = viewports[index];
+                    if (index > 0)
+                    {
+                        await page.SetViewportSizeAsync(viewport.Width, viewport.Height).ConfigureAwait(false);
+                        await ResponsiveUiAssertions.WaitForLayoutSettledAsync(page).ConfigureAwait(false);
+                    }
+
+                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page).ConfigureAwait(false);
                 }
+            }
+            finally
+            {
+                await page.CloseAsync().ConfigureAwait(false);
             }
         }
     }
@@ -985,18 +1003,22 @@ public sealed class ResponsiveViewportAndOverflowTests
     #region SmallScreenGuard
 
     /// <summary>
-    /// Verifies that <c>SmallScreenGuard</c> shows the soft-guard banner and quick actions on phone viewports
-    /// and reveals the player when "Continue anyway" is clicked.
+    /// Verifies that <c>SmallScreenGuard</c> shows the soft-guard banner, &gt;=44x44px quick actions,
+    /// zero horizontal overflow, and reveals the player when "Continue anyway" is clicked on phone viewports.
     /// </summary>
+    /// <param name="width">The smartphone viewport width in CSS pixels.</param>
+    /// <param name="height">The smartphone viewport height in CSS pixels.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous browser test.</returns>
-    [Fact]
+    [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "SmallScreenGuard")]
-    public async Task SmallScreenGuardOnMobileYtPlayerShowsBannerAndQuickActionsAndSupportsContinueAnyway()
+    [InlineData(360, 800)]
+    [InlineData(390, 844)]
+    public async Task SmallScreenGuardOnMobileYtPlayerShowsBannerAndQuickActionsAndSupportsContinueAnyway(int width, int height)
     {
         IBrowserContext context = await this._fixture.CreateContextAsync(
-            390,
-            844,
+            width,
+            height,
             hasTouch: true,
             authenticated: true);
         await using (context.ConfigureAwait(false))
@@ -1008,11 +1030,18 @@ public sealed class ResponsiveViewportAndOverflowTests
                 this._fixture.BuildUri("/ytplayer"),
                 "[data-small-screen-guard='true']");
 
-            _ = (await page.Locator("[data-small-screen-quick-actions='true'] [data-ytplayer-songs-link='true']")
-                .IsVisibleAsync()).Should().BeTrue();
+            string? minWidthAttr = await page.Locator("[data-small-screen-guard='true']")
+                .GetAttributeAsync("data-min-width-px");
+            _ = minWidthAttr.Should().Be("768");
+
+            ILocator songsQuickLink = page.Locator("[data-small-screen-quick-actions='true'] [data-ytplayer-songs-link='true']");
+            _ = (await songsQuickLink.IsVisibleAsync()).Should().BeTrue();
+            await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(songsQuickLink);
 
             ILocator continueButton = page.Locator("[data-small-screen-continue='true']");
             await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(continueButton);
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
             await continueButton.ClickAsync();
 
             await page.Locator("[data-ytplayer-host='true']").WaitForAsync(new LocatorWaitForOptions
@@ -1021,11 +1050,13 @@ public sealed class ResponsiveViewportAndOverflowTests
             });
 
             _ = (await page.Locator("[data-small-screen-guard='true']").CountAsync()).Should().Be(0);
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 
     /// <summary>
-    /// Verifies that <c>SmallScreenGuard</c> does not obstruct <c>/ytplayer</c> on desktop viewports.
+    /// Verifies that <c>SmallScreenGuard</c> does not obstruct <c>/ytplayer</c> at the exact <c>768x1024</c> boundary or on desktop viewports,
+    /// and renders with zero horizontal overflow.
     /// </summary>
     /// <param name="width">The viewport width in CSS pixels.</param>
     /// <param name="height">The viewport height in CSS pixels.</param>
@@ -1033,6 +1064,7 @@ public sealed class ResponsiveViewportAndOverflowTests
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "SmallScreenGuard")]
+    [InlineData(768, 1024)]
     [InlineData(1024, 768)]
     [InlineData(1440, 900)]
     public async Task SmallScreenGuardOnDesktopYtPlayerRendersUnobstructed(int width, int height)
@@ -1040,6 +1072,7 @@ public sealed class ResponsiveViewportAndOverflowTests
         IBrowserContext context = await this._fixture.CreateContextAsync(
             width,
             height,
+            hasTouch: width < 1024,
             authenticated: true);
         await using (context.ConfigureAwait(false))
         {
@@ -1051,6 +1084,7 @@ public sealed class ResponsiveViewportAndOverflowTests
                 "[data-ytplayer-host='true']");
 
             _ = (await page.Locator("[data-small-screen-guard='true']").CountAsync()).Should().Be(0);
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 
@@ -1059,7 +1093,8 @@ public sealed class ResponsiveViewportAndOverflowTests
     #region RtlLayout
 
     /// <summary>
-    /// Verifies that Arabic (<c>ar</c>) renders <c>&lt;html lang="ar" dir="rtl"&gt;</c> with zero horizontal overflow at phone and desktop widths.
+    /// Verifies that Arabic (<c>ar</c>) renders <c>&lt;html lang="ar" dir="rtl"&gt;</c>, mirrors the sidebar and drawer logically,
+    /// and maintains zero horizontal overflow on <c>/permissions</c> and <c>/workspace/settings</c> at phone and desktop widths.
     /// </summary>
     /// <param name="width">The viewport width in CSS pixels.</param>
     /// <param name="height">The viewport height in CSS pixels.</param>
@@ -1071,9 +1106,31 @@ public sealed class ResponsiveViewportAndOverflowTests
     [InlineData(1440, 900)]
     public async Task RtlArabicCultureOnAuthenticatedPagesRendersDirRtlWithZeroHorizontalOverflow(int width, int height)
     {
+        if (width >= 1024)
+        {
+            IBrowserContext ltrContext = await this._fixture.CreateContextAsync(
+                width,
+                height,
+                authenticated: true);
+            await using (ltrContext.ConfigureAwait(false))
+            {
+                IPage ltrPage = await ltrContext.NewPageAsync();
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    ltrPage,
+                    this._fixture.BuildUri("/permissions"),
+                    "[data-permissions-mode='List']");
+
+                LocatorBoundingBoxResult? ltrSidebarBox = await ltrPage.Locator("#sa-sidebar").BoundingBoxAsync();
+                _ = ltrSidebarBox.Should().NotBeNull();
+                float ltrMidpoint = ltrSidebarBox.X + (ltrSidebarBox.Width / 2.0f);
+                _ = ltrMidpoint.Should().BeLessThan(width / 2.0f, "desktop #sa-sidebar should sit on the left half of the viewport in LTR mode");
+            }
+        }
+
         IBrowserContext context = await this._fixture.CreateContextAsync(
             width,
             height,
+            hasTouch: width < 1024,
             culture: "ar",
             authenticated: true);
         await using (context.ConfigureAwait(false))
@@ -1086,11 +1143,41 @@ public sealed class ResponsiveViewportAndOverflowTests
                 "[data-permissions-mode='List']");
 
             string? htmlLang = await page.Locator("html").GetAttributeAsync("lang");
-            string? htmlDir = await page.Locator("html").GetAttributeAsync("dir");
-
             _ = htmlLang.Should().StartWith("ar");
-            _ = htmlDir.Should().Be("rtl");
 
+            await ResponsiveUiAssertions.AssertRtlLogicalMirroringAsync(
+                page,
+                expectDesktopSidebarMirroring: width >= 1024);
+            await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+            if (width < 1024)
+            {
+                ILocator toggleButton = page.Locator("[data-mobile-nav-toggle='true']");
+                await toggleButton.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await toggleButton.ClickAsync();
+
+                ILocator drawer = page.Locator("#sa-sidebar.sa-sidebar-open");
+                await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+                await ResponsiveUiAssertions.WaitForLayoutSettledAsync(page);
+
+                LocatorBoundingBoxResult? drawerBox = await drawer.BoundingBoxAsync();
+                _ = drawerBox.Should().NotBeNull();
+                float drawerMidpoint = drawerBox.X + (drawerBox.Width / 2.0f);
+                _ = drawerMidpoint.Should().BeGreaterThan(width / 2.0f, "mobile RTL navigation drawer must dock to the right edge");
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                await page.Keyboard.PressAsync("Escape");
+                await drawer.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached });
+            }
+
+            await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                page,
+                this._fixture.BuildUri("/workspace/settings"),
+                "[data-ws-secrets-section='true']");
+
+            await ResponsiveUiAssertions.AssertRtlLogicalMirroringAsync(
+                page,
+                expectDesktopSidebarMirroring: width >= 1024);
             await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
@@ -1101,29 +1188,23 @@ public sealed class ResponsiveViewportAndOverflowTests
 
     /// <summary>
     /// Verifies that all Public Viewer Portal routes render without desktop admin sidebar chrome and with zero horizontal overflow
-    /// across anonymous and signed-in viewer contexts on mobile, tablet, and desktop viewports.
+    /// across anonymous and signed-in viewer contexts on all six canonical viewports.
     /// </summary>
-    /// <param name="width">The viewport width in CSS pixels.</param>
-    /// <param name="height">The viewport height in CSS pixels.</param>
-    /// <param name="hasTouch">Whether touch emulation is enabled for the viewport.</param>
+    /// <param name="hasTouch">Whether to sweep the touch viewports or the desktop viewports.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous browser sweep.</returns>
     [Theory]
     [Trait("Category", "E2E")]
     [Trait("Member", "PublicPortalLayout")]
-    [InlineData(360, 800, true)]
-    [InlineData(390, 844, true)]
-    [InlineData(768, 1024, true)]
-    [InlineData(1440, 900, false)]
-    public async Task PublicViewerPortalRoutesAcrossResponsiveViewportsHaveZeroOverflowAndNoAdminSidebar(
-        int width,
-        int height,
-        bool hasTouch)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublicViewerPortalRoutesAcrossResponsiveViewportsHaveZeroOverflowAndNoAdminSidebar(bool hasTouch)
     {
         string slug = this._fixture.WorkspaceSlug;
+        ViewportSize[] viewports = hasTouch ? _touchViewports : _desktopViewports;
 
         IBrowserContext anonymousContext = await this._fixture.CreateViewerContextAsync(
-            width,
-            height,
+            viewports[0].Width,
+            viewports[0].Height,
             hasTouch: hasTouch,
             signedInViewer: false);
         await using (anonymousContext.ConfigureAwait(false))
@@ -1132,12 +1213,12 @@ public sealed class ResponsiveViewportAndOverflowTests
                 anonymousContext,
                 slug,
                 _publicPortalAnonymousRoutes,
-                width);
+                viewports);
         }
 
         IBrowserContext signedInContext = await this._fixture.CreateViewerContextAsync(
-            width,
-            height,
+            viewports[0].Width,
+            viewports[0].Height,
             hasTouch: hasTouch,
             signedInViewer: true);
         await using (signedInContext.ConfigureAwait(false))
@@ -1146,7 +1227,113 @@ public sealed class ResponsiveViewportAndOverflowTests
                 signedInContext,
                 slug,
                 _publicPortalSignedInRoutes,
-                width);
+                viewports);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that primary Public Viewer Portal navigation, preference, and action controls satisfy the 44x44 CSS pixel
+    /// touch-target minimum on smartphone viewports (<c>360x800</c> and <c>390x844</c>).
+    /// </summary>
+    /// <param name="width">The smartphone viewport width in CSS pixels.</param>
+    /// <param name="height">The smartphone viewport height in CSS pixels.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous browser verification.</returns>
+    [Theory]
+    [Trait("Category", "E2E")]
+    [Trait("Member", "PublicPortalLayout")]
+    [InlineData(360, 800)]
+    [InlineData(390, 844)]
+    public async Task PublicViewerPortalOnPhoneEnforces44PxTouchTargets(int width, int height)
+    {
+        string slug = this._fixture.WorkspaceSlug;
+
+        IBrowserContext anonymousContext = await this._fixture.CreateViewerContextAsync(
+            width,
+            height,
+            hasTouch: true,
+            signedInViewer: false);
+        await using (anonymousContext.ConfigureAwait(false))
+        {
+            IPage page = await anonymousContext.NewPageAsync();
+            try
+            {
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri($"/c/{slug}/commands"),
+                    "[data-portal-commands-page='true']");
+
+                await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(page.Locator("#sa-portal-theme-select"));
+                await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(page.Locator("#sa-portal-culture-select"));
+
+                ILocator navItems = page.Locator("[data-portal-nav-item]");
+                int navCount = await navItems.CountAsync();
+                _ = navCount.Should().BeGreaterThan(0, "portal navigation should render enabled links");
+                for (int index = 0; index < navCount; index++)
+                {
+                    await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(navItems.Nth(index));
+                }
+
+                await AssertVisibleTouchTargetsAsync(page, "[data-portal-signin-platform]");
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri($"/c/{slug}/polls"),
+                    "[data-portal-polls-page='true']");
+                await AssertVisibleTouchTargetsAsync(page, "[data-portal-poll-signin]");
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri($"/c/{slug}/queue"),
+                    "[data-portal-queue-page='true']");
+                await AssertVisibleTouchTargetsAsync(page, "[data-portal-queue-signin]");
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+            }
+            finally
+            {
+                await page.CloseAsync();
+            }
+        }
+
+        IBrowserContext signedInContext = await this._fixture.CreateViewerContextAsync(
+            width,
+            height,
+            hasTouch: true,
+            signedInViewer: true);
+        await using (signedInContext.ConfigureAwait(false))
+        {
+            IPage page = await signedInContext.NewPageAsync();
+            try
+            {
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri($"/c/{slug}/polls"),
+                    "[data-portal-polls-page='true']");
+
+                await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(page.Locator("[data-portal-profile-link='true']"));
+                await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(page.Locator("[data-portal-signout-btn='true']"));
+                await AssertVisibleTouchTargetsAsync(page, "[data-poll-vote-submit]");
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri($"/c/{slug}/queue"),
+                    "[data-portal-queue-page='true']");
+                await AssertVisibleTouchTargetsAsync(page, "[data-queue-join-submit], [data-queue-leave-submit]");
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+
+                await ResponsiveUiAssertions.NavigateAndWaitReadyAsync(
+                    page,
+                    this._fixture.BuildUri($"/c/{slug}/profile"),
+                    "[data-portal-profile-balance-section='true']");
+                await AssertVisibleTouchTargetsAsync(page, "[data-profile-connect], [data-profile-disconnect-mobile]");
+                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
+            }
+            finally
+            {
+                await page.CloseAsync();
+            }
         }
     }
 
@@ -1249,29 +1436,47 @@ public sealed class ResponsiveViewportAndOverflowTests
                 "[data-portal-polls-page='true']");
 
             string? htmlLang = await page.Locator("html").GetAttributeAsync("lang");
-            string? htmlDir = await page.Locator("html").GetAttributeAsync("dir");
-
             _ = htmlLang.Should().StartWith("ar");
-            _ = htmlDir.Should().Be("rtl");
 
+            await ResponsiveUiAssertions.AssertRtlLogicalMirroringAsync(page);
             await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page);
         }
     }
 
     /// <summary>
+    /// Checks every currently visible element matching <paramref name="selector"/> meets the 44x44 CSS pixel touch-target minimum.
+    /// </summary>
+    /// <param name="page">The active Playwright page.</param>
+    /// <param name="selector">The CSS selector identifying optional or repeated primary controls.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous touch-target verification.</returns>
+    private static async Task AssertVisibleTouchTargetsAsync(IPage page, string selector)
+    {
+        ILocator controls = page.Locator(selector);
+        int count = await controls.CountAsync().ConfigureAwait(false);
+        for (int index = 0; index < count; index++)
+        {
+            ILocator item = controls.Nth(index);
+            if (await item.IsVisibleAsync().ConfigureAwait(false))
+            {
+                await ResponsiveUiAssertions.AssertTouchTargetAtLeast44PxAsync(item).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
     /// Navigates each Public Viewer Portal route inside <paramref name="context"/> and asserts zero admin sidebar chrome,
-    /// active portal shell, mobile card visibility on narrow phone widths, and zero horizontal overflow.
+    /// active portal shell, mobile card visibility on narrow phone widths, and zero horizontal overflow across <paramref name="viewports"/>.
     /// </summary>
     /// <param name="context">The browser context to sweep.</param>
     /// <param name="slug">The seeded workspace URL slug.</param>
     /// <param name="routes">The ordered portal route suffixes and readiness selectors.</param>
-    /// <param name="width">The viewport width in CSS pixels.</param>
+    /// <param name="viewports">The ordered viewport sizes to verify per route.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous route sweep.</returns>
     private async Task AssertPublicPortalRouteSweepAsync(
         IBrowserContext context,
         string slug,
         (string Suffix, string ReadySelector)[] routes,
-        int width)
+        ViewportSize[] viewports)
     {
         foreach ((string suffix, string readySelector) in routes)
         {
@@ -1289,14 +1494,24 @@ public sealed class ResponsiveViewportAndOverflowTests
                 _ = (await page.Locator("[data-portal-shell='true']").CountAsync().ConfigureAwait(false))
                     .Should().Be(1, $"public portal route '{path}' must render the portal shell");
 
-                if (width <= 390 && string.Equals(suffix, "commands", StringComparison.Ordinal))
+                for (int index = 0; index < viewports.Length; index++)
                 {
-                    ILocator mobileCards = page.Locator(".sa-datatable-mobile-cards").First;
-                    await mobileCards.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible }).ConfigureAwait(false);
-                    _ = (await mobileCards.IsVisibleAsync().ConfigureAwait(false)).Should().BeTrue();
-                }
+                    ViewportSize viewport = viewports[index];
+                    if (index > 0)
+                    {
+                        await page.SetViewportSizeAsync(viewport.Width, viewport.Height).ConfigureAwait(false);
+                        await ResponsiveUiAssertions.WaitForLayoutSettledAsync(page).ConfigureAwait(false);
+                    }
 
-                await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page).ConfigureAwait(false);
+                    if (viewport.Width <= 390 && string.Equals(suffix, "commands", StringComparison.Ordinal))
+                    {
+                        ILocator mobileCards = page.Locator(".sa-datatable-mobile-cards").First;
+                        await mobileCards.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible }).ConfigureAwait(false);
+                        _ = (await mobileCards.IsVisibleAsync().ConfigureAwait(false)).Should().BeTrue();
+                    }
+
+                    await ResponsiveUiAssertions.AssertNoHorizontalOverflowAsync(page).ConfigureAwait(false);
+                }
             }
             finally
             {

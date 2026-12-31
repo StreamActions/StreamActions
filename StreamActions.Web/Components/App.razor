@@ -48,7 +48,7 @@
 </head>
 
 <body>
-    <Routes @rendermode="InteractiveServer" />
+    <Routes @rendermode="PageRenderMode" />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
     <script src="js/shell.js"></script>
     <script src="js/webauthn.js"></script>
@@ -58,6 +58,20 @@
 </html>
 
 @code {
+    /// <summary>
+    /// Gets or sets the ambient HTTP context during the initial static server-side render.
+    /// </summary>
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    /// <summary>
+    /// Gets the render mode applied to the router root, honoring <c>[ExcludeFromInteractiveRouting]</c> on static SSR pages such as <c>/login</c> and <c>/setup</c>.
+    /// </summary>
+    private IComponentRenderMode? PageRenderMode =>
+        HttpContext?.AcceptsInteractiveRouting() == true
+            ? InteractiveServer
+            : null;
+
     /// <summary>
     /// Resolved HTML <c>data-theme</c> attribute value (<c>system</c>, <c>dark</c>, or <c>light</c>).
     /// </summary>

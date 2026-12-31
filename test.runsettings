@@ -34,6 +34,9 @@
       <DataCollector friendlyName="XPlat Code Coverage" enabled="False">
         <Configuration>
           <UseSourceLink>true</UseSourceLink>
+          <Exclude>[*.Tests]*</Exclude>
+          <ExcludeByFile>**/Migrations/**/*.cs,**/*.g.cs,**/*.razor.g.cs,**/obj/**/*.cs</ExcludeByFile>
+          <ExcludeByAttribute>Obsolete,GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
         </Configuration>
       </DataCollector>
     </DataCollectors>

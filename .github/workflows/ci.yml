@@ -86,6 +86,9 @@ jobs:
           FULL_PREFIXES = (
               "StreamActions.Web/",
               "StreamActions.Twitch.UI/",
+              "StreamActions.YouTube.UI/",
+              "StreamActions.Discord.UI/",
+              "StreamActions.Integrations.UI/",
               "StreamActions.Web.Abstractions/",
               "StreamActions.Web.E2E.Tests/",
               "StreamActions.Daemon/",
@@ -103,6 +106,10 @@ jobs:
               "StreamActions.Database/",
               "StreamActions.Scripting/",
               "StreamActions.Twitch/",
+              "StreamActions.YouTube/",
+              "StreamActions.Discord/",
+              "StreamActions.Integrations/",
+              "StreamActions.PluginCli/",
               "StreamActions.Abstractions/",
               "StreamActions.Common/",
           )
@@ -276,12 +283,14 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Setup .NET Core
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
       - name: Test with dotnet
-        run: dotnet test --filter "Category!=E2E" --collect:"XPlat Code Coverage"
+        run: dotnet test --settings test.runsettings --filter "Category!=E2E" --collect:"XPlat Code Coverage"
       - name: Upload Blame Sequence Diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -307,6 +316,24 @@ jobs:
             path: ./coveragereport/
       - name: Publish coverage in build summary
         run: cat coveragereport/SummaryGithub.md >> $GITHUB_STEP_SUMMARY
+      - name: Run JavaScript tests
+        run: node --test StreamActions.Web.Tests/JavaScript/*.test.js
+      - name: Check coverage gates
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            python3 .github/scripts/check_coverage_gates.py \
+              --cobertura-dir ./CollectedTestResults \
+              --summary-file "$GITHUB_STEP_SUMMARY" \
+              --base-ref "origin/$BASE_REF" \
+              --pr-diff-min 80.0
+          else
+            python3 .github/scripts/check_coverage_gates.py \
+              --cobertura-dir ./CollectedTestResults \
+              --summary-file "$GITHUB_STEP_SUMMARY"
+          fi
   altconditiontest:
     name: Run tests with alternate conditions on ubuntu-latest
     runs-on: ubuntu-latest

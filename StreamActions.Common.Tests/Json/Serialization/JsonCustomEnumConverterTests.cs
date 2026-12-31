@@ -17,6 +17,8 @@
  */
 
 using StreamActions.Common.Json.Serialization;
+using System.Buffers;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -69,7 +71,8 @@ public class JsonCustomEnumConverterTests
     [InlineData("ANOTHER_VALUE", TestCustomAttr.ValueTwo)]
     [InlineData("NoAttributeValue", default(TestCustomAttr))] // No attribute string won't match Convert(string)
     [InlineData("INVALID_VALUE", default(TestCustomAttr))] // completely unmatched
-    public void Convert_StringToEnum_ReturnsExpectedValue(string input, TestCustomAttr expected) => _ = this._converter.Convert(input).Should().Be(expected);
+    [InlineData(null, default(TestCustomAttr))]
+    public void Convert_StringToEnum_ReturnsExpectedValue(string? input, TestCustomAttr expected) => _ = this._converter.Convert(input!).Should().Be(expected);
 
     #endregion Convert(string)
 
@@ -86,6 +89,30 @@ public class JsonCustomEnumConverterTests
 
     #region Read
 
+    /// <summary>
+    /// Simple <see cref="ReadOnlySequenceSegment{T}"/> node for constructing multi-segment UTF-8 JSON payloads.
+    /// </summary>
+    private sealed class ByteSegment : ReadOnlySequenceSegment<byte>
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ByteSegment"/> class.
+        /// </summary>
+        /// <param name="memory">The segment memory buffer.</param>
+        public ByteSegment(ReadOnlyMemory<byte> memory) => this.Memory = memory;
+
+        /// <summary>
+        /// Appends a new segment after the current node.
+        /// </summary>
+        /// <param name="memory">The memory buffer for the appended node.</param>
+        /// <returns>The newly appended segment.</returns>
+        public ByteSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            ByteSegment next = new(memory) { RunningIndex = this.RunningIndex + this.Memory.Length };
+            this.Next = next;
+            return next;
+        }
+    }
+
     [Theory]
     [Trait("Member", "Read")]
     [InlineData("{\"EnumValue\":\"VALUE_ONE\"}", TestCustomAttr.ValueOne)]
@@ -95,9 +122,66 @@ public class JsonCustomEnumConverterTests
     [InlineData("{\"EnumValue\":\"UNKNOWN\"}", default(TestCustomAttr))]
     public void Read_DeserializeJson_ReturnsExpectedValue(string json, TestCustomAttr expected)
     {
-        var result = JsonSerializer.Deserialize<TestClass>(json);
+        TestClass? result = JsonSerializer.Deserialize<TestClass>(json);
         _ = result.Should().NotBeNull();
         _ = result.EnumValue.Should().Be(expected);
+    }
+
+    [Fact]
+    [Trait("Member", "Read")]
+    public void Read_WithNullToken_ReturnsDefaultValue()
+    {
+        Utf8JsonReader reader = new("null"u8);
+        _ = reader.Read();
+
+        TestCustomAttr result = this._converter.Read(ref reader, typeof(TestCustomAttr), new JsonSerializerOptions());
+
+        _ = result.Should().Be(default);
+    }
+
+    [Fact]
+    [Trait("Member", "Read")]
+    public void Read_WithLongStringExceedingStackBuffer_ReturnsDefaultValue()
+    {
+        string longValue = new('Z', 140);
+        byte[] jsonUtf8Bytes = Encoding.UTF8.GetBytes($"\"{longValue}\"");
+        Utf8JsonReader reader = new(jsonUtf8Bytes);
+        _ = reader.Read();
+
+        TestCustomAttr result = this._converter.Read(ref reader, typeof(TestCustomAttr), new JsonSerializerOptions());
+
+        _ = result.Should().Be(default);
+    }
+
+    [Theory]
+    [Trait("Member", "Read")]
+    [InlineData("\"VALUE_", "ONE\"", TestCustomAttr.ValueOne)]
+    [InlineData("\"UN", "KNOWN\"", default(TestCustomAttr))]
+    public void Read_WithMultiSegmentStringSequence_ReturnsExpectedValue(string part1, string part2, TestCustomAttr expected)
+    {
+        ByteSegment start = new(Encoding.UTF8.GetBytes(part1));
+        ByteSegment end = start.Append(Encoding.UTF8.GetBytes(part2));
+        ReadOnlySequence<byte> sequence = new(start, 0, end, end.Memory.Length);
+        Utf8JsonReader reader = new(sequence);
+        _ = reader.Read();
+
+        TestCustomAttr result = this._converter.Read(ref reader, typeof(TestCustomAttr), new JsonSerializerOptions());
+
+        _ = result.Should().Be(expected);
+    }
+
+    [Fact]
+    [Trait("Member", "Read")]
+    public void Read_WithNumericToken_ThrowsInvalidOperationException()
+    {
+        Action act = () =>
+        {
+            Utf8JsonReader reader = new("7"u8);
+            _ = reader.Read();
+            _ = this._converter.Read(ref reader, typeof(TestCustomAttr), new JsonSerializerOptions());
+        };
+
+        _ = act.Should().Throw<InvalidOperationException>();
     }
 
     #endregion Read
@@ -111,9 +195,31 @@ public class JsonCustomEnumConverterTests
     [InlineData(TestCustomAttr.NoAttributeValue, "{\"EnumValue\":\"NoAttributeValue\"}")]
     public void Write_SerializeJson_ReturnsExpectedJson(TestCustomAttr value, string expectedJson)
     {
-        var obj = new TestClass { EnumValue = value };
-        var json = JsonSerializer.Serialize(obj);
+        TestClass obj = new() { EnumValue = value };
+        string json = JsonSerializer.Serialize(obj);
         _ = json.Should().Be(expectedJson);
+    }
+
+    [Fact]
+    [Trait("Member", "Write")]
+    public void Write_WithUndefinedEnumValue_WritesJsonNull()
+    {
+        using MemoryStream stream = new();
+        using Utf8JsonWriter writer = new(stream);
+
+        this._converter.Write(writer, (TestCustomAttr)999, new JsonSerializerOptions());
+        writer.Flush();
+
+        _ = Encoding.UTF8.GetString(stream.ToArray()).Should().Be("null");
+    }
+
+    [Fact]
+    [Trait("Member", "Write")]
+    public void Write_WithNullWriter_DoesNotThrow()
+    {
+        Action act = () => this._converter.Write(null!, TestCustomAttr.ValueOne, new JsonSerializerOptions());
+
+        _ = act.Should().NotThrow();
     }
 
     #endregion Write

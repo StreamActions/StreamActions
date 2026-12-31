@@ -529,4 +529,231 @@ public sealed class TokenBucketRateLimiterTests
     }
 
     #endregion WaitForRateLimit
+
+    #region Constructor
+
+    [Fact]
+    [Trait("Member", "Constructor")]
+    public void Constructor_WithNonPositiveLimitAndPeriod_ClampsBothToOne()
+    {
+        using TokenBucketRateLimiter limiter = new(0, TimeSpan.Zero);
+
+        _ = limiter.Limit.Should().Be(1);
+        _ = limiter.Remaining.Should().Be(1);
+        _ = limiter.Period.Should().Be(1);
+        _ = limiter.IsFull.Should().BeTrue();
+    }
+
+    #endregion Constructor
+
+    #region UpdateRemaining
+
+    [Fact]
+    [Trait("Member", "UpdateRemaining")]
+    public void UpdateRemaining_CoversNegativeClampAndSameValue()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(5, TimeSpan.FromSeconds(10), timeProvider);
+
+        limiter.UpdateRemaining(-2);
+        _ = limiter.Remaining.Should().Be(5);
+
+        limiter.UpdateRemaining(10);
+        _ = limiter.Remaining.Should().Be(5);
+
+        limiter.UpdateRemaining(2);
+        _ = limiter.Remaining.Should().Be(2);
+
+        limiter.UpdateRemaining(2);
+        _ = limiter.Remaining.Should().Be(2);
+    }
+
+    #endregion UpdateRemaining
+
+    #region UpdateNextReset
+
+    [Fact]
+    [Trait("Member", "UpdateNextReset")]
+    public void UpdateNextReset_IgnoresPastAndUnchangedValues()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(5, TimeSpan.FromSeconds(10), timeProvider);
+        long initialReset = limiter.NextReset;
+
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks - 10);
+        _ = limiter.NextReset.Should().Be(initialReset);
+
+        limiter.UpdateNextReset(initialReset);
+        _ = limiter.NextReset.Should().Be(initialReset);
+    }
+
+    #endregion UpdateNextReset
+
+    #region ParseHeaders
+
+    [Fact]
+    [Trait("Member", "ParseHeaders")]
+    public void ParseHeaders_WhenHeadersNull_IsNoOp()
+    {
+        using TokenBucketRateLimiter limiter = new(5, TimeSpan.FromSeconds(10));
+        long originalReset = limiter.NextReset;
+
+        limiter.ParseHeaders(null!);
+
+        _ = limiter.Limit.Should().Be(5);
+        _ = limiter.Remaining.Should().Be(5);
+        _ = limiter.NextReset.Should().Be(originalReset);
+    }
+
+    #endregion ParseHeaders
+
+    #region RefillBucket
+
+    [Fact]
+    [Trait("Member", "RefillBucket")]
+    public void RefillBucket_CoversFullExpiredElapsedZeroCapAndLockTimeoutBranches()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(4, TimeSpan.FromSeconds(4), timeProvider);
+        MethodInfo refillMethod = typeof(TokenBucketRateLimiter).GetMethod("RefillBucket", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        // Full bucket before next reset updates _lastRefillTicks only.
+        long originalReset = limiter.NextReset;
+        _ = refillMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)]);
+        _ = limiter.NextReset.Should().Be(originalReset);
+
+        // Full bucket after next reset advances _nextReset.
+        timeProvider.Advance(TimeSpan.FromSeconds(5));
+        _ = refillMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)]);
+        _ = limiter.NextReset.Should().Be(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(4).Ticks);
+
+        // Non-full bucket with elapsed == 0 and then tiny elapsed (< 1 token).
+        limiter.UpdateRemaining(1);
+        _ = refillMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)]);
+        _ = limiter.Remaining.Should().Be(1);
+
+        timeProvider.Advance(TimeSpan.FromMilliseconds(100));
+        _ = refillMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)]);
+        _ = limiter.Remaining.Should().Be(1);
+
+        // Non-full bucket where elapsed >= period while _nextReset is further out caps addedTokens at limit.
+        limiter.UpdateRemaining(2);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(20).Ticks);
+        timeProvider.Advance(TimeSpan.FromSeconds(5));
+        _ = refillMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)]);
+        _ = limiter.Remaining.Should().Be(4);
+
+        // Non-full bucket where _remaining + addedTokens >= _limit (without exceeding _limit alone).
+        limiter.UpdateRemaining(3);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(20).Ticks);
+        timeProvider.Advance(TimeSpan.FromSeconds(2));
+        _ = refillMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)]);
+        _ = limiter.Remaining.Should().Be(4);
+    }
+
+    [Fact]
+    [Trait("Member", "RefillBucket")]
+    public async Task RefillBucket_AndGetTimeUntilNextToken_ThrowTimeoutException_WhenLockHeld()
+    {
+        using TokenBucketRateLimiter limiter = new(2, TimeSpan.FromSeconds(10));
+        MethodInfo refillMethod = typeof(TokenBucketRateLimiter).GetMethod("RefillBucket", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo nextTokenMethod = typeof(TokenBucketRateLimiter).GetMethod("GetTimeUntilNextToken", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo lockField = typeof(TokenBucketRateLimiter).GetField("_lock", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Lock lockObj = (Lock)lockField.GetValue(limiter)!;
+
+        TaskCompletionSource locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task holder = Task.Run(() =>
+        {
+            lock (lockObj)
+            {
+                locked.SetResult();
+                release.Task.Wait();
+            }
+        }, TestContext.Current.CancellationToken);
+
+        await locked.Task.ConfigureAwait(true);
+        try
+        {
+            Action callRefill = () =>
+            {
+                try
+                {
+                    _ = refillMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(10)]);
+                }
+                catch (TargetInvocationException ex)
+                {
+                    throw ex.InnerException!;
+                }
+            };
+
+            Action callNextToken = () =>
+            {
+                try
+                {
+                    _ = nextTokenMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(10)]);
+                }
+                catch (TargetInvocationException ex)
+                {
+                    throw ex.InnerException!;
+                }
+            };
+
+            _ = callRefill.Should().Throw<TimeoutException>().WithMessage("Timed out attempting to acquire lock.");
+            _ = callNextToken.Should().Throw<TimeoutException>().WithMessage("Timed out attempting to acquire lock.");
+        }
+        finally
+        {
+            release.SetResult();
+            await holder.ConfigureAwait(true);
+        }
+    }
+
+    #endregion RefillBucket
+
+    #region GetTimeUntilNextToken
+
+    [Fact]
+    [Trait("Member", "GetTimeUntilNextToken")]
+    public void GetTimeUntilNextToken_CoversResetPassedAndPastDueTokenBranches()
+    {
+        TestTimeProvider timeProvider = new();
+        using TokenBucketRateLimiter limiter = new(2, TimeSpan.FromSeconds(10), timeProvider);
+        MethodInfo nextTokenMethod = typeof(TokenBucketRateLimiter).GetMethod("GetTimeUntilNextToken", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        limiter.UpdateRemaining(0);
+        limiter.UpdateNextReset(timeProvider.GetUtcNow().UtcTicks + TimeSpan.FromSeconds(30).Ticks);
+
+        // Advance past next token time (5s) without passing _nextReset (30s).
+        timeProvider.Advance(TimeSpan.FromSeconds(6));
+        TimeSpan overdueDelay = (TimeSpan)nextTokenMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)])!;
+        _ = overdueDelay.Should().Be(TimeSpan.FromMilliseconds(1));
+
+        // Advance past _nextReset -> returns TimeSpan.Zero.
+        timeProvider.Advance(TimeSpan.FromSeconds(30));
+        TimeSpan resetPassedDelay = (TimeSpan)nextTokenMethod.Invoke(limiter, [TimeSpan.FromMilliseconds(50)])!;
+        _ = resetPassedDelay.Should().Be(TimeSpan.Zero);
+    }
+
+    #endregion GetTimeUntilNextToken
+
+    #region Dispose
+
+    [Fact]
+    [Trait("Member", "Dispose")]
+    public void Dispose_WhenCalledTwice_DoesNotThrow()
+    {
+        using TokenBucketRateLimiter limiter = new(1, TimeSpan.FromSeconds(1));
+
+        Action act = () =>
+        {
+            limiter.Dispose();
+            limiter.Dispose();
+        };
+
+        _ = act.Should().NotThrow();
+    }
+
+    #endregion Dispose
 }

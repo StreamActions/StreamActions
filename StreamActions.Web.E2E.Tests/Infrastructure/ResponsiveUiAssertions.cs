@@ -117,8 +117,19 @@ public static class ResponsiveUiAssertions
             }
             catch (TimeoutException ex)
             {
+                string currentTitle = string.Empty;
+                string bodyPreview = string.Empty;
+                try
+                {
+                    currentTitle = await page.TitleAsync().ConfigureAwait(false);
+                    bodyPreview = await page.EvaluateAsync<string>("() => (document.body?.innerText ?? '').slice(0, 200)").ConfigureAwait(false);
+                }
+                catch (PlaywrightException)
+                {
+                }
+
                 throw new TimeoutException(
-                    $"{ex.Message} | Errors observed: {string.Join(" ; ", networkOrConsoleErrors)}",
+                    $"{ex.Message} | URL: {page.Url} | Title: {currentTitle} | Body: {bodyPreview} | Errors observed: {string.Join(" ; ", networkOrConsoleErrors)}",
                     ex);
             }
         }
@@ -150,10 +161,11 @@ public static class ResponsiveUiAssertions
                     for (const el of document.querySelectorAll('*')) {
                         const r = el.getBoundingClientRect();
                         if (r.width === 0 && r.height === 0) continue;
-                        if (r.right > vw + 0.5) {
+                        if (r.right > vw + 0.5 || r.left < -0.5) {
                             const id = el.id ? '#' + el.id : '';
                             const cls = typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).join('.') : '';
-                            hits.push(`${el.tagName.toLowerCase()}${id}${cls}[l=${Math.round(r.left)},r=${Math.round(r.right)},w=${Math.round(r.width)}]`);
+                            const edge = r.left < -0.5 && r.right > vw + 0.5 ? 'both' : (r.left < -0.5 ? 'left' : 'right');
+                            hits.push(`${el.tagName.toLowerCase()}${id}${cls}[edge=${edge},l=${Math.round(r.left)},r=${Math.round(r.right)},w=${Math.round(r.width)}]`);
                         }
                     }
                     return hits.slice(0, 15).join(' | ');
@@ -163,6 +175,66 @@ public static class ResponsiveUiAssertions
         _ = scrollWidth.Should().BeLessThanOrEqualTo(
             innerWidth,
             $"page '{page.Url}' should not horizontally overflow (scrollWidth={scrollWidth}, innerWidth={innerWidth}; offenders: {overflowDetail})");
+    }
+
+    /// <summary>
+    /// Asserts that <paramref name="page"/> applies right-to-left (<c>rtl</c>) document directionality and,
+    /// when requested on desktop viewports with a visible sidebar, that the sidebar is mirrored into the right half of the viewport.
+    /// </summary>
+    /// <param name="page">The Playwright page instance to verify.</param>
+    /// <param name="expectDesktopSidebarMirroring">
+    /// <see langword="true"/> to assert that <c>#sa-sidebar</c> sits on the right half of the viewport when
+    /// <c>window.innerWidth &gt;= 1024</c>; otherwise, <see langword="false"/>.
+    /// </param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous RTL mirroring assertion.</returns>
+    public static async Task AssertRtlLogicalMirroringAsync(
+        IPage page,
+        bool expectDesktopSidebarMirroring = false)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        string[] dirState = await page.EvaluateAsync<string[]>(
+            "() => [document.documentElement.dir ?? '', getComputedStyle(document.documentElement).direction ?? '', getComputedStyle(document.body).direction ?? '']")
+            .ConfigureAwait(false);
+
+        _ = dirState[0].Should().Be("rtl", $"page '{page.Url}' must set dir=\"rtl\" on <html>");
+        _ = dirState[1].Should().Be("rtl", $"page '{page.Url}' must compute direction: rtl on <html>");
+        _ = dirState[2].Should().Be("rtl", $"page '{page.Url}' must compute direction: rtl on <body>");
+
+        if (expectDesktopSidebarMirroring)
+        {
+            int viewportWidth = await page.EvaluateAsync<int>("() => window.innerWidth").ConfigureAwait(false);
+            if (viewportWidth >= 1024)
+            {
+                ILocator sidebar = page.Locator("#sa-sidebar");
+                await sidebar.WaitForAsync(new LocatorWaitForOptions
+                {
+                    State = WaitForSelectorState.Visible,
+                }).ConfigureAwait(false);
+
+                LocatorBoundingBoxResult? box = await sidebar.BoundingBoxAsync().ConfigureAwait(false);
+                _ = box.Should().NotBeNull("visible desktop #sa-sidebar must produce a bounding box");
+
+                float midpoint = box.X + (box.Width / 2.0f);
+                _ = midpoint.Should().BeGreaterThan(
+                    viewportWidth / 2.0f,
+                    $"desktop #sa-sidebar must mirror into the right half of the viewport in RTL mode on '{page.Url}' (x={box.X}, width={box.Width}, viewportWidth={viewportWidth})");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits for two animation frames after a viewport resize so CSS media queries and layout geometry settle before measurement.
+    /// </summary>
+    /// <param name="page">The Playwright page instance.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous layout wait.</returns>
+    public static async Task WaitForLayoutSettledAsync(IPage page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        _ = await page.EvaluateAsync<int>(
+            "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(1))))")
+            .ConfigureAwait(false);
     }
 
     /// <summary>

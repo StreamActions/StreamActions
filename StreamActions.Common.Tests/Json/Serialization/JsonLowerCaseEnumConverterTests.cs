@@ -17,6 +17,7 @@
  */
 
 using StreamActions.Common.Json.Serialization;
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 
@@ -109,6 +110,92 @@ public class JsonLowerCaseEnumConverterTests
         _ = result.Should().Be(TestEnum.SecondValue);
     }
 
+    /// <summary>
+    /// Simple <see cref="ReadOnlySequenceSegment{T}"/> node for constructing multi-segment UTF-8 JSON payloads.
+    /// </summary>
+    private sealed class ByteSegment : ReadOnlySequenceSegment<byte>
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ByteSegment"/> class.
+        /// </summary>
+        /// <param name="memory">The segment memory buffer.</param>
+        public ByteSegment(ReadOnlyMemory<byte> memory) => this.Memory = memory;
+
+        /// <summary>
+        /// Appends a new segment after the current node.
+        /// </summary>
+        /// <param name="memory">The memory buffer for the appended node.</param>
+        /// <returns>The newly appended segment.</returns>
+        public ByteSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            ByteSegment next = new(memory) { RunningIndex = this.RunningIndex + this.Memory.Length };
+            this.Next = next;
+            return next;
+        }
+    }
+
+    [Fact]
+    [Trait("Member", "Read")]
+    public void Read_WithNullToken_ReturnsDefaultValue()
+    {
+        JsonLowerCaseEnumConverter<TestEnum> converter = new();
+        byte[] jsonUtf8Bytes = Encoding.UTF8.GetBytes("null");
+        Utf8JsonReader reader = new(jsonUtf8Bytes);
+        _ = reader.Read();
+
+        TestEnum result = converter.Read(ref reader, typeof(TestEnum), new JsonSerializerOptions());
+
+        _ = result.Should().Be(default);
+    }
+
+    [Fact]
+    [Trait("Member", "Read")]
+    public void Read_WithLongStringExceedingStackBuffer_ReturnsDefaultValue()
+    {
+        JsonLowerCaseEnumConverter<TestEnum> converter = new();
+        string longValue = new('x', 140);
+        byte[] jsonUtf8Bytes = Encoding.UTF8.GetBytes($"\"{longValue}\"");
+        Utf8JsonReader reader = new(jsonUtf8Bytes);
+        _ = reader.Read();
+
+        TestEnum result = converter.Read(ref reader, typeof(TestEnum), new JsonSerializerOptions());
+
+        _ = result.Should().Be(default);
+    }
+
+    [Theory]
+    [Trait("Member", "Read")]
+    [InlineData("\"second", "value\"", true)]
+    [InlineData("\"unk", "nown\"", false)]
+    public void Read_WithMultiSegmentStringSequence_ReturnsExpectedValue(string part1, string part2, bool shouldMatch)
+    {
+        JsonLowerCaseEnumConverter<TestEnum> converter = new();
+        ByteSegment start = new(Encoding.UTF8.GetBytes(part1));
+        ByteSegment end = start.Append(Encoding.UTF8.GetBytes(part2));
+        ReadOnlySequence<byte> sequence = new(start, 0, end, end.Memory.Length);
+        Utf8JsonReader reader = new(sequence);
+        _ = reader.Read();
+
+        TestEnum result = converter.Read(ref reader, typeof(TestEnum), new JsonSerializerOptions());
+
+        _ = result.Should().Be(shouldMatch ? TestEnum.SecondValue : default);
+    }
+
+    [Fact]
+    [Trait("Member", "Read")]
+    public void Read_WithNumericToken_ThrowsInvalidOperationException()
+    {
+        JsonLowerCaseEnumConverter<TestEnum> converter = new();
+        Action act = () =>
+        {
+            Utf8JsonReader reader = new("123"u8);
+            _ = reader.Read();
+            _ = converter.Read(ref reader, typeof(TestEnum), new JsonSerializerOptions());
+        };
+
+        _ = act.Should().Throw<InvalidOperationException>();
+    }
+
     #endregion Read
 
     #region Write
@@ -148,6 +235,31 @@ public class JsonLowerCaseEnumConverterTests
 
         string json = Encoding.UTF8.GetString(stream.ToArray());
         _ = json.Should().Be("\"firstvalue\"");
+    }
+
+    [Fact]
+    [Trait("Member", "Write")]
+    public void Write_WithUndefinedEnumValue_WritesJsonNull()
+    {
+        JsonLowerCaseEnumConverter<TestEnum> converter = new();
+        using MemoryStream stream = new();
+        using Utf8JsonWriter writer = new(stream);
+
+        converter.Write(writer, (TestEnum)999, new JsonSerializerOptions());
+        writer.Flush();
+
+        _ = Encoding.UTF8.GetString(stream.ToArray()).Should().Be("null");
+    }
+
+    [Fact]
+    [Trait("Member", "Write")]
+    public void Write_WithNullWriter_DoesNotThrow()
+    {
+        JsonLowerCaseEnumConverter<TestEnum> converter = new();
+
+        Action act = () => converter.Write(null!, TestEnum.FirstValue, new JsonSerializerOptions());
+
+        _ = act.Should().NotThrow();
     }
 
     #endregion Write
