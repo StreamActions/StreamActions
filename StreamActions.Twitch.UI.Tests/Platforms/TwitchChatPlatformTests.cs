@@ -74,7 +74,7 @@ public sealed class TwitchChatPlatformTests
     [Trait("Member", "SupportsNativeWarnings")]
     public void PlatformPropertiesExposeExpectedTwitchMetadataAndNativeWarnings()
     {
-        TwitchChatPlatform platform = new(new NullSessionProvider());
+        using TwitchChatPlatform platform = new(new NullSessionProvider());
 
         _ = platform.PlatformId.Should().Be("twitch");
         _ = platform.DisplayName.Should().Be("Twitch");
@@ -83,6 +83,9 @@ public sealed class TwitchChatPlatformTests
         _ = platform.Capabilities.HasFlag(PlatformCapabilities.Chat).Should().BeTrue();
         _ = platform.Capabilities.HasFlag(PlatformCapabilities.Moderation).Should().BeTrue();
         _ = platform.Capabilities.HasFlag(PlatformCapabilities.Streaming).Should().BeTrue();
+        _ = platform.Capabilities.HasFlag(PlatformCapabilities.PlatformManagedSharding).Should().BeTrue();
+        _ = platform.Capabilities.HasFlag(PlatformCapabilities.DynamicPlatformShardScaling).Should().BeTrue();
+        _ = platform.Capabilities.HasFlag(PlatformCapabilities.WebhookTransport).Should().BeTrue();
     }
 
     #endregion Metadata
@@ -96,14 +99,14 @@ public sealed class TwitchChatPlatformTests
     [Trait("Member", "ConnectWorkspaceAsync")]
     public async Task ConnectAndDisconnectWorkspaceAsyncCompleteCleanly()
     {
-        TwitchChatPlatform platform = new(new NullSessionProvider());
+        using TwitchChatPlatform platform = new(new NullSessionProvider());
         Guid workspaceId = Guid.CreateVersion7();
 
         await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
         await platform.DisconnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
 
         DefaultNodeTopology sinkTopology = new(new NodeBootstrapOptions { Mode = NodeMode.Sink, InstanceId = "sink-0" });
-        TwitchChatPlatform sinkPlatform = new(
+        using TwitchChatPlatform sinkPlatform = new(
             new NullSessionProvider(),
             nodeTopology: sinkTopology,
             shardRouter: new DefaultWorkspaceShardRouter(sinkTopology));
@@ -117,11 +120,93 @@ public sealed class TwitchChatPlatformTests
             TotalShards = 2,
         });
         DefaultWorkspaceShardRouter sourceRouter = new(sourceTopology);
-        TwitchChatPlatform sourcePlatform = new(
+        using TwitchChatPlatform sourcePlatform = new(
             new NullSessionProvider(),
             nodeTopology: sourceTopology,
             shardRouter: sourceRouter);
         _ = sourcePlatform.ShouldConnectWorkspace(workspaceId).Should().Be(sourceRouter.IsWorkspaceOwnedByCurrentNode(workspaceId));
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TwitchChatPlatform"/> reacts to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/>
+    /// for the <c>source</c> role by disconnecting released workspaces and connecting newly acquired workspaces.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "HandlePartitionOwnershipChangedAsync")]
+    public async Task OwnershipChangedRebalanceDisconnectsReleasedAndConnectsAcquiredWorkspaces()
+    {
+        StubWebSocketTransport transport = new();
+        StubEventSubApiClient apiClient = new();
+        EventSubConnectionPool pool = new(new TwitchEventSubNotificationDispatcher(), transport, apiClient, new FakeTimeProvider());
+        await using (pool.ConfigureAwait(true))
+        {
+            using TwitchSession session = CreateSession(new Uri("http://127.0.0.1/helix"), Scope.UserReadChat);
+            using StubSessionProvider provider = new(session);
+            Guid wsA = Guid.CreateVersion7();
+            Guid wsB = Guid.CreateVersion7();
+            Dictionary<Guid, int> bucketMap = new()
+            {
+                [wsA] = 0,
+                [wsB] = 1,
+            };
+            DynamicOwnershipRouter router = new(bucketMap, ownedBuckets: [0]);
+            StubPartitionLeaseCoordinator leaseCoordinator = new();
+
+            using TwitchChatPlatform platform = new(
+                provider,
+                nodeTopology: new DefaultNodeTopology(new NodeBootstrapOptions { Mode = NodeMode.Source, InstanceId = "src-a" }),
+                shardRouter: router,
+                eventSubPool: pool,
+                partitionLeaseCoordinator: leaseCoordinator);
+
+            _ = transport.EnqueueNextConnection("ws-a");
+            await platform.ConnectWorkspaceAsync(wsA, TestContext.Current.CancellationToken);
+            await platform.ConnectWorkspaceAsync(wsB, TestContext.Current.CancellationToken);
+            _ = pool.GetWorkspaceShardSnapshots(wsA).Should().ContainSingle();
+            _ = pool.GetWorkspaceShardSnapshots(wsB).Should().BeEmpty();
+
+            router.SetOwnedBuckets([1]);
+            _ = transport.EnqueueNextConnection("ws-b");
+            await platform.HandlePartitionOwnershipChangedAsync(
+                new PartitionOwnershipChangedEventArgs("source", [1], [1], [0]),
+                TestContext.Current.CancellationToken);
+
+            _ = pool.GetWorkspaceShardSnapshots(wsA).Should().BeEmpty();
+            _ = pool.GetWorkspaceShardSnapshots(wsB).Should().ContainSingle();
+        }
+    }
+
+    private sealed class DynamicOwnershipRouter(Dictionary<Guid, int> buckets, IEnumerable<int> ownedBuckets) : IWorkspaceShardRouter
+    {
+        private HashSet<int> _owned = [.. ownedBuckets];
+
+        public void SetOwnedBuckets(IEnumerable<int> newOwned) => this._owned = [.. newOwned];
+
+        public bool IsWorkspaceOwnedByCurrentNode(Guid workspaceId) =>
+            buckets.TryGetValue(workspaceId, out int bucket) && this._owned.Contains(bucket);
+
+        public int GetShardForWorkspace(Guid workspaceId) => buckets.GetValueOrDefault(workspaceId);
+    }
+
+    private sealed class StubPartitionLeaseCoordinator : IPartitionLeaseCoordinator
+    {
+        public ShardAssignmentMode AssignmentMode => ShardAssignmentMode.DynamicLease;
+
+        public int VirtualBucketCount => 2;
+
+        public event EventHandler<PartitionOwnershipChangedEventArgs>? OwnershipChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public IReadOnlyCollection<int> GetOwnedBuckets(string role) => [];
+
+        public bool IsBucketOwned(string role, int bucketId) => false;
+
+        public long? GetFencingToken(string role, int bucketId) => null;
+
+        public ValueTask TriggerRebalanceAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
     }
 
     /// <summary>
@@ -144,7 +229,7 @@ public sealed class TwitchChatPlatformTests
                 Scope.UserReadChat,
                 Scope.ModeratorReadSuspiciousUsers);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider, eventSubPool: pool);
+            using TwitchChatPlatform platform = new(provider, eventSubPool: pool);
             Guid workspaceId = Guid.CreateVersion7();
 
             await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
@@ -206,7 +291,7 @@ public sealed class TwitchChatPlatformTests
                 },
             };
             using StubSessionProvider nullScopesProvider = new(nullScopesSession);
-            TwitchChatPlatform nullScopesPlatform = new(nullScopesProvider, eventSubPool: pool);
+            using TwitchChatPlatform nullScopesPlatform = new(nullScopesProvider, eventSubPool: pool);
             Guid ws1 = Guid.CreateVersion7();
 
             await nullScopesPlatform.ConnectWorkspaceAsync(ws1, TestContext.Current.CancellationToken);
@@ -228,7 +313,7 @@ public sealed class TwitchChatPlatformTests
                 },
             };
             using StubSessionProvider modOnlyProvider = new(modOnlySession);
-            TwitchChatPlatform modOnlyPlatform = new(modOnlyProvider, eventSubPool: pool);
+            using TwitchChatPlatform modOnlyPlatform = new(modOnlyProvider, eventSubPool: pool);
             Guid ws2 = Guid.CreateVersion7();
 
             await modOnlyPlatform.ConnectWorkspaceAsync(ws2, TestContext.Current.CancellationToken);
@@ -239,7 +324,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession emptyScopesSession = CreateSession(new Uri("http://127.0.0.1/helix"));
             using StubSessionProvider emptyScopesProvider = new(emptyScopesSession);
-            TwitchChatPlatform emptyScopesPlatform = new(emptyScopesProvider, eventSubPool: pool);
+            using TwitchChatPlatform emptyScopesPlatform = new(emptyScopesProvider, eventSubPool: pool);
 
             await emptyScopesPlatform.ConnectWorkspaceAsync(Guid.CreateVersion7(), TestContext.Current.CancellationToken);
             _ = apiClient.CreatedParameters.Should().HaveCount(2);
@@ -261,7 +346,7 @@ public sealed class TwitchChatPlatformTests
             _ = transport.EnqueueNextConnection("ws-retry");
             using TwitchSession session = CreateSession(new Uri("http://127.0.0.1/helix"), Scope.UserReadChat);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider, eventSubPool: pool);
+            using TwitchChatPlatform platform = new(provider, eventSubPool: pool);
             Guid workspaceId = Guid.CreateVersion7();
 
             Func<Task> failedConnect = async () => await platform
@@ -290,14 +375,14 @@ public sealed class TwitchChatPlatformTests
         {
             Guid workspaceId = Guid.CreateVersion7();
             DefaultNodeTopology sinkTopology = new(new NodeBootstrapOptions { Mode = NodeMode.Sink, InstanceId = "sink-0" });
-            TwitchChatPlatform sinkPlatform = new(
+            using TwitchChatPlatform sinkPlatform = new(
                 new NullSessionProvider(),
                 nodeTopology: sinkTopology,
                 shardRouter: new DefaultWorkspaceShardRouter(sinkTopology),
                 eventSubPool: pool);
             await sinkPlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
 
-            TwitchChatPlatform nullLeasePlatform = new(new NullSessionProvider(), eventSubPool: pool);
+            using TwitchChatPlatform nullLeasePlatform = new(new NullSessionProvider(), eventSubPool: pool);
             await nullLeasePlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
 
             using TwitchSession appSession = new()
@@ -310,12 +395,12 @@ public sealed class TwitchChatPlatformTests
                 },
             };
             using StubSessionProvider appProvider = new(appSession);
-            TwitchChatPlatform appPlatform = new(appProvider, eventSubPool: pool);
+            using TwitchChatPlatform appPlatform = new(appProvider, eventSubPool: pool);
             await appPlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
 
             using TwitchSession userSession = CreateSession(new Uri("http://127.0.0.1/helix"), Scope.UserReadChat);
             using BlankBroadcasterSessionProvider blankProvider = new(userSession);
-            TwitchChatPlatform blankBroadcasterPlatform = new(blankProvider, eventSubPool: pool);
+            using TwitchChatPlatform blankBroadcasterPlatform = new(blankProvider, eventSubPool: pool);
             await blankBroadcasterPlatform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
 
             _ = transport.ConnectCalls.Should().BeEmpty();
@@ -338,7 +423,7 @@ public sealed class TwitchChatPlatformTests
     [Trait("Member", "SendMessageAsync")]
     public async Task SendMessageAsyncWhenMessageIsNullOrWhitespaceThrowsArgumentException(string? message)
     {
-        TwitchChatPlatform platform = new(new NullSessionProvider());
+        using TwitchChatPlatform platform = new(new NullSessionProvider());
 
         Func<Task> action = async () => await platform
             .SendMessageAsync(Guid.CreateVersion7(), _broadcasterId, message!, cancellationToken: TestContext.Current.CancellationToken)
@@ -354,7 +439,7 @@ public sealed class TwitchChatPlatformTests
     [Trait("Member", "SendMessageAsync")]
     public async Task SendMessageAsyncWhenNoSessionLeaseAvailableCompletesGracefully()
     {
-        TwitchChatPlatform platform = new(new NullSessionProvider());
+        using TwitchChatPlatform platform = new(new NullSessionProvider());
 
         await platform.SendMessageAsync(
             Guid.CreateVersion7(),
@@ -383,7 +468,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.UserWriteChat);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
 
             await platform.SendMessageAsync(
                 Guid.CreateVersion7(),
@@ -440,7 +525,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.ModeratorManageWarnings);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
             string longReason = new('w', 650);
 
             bool result = await platform.WarnUserAsync(
@@ -499,7 +584,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.ModeratorManageWarnings);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
 
             bool result = await platform.WarnUserAsync(
                 Guid.CreateVersion7(),
@@ -542,7 +627,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.ModeratorManageWarnings);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
 
             bool result = await platform.WarnUserAsync(
                 Guid.CreateVersion7(),
@@ -571,7 +656,7 @@ public sealed class TwitchChatPlatformTests
         {
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.UserWriteChat);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
 
             bool result = await platform.WarnUserAsync(
                 Guid.CreateVersion7(),
@@ -592,7 +677,7 @@ public sealed class TwitchChatPlatformTests
     [Trait("Member", "WarnUserAsync")]
     public async Task WarnUserAsyncWhenNoSessionLeaseAvailableReturnsFalse()
     {
-        TwitchChatPlatform platform = new(new NullSessionProvider());
+        using TwitchChatPlatform platform = new(new NullSessionProvider());
 
         bool result = await platform.WarnUserAsync(
             Guid.CreateVersion7(),
@@ -625,7 +710,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.ModeratorManageChatMessages);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
 
             await platform.DeleteMessageAsync(
                 Guid.CreateVersion7(),
@@ -686,7 +771,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.ModeratorManageBannedUsers);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
             string longReason = new('t', 600);
 
             await platform.TimeoutUserAsync(
@@ -749,7 +834,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.ModeratorManageBannedUsers);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
 
             await platform.BanUserAsync(
                 Guid.CreateVersion7(),
@@ -815,7 +900,7 @@ public sealed class TwitchChatPlatformTests
 
             using TwitchSession session = CreateSession(server.HelixBaseUri, Scope.ModeratorManageShieldMode);
             using StubSessionProvider provider = new(session);
-            TwitchChatPlatform platform = new(provider);
+            using TwitchChatPlatform platform = new(provider);
 
             await platform.SetShieldModeAsync(
                 Guid.CreateVersion7(),

@@ -37,5 +37,11 @@ public sealed record PlatformWorkspaceSessionCredentials(
     TokenRole ResolvedRole,
     PlatformTokenPayload Payload,
     string? ClientId,
-    string? ClientSecret);
+    string? ClientSecret)
+{
+    /// <summary>
+    /// Gets a value indicating whether these credentials represent an instance-wide application token rather than a workspace-specific application token.
+    /// </summary>
+    public bool IsInstanceApp { get; init; }
+}
 

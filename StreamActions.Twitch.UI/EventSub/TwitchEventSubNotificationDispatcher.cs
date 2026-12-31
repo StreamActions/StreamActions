@@ -22,7 +22,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using StreamActions.Abstractions.Events;
 using StreamActions.Abstractions.Messaging;
 using StreamActions.Abstractions.Platforms;
+using StreamActions.Twitch.Api.EventSub;
+using StreamActions.Twitch.Api.EventSub.Conditions;
 using StreamActions.Twitch.EventSub.Common;
+using System.Collections.Concurrent;
 using System.Globalization;
 using TwitchChannelChatBadge = StreamActions.Twitch.EventSub.Channel.Chat.Objects.Badge;
 using TwitchChannelChatMessage = StreamActions.Twitch.EventSub.Channel.Chat.Message;
@@ -33,6 +36,7 @@ using TwitchCharityCampaignStart = StreamActions.Twitch.EventSub.Channel.Charity
 using TwitchCharityCampaignStop = StreamActions.Twitch.EventSub.Channel.CharityCampaign.CampaignStop;
 using TwitchCharityDonate = StreamActions.Twitch.EventSub.Channel.CharityCampaign.Donate;
 using TwitchCheer = StreamActions.Twitch.EventSub.Channel.Cheer;
+using TwitchConduitShardDisabled = StreamActions.Twitch.EventSub.Conduit.Shard.Disabled;
 using TwitchFollow = StreamActions.Twitch.EventSub.Channel.Follow;
 using TwitchModerate = StreamActions.Twitch.EventSub.Channel.Moderate.Moderate;
 using TwitchRaid = StreamActions.Twitch.EventSub.Channel.Raid;
@@ -46,6 +50,19 @@ using TwitchSuspiciousUserMessage = StreamActions.Twitch.EventSub.Channel.Suspic
 using TwitchUnban = StreamActions.Twitch.EventSub.Channel.Unban;
 
 namespace StreamActions.Twitch.UI.EventSub;
+
+/// <summary>
+/// Represents a resolved workspace routing destination for an EventSub notification.
+/// </summary>
+/// <param name="WorkspaceId">The target workspace identifier.</param>
+/// <param name="PlatformOrigin">The workspace event origin role.</param>
+/// <param name="ChannelId">The Twitch broadcaster channel identifier.</param>
+/// <param name="ChannelLogin">The Twitch broadcaster login name.</param>
+public sealed record TwitchEventSubRouteTarget(
+    Guid WorkspaceId,
+    PlatformEventOrigin PlatformOrigin,
+    string ChannelId,
+    string ChannelLogin);
 
 /// <summary>
 /// Normalizes verified Twitch EventSub notifications into <see cref="NormalizedPlatformEvent"/> instances for
@@ -77,6 +94,31 @@ public sealed partial class TwitchEventSubNotificationDispatcher
     private readonly IInboundChatMessageIngress? _chatIngress;
 
     /// <summary>
+    /// Optional explicit callback invoked when a <c>conduit.shard.disabled</c> notification arrives.
+    /// </summary>
+    private readonly Func<Guid, string, ConduitShard.ShardStatus?, CancellationToken, ValueTask>? _shardDisabledCallback;
+
+    /// <summary>
+    /// Optional explicit callback invoked when a subscription revocation notification arrives.
+    /// </summary>
+    private readonly Func<Guid?, EventSubSubscription?, CancellationToken, ValueTask>? _revocationCallback;
+
+    /// <summary>
+    /// Optional explicit workspace platform registry used primarily in unit tests.
+    /// </summary>
+    private readonly IWorkspacePlatformRegistry? _workspacePlatformRegistry;
+
+    /// <summary>
+    /// Cached subscription-ID-to-workspace routes populated for Webhook and Conduit subscriptions.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, TwitchEventSubRouteTarget> _subscriptionRoutes = new();
+
+    /// <summary>
+    /// Cached broadcaster-to-workspace routes keyed by normalized <c>(ClientId, BroadcasterUserId)</c> pairs.
+    /// </summary>
+    private readonly ConcurrentDictionary<BroadcasterRouteKey, ConcurrentDictionary<Guid, TwitchEventSubRouteTarget>> _broadcasterRoutes = new();
+
+    /// <summary>
     /// Optional platform event coordinator receiving normalized Twitch alerts and lifecycle events.
     /// </summary>
     private readonly IPlatformEventCoordinator? _eventCoordinator;
@@ -104,15 +146,13 @@ public sealed partial class TwitchEventSubNotificationDispatcher
     /// <summary>
     /// Initializes a new instance of the <see cref="TwitchEventSubNotificationDispatcher"/> class for dependency injection.
     /// </summary>
-    /// <param name="serviceProvider">The root service provider used for lazy resolution of <see cref="IInboundChatMessageIngress"/>.</param>
-    /// <param name="eventCoordinator">Optional platform event coordinator.</param>
+    /// <param name="serviceProvider">The root service provider used for lazy resolution of <see cref="IInboundChatMessageIngress"/> and <see cref="IPlatformEventCoordinator"/>.</param>
     /// <param name="eventBus">Optional in-process event bus.</param>
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger instance.</param>
     [ActivatorUtilitiesConstructor]
     public TwitchEventSubNotificationDispatcher(
         IServiceProvider serviceProvider,
-        IPlatformEventCoordinator? eventCoordinator = null,
         IEventBus? eventBus = null,
         TimeProvider? timeProvider = null,
         ILogger<TwitchEventSubNotificationDispatcher>? logger = null)
@@ -120,7 +160,6 @@ public sealed partial class TwitchEventSubNotificationDispatcher
         ArgumentNullException.ThrowIfNull(serviceProvider);
 
         this._serviceProvider = serviceProvider;
-        this._eventCoordinator = eventCoordinator;
         this._eventBus = eventBus;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<TwitchEventSubNotificationDispatcher>.Instance;
@@ -138,23 +177,259 @@ public sealed partial class TwitchEventSubNotificationDispatcher
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="chatIngress">Optional explicit inbound chat message ingress.</param>
+    /// <param name="shardDisabledCallback">Optional callback invoked on <c>conduit.shard.disabled</c> notifications.</param>
+    /// <param name="revocationCallback">Optional callback invoked on EventSub revocation messages.</param>
+    /// <param name="workspacePlatformRegistry">Optional workspace platform registry for uncached broadcaster lookups.</param>
     internal TwitchEventSubNotificationDispatcher(
         IPlatformEventCoordinator? eventCoordinator = null,
         IEventBus? eventBus = null,
         TimeProvider? timeProvider = null,
         ILogger<TwitchEventSubNotificationDispatcher>? logger = null,
-        IInboundChatMessageIngress? chatIngress = null)
+        IInboundChatMessageIngress? chatIngress = null,
+        Func<Guid, string, ConduitShard.ShardStatus?, CancellationToken, ValueTask>? shardDisabledCallback = null,
+        Func<Guid?, EventSubSubscription?, CancellationToken, ValueTask>? revocationCallback = null,
+        IWorkspacePlatformRegistry? workspacePlatformRegistry = null)
     {
         this._eventCoordinator = eventCoordinator;
         this._eventBus = eventBus;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<TwitchEventSubNotificationDispatcher>.Instance;
         this._chatIngress = chatIngress;
+        this._shardDisabledCallback = shardDisabledCallback;
+        this._revocationCallback = revocationCallback;
+        this._workspacePlatformRegistry = workspacePlatformRegistry;
     }
 
     #endregion Internal Constructors
 
     #region Public Methods
+
+    /// <summary>
+    /// Registers a subscription-ID-to-workspace routing entry for Conduit or Webhook notification delivery.
+    /// </summary>
+    /// <param name="subscriptionId">The Twitch EventSub subscription identifier.</param>
+    /// <param name="workspaceId">The owning workspace identifier.</param>
+    /// <param name="platformOrigin">The workspace origin role for normalized events.</param>
+    /// <param name="channelId">The Twitch broadcaster channel identifier.</param>
+    /// <param name="channelLogin">The Twitch broadcaster login name.</param>
+    /// <param name="clientId">Optional Twitch application client identifier scoping this route.</param>
+    public void RegisterSubscriptionRoute(
+        Guid subscriptionId,
+        Guid workspaceId,
+        PlatformEventOrigin platformOrigin,
+        string channelId,
+        string channelLogin,
+        string? clientId = null)
+    {
+        if (subscriptionId == Guid.Empty || workspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        string normalizedChannelId = channelId?.Trim() ?? string.Empty;
+        TwitchEventSubRouteTarget target = new(workspaceId, platformOrigin, normalizedChannelId, channelLogin?.Trim() ?? string.Empty);
+        this._subscriptionRoutes[subscriptionId] = target;
+
+        if (!string.IsNullOrWhiteSpace(normalizedChannelId))
+        {
+            this.RegisterBroadcasterRoute(normalizedChannelId, workspaceId, platformOrigin, target.ChannelLogin, clientId);
+        }
+    }
+
+    /// <summary>
+    /// Removes a previously registered subscription-ID routing entry.
+    /// </summary>
+    /// <param name="subscriptionId">The Twitch EventSub subscription identifier.</param>
+    public void UnregisterSubscriptionRoute(Guid subscriptionId)
+    {
+        if (subscriptionId != Guid.Empty)
+        {
+            _ = this._subscriptionRoutes.TryRemove(subscriptionId, out _);
+        }
+    }
+
+    /// <summary>
+    /// Registers a broadcaster-to-workspace routing entry used to fan out Conduit notifications to matching workspaces.
+    /// </summary>
+    /// <param name="broadcasterUserId">The Twitch broadcaster user identifier.</param>
+    /// <param name="workspaceId">The owning workspace identifier.</param>
+    /// <param name="platformOrigin">The workspace origin role for normalized events.</param>
+    /// <param name="channelLogin">The Twitch broadcaster login name.</param>
+    /// <param name="clientId">Optional Twitch application client identifier scoping this route.</param>
+    public void RegisterBroadcasterRoute(
+        string broadcasterUserId,
+        Guid workspaceId,
+        PlatformEventOrigin platformOrigin,
+        string channelLogin,
+        string? clientId = null)
+    {
+        if (string.IsNullOrWhiteSpace(broadcasterUserId) || workspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        string normalizedBroadcaster = broadcasterUserId.Trim();
+        string normalizedClient = clientId?.Trim() ?? string.Empty;
+        TwitchEventSubRouteTarget target = new(workspaceId, platformOrigin, normalizedBroadcaster, channelLogin?.Trim() ?? string.Empty);
+
+        ConcurrentDictionary<Guid, TwitchEventSubRouteTarget> scopedMap = this._broadcasterRoutes.GetOrAdd(
+            new BroadcasterRouteKey(normalizedClient, normalizedBroadcaster),
+            static _ => new ConcurrentDictionary<Guid, TwitchEventSubRouteTarget>());
+        scopedMap[workspaceId] = target;
+
+        if (!string.IsNullOrEmpty(normalizedClient))
+        {
+            ConcurrentDictionary<Guid, TwitchEventSubRouteTarget> fallbackMap = this._broadcasterRoutes.GetOrAdd(
+                new BroadcasterRouteKey(string.Empty, normalizedBroadcaster),
+                static _ => new ConcurrentDictionary<Guid, TwitchEventSubRouteTarget>());
+            fallbackMap[workspaceId] = target;
+        }
+    }
+
+    /// <summary>
+    /// Removes a previously registered broadcaster-to-workspace routing entry.
+    /// </summary>
+    /// <param name="broadcasterUserId">The Twitch broadcaster user identifier.</param>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="clientId">Optional Twitch application client identifier scoping the route.</param>
+    public void UnregisterBroadcasterRoute(string broadcasterUserId, Guid workspaceId, string? clientId = null)
+    {
+        if (string.IsNullOrWhiteSpace(broadcasterUserId) || workspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        string normalizedBroadcaster = broadcasterUserId.Trim();
+        string normalizedClient = clientId?.Trim() ?? string.Empty;
+
+        if (this._broadcasterRoutes.TryGetValue(new BroadcasterRouteKey(normalizedClient, normalizedBroadcaster), out ConcurrentDictionary<Guid, TwitchEventSubRouteTarget>? scopedMap))
+        {
+            _ = scopedMap.TryRemove(workspaceId, out _);
+            if (scopedMap.IsEmpty)
+            {
+                _ = this._broadcasterRoutes.TryRemove(new BroadcasterRouteKey(normalizedClient, normalizedBroadcaster), out _);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(normalizedClient)
+            && this._broadcasterRoutes.TryGetValue(new BroadcasterRouteKey(string.Empty, normalizedBroadcaster), out ConcurrentDictionary<Guid, TwitchEventSubRouteTarget>? fallbackMap))
+        {
+            _ = fallbackMap.TryRemove(workspaceId, out _);
+            if (fallbackMap.IsEmpty)
+            {
+                _ = this._broadcasterRoutes.TryRemove(new BroadcasterRouteKey(string.Empty, normalizedBroadcaster), out _);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Forwards a Twitch EventSub revocation notification to <see cref="TwitchEventSubTransportSynchronizer"/> or the configured test callback.
+    /// </summary>
+    /// <param name="workspaceId">Optional resolved workspace identifier owning the revoked subscription.</param>
+    /// <param name="subscription">The revoked subscription payload, if available.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous revocation handling operation.</returns>
+    public async ValueTask DispatchRevocationAsync(
+        Guid? workspaceId,
+        EventSubSubscription? subscription,
+        CancellationToken cancellationToken = default)
+    {
+        if (subscription?.Id is Guid subId && subId != Guid.Empty)
+        {
+            _ = this._subscriptionRoutes.TryRemove(subId, out _);
+        }
+
+        if (this._revocationCallback is not null)
+        {
+            await this._revocationCallback(workspaceId, subscription, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        TwitchEventSubTransportSynchronizer? synchronizer = this._serviceProvider?.GetService<TwitchEventSubTransportSynchronizer>();
+        if (synchronizer is not null)
+        {
+            await synchronizer.HandleRevocationAsync(workspaceId, subscription, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Dispatches a verified notification or revocation arriving over a shared Twitch EventSub Conduit,
+    /// routing <c>conduit.shard.disabled</c> directly to <see cref="TwitchConduitCoordinator"/> and resolving matching workspaces by subscription ID or broadcaster user ID.
+    /// </summary>
+    /// <param name="conduitId">The Twitch Conduit identifier receiving the event.</param>
+    /// <param name="eventData">The deserialized EventSub message.</param>
+    /// <param name="clientId">Optional Twitch application client identifier owning the Conduit.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous Conduit dispatch operation.</returns>
+    public async ValueTask DispatchConduitEventAsync(
+        string? conduitId,
+        IEventSubEvent eventData,
+        string? clientId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(eventData);
+
+        if (eventData is EventSubEvent<TwitchConduitShardDisabled> { Payload.Event: { } shardDisabled })
+        {
+            Guid resolvedConduitId = shardDisabled.ConduitId
+                ?? (Guid.TryParse(conduitId, out Guid parsedConduit) ? parsedConduit : Guid.Empty);
+            await this.HandleShardDisabledAsync(
+                resolvedConduitId,
+                shardDisabled.ShardId ?? string.Empty,
+                shardDisabled.Status,
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (eventData.Metadata?.MessageType is EventMetadata.MessageTypes.SessionWelcome
+            or EventMetadata.MessageTypes.SessionKeepAlive
+            or EventMetadata.MessageTypes.SessionReconnect)
+        {
+            return;
+        }
+
+        IReadOnlyList<TwitchEventSubRouteTarget> targets = await this.ResolveConduitRouteTargetsAsync(
+            eventData,
+            clientId,
+            cancellationToken).ConfigureAwait(false);
+
+        if (eventData.Metadata?.MessageType == EventMetadata.MessageTypes.Revocation)
+        {
+            EventSubSubscription? subscription = (eventData as EventSubEvent)?.Payload?.Subscription;
+            if (targets.Count == 0)
+            {
+                await this.DispatchRevocationAsync(workspaceId: null, subscription, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            foreach (TwitchEventSubRouteTarget target in targets)
+            {
+                await this.DispatchRevocationAsync(target.WorkspaceId, subscription, cancellationToken).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        if (targets.Count == 0)
+        {
+            LogMissingConduitWorkspaceRoute(
+                this._logger,
+                conduitId ?? "unknown",
+                eventData.Metadata?.SubscriptionType ?? eventData.GetType().Name);
+            return;
+        }
+
+        foreach (TwitchEventSubRouteTarget target in targets)
+        {
+            await this.DispatchAsync(
+                target.WorkspaceId,
+                target.PlatformOrigin,
+                eventData,
+                target.ChannelId,
+                target.ChannelLogin,
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Dispatches a verified Twitch EventSub notification to <see cref="IPlatformEventCoordinator"/> or <see cref="IEventBus"/>.
@@ -178,6 +453,16 @@ public sealed partial class TwitchEventSubNotificationDispatcher
         if (workspaceId == Guid.Empty)
         {
             throw new ArgumentException("Workspace identifier cannot be empty.", nameof(workspaceId));
+        }
+
+        if (eventData is EventSubEvent<TwitchConduitShardDisabled> { Payload.Event: { } shardDisabled })
+        {
+            await this.HandleShardDisabledAsync(
+                shardDisabled.ConduitId ?? Guid.Empty,
+                shardDisabled.ShardId ?? string.Empty,
+                shardDisabled.Status,
+                cancellationToken).ConfigureAwait(false);
+            return;
         }
 
         if (eventData.Metadata?.MessageType is EventMetadata.MessageTypes.Revocation
@@ -265,13 +550,14 @@ public sealed partial class TwitchEventSubNotificationDispatcher
             return;
         }
 
-        if (this._eventCoordinator is null)
+        IPlatformEventCoordinator? eventCoordinator = this._eventCoordinator ?? this._serviceProvider?.GetService<IPlatformEventCoordinator>();
+        if (eventCoordinator is null)
         {
             LogMissingCoordinator(this._logger, workspaceId, normalized.EventType);
             return;
         }
 
-        _ = await this._eventCoordinator.ProcessEventAsync(normalized, cancellationToken).ConfigureAwait(false);
+        _ = await eventCoordinator.ProcessEventAsync(normalized, cancellationToken).ConfigureAwait(false);
     }
 
     #endregion Public Methods
@@ -284,6 +570,141 @@ public sealed partial class TwitchEventSubNotificationDispatcher
     /// <returns>The resolved <see cref="IInboundChatMessageIngress"/>, or <see langword="null"/> if unavailable.</returns>
     private IInboundChatMessageIngress? ResolveChatIngress() =>
         this._chatIngress ?? this._serviceProvider?.GetService<IInboundChatMessageIngress>();
+
+    /// <summary>
+    /// Forwards a <c>conduit.shard.disabled</c> notification to <see cref="TwitchConduitCoordinator"/> or the configured test callback.
+    /// </summary>
+    /// <param name="conduitId">The disabled Conduit identifier.</param>
+    /// <param name="shardId">The disabled shard identifier string.</param>
+    /// <param name="status">The reported shard status, if present.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous self-healing trigger.</returns>
+    private async ValueTask HandleShardDisabledAsync(
+        Guid conduitId,
+        string shardId,
+        ConduitShard.ShardStatus? status,
+        CancellationToken cancellationToken)
+    {
+        if (this._shardDisabledCallback is not null)
+        {
+            await this._shardDisabledCallback(conduitId, shardId, status, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        TwitchConduitCoordinator? coordinator = this._serviceProvider?.GetService<TwitchConduitCoordinator>();
+        if (coordinator is not null)
+        {
+            await coordinator.HandleShardDisabledAsync(conduitId, shardId, status, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Resolves all workspace route targets matching an inbound Conduit EventSub message.
+    /// </summary>
+    /// <param name="eventData">The deserialized EventSub event.</param>
+    /// <param name="clientId">Optional application client identifier scoping the lookup.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A list of matching <see cref="TwitchEventSubRouteTarget"/> instances.</returns>
+    private async ValueTask<IReadOnlyList<TwitchEventSubRouteTarget>> ResolveConduitRouteTargetsAsync(
+        IEventSubEvent eventData,
+        string? clientId,
+        CancellationToken cancellationToken)
+    {
+        Guid? subscriptionId = (eventData as EventSubEvent)?.Payload?.Subscription?.Id;
+        if (subscriptionId.HasValue
+            && subscriptionId.Value != Guid.Empty
+            && this._subscriptionRoutes.TryGetValue(subscriptionId.Value, out TwitchEventSubRouteTarget? directTarget))
+        {
+            return [directTarget];
+        }
+
+        string? broadcasterUserId = ExtractBroadcasterUserId(eventData);
+        if (string.IsNullOrWhiteSpace(broadcasterUserId))
+        {
+            return [];
+        }
+
+        string normalizedBroadcaster = broadcasterUserId.Trim();
+        string normalizedClient = clientId?.Trim() ?? string.Empty;
+
+        if (!string.IsNullOrEmpty(normalizedClient)
+            && this._broadcasterRoutes.TryGetValue(new BroadcasterRouteKey(normalizedClient, normalizedBroadcaster), out ConcurrentDictionary<Guid, TwitchEventSubRouteTarget>? scopedMap)
+            && !scopedMap.IsEmpty)
+        {
+            return [.. scopedMap.Values];
+        }
+
+        if (this._broadcasterRoutes.TryGetValue(new BroadcasterRouteKey(string.Empty, normalizedBroadcaster), out ConcurrentDictionary<Guid, TwitchEventSubRouteTarget>? fallbackMap)
+            && !fallbackMap.IsEmpty)
+        {
+            return [.. fallbackMap.Values];
+        }
+
+        IWorkspacePlatformRegistry? registry = this._workspacePlatformRegistry ?? this._serviceProvider?.GetService<IWorkspacePlatformRegistry>();
+        if (registry is not null)
+        {
+            WorkspacePlatformAttachment? attachment = await registry
+                .FindWorkspaceByChannelAsync(_twitchPlatformId, normalizedBroadcaster, cancellationToken)
+                .ConfigureAwait(false);
+            if (attachment is not null && attachment.WorkspaceId != Guid.Empty)
+            {
+                PlatformEventOrigin origin = attachment.Role switch
+                {
+                    PlatformRole.Primary => PlatformEventOrigin.Primary,
+                    PlatformRole.SimulcastPeer => PlatformEventOrigin.SimulcastPeer,
+                    PlatformRole.Addon => PlatformEventOrigin.Addon,
+                    _ => PlatformEventOrigin.Addon,
+                };
+                return [new TwitchEventSubRouteTarget(attachment.WorkspaceId, origin, normalizedBroadcaster, string.Empty)];
+            }
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// Extracts the owning Twitch broadcaster user identifier from an EventSub notification payload or subscription condition.
+    /// </summary>
+    /// <param name="eventData">The deserialized EventSub message.</param>
+    /// <returns>The extracted broadcaster user identifier, or <see langword="null"/> if unavailable.</returns>
+    private static string? ExtractBroadcasterUserId(IEventSubEvent eventData)
+    {
+        string? fromEvent = eventData switch
+        {
+            EventSubEvent<TwitchChannelChatMessage> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchSuspiciousUserMessage> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchUnban> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchModerate> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchFollow> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchSubscribe> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchSubscriptionGift> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchSubscriptionMessage> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchCheer> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchRaid> { Payload.Event.ToBroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchStreamOnline> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchStreamOffline> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchChannelUpdate> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchRedemptionAdd> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchCharityDonate> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchCharityCampaignStart> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchCharityCampaignProgress> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            EventSubEvent<TwitchCharityCampaignStop> { Payload.Event.BroadcasterUserId: { Length: > 0 } id } => id,
+            _ => null,
+        };
+
+        return !string.IsNullOrWhiteSpace(fromEvent)
+            ? fromEvent
+            : (eventData as EventSubEvent)?.Payload?.Subscription?.Condition switch
+            {
+                BroadcasterUserIdCondition { BroadcasterUserId: { Length: > 0 } id } => id,
+                BroadcasterIdCondition { BroadcasterId: { Length: > 0 } id } => id,
+                BroadcasterAndUserIdCondition { BroadcasterUserId: { Length: > 0 } id } => id,
+                BroadcasterAndModeratorUserIdCondition { BroadcasterUserId: { Length: > 0 } id } => id,
+                BroadcasterAndRewardIdCondition { BroadcasterUserId: { Length: > 0 } id } => id,
+                FromToBroadcasterUserIdCondition { ToBroadcasterUserId: { Length: > 0 } id } => id,
+                _ => null,
+            };
+    }
 
     /// <summary>
     /// Normalizes a Twitch <c>channel.chat.message</c> notification and forwards it to <see cref="IInboundChatMessageIngress"/>.
@@ -1409,5 +1830,25 @@ public sealed partial class TwitchEventSubNotificationDispatcher
     [LoggerMessage(Level = LogLevel.Warning, Message = "No IInboundChatMessageIngress is registered to process Twitch chat messages for workspace {WorkspaceId}.")]
     private static partial void LogMissingChatIngress(ILogger logger, Guid workspaceId);
 
+    /// <summary>
+    /// Logs a warning when a Conduit notification cannot be mapped to any registered workspace.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="conduitId">The Twitch Conduit identifier.</param>
+    /// <param name="subscriptionType">The EventSub subscription type.</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No workspace route matched Twitch Conduit '{ConduitId}' notification '{SubscriptionType}'.")]
+    private static partial void LogMissingConduitWorkspaceRoute(ILogger logger, string conduitId, string subscriptionType);
+
     #endregion Private Methods
+
+    #region Nested Types
+
+    /// <summary>
+    /// Composite lookup key scoping broadcaster route registrations by Twitch application client ID.
+    /// </summary>
+    /// <param name="ClientId">The normalized client identifier (empty for client-agnostic fallback).</param>
+    /// <param name="BroadcasterUserId">The normalized Twitch broadcaster user identifier.</param>
+    private readonly record struct BroadcasterRouteKey(string ClientId, string BroadcasterUserId);
+
+    #endregion Nested Types
 }

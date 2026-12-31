@@ -99,6 +99,21 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<INodeTopology, DefaultNodeTopology>();
         services.TryAddSingleton<INodeLifecycleState, NodeLifecycleState>();
         services.TryAddSingleton<IClusterLeaseStore, InMemoryClusterLeaseStore>();
+        services.TryAddSingleton<IPlatformConduitStateStore, InMemoryPlatformConduitStateStore>();
+        services.TryAddSingleton<IPlatformShardLeaseStore, InMemoryPlatformShardLeaseStore>();
+        services.TryAddSingleton<IPlatformShardingSettingsProvider, InstanceSettingsPlatformShardingSettingsProvider>();
+        services.TryAddSingleton(static sp => new PlatformShardCoordinatorHostedService(
+            sp,
+            sp.GetRequiredService<IPlatformShardLeaseStore>(),
+            sp.GetRequiredService<INodeTopology>(),
+            sp.GetRequiredService<INodeLifecycleState>(),
+            sp.GetRequiredService<IOptions<BootstrapOptions>>(),
+            sp.GetService<IInstanceSettingsService>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILogger<PlatformShardCoordinatorHostedService>>()));
+        services.TryAddSingleton<INodeLoadScoreProvider>(static sp => sp.GetRequiredService<PlatformShardCoordinatorHostedService>());
+        services.TryAddSingleton<IPlatformShardMetricsProvider>(static sp => sp.GetRequiredService<PlatformShardCoordinatorHostedService>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, PlatformShardCoordinatorHostedService>(static sp => sp.GetRequiredService<PlatformShardCoordinatorHostedService>()));
         services.TryAddSingleton<DynamicPartitionLeaseCoordinator>();
         services.TryAddSingleton<IPartitionLeaseCoordinator>(static sp => sp.GetRequiredService<DynamicPartitionLeaseCoordinator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, DynamicPartitionLeaseCoordinator>(static sp => sp.GetRequiredService<DynamicPartitionLeaseCoordinator>()));

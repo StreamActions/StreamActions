@@ -71,6 +71,11 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
     private readonly IEventBus? _eventBus;
 
     /// <summary>
+    /// Optional provider reporting the local node's aggregate relative load score for heartbeat updates.
+    /// </summary>
+    private readonly INodeLoadScoreProvider? _loadScoreProvider;
+
+    /// <summary>
     /// Time provider driving lease timestamps, expiration checks, and periodic renewal ticks.
     /// </summary>
     private readonly TimeProvider _timeProvider;
@@ -180,6 +185,7 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
     /// <param name="eventBus">Optional local/cluster event bus.</param>
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="loadScoreProvider">Optional provider supplying the local node's relative load score.</param>
     [ActivatorUtilitiesConstructor]
     public DynamicPartitionLeaseCoordinator(
         IClusterLeaseStore leaseStore,
@@ -188,8 +194,9 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
         IOptions<BootstrapOptions> bootstrapOptions,
         IEventBus? eventBus = null,
         TimeProvider? timeProvider = null,
-        ILogger<DynamicPartitionLeaseCoordinator>? logger = null)
-        : this(leaseStore, nodeTopology, lifecycleState, bootstrapOptions, eventBus, timeProvider, logger, sourceHandoffWait: null)
+        ILogger<DynamicPartitionLeaseCoordinator>? logger = null,
+        INodeLoadScoreProvider? loadScoreProvider = null)
+        : this(leaseStore, nodeTopology, lifecycleState, bootstrapOptions, eventBus, timeProvider, logger, sourceHandoffWait: null, loadScoreProvider)
     {
     }
 
@@ -204,6 +211,7 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger.</param>
     /// <param name="sourceHandoffWait">Optional override for the maximum source handoff wait during graceful draining.</param>
+    /// <param name="loadScoreProvider">Optional provider supplying the local node's relative load score.</param>
     internal DynamicPartitionLeaseCoordinator(
         IClusterLeaseStore leaseStore,
         INodeTopology nodeTopology,
@@ -212,7 +220,8 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
         IEventBus? eventBus,
         TimeProvider? timeProvider,
         ILogger<DynamicPartitionLeaseCoordinator>? logger,
-        TimeSpan? sourceHandoffWait)
+        TimeSpan? sourceHandoffWait,
+        INodeLoadScoreProvider? loadScoreProvider = null)
     {
         ArgumentNullException.ThrowIfNull(leaseStore);
         ArgumentNullException.ThrowIfNull(nodeTopology);
@@ -224,6 +233,7 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
         this._lifecycleState = lifecycleState;
         this._nodeOptions = bootstrapOptions.Value.Node;
         this._eventBus = eventBus;
+        this._loadScoreProvider = loadScoreProvider;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<DynamicPartitionLeaseCoordinator>.Instance;
 
@@ -237,7 +247,9 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
             _ => null,
         };
         this._shouldRunLeasing = this.AssignmentMode == ShardAssignmentMode.DynamicLease && this._activeRole is not null;
-        this._shouldHeartbeat = this.AssignmentMode == ShardAssignmentMode.DynamicLease || this._nodeTopology.HostsClusterHub;
+        this._shouldHeartbeat = this.AssignmentMode == ShardAssignmentMode.DynamicLease
+            || this._nodeTopology.HostsClusterHub
+            || (this._nodeTopology.Mode is NodeMode.Source or NodeMode.Sink && this._nodeTopology.TotalShards > 1);
         this._leaseDuration = TimeSpan.FromSeconds(Math.Max(1, this._nodeOptions.LeaseDurationSeconds));
         this._renewInterval = TimeSpan.FromSeconds(Math.Max(1, this._nodeOptions.LeaseRenewIntervalSeconds));
         this._gracefulDrainTimeout = TimeSpan.FromSeconds(Math.Max(0, this._nodeOptions.GracefulDrainTimeoutSeconds));
@@ -818,11 +830,33 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
     /// <param name="nowUtc">The current UTC timestamp.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A <see cref="ValueTask"/> representing the upsert operation.</returns>
-    private ValueTask UpsertHeartbeatIfActiveAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Load score calculation errors must not prevent cluster heartbeats from succeeding.")]
+    private async ValueTask UpsertHeartbeatIfActiveAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
         if (this._lifecycleState.IsDraining)
         {
-            return ValueTask.CompletedTask;
+            return;
+        }
+
+        double loadScore = 0.0d;
+        if (this._loadScoreProvider is not null)
+        {
+            try
+            {
+                double reported = await this._loadScoreProvider.GetCurrentLoadScoreAsync(cancellationToken).ConfigureAwait(false);
+                if (double.IsFinite(reported) && reported > 0.0d)
+                {
+                    loadScore = reported;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LogLoadScoreError(this._logger, ex);
+            }
         }
 
         ClusterNodeEntity entity = new()
@@ -834,12 +868,12 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
             HubPeerUrl = string.IsNullOrWhiteSpace(this._nodeOptions.HubPeerUrl) ? null : this._nodeOptions.HubPeerUrl.Trim(),
             SoftwareVersion = this._softwareVersion,
             IsDraining = false,
-            LoadScore = 0,
+            LoadScore = loadScore,
             StartedAtUtc = this._startedAtUtc,
             LastHeartbeatUtc = nowUtc,
         };
 
-        return this._leaseStore.UpsertNodeHeartbeatAsync(entity, cancellationToken);
+        await this._leaseStore.UpsertNodeHeartbeatAsync(entity, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -963,6 +997,14 @@ public sealed partial class DynamicPartitionLeaseCoordinator : IPartitionLeaseCo
     /// <param name="exception">The exception that occurred.</param>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Background partition lease rebalance tick failed.")]
     private static partial void LogBackgroundLoopError(ILogger logger, Exception exception);
+
+    /// <summary>
+    /// Logs failures raised when querying the local node load score provider during heartbeats.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="exception">The exception that occurred.</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to query node load score during cluster heartbeat; defaulting to 0.")]
+    private static partial void LogLoadScoreError(ILogger logger, Exception exception);
 
     /// <summary>
     /// Immutable point-in-time snapshot of owned buckets and their fencing tokens.

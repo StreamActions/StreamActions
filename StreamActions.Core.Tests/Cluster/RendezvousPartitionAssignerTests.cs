@@ -133,5 +133,48 @@ public sealed class RendezvousPartitionAssignerTests
         _ = sink1Count.Should().BeInRange(96, 160);
     }
     #endregion
+
+    #region AssignBucketsWeighted
+    [Fact]
+    [Trait("Member", "AssignBucketsWeighted")]
+    public void AssignBucketsWeightedWithHeavilyLoadedPeerSmoothlyReducesAssignedBucketsAndRemainsDeterministic()
+    {
+        Dictionary<string, double> scoresA = new(StringComparer.Ordinal)
+        {
+            ["source-light"] = 0.0d,
+            ["source-heavy"] = 3.0d,
+            ["  "] = 10.0d,
+        };
+        Dictionary<string, double> scoresB = new(StringComparer.Ordinal)
+        {
+            ["source-heavy"] = 3.0d,
+            ["source-light"] = -1.0d,
+        };
+
+        IReadOnlyDictionary<int, string> first = RendezvousPartitionAssigner.AssignBucketsWeighted(512, scoresA);
+        IReadOnlyDictionary<int, string> second = RendezvousPartitionAssigner.AssignBucketsWeighted(512, scoresB);
+
+        _ = first.Should().Equal(second);
+
+        int lightCount = first.Values.Count(static o => o == "source-light");
+        int heavyCount = first.Values.Count(static o => o == "source-heavy");
+
+        _ = (lightCount + heavyCount).Should().Be(512);
+        // Expected split is ~80% light (weight 1.0) vs ~20% heavy (weight 0.25).
+        _ = lightCount.Should().BeGreaterThan(heavyCount);
+        _ = heavyCount.Should().BeInRange(60, 150);
+    }
+
+    [Fact]
+    [Trait("Member", "AssignBucketsWeighted")]
+    public void AssignBucketsWeightedWithEmptyScoresReturnsEmptyDictionary()
+    {
+        IReadOnlyDictionary<int, string> assignments = RendezvousPartitionAssigner.AssignBucketsWeighted(
+            16,
+            new Dictionary<string, double>(StringComparer.Ordinal));
+
+        _ = assignments.Should().BeEmpty();
+    }
+    #endregion
 }
 

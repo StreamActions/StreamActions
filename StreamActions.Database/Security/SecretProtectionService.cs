@@ -361,6 +361,52 @@ public sealed partial class SecretProtectionService
     }
 
     /// <summary>
+    /// Encrypts a platform conduit webhook signing secret bound to its platform identifier and scope key.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="scopeKey">The coordination scope key.</param>
+    /// <param name="plaintext">The plaintext webhook signing secret.</param>
+    /// <returns>The Data Protection protected payload.</returns>
+    public string ProtectPlatformWebhookSecret(string platformId, string scopeKey, string plaintext)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scopeKey);
+        ArgumentNullException.ThrowIfNull(plaintext);
+
+        IDataProtector protector = this.CreatePlatformWebhookSecretProtector(platformId, scopeKey);
+        return protector.Protect(plaintext);
+    }
+
+    /// <summary>
+    /// Attempts to decrypt a platform conduit webhook signing secret.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="scopeKey">The coordination scope key.</param>
+    /// <param name="protectedPayload">The protected payload.</param>
+    /// <returns>A tuple indicating success, the decrypted plaintext if successful, and the resulting <see cref="CredentialStatus"/>.</returns>
+    public (bool Success, string? Plaintext, CredentialStatus Status) TryUnprotectPlatformWebhookSecret(
+        string platformId,
+        string scopeKey,
+        string protectedPayload)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scopeKey);
+        ArgumentNullException.ThrowIfNull(protectedPayload);
+
+        IDataProtector protector = this.CreatePlatformWebhookSecretProtector(platformId, scopeKey);
+        try
+        {
+            string plaintext = protector.Unprotect(protectedPayload);
+            return (true, plaintext, CredentialStatus.Active);
+        }
+        catch (CryptographicException ex)
+        {
+            LogPlatformWebhookSecretKeyRingMismatch(this._logger, platformId, scopeKey, ex);
+            return (false, null, CredentialStatus.KeyRingMismatchRequiresReauth);
+        }
+    }
+
+    /// <summary>
     /// Creates a purpose-bound <see cref="IDataProtector"/> for a workspace platform token.
     /// </summary>
     /// <param name="workspaceId">The workspace identifier.</param>
@@ -434,6 +480,19 @@ public sealed partial class SecretProtectionService
             _rootPurpose,
             $"Workspace:{workspaceId:N}",
             "ObsWebSocketPassword");
+
+    /// <summary>
+    /// Creates a purpose-bound <see cref="IDataProtector"/> for a platform conduit webhook signing secret.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="scopeKey">The coordination scope key.</param>
+    /// <returns>A purpose-bound <see cref="IDataProtector"/>.</returns>
+    private IDataProtector CreatePlatformWebhookSecretProtector(string platformId, string scopeKey) =>
+        this._dataProtectionProvider.CreateProtector(
+            _rootPurpose,
+            "PlatformConduit",
+            $"Platform:{platformId.Trim().ToLowerInvariant()}",
+            $"Scope:{scopeKey.Trim()}");
 
     /// <summary>
     /// Creates a purpose-bound <see cref="IDataProtector"/> for a panel user MFA credential.
@@ -541,6 +600,22 @@ public sealed partial class SecretProtectionService
     private static partial void LogWorkspaceObsKeyRingMismatch(
         ILogger logger,
         Guid workspaceId,
+        Exception exception);
+
+    /// <summary>
+    /// Logs a warning when decrypting a platform conduit webhook signing secret fails due to a Data Protection key-ring mismatch.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="scopeKey">The coordination scope key.</param>
+    /// <param name="exception">The cryptographic exception thrown during unprotection.</param>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Failed to decrypt platform webhook secret for platform {PlatformId}, scope {ScopeKey}; marking as KeyRingMismatchRequiresReauth.")]
+    private static partial void LogPlatformWebhookSecretKeyRingMismatch(
+        ILogger logger,
+        string platformId,
+        string scopeKey,
         Exception exception);
 
     /// <summary>

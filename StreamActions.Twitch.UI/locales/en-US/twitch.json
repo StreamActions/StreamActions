@@ -31,7 +31,38 @@
         "title": "Twitch EventSub Monitor",
         "disconnect": "Disconnect Workspace Shards",
         "confirmDisconnect": "Confirm Disconnect",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "transportMode": "Transport Mode",
+        "webhookUrl": "Direct Webhook Callback URL",
+        "copyUrl": "Copy URL",
+        "workspaceOverride": "Workspace Transport Override",
+        "saveTransport": "Save Transport",
+        "workspaceOverrideHelp": "Applies to this custom OAuth application when public HTTPS webhooks are enabled.",
+        "reauthRequired": "Twitch revoked authorization or removed a user for one or more EventSub subscriptions. Reauthorize this workspace on the OAuth & Bot Account page.",
+        "pendingResubscribe": "One or more EventSub subscriptions exceeded delivery failure limits and are queued to resubscribe.",
+        "overrideSaved": "Saved workspace EventSub transport override.",
+        "webhookCopied": "Copied Twitch EventSub webhook URL to clipboard.",
+        "webhookCopyFallback": "Twitch EventSub webhook URL ready to copy:",
+        "disconnectedStatus": "Disconnected workspace EventSub shards.",
+        "transport": {
+          "auto": "Auto",
+          "webSocket": "Direct WebSocket",
+          "webhook": "Direct Webhook",
+          "conduitWebSocket": "Conduit WebSocket",
+          "conduitWebhook": "Conduit Webhook"
+        },
+        "conduit": {
+          "heading": "EventSub Conduit Shards",
+          "id": "Conduit ID",
+          "scaling": "Desired / Active Shards",
+          "empty": "No Conduit shard leases are currently registered.",
+          "shard": "Shard",
+          "owner": "Owner Node",
+          "transport": "Transport",
+          "status": "Status",
+          "handoff": "Handoff",
+          "handingOff": "Handing off"
+        }
       },
       "channelPoints": {
         "title": "Twitch Channel Points Rewards",

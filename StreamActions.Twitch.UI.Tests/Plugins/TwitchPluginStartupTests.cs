@@ -59,7 +59,10 @@ public sealed class TwitchPluginStartupTests
 
         new TwitchPluginStartup().ConfigureServices(services, environment);
 
-        ServiceProvider provider = services.BuildServiceProvider();
+        ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+        });
         await using (provider.ConfigureAwait(false))
         {
             IReadOnlyList<IPlugin> plugins = [.. provider.GetServices<IPlugin>()];
@@ -119,11 +122,17 @@ public sealed class TwitchPluginStartupTests
             _ = scope.ServiceProvider.GetRequiredService<ITwitchWorkspaceSessionProvider>().Should().BeOfType<TwitchWorkspaceSessionProvider>();
             _ = scope.ServiceProvider.GetRequiredService<ITwitchManagementClient>().Should().BeOfType<TwitchManagementClient>();
             _ = provider.GetRequiredService<ITwitchStreamHistoryProvider>().Should().BeOfType<KeyValueTwitchStreamHistoryProvider>();
+            _ = provider.GetRequiredService<TwitchAppTokenCache>().Should().NotBeNull();
+            _ = provider.GetRequiredService<TwitchEventSubTransportResolver>().Should().NotBeNull();
             _ = provider.GetRequiredService<TwitchEventSubNotificationDispatcher>().Should().NotBeNull();
             _ = provider.GetRequiredService<EventSubConnectionPool>().Should().NotBeNull();
+            _ = provider.GetRequiredService<TwitchEventSubTransportSynchronizer>().Should().NotBeNull();
+            TwitchConduitCoordinator conduitCoordinator = provider.GetRequiredService<TwitchConduitCoordinator>();
+            _ = provider.GetServices<IPlatformShardParticipant>().OfType<TwitchConduitCoordinator>().Should().ContainSingle().Which.Should().BeSameAs(conduitCoordinator);
             _ = provider.GetRequiredService<IInboundChatMessageIngress>().Should().NotBeNull();
             _ = provider.GetServices<IChatPlatform>().OfType<TwitchChatPlatform>().Should().ContainSingle();
-            _ = provider.GetServices<IPluginEndpointMapper>().OfType<TwitchEventSubWebhookEndpointMapper>().Should().ContainSingle();
+            TwitchEventSubWebhookEndpointMapper webhookMapper = provider.GetServices<IPluginWebhookEndpointMapper>().OfType<TwitchEventSubWebhookEndpointMapper>().Should().ContainSingle().Subject;
+            _ = webhookMapper.PluginId.Should().Be("twitch");
             _ = provider.GetServices<IChannelPointRedemptionUpdater>().OfType<TwitchChannelPointRedemptionUpdater>().Should().ContainSingle();
             _ = provider.GetServices<IRaidShoutoutPlatformProvider>().OfType<TwitchRaidShoutoutPlatformProvider>().Should().ContainSingle();
             _ = provider.GetServices<IOutboundChatInterceptor>().OfType<TwitchOutboundChatInterceptor>().Should().ContainSingle();
@@ -192,7 +201,10 @@ public sealed class TwitchPluginStartupTests
         _ = services.AddLogging();
         _ = services.AddStreamActionsCore(configuration);
 
-        ServiceProvider provider = services.BuildServiceProvider();
+        ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+        });
         await using (provider.ConfigureAwait(false))
         {
             using InMemoryEventBus eventBus = new(NullLogger<InMemoryEventBus>.Instance);

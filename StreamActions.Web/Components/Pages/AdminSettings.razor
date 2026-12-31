@@ -48,7 +48,7 @@
     <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-admin-settings-error="true">@_errorMessage</p>
 }
 
-<StepUpMfaGuard OperationDescription="Confirm MFA verification to modify instance appearance defaults, broadcast banners, ClearScript memory limits, private-endpoint HTTP allowlist rules, or Data Protection root key backups and rotations.">
+<StepUpMfaGuard OperationDescription="Confirm MFA verification to modify instance appearance defaults, broadcast banners, ClearScript memory limits, private-endpoint HTTP allowlist rules, distributed ingress and platform sharding settings, or Data Protection root key backups and rotations.">
     <section class="sa-card sa-page-section" aria-labelledby="appearance-defaults-heading" data-admin-appearance-section="true">
         <h2 id="appearance-defaults-heading">Appearance &amp; Defaults</h2>
         <div class="sa-form-grid">
@@ -650,6 +650,77 @@
             }
         </section>
     }
+
+    @if (_isRoot)
+    {
+        <section id="distributed-sharding" class="sa-card sa-page-section" aria-labelledby="distributed-sharding-heading" data-admin-sharding-section="true">
+            <h2 id="distributed-sharding-heading">@_shardingLabels.SectionTitle</h2>
+            <p class="sa-policy-notice">@_shardingLabels.SectionDescription</p>
+
+            <div class="sa-banner sa-banner-info" role="note" data-admin-sharding-proxy-preview="true">
+                <div class="sa-banner-content">
+                    <strong>@_shardingLabels.ProxyPreviewTitle</strong>
+                    <div><code>/webhooks/* -&gt; Source</code> | <code>/* -&gt; Web</code></div>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_shardingValidationError))
+            {
+                <p class="sa-banner sa-banner-danger" role="alert" data-admin-sharding-validation-error="true">@_shardingValidationError</p>
+            }
+
+            <div class="sa-form-grid">
+                <div class="sa-form-field">
+                    <label for="admin-public-webhook-base-url">@_shardingLabels.PublicWebhookBaseUrlLabel</label>
+                    <input id="admin-public-webhook-base-url"
+                           class="sa-input"
+                           type="url"
+                           pattern="https://.*"
+                           placeholder="https://hooks.example.com"
+                           data-admin-webhook-base-url="true"
+                           @bind="_publicWebhookBaseUrl" />
+                    <span class="sa-policy-notice">@_shardingLabels.PublicWebhookBaseUrlHelp</span>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="admin-platform-sharding-threshold">@_shardingLabels.WorkspaceThresholdLabel</label>
+                    <input id="admin-platform-sharding-threshold"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           max="1000"
+                           step="1"
+                           data-admin-sharding-threshold="true"
+                           @bind="_platformShardingWorkspaceThreshold" />
+                    <span class="sa-policy-notice">@_shardingLabels.WorkspaceThresholdHelp</span>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="admin-twitch-eventsub-transport">@_shardingLabels.TwitchTransportLabel</label>
+                    <select id="admin-twitch-eventsub-transport"
+                            class="sa-select"
+                            data-admin-twitch-transport="true"
+                            @bind="_twitchEventSubTransportMode">
+                        <option value="Auto">@_shardingLabels.TransportAuto</option>
+                        <option value="WebSocket">@_shardingLabels.TransportWebSocket</option>
+                        <option value="Webhook">@_shardingLabels.TransportWebhook</option>
+                        <option value="ConduitWebSocket">@_shardingLabels.TransportConduitWebSocket</option>
+                        <option value="ConduitWebhook">@_shardingLabels.TransportConduitWebhook</option>
+                    </select>
+                    <span class="sa-policy-notice">@_shardingLabels.TwitchTransportHelp</span>
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-admin-save-sharding="true"
+                            @onclick="SaveShardingSettingsAsync">
+                        @_shardingLabels.SaveButton
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
 </StepUpMfaGuard>
 
 @code {
@@ -863,6 +934,43 @@
     /// </summary>
     private string? _rootKeyRotateError;
 
+    /// <summary>
+    /// Allowed canonical values for <see cref="InstanceSettings.TwitchEventSubTransportMode"/>.
+    /// </summary>
+    private static readonly string[] _allowedTwitchTransportModes =
+    [
+        "Auto",
+        "WebSocket",
+        "Webhook",
+        "ConduitWebSocket",
+        "ConduitWebhook",
+    ];
+
+    /// <summary>
+    /// Public HTTPS webhook callback base URL input, or blank when disabled.
+    /// </summary>
+    private string _publicWebhookBaseUrl = string.Empty;
+
+    /// <summary>
+    /// Workspace count threshold input controlling platform-managed shard scaling.
+    /// </summary>
+    private int _platformShardingWorkspaceThreshold = 2;
+
+    /// <summary>
+    /// Selected Twitch EventSub transport override mode.
+    /// </summary>
+    private string _twitchEventSubTransportMode = "Auto";
+
+    /// <summary>
+    /// Inline validation error displayed for the distributed ingress and platform sharding form.
+    /// </summary>
+    private string? _shardingValidationError;
+
+    /// <summary>
+    /// Localized labels for the Root-only distributed ingress and platform sharding section.
+    /// </summary>
+    private ShardingSectionLabels _shardingLabels = ShardingSectionLabels.Default;
+
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
@@ -911,6 +1019,7 @@
         IRootKeyManagementService? rootKeyManagementService = isRoot
             ? ServiceProvider.GetService<IRootKeyManagementService>()
             : null;
+        ShardingSectionLabels shardingLabels = await LoadShardingLabelsAsync(localizer);
 
         _pageInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
         _defaultTheme = settings.DefaultTheme;
@@ -937,6 +1046,14 @@
         _cryptoPosture = cryptoPosture;
         _dpapiRootKeyBackupFingerprint = settings.DpapiRootKeyBackupFingerprint;
         _rootKeyManagementService = rootKeyManagementService;
+        _publicWebhookBaseUrl = settings.PublicWebhookBaseUrl ?? string.Empty;
+        _platformShardingWorkspaceThreshold = settings.PlatformShardingWorkspaceThreshold > 0
+            ? settings.PlatformShardingWorkspaceThreshold
+            : 2;
+        _twitchEventSubTransportMode = _allowedTwitchTransportModes.Contains(settings.TwitchEventSubTransportMode, StringComparer.Ordinal)
+            ? settings.TwitchEventSubTransportMode
+            : "Auto";
+        _shardingLabels = shardingLabels;
     }
 
     /// <summary>
@@ -1581,11 +1698,195 @@
     }
 
     /// <summary>
+    /// Validates and persists Root-only distributed ingress and platform sharding settings.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveShardingSettingsAsync()
+    {
+        ClearMessages();
+        _shardingValidationError = null;
+
+        if (!_isRoot)
+        {
+            return;
+        }
+
+        string trimmedWebhookUrl = _publicWebhookBaseUrl.Trim().TrimEnd('/');
+        string? normalizedWebhookUrl = null;
+        if (!string.IsNullOrWhiteSpace(trimmedWebhookUrl))
+        {
+            if (!Uri.TryCreate(trimmedWebhookUrl, UriKind.Absolute, out Uri? parsedUri)
+                || !string.Equals(parsedUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(parsedUri.Host)
+                || !string.IsNullOrEmpty(parsedUri.UserInfo)
+                || !string.IsNullOrEmpty(parsedUri.Query)
+                || !string.IsNullOrEmpty(parsedUri.Fragment))
+            {
+                _shardingValidationError = _shardingLabels.InvalidWebhookUrlError;
+                _errorMessage = _shardingLabels.InvalidWebhookUrlError;
+                return;
+            }
+
+            normalizedWebhookUrl = trimmedWebhookUrl;
+        }
+
+        if (_platformShardingWorkspaceThreshold is < 1 or > 1000)
+        {
+            _shardingValidationError = _shardingLabels.InvalidThresholdError;
+            _errorMessage = _shardingLabels.InvalidThresholdError;
+            return;
+        }
+
+        string trimmedTransport = _twitchEventSubTransportMode.Trim();
+        string? canonicalTransport = _allowedTwitchTransportModes.FirstOrDefault(mode =>
+            string.Equals(mode, trimmedTransport, StringComparison.OrdinalIgnoreCase));
+        if (canonicalTransport is null)
+        {
+            _shardingValidationError = _shardingLabels.InvalidTransportError;
+            _errorMessage = _shardingLabels.InvalidTransportError;
+            return;
+        }
+
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.PublicWebhookBaseUrl = normalizedWebhookUrl;
+        settings.PlatformShardingWorkspaceThreshold = _platformShardingWorkspaceThreshold;
+        settings.TwitchEventSubTransportMode = canonicalTransport;
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _publicWebhookBaseUrl = settings.PublicWebhookBaseUrl ?? string.Empty;
+        _platformShardingWorkspaceThreshold = settings.PlatformShardingWorkspaceThreshold;
+        _twitchEventSubTransportMode = settings.TwitchEventSubTransportMode;
+        _statusMessage = _shardingLabels.SavedStatus;
+    }
+
+    /// <summary>
+    /// Loads localized labels for the distributed ingress and platform sharding section with English fallbacks.
+    /// </summary>
+    /// <param name="localizer">Optional StreamActions localizer.</param>
+    /// <returns>The resolved <see cref="ShardingSectionLabels"/> instance.</returns>
+    private static async Task<ShardingSectionLabels> LoadShardingLabelsAsync(IStreamActionsLocalizer? localizer)
+    {
+        ShardingSectionLabels defaults = ShardingSectionLabels.Default;
+        if (localizer is null)
+        {
+            return defaults;
+        }
+
+        string sectionTitle = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.sectionTitle", defaults.SectionTitle);
+        string sectionDescription = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.sectionDescription", defaults.SectionDescription);
+        string proxyPreviewTitle = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.proxyPreviewTitle", defaults.ProxyPreviewTitle);
+        string publicWebhookBaseUrlLabel = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.publicWebhookBaseUrlLabel", defaults.PublicWebhookBaseUrlLabel);
+        string publicWebhookBaseUrlHelp = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.publicWebhookBaseUrlHelp", defaults.PublicWebhookBaseUrlHelp);
+        string workspaceThresholdLabel = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.workspaceThresholdLabel", defaults.WorkspaceThresholdLabel);
+        string workspaceThresholdHelp = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.workspaceThresholdHelp", defaults.WorkspaceThresholdHelp);
+        string twitchTransportLabel = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.twitchTransportLabel", defaults.TwitchTransportLabel);
+        string twitchTransportHelp = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.twitchTransportHelp", defaults.TwitchTransportHelp);
+        string transportAuto = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.transportAuto", defaults.TransportAuto);
+        string transportWebSocket = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.transportWebSocket", defaults.TransportWebSocket);
+        string transportWebhook = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.transportWebhook", defaults.TransportWebhook);
+        string transportConduitWebSocket = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.transportConduitWebSocket", defaults.TransportConduitWebSocket);
+        string transportConduitWebhook = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.transportConduitWebhook", defaults.TransportConduitWebhook);
+        string saveButton = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.saveButton", defaults.SaveButton);
+        string savedStatus = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.savedStatus", defaults.SavedStatus);
+        string invalidWebhookUrlError = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.invalidWebhookUrlError", defaults.InvalidWebhookUrlError);
+        string invalidThresholdError = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.invalidThresholdError", defaults.InvalidThresholdError);
+        string invalidTransportError = await ResolveUiStringAsync(localizer, "ui.adminSettings.sharding.invalidTransportError", defaults.InvalidTransportError);
+
+        return new ShardingSectionLabels(
+            sectionTitle,
+            sectionDescription,
+            proxyPreviewTitle,
+            publicWebhookBaseUrlLabel,
+            publicWebhookBaseUrlHelp,
+            workspaceThresholdLabel,
+            workspaceThresholdHelp,
+            twitchTransportLabel,
+            twitchTransportHelp,
+            transportAuto,
+            transportWebSocket,
+            transportWebhook,
+            transportConduitWebSocket,
+            transportConduitWebhook,
+            saveButton,
+            savedStatus,
+            invalidWebhookUrlError,
+            invalidThresholdError,
+            invalidTransportError);
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string from the <c>core</c> catalog, falling back to <paramref name="fallback"/> when missing.
+    /// </summary>
+    /// <param name="localizer">The StreamActions localizer instance.</param>
+    /// <param name="key">The dotted localization key.</param>
+    /// <param name="fallback">The fallback English label.</param>
+    /// <returns>The resolved display string.</returns>
+    private static async Task<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer localizer,
+        string key,
+        string fallback)
+    {
+        string resolved = await localizer.GetUiStringAsync(null, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
     /// Clears status and error banner messages.
     /// </summary>
     private void ClearMessages()
     {
         _statusMessage = null;
         _errorMessage = null;
+    }
+
+    /// <summary>
+    /// Holds localized display strings and validation errors for the distributed ingress and platform sharding section.
+    /// </summary>
+    private sealed record ShardingSectionLabels(
+        string SectionTitle,
+        string SectionDescription,
+        string ProxyPreviewTitle,
+        string PublicWebhookBaseUrlLabel,
+        string PublicWebhookBaseUrlHelp,
+        string WorkspaceThresholdLabel,
+        string WorkspaceThresholdHelp,
+        string TwitchTransportLabel,
+        string TwitchTransportHelp,
+        string TransportAuto,
+        string TransportWebSocket,
+        string TransportWebhook,
+        string TransportConduitWebSocket,
+        string TransportConduitWebhook,
+        string SaveButton,
+        string SavedStatus,
+        string InvalidWebhookUrlError,
+        string InvalidThresholdError,
+        string InvalidTransportError)
+    {
+        /// <summary>
+        /// Gets the default English label set used when no localizer is registered.
+        /// </summary>
+        public static ShardingSectionLabels Default { get; } = new(
+            "Distributed Ingress & Platform Sharding",
+            "Configure the public HTTPS webhook callback origin, workspace scaling threshold, and Twitch EventSub transport override for source nodes.",
+            "Reverse-proxy routing rule",
+            "Public Webhook Base URL",
+            "Must start with https:// (leave blank to disable webhook callbacks).",
+            "Platform Sharding Workspace Threshold",
+            "Minimum number of workspaces before platform-managed shard scaling engages (1 to 1,000, default 2).",
+            "Twitch EventSub Transport Override",
+            "Controls whether Twitch EventSub uses automatic selection, WebSockets, direct webhooks, or Conduits.",
+            "Auto",
+            "WebSocket",
+            "Webhook",
+            "ConduitWebSocket",
+            "ConduitWebhook",
+            "Save Sharding & Ingress Settings",
+            "Saved distributed ingress and platform sharding settings.",
+            "Public Webhook Base URL must be blank or a valid absolute https:// URL without credentials, query parameters, or fragments.",
+            "Platform Sharding Workspace Threshold must be an integer between 1 and 1,000.",
+            "Twitch EventSub Transport Override must be Auto, WebSocket, Webhook, ConduitWebSocket, or ConduitWebhook.");
     }
 }

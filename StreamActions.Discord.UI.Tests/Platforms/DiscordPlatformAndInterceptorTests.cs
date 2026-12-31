@@ -34,6 +34,11 @@ using StreamActions.Discord.UI.Platforms;
 using StreamActions.Discord.UI.Plugins;
 using StreamActions.Discord.UI.Services;
 using StreamActions.Discord.UI.Tests.TestDoubles;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
 using Xunit;
 
 namespace StreamActions.Discord.UI.Tests.Platforms;
@@ -47,6 +52,16 @@ public sealed class DiscordPlatformAndInterceptorTests
 {
     private static readonly string[] _oauthScopes = ["identify", "guilds"];
 
+    /// <summary>
+    /// Generous wait budget for loopback Kestrel Gateway handshakes and asynchronous rebalance transitions under heavy parallel CI load.
+    /// </summary>
+    private static readonly TimeSpan _gatewayWaitTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Polling interval used while awaiting asynchronous state convergence in <see cref="WaitUntilAsync"/>.
+    /// </summary>
+    private static readonly TimeSpan _waitPollInterval = TimeSpan.FromMilliseconds(25);
+
     #region Helper Builders
 
     private static DiscordPlatformContextBundle CreatePlatformContext(
@@ -56,7 +71,8 @@ public sealed class DiscordPlatformAndInterceptorTests
         InMemoryWorkspacePlatformRegistry? registry = null,
         InMemoryWorkspaceKeyValueStore? kvStore = null,
         FakeTimeProvider? clock = null,
-        DiscordPluginOptions? pluginOptions = null)
+        DiscordPluginOptions? pluginOptions = null,
+        Uri? gatewayUri = null)
     {
         FakeTimeProvider time = clock ?? new FakeTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
         InMemoryWorkspaceKeyValueStore store = kvStore ?? new InMemoryWorkspaceKeyValueStore();
@@ -71,6 +87,7 @@ public sealed class DiscordPlatformAndInterceptorTests
             AuthorizeEndpoint = new Uri(baseUri, "/oauth2/authorize"),
             TokenEndpoint = new Uri(baseUri, "/oauth2/token"),
             RevokeEndpoint = new Uri(baseUri, "/oauth2/token/revoke"),
+            GatewayUri = gatewayUri,
         };
 
         DiscordWorkspaceSessionProvider sessionProvider = new(
@@ -159,7 +176,11 @@ public sealed class DiscordPlatformAndInterceptorTests
         DiscordOAuthEndpointOptions Endpoints,
         DiscordPluginOptions PluginOptions)
     {
-        public DiscordChatPlatform CreatePlatform() => new(
+        public DiscordChatPlatform CreatePlatform(
+            INodeTopology? nodeTopology = null,
+            IWorkspaceShardRouter? shardRouter = null,
+            IPlatformShardLeaseStore? platformShardLeaseStore = null,
+            IPartitionLeaseCoordinator? partitionLeaseCoordinator = null) => new(
             this.SessionProvider,
             this.Registry,
             this.MessageCache,
@@ -172,10 +193,145 @@ public sealed class DiscordPlatformAndInterceptorTests
             this.InboundIngress,
             this.EventCoordinator,
             this.Permissions,
-            nodeTopology: this.NodeTopology,
+            nodeTopology: nodeTopology ?? this.NodeTopology,
+            shardRouter: shardRouter,
             endpointOptions: this.Endpoints,
             pluginOptions: this.PluginOptions,
-            timeProvider: this.Time);
+            timeProvider: this.Time,
+            platformShardLeaseStore: platformShardLeaseStore,
+            partitionLeaseCoordinator: partitionLeaseCoordinator);
+
+        /// <summary>
+        /// Captures a Discord Gateway IDENTIFY payload after sending Hello over an in-process WebSocket.
+        /// </summary>
+        /// <param name="socket">The accepted server-side WebSocket.</param>
+        /// <param name="cancellationToken">A token to abort waiting during server shutdown.</param>
+        /// <returns>The captured IDENTIFY JSON payload, or <see langword="null"/> if the socket closed first.</returns>
+        public static async Task<string?> HandleGatewayHelloAndCaptureIdentifyAsync(
+            WebSocket socket,
+            CancellationToken cancellationToken = default)
+        {
+            byte[] hello = Encoding.UTF8.GetBytes("{\"op\":10,\"d\":{\"heartbeat_interval\":30000}}");
+            await socket.SendAsync(hello, WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
+
+            byte[] buffer = new byte[4096];
+            string? identify = null;
+            while (socket.State == WebSocketState.Open)
+            {
+                WebSocketReceiveResult result;
+                try
+                {
+                    result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+                }
+                catch (WebSocketException)
+                {
+                    break;
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+
+                if (result.Count > 0)
+                {
+                    identify = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                    break;
+                }
+            }
+
+            return identify;
+        }
+
+        /// <summary>
+        /// Keeps a mocked Gateway WebSocket open until closed by the client or aborted by server shutdown.
+        /// </summary>
+        /// <param name="socket">The accepted server-side WebSocket.</param>
+        /// <param name="cancellationToken">A token to abort draining during server shutdown.</param>
+        /// <returns>A <see cref="Task"/> completing once the WebSocket closes or is aborted.</returns>
+        public static async Task DrainGatewayWebSocketAsync(
+            WebSocket socket,
+            CancellationToken cancellationToken = default)
+        {
+            byte[] buffer = new byte[4096];
+            while (socket.State == WebSocketState.Open)
+            {
+                try
+                {
+                    WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        if (socket.State == WebSocketState.CloseReceived)
+                        {
+                            try
+                            {
+                                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Closing", cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (WebSocketException)
+                            {
+                            }
+                            catch (InvalidOperationException)
+                            {
+                            }
+                            catch (OperationCanceledException)
+                            {
+                            }
+                        }
+
+                        break;
+                    }
+                }
+                catch (WebSocketException)
+                {
+                    break;
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Extracts the <c>[shardId, numShards]</c> tuple from a Discord Gateway IDENTIFY payload.
+        /// </summary>
+        public static (int ShardId, int NumShards) ParseIdentifyShardTuple(string payload)
+        {
+            using JsonDocument doc = JsonDocument.Parse(payload);
+            JsonElement shard = doc.RootElement.GetProperty("d").GetProperty("shard");
+            return (shard[0].GetInt32(), shard[1].GetInt32());
+        }
+    }
+
+    /// <summary>
+    /// Polls <paramref name="condition"/> using a monotonic clock until it returns <see langword="true"/> or <paramref name="timeout"/> elapses.
+    /// </summary>
+    /// <param name="condition">The asynchronous predicate representing the expected converged state.</param>
+    /// <param name="timeout">The maximum wait duration before throwing <see cref="TimeoutException"/>.</param>
+    /// <param name="description">A short label identifying the awaited state transition in timeout failures.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="Task"/> completing once <paramref name="condition"/> returns <see langword="true"/>.</returns>
+    /// <exception cref="TimeoutException"><paramref name="condition"/> did not return <see langword="true"/> within <paramref name="timeout"/>.</exception>
+    private static async Task WaitUntilAsync(
+        Func<CancellationToken, ValueTask<bool>> condition,
+        TimeSpan timeout,
+        string description,
+        CancellationToken cancellationToken)
+    {
+        long startedAt = Stopwatch.GetTimestamp();
+        while (!await condition(cancellationToken).ConfigureAwait(false))
+        {
+            if (Stopwatch.GetElapsedTime(startedAt) >= timeout)
+            {
+                throw new TimeoutException($"Timed out after {timeout} waiting for {description}.");
+            }
+
+            await Task.Delay(_waitPollInterval, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     #endregion Helper Builders
@@ -450,7 +606,9 @@ public sealed class DiscordPlatformAndInterceptorTests
                 _ = platform.Capabilities.HasFlag(PlatformCapabilities.Chat).Should().BeTrue();
                 _ = platform.Capabilities.HasFlag(PlatformCapabilities.SlashCommands).Should().BeTrue();
                 _ = platform.Capabilities.HasFlag(PlatformCapabilities.Moderation).Should().BeTrue();
+                _ = platform.Capabilities.HasFlag(PlatformCapabilities.PlatformManagedSharding).Should().BeTrue();
                 _ = platform.Capabilities.HasFlag(PlatformCapabilities.Streaming).Should().BeFalse();
+                _ = platform.SupportsDynamicShardScaling.Should().BeFalse();
 
                 // MessageContent intent stays disabled when moderation + message cache are both disabled
                 (DiscordGatewayIntents noMcIntents, bool noMc) = await platform.ComputeWorkspaceIntentsAsync(workspaceId, TestContext.Current.CancellationToken);
@@ -682,6 +840,334 @@ public sealed class DiscordPlatformAndInterceptorTests
                 _ = mock.CapturedRequests.Should().Contain(r => r.Method == "PATCH" && r.PathAndQuery.Contains("/members/333333333333333333", StringComparison.Ordinal));
                 _ = mock.CapturedRequests.Should().Contain(r => r.Body.Contains("Message Edited", StringComparison.Ordinal));
                 _ = mock.CapturedRequests.Should().Contain(r => r.Body.Contains("Bulk Messages Deleted", StringComparison.Ordinal));
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordChatPlatform.ReconcileShardsAsync))]
+    public async Task ReconcileShardsAsyncTwoSourceNodesClaimDisjointShardsWithGlobalNumShards()
+    {
+        ConcurrentQueue<(int ShardId, int NumShards)> identifiedShards = new();
+        TaskCompletionSource allFourIdentified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        KestrelMockServer mock = await KestrelMockServer.StartAsync(
+            context =>
+            {
+                context.Response.StatusCode = 204;
+                return Task.CompletedTask;
+            },
+            async (socket, httpContext) =>
+            {
+                string? identify = await DiscordPlatformContextBundle
+                    .HandleGatewayHelloAndCaptureIdentifyAsync(socket, httpContext.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(identify))
+                {
+                    identifiedShards.Enqueue(DiscordPlatformContextBundle.ParseIdentifyShardTuple(identify));
+                    if (identifiedShards.Count >= 4)
+                    {
+                        _ = allFourIdentified.TrySetResult();
+                    }
+                }
+
+                await DiscordPlatformContextBundle
+                    .DrainGatewayWebSocketAsync(socket, httpContext.RequestAborted)
+                    .ConfigureAwait(false);
+            });
+
+        await using (mock.ConfigureAwait(false))
+        {
+            Guid workspaceId = Guid.NewGuid();
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+            DiscordPlatformContextBundle bundle = CreatePlatformContext(mock.BaseUri, clock: clock, gatewayUri: mock.WebSocketUri);
+            bundle.Credentials.SetDiscordBotCredentials(workspaceId, "111111111111111111", "root-bot-tok", "999000");
+
+            InMemorySharedPlatformShardLeaseStore sharedStore = new(clock);
+            DateTimeOffset now = clock.GetUtcNow();
+            IReadOnlyList<ActiveSourceNodeInfo> activeNodes =
+            [
+                new("source-a", IsDraining: false, LoadScore: 0.0d, LastHeartbeatUtc: now),
+                new("source-b", IsDraining: false, LoadScore: 0.0d, LastHeartbeatUtc: now),
+            ];
+            sharedStore.SetActiveSourceNodes(activeNodes);
+
+            TestNodeTopology topologyA = new() { InstanceId = "source-a", Mode = NodeMode.Source, ShardId = 0, TotalShards = 4 };
+            TestNodeTopology topologyB = new() { InstanceId = "source-b", Mode = NodeMode.Source, ShardId = 1, TotalShards = 4 };
+
+            DiscordChatPlatform nodeA = bundle.CreatePlatform(topologyA, platformShardLeaseStore: sharedStore.CreateNodeStore("source-a"));
+            DiscordChatPlatform nodeB = bundle.CreatePlatform(topologyB, platformShardLeaseStore: sharedStore.CreateNodeStore("source-b"));
+            await using (nodeA.ConfigureAwait(false))
+            await using (nodeB.ConfigureAwait(false))
+            {
+                await nodeA.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+                await nodeB.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+
+                await allFourIdentified.Task.WaitAsync(_gatewayWaitTimeout, TestContext.Current.CancellationToken);
+
+                IReadOnlyList<PlatformShardLease> leases = sharedStore.GetLeases("discord", "root");
+                _ = leases.Should().HaveCount(4);
+                int[] shardsA = [.. leases.Where(static l => l.OwnerInstanceId == "source-a").Select(static l => l.ShardIndex)];
+                int[] shardsB = [.. leases.Where(static l => l.OwnerInstanceId == "source-b").Select(static l => l.ShardIndex)];
+
+                _ = shardsA.Should().Equal(0, 2);
+                _ = shardsB.Should().Equal(1, 3);
+                _ = shardsA.Should().NotIntersectWith(shardsB);
+                _ = identifiedShards.Should().OnlyContain(static pair => pair.NumShards == 4);
+                _ = identifiedShards.Select(static pair => pair.ShardId).Should().BeEquivalentTo([0, 1, 2, 3]);
+                _ = (await nodeA.GetCurrentLoadScoreAsync(TestContext.Current.CancellationToken)).Should().Be(2.0d);
+                _ = (await nodeB.GetCurrentLoadScoreAsync(TestContext.Current.CancellationToken)).Should().Be(2.0d);
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordChatPlatform.HandleGatewayDispatchAsync))]
+    public async Task HandleGatewayDispatchAsyncSharedRootBotUnownedWorkspacePublishesWhileCustomBotDrops()
+    {
+        Guid workspaceId = Guid.NewGuid();
+        DiscordPlatformContextBundle bundle = CreatePlatformContext(new Uri("http://127.0.0.1:9"));
+        await bundle.Registry.UpsertPlatformAttachmentAsync(workspaceId, "discord", PlatformRole.Primary, "111111111111111111", cancellationToken: TestContext.Current.CancellationToken);
+
+        TestWorkspaceShardRouter unownedRouter = new(_ => false);
+        DiscordChatPlatform platform = bundle.CreatePlatform(shardRouter: unownedRouter);
+        await using (platform.ConfigureAwait(false))
+        {
+            DiscordGatewayDispatchEvent messageEvent = new()
+            {
+                EventName = "MESSAGE_CREATE",
+                ParsedEvent = new DiscordMessage
+                {
+                    Id = "9101",
+                    GuildId = "111111111111111111",
+                    ChannelId = "222222222222222222",
+                    Content = "Forwarded from shared root bot",
+                    Author = new DiscordUser { Id = "444444444444444444", Username = "viewer1" },
+                },
+            };
+
+            DiscordGatewayDispatchEvent threadEvent = new()
+            {
+                EventName = "THREAD_CREATE",
+                ParsedEvent = new DiscordChannel { Id = "9911", GuildId = "111111111111111111", Name = "Cross-shard thread", OwnerId = "444444444444444444" },
+            };
+
+            // Shared root bot dispatch (knownWorkspaceId is null) must NOT be dropped when source shard router returns false
+            await platform.HandleGatewayDispatchAsync(knownWorkspaceId: null, messageEvent, TestContext.Current.CancellationToken);
+            await platform.HandleGatewayDispatchAsync(knownWorkspaceId: null, threadEvent, TestContext.Current.CancellationToken);
+
+            _ = bundle.InboundIngress.Messages.Should().ContainSingle(static m => m.MessageId == "9101");
+            _ = bundle.EventCoordinator.Events.Should().ContainSingle(static e => e.EventType == DiscordTriggerIds.ThreadCreated);
+
+            // Custom bot dispatch (knownWorkspaceId is set) remains gated by workspace ownership
+            await platform.HandleGatewayDispatchAsync(knownWorkspaceId: workspaceId, threadEvent, TestContext.Current.CancellationToken);
+            _ = bundle.EventCoordinator.Events.Should().ContainSingle(static e => e.EventType == DiscordTriggerIds.ThreadCreated);
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordChatPlatform.PrepareForDrainAsync))]
+    public async Task PrepareForDrainAsyncMarksOwnedRootShardsHandingOffAndSecondNodeTakesOver()
+    {
+        ConcurrentQueue<(int ShardId, int NumShards)> identifiedShards = new();
+        TaskCompletionSource initialShardsConnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource takeoverShardsConnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        KestrelMockServer mock = await KestrelMockServer.StartAsync(
+            context =>
+            {
+                context.Response.StatusCode = 204;
+                return Task.CompletedTask;
+            },
+            async (socket, httpContext) =>
+            {
+                string? identify = await DiscordPlatformContextBundle
+                    .HandleGatewayHelloAndCaptureIdentifyAsync(socket, httpContext.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(identify))
+                {
+                    identifiedShards.Enqueue(DiscordPlatformContextBundle.ParseIdentifyShardTuple(identify));
+                    if (identifiedShards.Count >= 2)
+                    {
+                        _ = initialShardsConnected.TrySetResult();
+                    }
+
+                    if (identifiedShards.Count >= 4)
+                    {
+                        _ = takeoverShardsConnected.TrySetResult();
+                    }
+                }
+
+                await DiscordPlatformContextBundle
+                    .DrainGatewayWebSocketAsync(socket, httpContext.RequestAborted)
+                    .ConfigureAwait(false);
+            });
+
+        await using (mock.ConfigureAwait(false))
+        {
+            Guid workspaceId = Guid.NewGuid();
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+            DiscordPlatformContextBundle bundle = CreatePlatformContext(mock.BaseUri, clock: clock, gatewayUri: mock.WebSocketUri);
+            bundle.Credentials.SetDiscordBotCredentials(workspaceId, "111111111111111111", "root-bot-tok", "999000");
+
+            InMemorySharedPlatformShardLeaseStore sharedStore = new(clock);
+            DateTimeOffset now = clock.GetUtcNow();
+            IReadOnlyList<ActiveSourceNodeInfo> initialNodes =
+            [
+                new("source-a", IsDraining: false, LoadScore: 0.0d, LastHeartbeatUtc: now),
+                new("source-b", IsDraining: false, LoadScore: 0.0d, LastHeartbeatUtc: now),
+            ];
+            sharedStore.SetActiveSourceNodes(initialNodes);
+
+            TestNodeTopology topologyA = new() { InstanceId = "source-a", Mode = NodeMode.Source, ShardId = 0, TotalShards = 2 };
+            TestNodeTopology topologyB = new() { InstanceId = "source-b", Mode = NodeMode.Source, ShardId = 1, TotalShards = 2 };
+
+            DiscordChatPlatform nodeA = bundle.CreatePlatform(topologyA, platformShardLeaseStore: sharedStore.CreateNodeStore("source-a"));
+            DiscordChatPlatform nodeB = bundle.CreatePlatform(topologyB, platformShardLeaseStore: sharedStore.CreateNodeStore("source-b"));
+            await using (nodeA.ConfigureAwait(false))
+            await using (nodeB.ConfigureAwait(false))
+            {
+                await nodeA.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+                await nodeB.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+                await initialShardsConnected.Task.WaitAsync(_gatewayWaitTimeout, TestContext.Current.CancellationToken);
+
+                await nodeA.PrepareForDrainAsync(TestContext.Current.CancellationToken);
+
+                IReadOnlyList<PlatformShardLease> afterDrain = sharedStore.GetLeases("discord", "root");
+                _ = afterDrain.Should().ContainSingle(static l => l.ShardIndex == 0 && l.OwnerInstanceId == "source-a" && l.IsHandingOff);
+
+                IReadOnlyList<ActiveSourceNodeInfo> drainingNodes =
+                [
+                    new("source-a", IsDraining: true, LoadScore: 1.0d, LastHeartbeatUtc: now),
+                    new("source-b", IsDraining: false, LoadScore: 1.0d, LastHeartbeatUtc: now),
+                ];
+                sharedStore.SetActiveSourceNodes(drainingNodes);
+
+                await nodeB.ReconcileShardsAsync(
+                    new PlatformShardReconcileContext("source-b", IsSourceLeader: true, IsCurrentNodeDraining: false, drainingNodes, WorkspaceThreshold: 1, PublicWebhookBaseUrl: null),
+                    TestContext.Current.CancellationToken);
+                await nodeA.ReconcileShardsAsync(
+                    new PlatformShardReconcileContext("source-a", IsSourceLeader: false, IsCurrentNodeDraining: true, drainingNodes, WorkspaceThreshold: 1, PublicWebhookBaseUrl: null),
+                    TestContext.Current.CancellationToken);
+
+                await takeoverShardsConnected.Task.WaitAsync(_gatewayWaitTimeout, TestContext.Current.CancellationToken);
+
+                IReadOnlyList<PlatformShardLease> afterTakeover = sharedStore.GetLeases("discord", "root");
+                _ = afterTakeover.Should().OnlyContain(static l => l.OwnerInstanceId == "source-b" && !l.IsHandingOff);
+                _ = (await nodeB.GetCurrentLoadScoreAsync(TestContext.Current.CancellationToken)).Should().Be(2.0d);
+                _ = (await nodeA.GetCurrentLoadScoreAsync(TestContext.Current.CancellationToken)).Should().Be(0.0d);
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Member", nameof(DiscordChatPlatform.ConnectWorkspaceAsync))]
+    public async Task OwnershipChangedCustomBotReactsToSourceAcquireAndReleaseAndDisposeUnsubscribes()
+    {
+        int connectCount = 0;
+        TaskCompletionSource firstConnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource secondConnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource firstDisconnect = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        KestrelMockServer mock = await KestrelMockServer.StartAsync(
+            context =>
+            {
+                context.Response.StatusCode = 204;
+                return Task.CompletedTask;
+            },
+            async (socket, httpContext) =>
+            {
+                _ = await DiscordPlatformContextBundle
+                    .HandleGatewayHelloAndCaptureIdentifyAsync(socket, httpContext.RequestAborted)
+                    .ConfigureAwait(false);
+                int current = Interlocked.Increment(ref connectCount);
+                if (current == 1)
+                {
+                    _ = firstConnect.TrySetResult();
+                }
+                else if (current == 2)
+                {
+                    _ = secondConnect.TrySetResult();
+                }
+
+                await DiscordPlatformContextBundle
+                    .DrainGatewayWebSocketAsync(socket, httpContext.RequestAborted)
+                    .ConfigureAwait(false);
+                if (current == 1)
+                {
+                    _ = firstDisconnect.TrySetResult();
+                }
+            });
+
+        await using (mock.ConfigureAwait(false))
+        {
+            Guid workspaceId = Guid.NewGuid();
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+            DiscordPlatformContextBundle bundle = CreatePlatformContext(mock.BaseUri, clock: clock, gatewayUri: mock.WebSocketUri);
+            bundle.Credentials.SetDiscordBotCredentials(workspaceId, "111111111111111111", "custom-bot-tok", "999111", scopeWorkspaceId: workspaceId);
+
+            bool owned = false;
+            TestWorkspaceShardRouter router = new(_ => Volatile.Read(ref owned)) { FixedShard = 3 };
+            TestNodeTopology sourceTopology = new() { InstanceId = "source-0", Mode = NodeMode.Source, ShardId = 0, TotalShards = 2 };
+            StubPartitionLeaseCoordinator leaseCoordinator = new(ShardAssignmentMode.DynamicLease, virtualBucketCount: 8);
+
+            DiscordChatPlatform platform = bundle.CreatePlatform(
+                nodeTopology: sourceTopology,
+                shardRouter: router,
+                partitionLeaseCoordinator: leaseCoordinator);
+
+            await using (platform.ConfigureAwait(false))
+            {
+                _ = leaseCoordinator.SubscriberCount.Should().Be(1);
+
+                await platform.ConnectWorkspaceAsync(workspaceId, TestContext.Current.CancellationToken);
+                _ = platform.IsWorkspaceConnected(workspaceId).Should().BeFalse();
+
+                // Non-source role transitions are ignored
+                leaseCoordinator.RaiseOwnershipChanged("sink", [3], [3], []);
+                _ = platform.IsWorkspaceConnected(workspaceId).Should().BeFalse();
+
+                // Acquiring the source bucket connects the custom bot coordinator
+                Volatile.Write(ref owned, true);
+                leaseCoordinator.RaiseOwnershipChanged("source", [3], [3], []);
+                await firstConnect.Task.WaitAsync(_gatewayWaitTimeout, TestContext.Current.CancellationToken);
+                await WaitUntilAsync(
+                    async ct => platform.IsWorkspaceConnected(workspaceId) && await platform.GetCurrentLoadScoreAsync(ct).ConfigureAwait(false) == 1.0d,
+                    _gatewayWaitTimeout,
+                    "custom bot connection and load score update after source acquire",
+                    TestContext.Current.CancellationToken);
+                _ = platform.IsWorkspaceConnected(workspaceId).Should().BeTrue();
+                _ = (await platform.GetCurrentLoadScoreAsync(TestContext.Current.CancellationToken)).Should().Be(1.0d);
+
+                // Releasing the source bucket stops and disposes the custom bot coordinator
+                Volatile.Write(ref owned, false);
+                leaseCoordinator.RaiseOwnershipChanged("source", [], [], [3]);
+                await firstDisconnect.Task.WaitAsync(_gatewayWaitTimeout, TestContext.Current.CancellationToken);
+                await WaitUntilAsync(
+                    async ct => !platform.IsWorkspaceConnected(workspaceId) && await platform.GetCurrentLoadScoreAsync(ct).ConfigureAwait(false) == 0.0d,
+                    _gatewayWaitTimeout,
+                    "custom bot disconnection and load score release after source release",
+                    TestContext.Current.CancellationToken);
+                _ = platform.IsWorkspaceConnected(workspaceId).Should().BeFalse();
+                _ = (await platform.GetCurrentLoadScoreAsync(TestContext.Current.CancellationToken)).Should().Be(0.0d);
+
+                // Re-acquiring the source bucket reconnects the custom bot coordinator
+                Volatile.Write(ref owned, true);
+                leaseCoordinator.RaiseOwnershipChanged("source", [3], [3], []);
+                await secondConnect.Task.WaitAsync(_gatewayWaitTimeout, TestContext.Current.CancellationToken);
+                await WaitUntilAsync(
+                    async ct => platform.IsWorkspaceConnected(workspaceId) && await platform.GetCurrentLoadScoreAsync(ct).ConfigureAwait(false) == 1.0d,
+                    _gatewayWaitTimeout,
+                    "custom bot reconnection and load score update after source re-acquire",
+                    TestContext.Current.CancellationToken);
+                _ = platform.IsWorkspaceConnected(workspaceId).Should().BeTrue();
+                _ = (await platform.GetCurrentLoadScoreAsync(TestContext.Current.CancellationToken)).Should().Be(1.0d);
+
+                await platform.DisposeAsync();
+                _ = leaseCoordinator.SubscriberCount.Should().Be(0);
+
+                Volatile.Write(ref owned, false);
+                leaseCoordinator.RaiseOwnershipChanged("source", [], [], [3]);
             }
         }
     }

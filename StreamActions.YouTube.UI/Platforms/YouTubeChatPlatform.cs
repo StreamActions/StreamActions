@@ -103,9 +103,24 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     private readonly IWorkspaceShardRouter? _shardRouter;
 
     /// <summary>
+    /// Optional dynamic partition lease coordinator raising ownership transitions for clustered source nodes.
+    /// </summary>
+    private readonly IPartitionLeaseCoordinator? _partitionLeaseCoordinator;
+
+    /// <summary>
     /// Delegate used to stream live chat pages, defaulting to <see cref="YouTubeLiveChatStreamClient.StreamMessagesAsync"/>.
     /// </summary>
     private readonly Func<YouTubeSession, string, CancellationToken, IAsyncEnumerable<LiveChatMessageListResponse>> _streamFactory;
+
+    /// <summary>
+    /// Workspaces desired on this source node whose ownership may flip during dynamic lease rebalancing.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _desiredWorkspaces = new();
+
+    /// <summary>
+    /// Desired live chat listener parameters retained across dynamic lease transitions when no broadcast resolver clears them.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, DesiredListenerSpec> _desiredListeners = new();
 
     /// <summary>
     /// Workspaces currently connected via <see cref="ConnectWorkspaceAsync"/>.
@@ -116,6 +131,26 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     /// Active live chat stream listener loops keyed by workspace identifier.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, ActiveListenerState> _activeListeners = new();
+
+    /// <summary>
+    /// Cancellation source signaled during <see cref="DisposeAsync"/> to stop in-flight ownership rebalance work.
+    /// </summary>
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    /// <summary>
+    /// Asynchronous mutex serializing dynamic lease ownership rebalance transitions.
+    /// </summary>
+    private readonly SemaphoreSlim _rebalanceGate = new(1, 1);
+
+    /// <summary>
+    /// Active event handler subscribed to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/>.
+    /// </summary>
+    private EventHandler<PartitionOwnershipChangedEventArgs>? _ownershipChangedHandler;
+
+    /// <summary>
+    /// Non-zero once <see cref="DisposeAsync"/> has begun.
+    /// </summary>
+    private int _disposed;
 
     #endregion Private Fields
 
@@ -129,13 +164,15 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
     /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic source bucket rebalancing.</param>
     [ActivatorUtilitiesConstructor]
     public YouTubeChatPlatform(
         IServiceScopeFactory scopeFactory,
         YouTubeLiveChatEventNormalizer normalizer,
         ILogger<YouTubeChatPlatform>? logger = null,
         INodeTopology? nodeTopology = null,
-        IWorkspaceShardRouter? shardRouter = null)
+        IWorkspaceShardRouter? shardRouter = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(normalizer);
@@ -145,8 +182,10 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
         this._logger = logger ?? NullLogger<YouTubeChatPlatform>.Instance;
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
         this._streamFactory = static (session, liveChatId, ct) =>
             YouTubeLiveChatStreamClient.StreamMessagesAsync(session, liveChatId, cancellationToken: ct);
+        this.SubscribeOwnershipChanged();
     }
 
     #endregion Public Constructors
@@ -162,13 +201,15 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
     /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic source bucket rebalancing.</param>
     internal YouTubeChatPlatform(
         IYouTubeWorkspaceSessionProvider sessionProvider,
         YouTubeLiveChatEventNormalizer normalizer,
         Func<YouTubeSession, string, CancellationToken, IAsyncEnumerable<LiveChatMessageListResponse>>? streamFactory = null,
         ILogger<YouTubeChatPlatform>? logger = null,
         INodeTopology? nodeTopology = null,
-        IWorkspaceShardRouter? shardRouter = null)
+        IWorkspaceShardRouter? shardRouter = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(sessionProvider);
         ArgumentNullException.ThrowIfNull(normalizer);
@@ -178,8 +219,10 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
         this._logger = logger ?? NullLogger<YouTubeChatPlatform>.Instance;
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
         this._streamFactory = streamFactory ?? (static (session, liveChatId, ct) =>
             YouTubeLiveChatStreamClient.StreamMessagesAsync(session, liveChatId, cancellationToken: ct));
+        this.SubscribeOwnershipChanged();
     }
 
     #endregion Internal Constructors
@@ -219,6 +262,20 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     /// <inheritdoc/>
     public async ValueTask ConnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
+        if (workspaceId == Guid.Empty || !this.IsNodeEligibleForSources())
+        {
+            LogWorkspaceSkippedForTopology(
+                this._logger,
+                workspaceId,
+                this._nodeTopology?.Mode ?? NodeMode.AllInOne);
+            return;
+        }
+
+        if (this.UsesDynamicLeasing)
+        {
+            _ = this._desiredWorkspaces.TryAdd(workspaceId, 0);
+        }
+
         if (!this.ShouldConnectWorkspace(workspaceId))
         {
             LogWorkspaceSkippedForTopology(
@@ -229,37 +286,17 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
         }
 
         _ = this._connectedWorkspaces.TryAdd(workspaceId, 0);
-
-        if (this._scopeFactory is not null)
-        {
-            AsyncServiceScope scope = this._scopeFactory.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
-            {
-                if (scope.ServiceProvider.GetService<IYouTubeBroadcastResolver>() is { } resolver)
-                {
-                    await resolver.RegisterWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
+        await this.RegisterWithResolverAsync(workspaceId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public async ValueTask DisconnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
+        _ = this._desiredWorkspaces.TryRemove(workspaceId, out _);
+        _ = this._desiredListeners.TryRemove(workspaceId, out _);
         _ = this._connectedWorkspaces.TryRemove(workspaceId, out _);
-        await this.StopListeningAsync(workspaceId, cancellationToken).ConfigureAwait(false);
-
-        if (this._scopeFactory is not null)
-        {
-            AsyncServiceScope scope = this._scopeFactory.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
-            {
-                if (scope.ServiceProvider.GetService<IYouTubeBroadcastResolver>() is { } resolver)
-                {
-                    await resolver.UnregisterWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
+        await this.StopActiveListenerAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        await this.UnregisterFromResolverAsync(workspaceId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -412,10 +449,27 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
-        Guid[] keys = [.. this._activeListeners.Keys];
-        foreach (Guid workspaceId in keys)
+        if (Interlocked.Exchange(ref this._disposed, 1) != 0)
         {
-            await this.StopListeningAsync(workspaceId).ConfigureAwait(false);
+            return;
+        }
+
+        this.UnsubscribeOwnershipChanged();
+        await this._disposeCts.CancelAsync().ConfigureAwait(false);
+        await this._rebalanceGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Guid[] keys = [.. this._activeListeners.Keys];
+            foreach (Guid workspaceId in keys)
+            {
+                await this.StopListeningAsync(workspaceId).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _ = this._rebalanceGate.Release();
+            this._rebalanceGate.Dispose();
+            this._disposeCts.Dispose();
         }
     }
 
@@ -482,31 +536,223 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
         string? currentTitle = null,
         CancellationToken cancellationToken = default)
     {
-        if (!this.ShouldConnectWorkspace(workspaceId) || string.IsNullOrWhiteSpace(liveChatId))
+        if (workspaceId == Guid.Empty || !this.IsNodeEligibleForSources() || string.IsNullOrWhiteSpace(liveChatId))
         {
             return;
         }
 
         string trimmedChatId = liveChatId.Trim();
-        if (this._activeListeners.TryGetValue(workspaceId, out ActiveListenerState? existing))
+        DesiredListenerSpec spec = new(trimmedChatId, channelId, channelHandle, currentGame, currentTitle);
+
+        if (this.UsesDynamicLeasing)
         {
-            if (string.Equals(existing.LiveChatId, trimmedChatId, StringComparison.Ordinal))
+            _ = this._desiredWorkspaces.TryAdd(workspaceId, 0);
+            this._desiredListeners[workspaceId] = spec;
+        }
+
+        if (!this.ShouldConnectWorkspace(workspaceId))
+        {
+            return;
+        }
+
+        await this.StartListeningCoreAsync(workspaceId, spec, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stops and cleans up any active live chat listener loop for <paramref name="workspaceId"/>.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">Optional cancellation token for waiting briefly on shutdown.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the stop operation.</returns>
+    internal async ValueTask StopListeningAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    {
+        _ = this._desiredListeners.TryRemove(workspaceId, out _);
+        await this.StopActiveListenerAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+    }
+
+    #endregion Internal Methods
+
+    #region Private Methods
+
+    /// <summary>
+    /// Gets a value indicating whether dynamic lease rebalancing applies to this node.
+    /// </summary>
+    private bool UsesDynamicLeasing =>
+        this._partitionLeaseCoordinator is { AssignmentMode: ShardAssignmentMode.DynamicLease }
+        && (this._nodeTopology is null || this._nodeTopology.Mode == NodeMode.Source);
+
+    /// <summary>
+    /// Evaluates whether the current node runs platform sources.
+    /// </summary>
+    private bool IsNodeEligibleForSources() =>
+        this._nodeTopology is null || this._nodeTopology.RunsPlatformSources;
+
+    /// <summary>
+    /// Subscribes to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> when this node runs platform sources.
+    /// </summary>
+    private void SubscribeOwnershipChanged()
+    {
+        if (this._partitionLeaseCoordinator is null || !this.IsNodeEligibleForSources())
+        {
+            return;
+        }
+
+        EventHandler<PartitionOwnershipChangedEventArgs> handler = this.OnLeaseOwnershipChanged;
+        this._ownershipChangedHandler = handler;
+        this._partitionLeaseCoordinator.OwnershipChanged += handler;
+    }
+
+    /// <summary>
+    /// Unsubscribes any active <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> handler.
+    /// </summary>
+    private void UnsubscribeOwnershipChanged()
+    {
+        EventHandler<PartitionOwnershipChangedEventArgs>? handler = Interlocked.Exchange(ref this._ownershipChangedHandler, null);
+        if (handler is not null && this._partitionLeaseCoordinator is not null)
+        {
+            this._partitionLeaseCoordinator.OwnershipChanged -= handler;
+        }
+    }
+
+    /// <summary>
+    /// Handles <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> transitions for the <c>source</c> role.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The partition ownership transition details.</param>
+    private void OnLeaseOwnershipChanged(object? sender, PartitionOwnershipChangedEventArgs args)
+    {
+        if (Volatile.Read(ref this._disposed) != 0
+            || !this.UsesDynamicLeasing
+            || !string.Equals(args.Role, "source", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = this.RebalanceOwnershipAsync(args);
+    }
+
+    /// <summary>
+    /// Serializes dynamic lease ownership transitions for known workspaces on this source node.
+    /// </summary>
+    /// <param name="args">The partition ownership transition details.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rebalance pass.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Background rebalance transitions must not fault lease coordinator threads.")]
+    private async Task RebalanceOwnershipAsync(PartitionOwnershipChangedEventArgs args)
+    {
+        if (Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        CancellationToken token;
+        bool gateAcquired = false;
+        try
+        {
+            token = this._disposeCts.Token;
+            await this._rebalanceGate.WaitAsync(token).ConfigureAwait(false);
+            gateAcquired = true;
+
+            if (Volatile.Read(ref this._disposed) != 0)
             {
-                existing.CurrentGame = currentGame;
-                existing.CurrentTitle = currentTitle;
                 return;
             }
 
-            await this.StopListeningAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            HashSet<int> releasedBuckets = [.. args.ReleasedBuckets];
+            HashSet<int> acquiredBuckets = [.. args.AcquiredBuckets];
+            Guid[] desiredWorkspaces = [.. this._desiredWorkspaces.Keys];
+
+            foreach (Guid workspaceId in desiredWorkspaces)
+            {
+                token.ThrowIfCancellationRequested();
+
+                int? bucketId = this._shardRouter?.GetShardForWorkspace(workspaceId);
+                bool isReleased = bucketId.HasValue && releasedBuckets.Contains(bucketId.Value);
+                bool isAcquired = bucketId.HasValue && acquiredBuckets.Contains(bucketId.Value);
+                bool isOwned = this.ShouldConnectWorkspace(workspaceId);
+
+                if (isReleased || !isOwned)
+                {
+                    bool wasConnected = this._connectedWorkspaces.TryRemove(workspaceId, out _);
+                    bool wasListening = this._activeListeners.ContainsKey(workspaceId);
+                    await this.StopActiveListenerAsync(workspaceId, token).ConfigureAwait(false);
+                    if (wasConnected || wasListening)
+                    {
+                        await this.UnregisterFromResolverAsync(workspaceId, token).ConfigureAwait(false);
+                    }
+                }
+                else if (isAcquired
+                    || !this._connectedWorkspaces.ContainsKey(workspaceId)
+                    || (this._desiredListeners.ContainsKey(workspaceId) && !this._activeListeners.ContainsKey(workspaceId)))
+                {
+                    bool newlyConnected = this._connectedWorkspaces.TryAdd(workspaceId, 0);
+                    if (newlyConnected)
+                    {
+                        await this.RegisterWithResolverAsync(workspaceId, token).ConfigureAwait(false);
+                    }
+
+                    if (this._desiredListeners.TryGetValue(workspaceId, out DesiredListenerSpec? spec)
+                        && !this._activeListeners.ContainsKey(workspaceId))
+                    {
+                        await this.StartListeningCoreAsync(workspaceId, spec, token).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (Volatile.Read(ref this._disposed) != 0)
+        {
+            // Normal shutdown.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogRebalanceFailed(this._logger, ex);
+        }
+        finally
+        {
+            if (gateAcquired)
+            {
+                try
+                {
+                    _ = this._rebalanceGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Normal shutdown.
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts or updates an active listener loop without mutating <see cref="_desiredListeners"/>.
+    /// </summary>
+    private async ValueTask StartListeningCoreAsync(
+        Guid workspaceId,
+        DesiredListenerSpec spec,
+        CancellationToken cancellationToken)
+    {
+        if (this._activeListeners.TryGetValue(workspaceId, out ActiveListenerState? existing))
+        {
+            if (string.Equals(existing.LiveChatId, spec.LiveChatId, StringComparison.Ordinal))
+            {
+                existing.CurrentGame = spec.CurrentGame;
+                existing.CurrentTitle = spec.CurrentTitle;
+                return;
+            }
+
+            await this.StopActiveListenerAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         }
 
         CancellationTokenSource? cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
-            ActiveListenerState state = new(trimmedChatId, cts)
+            ActiveListenerState state = new(spec.LiveChatId, cts)
             {
-                CurrentGame = currentGame,
-                CurrentTitle = currentTitle,
+                CurrentGame = spec.CurrentGame,
+                CurrentTitle = spec.CurrentTitle,
             };
 
             if (!this._activeListeners.TryAdd(workspaceId, state))
@@ -517,7 +763,7 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
             CancellationToken linkedToken = cts.Token;
             cts = null;
             state.PumpTask = Task.Run(
-                () => this.PumpChatAsync(workspaceId, state, channelId, channelHandle, linkedToken),
+                () => this.PumpChatAsync(workspaceId, state, spec.ChannelId, spec.ChannelHandle, linkedToken),
                 CancellationToken.None);
         }
         finally
@@ -527,13 +773,13 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     }
 
     /// <summary>
-    /// Stops and cleans up any active live chat listener loop for <paramref name="workspaceId"/>.
+    /// Stops and cleans up any active live chat listener loop for <paramref name="workspaceId"/> without clearing desired listener state.
     /// </summary>
     /// <param name="workspaceId">The workspace identifier.</param>
     /// <param name="cancellationToken">Optional cancellation token for waiting briefly on shutdown.</param>
     /// <returns>A <see cref="ValueTask"/> representing the stop operation.</returns>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Stopping background chat loops must never throw during disconnect or stream-end cleanup.")]
-    internal async ValueTask StopListeningAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    private async ValueTask StopActiveListenerAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         if (!this._activeListeners.TryRemove(workspaceId, out ActiveListenerState? state))
         {
@@ -558,9 +804,45 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
         }
     }
 
-    #endregion Internal Methods
+    /// <summary>
+    /// Registers <paramref name="workspaceId"/> with the scoped <see cref="IYouTubeBroadcastResolver"/>, if registered.
+    /// </summary>
+    private async ValueTask RegisterWithResolverAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        if (this._scopeFactory is null)
+        {
+            return;
+        }
 
-    #region Private Methods
+        AsyncServiceScope scope = this._scopeFactory.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            if (scope.ServiceProvider.GetService<IYouTubeBroadcastResolver>() is { } resolver)
+            {
+                await resolver.RegisterWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Unregisters <paramref name="workspaceId"/> from the scoped <see cref="IYouTubeBroadcastResolver"/>, if registered.
+    /// </summary>
+    private async ValueTask UnregisterFromResolverAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        if (this._scopeFactory is null)
+        {
+            return;
+        }
+
+        AsyncServiceScope scope = this._scopeFactory.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            if (scope.ServiceProvider.GetService<IYouTubeBroadcastResolver>() is { } resolver)
+            {
+                await resolver.UnregisterWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
 
     /// <summary>
     /// Streams live chat message batches for <paramref name="workspaceId"/> and dispatches each item to <see cref="YouTubeLiveChatEventNormalizer"/>.
@@ -731,9 +1013,30 @@ public sealed partial class YouTubeChatPlatform : IChatPlatform, IAsyncDisposabl
     [LoggerMessage(Level = LogLevel.Warning, Message = "YouTube live chat stream loop for workspace {WorkspaceId} (liveChatId={LiveChatId}) terminated with an error.")]
     private static partial void LogStreamLoopFailed(ILogger logger, Guid workspaceId, string liveChatId, Exception exception);
 
+    /// <summary>
+    /// Logs an unexpected failure while reconciling workspace listeners after a dynamic lease ownership change.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to reconcile YouTube chat listeners after dynamic lease ownership change.")]
+    private static partial void LogRebalanceFailed(ILogger logger, Exception exception);
+
     #endregion Private Methods
 
     #region Nested Types
+
+    /// <summary>
+    /// Desired live chat listener binding retained across dynamic lease ownership transitions.
+    /// </summary>
+    /// <param name="LiveChatId">The trimmed YouTube live chat identifier.</param>
+    /// <param name="ChannelId">The workspace's YouTube channel identifier.</param>
+    /// <param name="ChannelHandle">The workspace's YouTube channel handle or title.</param>
+    /// <param name="CurrentGame">Optional active category/game label.</param>
+    /// <param name="CurrentTitle">Optional active broadcast title.</param>
+    private sealed record DesiredListenerSpec(
+        string LiveChatId,
+        string ChannelId,
+        string ChannelHandle,
+        string? CurrentGame,
+        string? CurrentTitle);
 
     /// <summary>
     /// Mutable state for an active workspace live chat listener loop.

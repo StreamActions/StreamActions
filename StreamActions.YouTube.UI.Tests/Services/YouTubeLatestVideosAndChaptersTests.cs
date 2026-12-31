@@ -378,52 +378,55 @@ public sealed class YouTubeLatestVideosAndChaptersTests
             await using (chatPlatform.ConfigureAwait(true))
             {
                 YouTubeBroadcastResolver resolver = new(sessionProvider, quotaService, chatPlatform, timeProvider: timeProvider);
-                YouTubeChapterTracker chapterTracker = new(new InMemoryWorkspaceKeyValueStore(), sessionProvider, timeProvider: timeProvider);
-
-                // Seed active broadcast state via resolver mock
-                await resolver.RegisterWorkspaceAsync(workspaceId, ct);
-
-                ServiceCollection services = new();
-                _ = services.AddSingleton<IYouTubeWorkspaceSessionProvider>(sessionProvider);
-                _ = services.AddSingleton<IYouTubeBroadcastResolver>(resolver);
-                _ = services.AddSingleton<IYouTubeChapterTracker>(chapterTracker);
-                _ = services.AddSingleton<IYouTubeQuotaBudgetService>(quotaService);
-                ServiceProvider sp = services.BuildServiceProvider();
-                await using (sp.ConfigureAwait(true))
+                await using (resolver.ConfigureAwait(true))
                 {
-                    Dictionary<string, IPlatformActionHandler> handlers = YouTubeActionBlockCatalogFactory.CreateDefaultActions()
-                        .ToDictionary(static h => h.ActionId, StringComparer.Ordinal);
-                    StubActionExecutionContext ctx = new(workspaceId, sp, channelId: "chat-1");
+                    YouTubeChapterTracker chapterTracker = new(new InMemoryWorkspaceKeyValueStore(), sessionProvider, timeProvider: timeProvider);
 
-                    _ = await handlers["youtube.create_chapter_marker"].ExecuteAsync(ctx, new Dictionary<string, string> { ["label"] = "Q&A" }, ct);
-                    _ = await handlers["youtube.api.chat.delete_message"].ExecuteAsync(ctx, new Dictionary<string, string> { ["messageId"] = "m-9" }, ct);
-                    _ = await handlers["youtube.api.moderation.timeout_user"].ExecuteAsync(ctx, new Dictionary<string, string> { ["channelId"] = "UC-u", ["durationSeconds"] = "60" }, ct);
-                    _ = await handlers["youtube.api.moderation.ban_user"].ExecuteAsync(ctx, new Dictionary<string, string> { ["channelId"] = "UC-u" }, ct);
-                    _ = await handlers["youtube.api.moderation.unban_user"].ExecuteAsync(ctx, new Dictionary<string, string> { ["banId"] = "ban-1" }, ct);
-                    _ = await handlers["youtube.api.broadcast.update_metadata"].ExecuteAsync(ctx, new Dictionary<string, string> { ["broadcastId"] = "bc-1", ["title"] = "Updated Title" }, ct);
-                    _ = await handlers["youtube.api.broadcast.insert_cuepoint"].ExecuteAsync(ctx, new Dictionary<string, string> { ["broadcastId"] = "bc-1", ["durationSeconds"] = "30" }, ct);
+                    // Seed active broadcast state via resolver mock
+                    await resolver.RegisterWorkspaceAsync(workspaceId, ct);
 
-                    _ = mockServer.Requests.Should().Contain(static r => r.Path == "/liveBroadcasts" && r.Method == "PUT");
-                    _ = mockServer.Requests.Should().Contain(static r => r.Path == "/liveBroadcasts/cuepoint" && r.Method == "POST");
-
-                    YouTubeActionBlockPredicateProvider predProvider = new(
-                        sp.GetRequiredService<IServiceScopeFactory>(),
-                        resolver,
-                        quotaService);
-                    ActionBlockPredicateContext predCtx = new()
+                    ServiceCollection services = new();
+                    _ = services.AddSingleton<IYouTubeWorkspaceSessionProvider>(sessionProvider);
+                    _ = services.AddSingleton<IYouTubeBroadcastResolver>(resolver);
+                    _ = services.AddSingleton<IYouTubeChapterTracker>(chapterTracker);
+                    _ = services.AddSingleton<IYouTubeQuotaBudgetService>(quotaService);
+                    ServiceProvider sp = services.BuildServiceProvider();
+                    await using (sp.ConfigureAwait(true))
                     {
-                        WorkspaceId = workspaceId,
-                        PlatformId = "youtube",
-                        ServiceProvider = sp,
-                    };
+                        Dictionary<string, IPlatformActionHandler> handlers = YouTubeActionBlockCatalogFactory.CreateDefaultActions()
+                            .ToDictionary(static h => h.ActionId, StringComparer.Ordinal);
+                        StubActionExecutionContext ctx = new(workspaceId, sp, channelId: "chat-1");
 
-                    ActionBlockPredicateResolution isLive = await predProvider.TryResolveAsync("YouTube.Stream.IsLive", predCtx, ct);
-                    _ = isLive.Handled.Should().BeTrue();
-                    _ = isLive.Value.Should().Be("false");
+                        _ = await handlers["youtube.create_chapter_marker"].ExecuteAsync(ctx, new Dictionary<string, string> { ["label"] = "Q&A" }, ct);
+                        _ = await handlers["youtube.api.chat.delete_message"].ExecuteAsync(ctx, new Dictionary<string, string> { ["messageId"] = "m-9" }, ct);
+                        _ = await handlers["youtube.api.moderation.timeout_user"].ExecuteAsync(ctx, new Dictionary<string, string> { ["channelId"] = "UC-u", ["durationSeconds"] = "60" }, ct);
+                        _ = await handlers["youtube.api.moderation.ban_user"].ExecuteAsync(ctx, new Dictionary<string, string> { ["channelId"] = "UC-u" }, ct);
+                        _ = await handlers["youtube.api.moderation.unban_user"].ExecuteAsync(ctx, new Dictionary<string, string> { ["banId"] = "ban-1" }, ct);
+                        _ = await handlers["youtube.api.broadcast.update_metadata"].ExecuteAsync(ctx, new Dictionary<string, string> { ["broadcastId"] = "bc-1", ["title"] = "Updated Title" }, ct);
+                        _ = await handlers["youtube.api.broadcast.insert_cuepoint"].ExecuteAsync(ctx, new Dictionary<string, string> { ["broadcastId"] = "bc-1", ["durationSeconds"] = "30" }, ct);
 
-                    ActionBlockPredicateResolution quotaPct = await predProvider.TryResolveAsync("YouTube.Quota.PercentUsed", predCtx, ct);
-                    _ = quotaPct.Handled.Should().BeTrue();
-                    _ = quotaPct.Value.Should().Be("31.22");
+                        _ = mockServer.Requests.Should().Contain(static r => r.Path == "/liveBroadcasts" && r.Method == "PUT");
+                        _ = mockServer.Requests.Should().Contain(static r => r.Path == "/liveBroadcasts/cuepoint" && r.Method == "POST");
+
+                        YouTubeActionBlockPredicateProvider predProvider = new(
+                            sp.GetRequiredService<IServiceScopeFactory>(),
+                            resolver,
+                            quotaService);
+                        ActionBlockPredicateContext predCtx = new()
+                        {
+                            WorkspaceId = workspaceId,
+                            PlatformId = "youtube",
+                            ServiceProvider = sp,
+                        };
+
+                        ActionBlockPredicateResolution isLive = await predProvider.TryResolveAsync("YouTube.Stream.IsLive", predCtx, ct);
+                        _ = isLive.Handled.Should().BeTrue();
+                        _ = isLive.Value.Should().Be("false");
+
+                        ActionBlockPredicateResolution quotaPct = await predProvider.TryResolveAsync("YouTube.Quota.PercentUsed", predCtx, ct);
+                        _ = quotaPct.Handled.Should().BeTrue();
+                        _ = quotaPct.Value.Should().Be("31.22");
+                    }
                 }
             }
         }
@@ -501,39 +504,42 @@ public sealed class YouTubeLatestVideosAndChaptersTests
             await using (chatPlatform.ConfigureAwait(true))
             {
                 YouTubeBroadcastResolver resolver = new(sessionProvider, quotaService, chatPlatform, timeProvider: timeProvider);
-                YouTubeChapterTracker chapterTracker = new(kvStore, sessionProvider, timeProvider: timeProvider);
-
-                ServiceCollection services = new();
-                _ = services.AddHybridCache();
-                _ = services.AddSingleton<IYouTubeWorkspaceSessionProvider>(sessionProvider);
-                ServiceProvider sp = services.BuildServiceProvider();
-                await using (sp.ConfigureAwait(true))
+                await using (resolver.ConfigureAwait(true))
                 {
-                    HybridCache hybridCache = sp.GetRequiredService<HybridCache>();
-                    YouTubeLatestVideosService latestVideos = new(sessionProvider, kvStore, hybridCache, quotaService, timeProvider: timeProvider);
-                    YouTubeLiveManagementService mgmt = new(
-                        resolver,
-                        quotaService,
-                        chapterTracker,
-                        latestVideos,
-                        sp.GetRequiredService<IServiceScopeFactory>());
+                    YouTubeChapterTracker chapterTracker = new(kvStore, sessionProvider, timeProvider: timeProvider);
 
-                    YouTubeLiveWorkspaceSummary disconnected = await mgmt.GetSummaryAsync(missingWorkspace, ct);
-                    _ = disconnected.IsConnected.Should().BeFalse();
-                    _ = disconnected.LatestVideos.Should().BeEmpty();
+                    ServiceCollection services = new();
+                    _ = services.AddHybridCache();
+                    _ = services.AddSingleton<IYouTubeWorkspaceSessionProvider>(sessionProvider);
+                    ServiceProvider sp = services.BuildServiceProvider();
+                    await using (sp.ConfigureAwait(true))
+                    {
+                        HybridCache hybridCache = sp.GetRequiredService<HybridCache>();
+                        YouTubeLatestVideosService latestVideos = new(sessionProvider, kvStore, hybridCache, quotaService, timeProvider: timeProvider);
+                        YouTubeLiveManagementService mgmt = new(
+                            resolver,
+                            quotaService,
+                            chapterTracker,
+                            latestVideos,
+                            sp.GetRequiredService<IServiceScopeFactory>());
 
-                    _ = await mgmt.AddChapterMarkerAsync(workspaceId, "Chapter One", ct);
-                    await mgmt.SetAutoAppendChaptersAsync(workspaceId, true, ct);
-                    YouTubeLiveWorkspaceSummary summary = await mgmt.RefreshBroadcastAsync(workspaceId, ct);
+                        YouTubeLiveWorkspaceSummary disconnected = await mgmt.GetSummaryAsync(missingWorkspace, ct);
+                        _ = disconnected.IsConnected.Should().BeFalse();
+                        _ = disconnected.LatestVideos.Should().BeEmpty();
 
-                    _ = summary.IsConnected.Should().BeTrue();
-                    _ = summary.AutoAppendChaptersOnStreamEnd.Should().BeTrue();
-                    _ = summary.Chapters.Should().ContainSingle(static c => c.Label == "Chapter One");
-                    _ = summary.LatestVideos.Should().ContainSingle(static v => v.Id == "vid-mgmt-1");
+                        _ = await mgmt.AddChapterMarkerAsync(workspaceId, "Chapter One", ct);
+                        await mgmt.SetAutoAppendChaptersAsync(workspaceId, true, ct);
+                        YouTubeLiveWorkspaceSummary summary = await mgmt.RefreshBroadcastAsync(workspaceId, ct);
 
-                    await mgmt.ClearChaptersAsync(workspaceId, ct);
-                    YouTubeLiveWorkspaceSummary cleared = await mgmt.GetSummaryAsync(workspaceId, ct);
-                    _ = cleared.Chapters.Should().BeEmpty();
+                        _ = summary.IsConnected.Should().BeTrue();
+                        _ = summary.AutoAppendChaptersOnStreamEnd.Should().BeTrue();
+                        _ = summary.Chapters.Should().ContainSingle(static c => c.Label == "Chapter One");
+                        _ = summary.LatestVideos.Should().ContainSingle(static v => v.Id == "vid-mgmt-1");
+
+                        await mgmt.ClearChaptersAsync(workspaceId, ct);
+                        YouTubeLiveWorkspaceSummary cleared = await mgmt.GetSummaryAsync(workspaceId, ct);
+                        _ = cleared.Chapters.Should().BeEmpty();
+                    }
                 }
             }
         }

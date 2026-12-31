@@ -31,16 +31,21 @@ namespace StreamActions.Integrations.UI.Endpoints;
 
 /// <summary>
 /// Maps the inbound external integration webhook receiver endpoint
-/// (<c>POST /api/workspaces/{workspaceId:guid}/integrations/webhooks/{provider}</c>).
+/// (<c>POST /webhooks/integrations/{workspaceId:guid}/{provider}</c>).
 /// </summary>
-public sealed partial class IntegrationWebhookEndpointMapper : IPluginEndpointMapper
+public sealed partial class IntegrationWebhookEndpointMapper : IPluginWebhookEndpointMapper
 {
     #region Public Constants
 
     /// <summary>
-    /// Route pattern accepting inbound webhook deliveries from external integration providers.
+    /// Route pattern relative to the host-provided <c>/webhooks/integrations</c> group.
     /// </summary>
-    public const string WebhookRoutePattern = "/api/workspaces/{workspaceId:guid}/integrations/webhooks/{provider}";
+    public const string WebhookRelativeRoutePattern = "/{workspaceId:guid}/{provider}";
+
+    /// <summary>
+    /// Full route pattern accepting inbound webhook deliveries from external integration providers.
+    /// </summary>
+    public const string WebhookRoutePattern = "/webhooks/integrations/{workspaceId:guid}/{provider}";
 
     #endregion Public Constants
 
@@ -103,15 +108,22 @@ public sealed partial class IntegrationWebhookEndpointMapper : IPluginEndpointMa
 
     #endregion Public Constructors
 
+    #region Public Properties
+
+    /// <inheritdoc/>
+    public string PluginId => "integrations";
+
+    #endregion Public Properties
+
     #region Public Methods
 
     /// <inheritdoc/>
-    public void MapEndpoints(IEndpointRouteBuilder endpoints)
+    public void MapWebhookEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
         _ = endpoints
-            .MapPost(WebhookRoutePattern, this.HandleWebhookAsync)
+            .MapPost(WebhookRelativeRoutePattern, this.HandleWebhookAsync)
             .AllowAnonymous();
     }
 

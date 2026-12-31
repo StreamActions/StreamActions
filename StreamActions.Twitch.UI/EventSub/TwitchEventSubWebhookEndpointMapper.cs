@@ -26,6 +26,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using StreamActions.Abstractions.Events;
 using StreamActions.Abstractions.Platforms;
+using StreamActions.Abstractions.Plugins;
 using StreamActions.Twitch.EventSub.Common;
 using StreamActions.Web.Abstractions;
 using System.Text;
@@ -34,17 +35,32 @@ using TwitchEventSubClient = StreamActions.Twitch.EventSub.EventSub;
 namespace StreamActions.Twitch.UI.EventSub;
 
 /// <summary>
-/// Maps the Twitch EventSub webhook receiver endpoint (<c>POST /api/webhooks/twitch/eventsub/{workspaceId:guid}</c>)
-/// when webhook transport is configured.
+/// Maps Twitch EventSub direct and Conduit webhook receiver endpoints under <c>/webhooks/twitch</c>
+/// unconditionally so database-backed webhook base URLs hot-reload without restarting the host.
 /// </summary>
-public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpointMapper
+public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginWebhookEndpointMapper
 {
     #region Public Constants
 
     /// <summary>
-    /// Route pattern for incoming Twitch EventSub webhook deliveries.
+    /// Relative route pattern mapped under <c>/webhooks/twitch</c> for direct per-workspace EventSub deliveries.
     /// </summary>
-    public const string WebhookRoutePattern = "/api/webhooks/twitch/eventsub/{workspaceId:guid}";
+    public const string RelativeEventSubRoutePattern = "/eventsub/{workspaceId:guid}";
+
+    /// <summary>
+    /// Relative route pattern mapped under <c>/webhooks/twitch</c> for Conduit shard EventSub deliveries.
+    /// </summary>
+    public const string RelativeConduitRoutePattern = "/conduit/{conduitId}/{shardId}";
+
+    /// <summary>
+    /// Full route pattern for incoming direct per-workspace Twitch EventSub webhook deliveries.
+    /// </summary>
+    public const string WebhookRoutePattern = "/webhooks/twitch/eventsub/{workspaceId:guid}";
+
+    /// <summary>
+    /// Full route pattern for incoming Twitch EventSub Conduit shard webhook deliveries.
+    /// </summary>
+    public const string ConduitWebhookRoutePattern = "/webhooks/twitch/conduit/{conduitId}/{shardId}";
 
     /// <summary>
     /// Extra-settings key storing a per-workspace EventSub webhook signing secret on <see cref="PlatformWorkspaceSessionCredentials"/>.
@@ -70,7 +86,7 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
     #region Private Fields
 
     /// <summary>
-    /// Notification dispatcher forwarding verified EventSub events into Core pipelines.
+    /// Notification dispatcher forwarding verified EventSub events and revocations.
     /// </summary>
     private readonly TwitchEventSubNotificationDispatcher _dispatcher;
 
@@ -78,6 +94,11 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
     /// Optional DI scope factory used to resolve scoped workspace credentials/secrets.
     /// </summary>
     private readonly IServiceScopeFactory? _scopeFactory;
+
+    /// <summary>
+    /// Optional Conduit state store used to look up per-Conduit webhook signing secrets.
+    /// </summary>
+    private readonly IPlatformConduitStateStore? _conduitStateStore;
 
     /// <summary>
     /// Webhook transport options.
@@ -103,6 +124,7 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
     /// </summary>
     /// <param name="dispatcher">The notification dispatcher.</param>
     /// <param name="scopeFactory">Optional DI scope factory for per-workspace secret lookup.</param>
+    /// <param name="conduitStateStore">Optional Conduit state store for per-Conduit webhook secret lookup.</param>
     /// <param name="options">Optional webhook configuration options.</param>
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger instance.</param>
@@ -110,10 +132,11 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
     public TwitchEventSubWebhookEndpointMapper(
         TwitchEventSubNotificationDispatcher dispatcher,
         IServiceScopeFactory? scopeFactory = null,
+        IPlatformConduitStateStore? conduitStateStore = null,
         IOptions<TwitchEventSubWebhookOptions>? options = null,
         TimeProvider? timeProvider = null,
         ILogger<TwitchEventSubWebhookEndpointMapper>? logger = null)
-        : this(dispatcher, scopeFactory, options?.Value, timeProvider, logger)
+        : this(dispatcher, scopeFactory, options?.Value, timeProvider, logger, conduitStateStore)
     {
     }
 
@@ -129,17 +152,20 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
     /// <param name="options">Optional webhook configuration options.</param>
     /// <param name="timeProvider">Optional time provider; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="conduitStateStore">Optional Conduit state store for per-Conduit webhook secret lookup.</param>
     internal TwitchEventSubWebhookEndpointMapper(
         TwitchEventSubNotificationDispatcher dispatcher,
         IServiceScopeFactory? scopeFactory,
         TwitchEventSubWebhookOptions? options,
         TimeProvider? timeProvider = null,
-        ILogger<TwitchEventSubWebhookEndpointMapper>? logger = null)
+        ILogger<TwitchEventSubWebhookEndpointMapper>? logger = null,
+        IPlatformConduitStateStore? conduitStateStore = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
 
         this._dispatcher = dispatcher;
         this._scopeFactory = scopeFactory;
+        this._conduitStateStore = conduitStateStore;
         this._options = options ?? new TwitchEventSubWebhookOptions();
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<TwitchEventSubWebhookEndpointMapper>.Instance;
@@ -147,20 +173,26 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
 
     #endregion Internal Constructors
 
+    #region Public Properties
+
+    /// <inheritdoc/>
+    public string PluginId => _twitchPlatformId;
+
+    #endregion Public Properties
+
     #region Public Methods
 
     /// <inheritdoc/>
-    public void MapEndpoints(IEndpointRouteBuilder endpoints)
+    public void MapWebhookEndpoints(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        if (!this._options.IsConfigured)
-        {
-            return;
-        }
+        _ = endpoints
+            .MapPost(RelativeEventSubRoutePattern, this.HandleWebhookAsync)
+            .AllowAnonymous();
 
         _ = endpoints
-            .MapPost(WebhookRoutePattern, this.HandleWebhookAsync)
+            .MapPost(RelativeConduitRoutePattern, this.HandleConduitWebhookAsync)
             .AllowAnonymous();
     }
 
@@ -169,7 +201,7 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
     #region Private Methods
 
     /// <summary>
-    /// Handles an incoming Twitch EventSub webhook POST request for <paramref name="workspaceId"/>.
+    /// Handles an incoming direct Twitch EventSub webhook POST request for <paramref name="workspaceId"/>.
     /// </summary>
     /// <param name="workspaceId">The target workspace identifier.</param>
     /// <param name="httpContext">The current HTTP context.</param>
@@ -194,11 +226,7 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        Dictionary<string, string?> headers = new(StringComparer.OrdinalIgnoreCase);
-        foreach (KeyValuePair<string, StringValues> header in httpContext.Request.Headers)
-        {
-            headers[header.Key] = header.Value.Count > 0 ? header.Value[0] : null;
-        }
+        Dictionary<string, string?> headers = ExtractHeaders(httpContext.Request.Headers);
 
         EventSubWebhookResult result = await TwitchEventSubClient
             .ProcessWebhook(headers, httpContext.Request.Body, secret, this._timeProvider, cancellationToken)
@@ -218,15 +246,91 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
         {
             if (result.IsVerified == true
                 && result.IsDuplicate == false
-                && result.Event is { } verifiedEvent
-                && verifiedEvent.Metadata?.MessageType == EventMetadata.MessageTypes.Notification)
+                && result.Event is { } verifiedEvent)
             {
-                await this._dispatcher.DispatchAsync(
-                    workspaceId,
-                    platformOrigin,
+                if (verifiedEvent.Metadata?.MessageType == EventMetadata.MessageTypes.Notification)
+                {
+                    await this._dispatcher.DispatchAsync(
+                        workspaceId,
+                        platformOrigin,
+                        verifiedEvent,
+                        channelId,
+                        channelLogin,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                else if (verifiedEvent.Metadata?.MessageType == EventMetadata.MessageTypes.Revocation)
+                {
+                    await this._dispatcher.DispatchRevocationAsync(
+                        workspaceId,
+                        (verifiedEvent as EventSubEvent)?.Payload?.Subscription,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            return Results.StatusCode(StatusCodes.Status202Accepted);
+        }
+
+        return Results.StatusCode(statusCode);
+    }
+
+    /// <summary>
+    /// Handles an incoming Twitch EventSub Conduit shard webhook POST request for <paramref name="conduitId"/> and <paramref name="shardId"/>.
+    /// </summary>
+    /// <param name="conduitId">The Twitch Conduit identifier.</param>
+    /// <param name="shardId">The shard identifier segment.</param>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>An <see cref="IResult"/> matching Twitch EventSub webhook semantics (<c>200</c>, <c>202</c>, <c>403</c>, or <c>413</c>).</returns>
+    private async Task<IResult> HandleConduitWebhookAsync(
+        string conduitId,
+        string shardId,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(conduitId) || string.IsNullOrWhiteSpace(shardId))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        IPlatformConduitStateStore? stateStore = this._conduitStateStore
+            ?? httpContext.RequestServices?.GetService<IPlatformConduitStateStore>();
+        PlatformConduitState? state = stateStore is not null
+            ? await stateStore.GetByConduitIdAsync(_twitchPlatformId, conduitId.Trim(), cancellationToken).ConfigureAwait(false)
+            : null;
+
+        if (state is null || string.IsNullOrWhiteSpace(state.WebhookSecret))
+        {
+            LogMissingConduitWebhookSecret(this._logger, conduitId, shardId);
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        Dictionary<string, string?> headers = ExtractHeaders(httpContext.Request.Headers);
+
+        EventSubWebhookResult result = await TwitchEventSubClient
+            .ProcessWebhook(headers, httpContext.Request.Body, state.WebhookSecret, this._timeProvider, cancellationToken)
+            .ConfigureAwait(false);
+
+        int statusCode = result.StatusCode ?? StatusCodes.Status403Forbidden;
+        if (statusCode == StatusCodes.Status200OK)
+        {
+            return Results.Content(
+                result.Body ?? string.Empty,
+                result.ContentType ?? "text/plain",
+                Encoding.UTF8,
+                StatusCodes.Status200OK);
+        }
+
+        if (statusCode == StatusCodes.Status202Accepted)
+        {
+            if (result.IsVerified == true
+                && result.IsDuplicate == false
+                && result.Event is { } verifiedEvent
+                && verifiedEvent.Metadata?.MessageType is EventMetadata.MessageTypes.Notification or EventMetadata.MessageTypes.Revocation)
+            {
+                await this._dispatcher.DispatchConduitEventAsync(
+                    conduitId.Trim(),
                     verifiedEvent,
-                    channelId,
-                    channelLogin,
+                    state.ScopeKey,
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -234,6 +338,22 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
         }
 
         return Results.StatusCode(statusCode);
+    }
+
+    /// <summary>
+    /// Copies incoming HTTP request headers into a case-insensitive single-value dictionary for signature validation.
+    /// </summary>
+    /// <param name="requestHeaders">The incoming HTTP header collection.</param>
+    /// <returns>The copied dictionary.</returns>
+    private static Dictionary<string, string?> ExtractHeaders(IHeaderDictionary requestHeaders)
+    {
+        Dictionary<string, string?> headers = new(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, StringValues> header in requestHeaders)
+        {
+            headers[header.Key] = header.Value.Count > 0 ? header.Value[0] : null;
+        }
+
+        return headers;
     }
 
     /// <summary>
@@ -257,11 +377,13 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
         string channelLogin = string.Empty;
 
         IPlatformSessionCredentialProvider? credentialProvider = requestServices?.GetService<IPlatformSessionCredentialProvider>();
+        TwitchEventSubTransportSynchronizer? synchronizer = requestServices?.GetService<TwitchEventSubTransportSynchronizer>();
         AsyncServiceScope? ownedScope = null;
         if (credentialProvider is null && this._scopeFactory is not null)
         {
             ownedScope = this._scopeFactory.CreateAsyncScope();
             credentialProvider = ownedScope.Value.ServiceProvider.GetService<IPlatformSessionCredentialProvider>();
+            synchronizer ??= ownedScope.Value.ServiceProvider.GetService<TwitchEventSubTransportSynchronizer>();
         }
 
         try
@@ -299,6 +421,11 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
             }
         }
 
+        if (string.IsNullOrWhiteSpace(secret) && synchronizer is not null)
+        {
+            secret = synchronizer.GetWorkspaceWebhookSecret(workspaceId);
+        }
+
         secret ??= this._options.Secret;
         return (secret, origin, channelId, channelLogin);
     }
@@ -310,6 +437,15 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginEndpoin
     /// <param name="workspaceId">The target workspace identifier.</param>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Rejected Twitch EventSub webhook for workspace {WorkspaceId}: no signing secret is configured.")]
     private static partial void LogMissingWebhookSecret(ILogger logger, Guid workspaceId);
+
+    /// <summary>
+    /// Logs a warning when a Conduit webhook delivery arrives for an unknown Conduit or missing signing secret.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="conduitId">The Twitch Conduit identifier.</param>
+    /// <param name="shardId">The shard identifier segment.</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Rejected Twitch Conduit webhook for conduit '{ConduitId}' shard '{ShardId}': no signing secret is configured.")]
+    private static partial void LogMissingConduitWebhookSecret(ILogger logger, string conduitId, string shardId);
 
     #endregion Private Methods
 }

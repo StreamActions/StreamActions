@@ -305,6 +305,29 @@
       "backToSecurity": "Back to Security Review",
       "importedLabel": "Imported",
       "skippedLabel": "Skipped"
+    },
+    "adminSettings": {
+      "sharding": {
+        "sectionTitle": "Distributed Ingress & Platform Sharding",
+        "sectionDescription": "Configure the public HTTPS webhook callback origin, workspace scaling threshold, and Twitch EventSub transport override for source nodes.",
+        "proxyPreviewTitle": "Reverse-proxy routing rule",
+        "publicWebhookBaseUrlLabel": "Public Webhook Base URL",
+        "publicWebhookBaseUrlHelp": "Must start with https:// (leave blank to disable webhook callbacks).",
+        "workspaceThresholdLabel": "Platform Sharding Workspace Threshold",
+        "workspaceThresholdHelp": "Minimum number of workspaces before platform-managed shard scaling engages (1 to 1,000, default 2).",
+        "twitchTransportLabel": "Twitch EventSub Transport Override",
+        "twitchTransportHelp": "Controls whether Twitch EventSub uses automatic selection, WebSockets, direct webhooks, or Conduits.",
+        "transportAuto": "Auto",
+        "transportWebSocket": "WebSocket",
+        "transportWebhook": "Webhook",
+        "transportConduitWebSocket": "ConduitWebSocket",
+        "transportConduitWebhook": "ConduitWebhook",
+        "saveButton": "Save Sharding & Ingress Settings",
+        "savedStatus": "Saved distributed ingress and platform sharding settings.",
+        "invalidWebhookUrlError": "Public Webhook Base URL must be blank or a valid absolute https:// URL without credentials, query parameters, or fragments.",
+        "invalidThresholdError": "Platform Sharding Workspace Threshold must be an integer between 1 and 1,000.",
+        "invalidTransportError": "Twitch EventSub Transport Override must be Auto, WebSocket, Webhook, ConduitWebSocket, or ConduitWebhook."
+      }
     }
   },
   "responses": {

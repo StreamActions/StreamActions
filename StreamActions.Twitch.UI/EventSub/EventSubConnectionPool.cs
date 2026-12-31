@@ -84,6 +84,21 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     private readonly IWorkspaceShardRouter? _shardRouter;
 
     /// <summary>
+    /// Optional partition lease coordinator emitting <c>source</c> ownership rebalance transitions.
+    /// </summary>
+    private readonly IPartitionLeaseCoordinator? _partitionLeaseCoordinator;
+
+    /// <summary>
+    /// Optional callback invoked when a previously tracked workspace transitions onto this node during rebalance.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, Func<CancellationToken, ValueTask>> _workspaceAcquireCallbacks = new();
+
+    /// <summary>
+    /// Tracks workspaces currently connected to this pool so released workspaces can be disconnected on rebalance.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _trackedWorkspaces = new();
+
+    /// <summary>
     /// Active credential scope pools keyed by <c>(ClientId, UserAccessToken)</c>.
     /// </summary>
     private readonly ConcurrentDictionary<EventSubPoolScopeKey, CredentialScopeState> _scopes = new();
@@ -111,6 +126,7 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
     /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic rebalance notifications.</param>
     [ActivatorUtilitiesConstructor]
     public EventSubConnectionPool(
         TwitchEventSubNotificationDispatcher dispatcher,
@@ -118,7 +134,8 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         IOptions<EventSubConnectionPoolOptions>? options = null,
         ILogger<EventSubConnectionPool>? logger = null,
         INodeTopology? nodeTopology = null,
-        IWorkspaceShardRouter? shardRouter = null)
+        IWorkspaceShardRouter? shardRouter = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
         : this(
             dispatcher,
             new DefaultEventSubWebSocketTransport(timeProvider ?? TimeProvider.System),
@@ -127,7 +144,8 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
             options?.Value,
             logger,
             nodeTopology,
-            shardRouter)
+            shardRouter,
+            partitionLeaseCoordinator)
     {
     }
 
@@ -146,6 +164,7 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
     /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic rebalance notifications.</param>
     internal EventSubConnectionPool(
         TwitchEventSubNotificationDispatcher dispatcher,
         IEventSubWebSocketTransport transport,
@@ -154,7 +173,8 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         EventSubConnectionPoolOptions? options = null,
         ILogger<EventSubConnectionPool>? logger = null,
         INodeTopology? nodeTopology = null,
-        IWorkspaceShardRouter? shardRouter = null)
+        IWorkspaceShardRouter? shardRouter = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(transport);
@@ -168,6 +188,9 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         this._logger = logger ?? NullLogger<EventSubConnectionPool>.Instance;
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
+
+        this._partitionLeaseCoordinator?.OwnershipChanged += this.OnPartitionOwnershipChanged;
     }
 
     #endregion Internal Constructors
@@ -279,6 +302,7 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
                     request.ChannelId,
                     request.ChannelLogin,
                     cost));
+            this._trackedWorkspaces[request.WorkspaceId] = 0;
 
             return created;
         }
@@ -497,6 +521,76 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         return snapshots;
     }
 
+    /// <summary>
+    /// Registers an optional callback invoked when <paramref name="workspaceId"/> is acquired during a dynamic <c>source</c> partition rebalance.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="acquireCallback">The asynchronous connect callback.</param>
+    public void RegisterWorkspaceAcquireCallback(Guid workspaceId, Func<CancellationToken, ValueTask> acquireCallback)
+    {
+        ArgumentNullException.ThrowIfNull(acquireCallback);
+        if (workspaceId == Guid.Empty)
+        {
+            return;
+        }
+
+        this._workspaceAcquireCallbacks[workspaceId] = acquireCallback;
+    }
+
+    /// <summary>
+    /// Disconnects released workspaces and reconnects acquired workspaces for a <c>source</c> partition ownership change.
+    /// </summary>
+    /// <param name="args">The partition ownership change event arguments.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rebalance handling.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Rebalance callbacks must isolate per-workspace errors so remaining workspaces still transition.")]
+    internal async Task ReconcileOwnershipChangeAsync(PartitionOwnershipChangedEventArgs args, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!string.Equals(args.Role, "source", StringComparison.OrdinalIgnoreCase)
+            || Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        foreach (Guid workspaceId in this._trackedWorkspaces.Keys.ToList())
+        {
+            bool released = !this.ShouldConnectWorkspace(workspaceId)
+                || (this._shardRouter is not null
+                    && args.ReleasedBuckets.Contains(this._shardRouter.GetShardForWorkspace(workspaceId)));
+            if (released)
+            {
+                _ = this._trackedWorkspaces.TryRemove(workspaceId, out _);
+                try
+                {
+                    await this.DisconnectWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Continue disconnecting other released workspaces.
+                }
+            }
+        }
+
+        foreach (KeyValuePair<Guid, Func<CancellationToken, ValueTask>> entry in this._workspaceAcquireCallbacks)
+        {
+            bool acquired = this.ShouldConnectWorkspace(entry.Key)
+                && (this._shardRouter is null
+                    || args.AcquiredBuckets.Contains(this._shardRouter.GetShardForWorkspace(entry.Key)));
+            if (acquired)
+            {
+                try
+                {
+                    await entry.Value(cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Continue connecting other acquired workspaces.
+                }
+            }
+        }
+    }
+
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
@@ -504,6 +598,8 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         {
             return;
         }
+
+        this._partitionLeaseCoordinator?.OwnershipChanged -= this.OnPartitionOwnershipChanged;
 
         await this._disposeCts.CancelAsync().ConfigureAwait(false);
 
@@ -865,15 +961,49 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
     }
 
     /// <summary>
-    /// Handles a Twitch EventSub revocation message by removing the revoked subscription from the shard's tracked counts and cost.
+    /// Handles dynamic partition lease ownership changes for the <c>source</c> role on a background task.
+    /// </summary>
+    /// <param name="sender">The partition lease coordinator.</param>
+    /// <param name="args">The ownership change details.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Event handler background tasks must swallow disposal and transient errors.")]
+    private void OnPartitionOwnershipChanged(object? sender, PartitionOwnershipChangedEventArgs args)
+    {
+        if (!string.Equals(args.Role, "source", StringComparison.OrdinalIgnoreCase)
+            || Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await this.ReconcileOwnershipChangeAsync(args, this._disposeCts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Ignored during shutdown or transient rebalance failures.
+            }
+        });
+    }
+
+    /// <summary>
+    /// Handles a Twitch EventSub revocation message by removing the revoked subscription from the shard's tracked counts and cost
+    /// and notifying <see cref="TwitchEventSubNotificationDispatcher"/>.
     /// </summary>
     /// <param name="shard">The owning shard.</param>
     /// <param name="eventData">The revocation event.</param>
     private void HandleRevocation(ShardState shard, IEventSubEvent eventData)
     {
         EventSubSubscription? subscription = (eventData as EventSubEvent)?.Payload?.Subscription;
+        Guid? revokedWorkspaceId = null;
         if (subscription?.Id is Guid subscriptionId)
         {
+            if (shard.TryResolveWorkspaceContext(subscriptionId, out TrackedSubscription? context) && context is not null)
+            {
+                revokedWorkspaceId = context.WorkspaceId;
+            }
+
             _ = shard.RemoveSubscription(subscriptionId);
         }
 
@@ -882,6 +1012,29 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
             shard.SessionId,
             subscription?.Type ?? eventData.Metadata?.SubscriptionType ?? "unknown",
             subscription?.Status?.ToString() ?? "unknown");
+
+        _ = Task.Run(() => this.DispatchRevocationSafeAsync(revokedWorkspaceId, subscription));
+    }
+
+    /// <summary>
+    /// Forwards a revocation notification on a background task while isolating errors from the WebSocket receive loop.
+    /// </summary>
+    /// <param name="workspaceId">Optional resolved workspace identifier.</param>
+    /// <param name="subscription">The revoked subscription payload.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous forwarding operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Revocation callback failures must not disrupt the WebSocket receive loop.")]
+    private async Task DispatchRevocationSafeAsync(Guid? workspaceId, EventSubSubscription? subscription)
+    {
+        try
+        {
+            await this._dispatcher
+                .DispatchRevocationAsync(workspaceId, subscription, this._disposeCts.Token)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // Revocation callback failures must not disrupt the WebSocket receive loop.
+        }
     }
 
     /// <summary>
@@ -1276,16 +1429,19 @@ public sealed partial class EventSubConnectionPool : IAsyncDisposable
         /// <returns><see langword="true"/> if a workspace context was found; otherwise, <see langword="false"/>.</returns>
         public bool TryResolveWorkspaceContext(Guid? subscriptionId, out TrackedSubscription? context)
         {
-            if (subscriptionId.HasValue && this._subscriptions.TryGetValue(subscriptionId.Value, out context))
+            if (subscriptionId.HasValue)
             {
-                return true;
+                return this._subscriptions.TryGetValue(subscriptionId.Value, out context);
             }
 
-            using IEnumerator<KeyValuePair<Guid, TrackedSubscription>> enumerator = this._subscriptions.GetEnumerator();
-            if (enumerator.MoveNext())
+            if (this._subscriptions.Count == 1)
             {
-                context = enumerator.Current.Value;
-                return true;
+                using IEnumerator<KeyValuePair<Guid, TrackedSubscription>> enumerator = this._subscriptions.GetEnumerator();
+                if (enumerator.MoveNext())
+                {
+                    context = enumerator.Current.Value;
+                    return true;
+                }
             }
 
             context = null;

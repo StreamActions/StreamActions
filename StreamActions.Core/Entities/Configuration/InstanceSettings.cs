@@ -17,6 +17,7 @@
  */
 
 using StreamActions.Core.Auth;
+using System.Diagnostics.CodeAnalysis;
 
 namespace StreamActions.Core.Entities.Configuration;
 
@@ -229,6 +230,22 @@ public sealed class InstanceSettings
     /// Gets or sets the interval in minutes between background plugin repository update scans.
     /// </summary>
     public int PluginUpdateScanIntervalMinutes { get; set; } = 360;
+
+    /// <summary>
+    /// Gets or sets the optional externally reachable base URL used for platform webhook callbacks.
+    /// </summary>
+    [SuppressMessage("Design", "CA1056:URI-like properties should not be strings", Justification = "PublicWebhookBaseUrl is configured and persisted as a raw nullable base URL string before transport endpoint composition.")]
+    public string? PublicWebhookBaseUrl { get; set; }
+
+    /// <summary>
+    /// Gets or sets the workspace count threshold guiding platform-managed shard scaling decisions.
+    /// </summary>
+    public int PlatformShardingWorkspaceThreshold { get; set; } = 2;
+
+    /// <summary>
+    /// Gets or sets the transport selection mode for Twitch EventSub (<c>Auto</c>, <c>WebSocket</c>, <c>Webhook</c>, <c>ConduitWebSocket</c>, or <c>ConduitWebhook</c>).
+    /// </summary>
+    public string TwitchEventSubTransportMode { get; set; } = "Auto";
 
     /// <summary>
     /// Gets or sets the UTC timestamp when settings were last updated.

@@ -71,7 +71,7 @@ public sealed class IntegrationsPluginStartup : IPluginStartup
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IIntegrationWebhookHandler, ThroneWebhookHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IIntegrationWebhookHandler, TiltifyWebhookHandler>());
 
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPluginEndpointMapper, IntegrationWebhookEndpointMapper>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPluginWebhookEndpointMapper, IntegrationWebhookEndpointMapper>());
         services.TryAddSingleton<IIntegrationOverlayCupHelper, IntegrationOverlayCupHelper>();
 
         services.TryAddSingleton<ISocialWorkspaceConfigStore, SocialWorkspaceConfigStore>();

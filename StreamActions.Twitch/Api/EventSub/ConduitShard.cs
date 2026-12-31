@@ -199,6 +199,10 @@ public sealed record ConduitShard
     /// <description>Successfully updated the conduit shards.</description>
     /// </item>
     /// <item>
+    /// <term>202 Accepted</term>
+    /// <description>Successfully accepted the conduit shard update request (Twitch's documented response code); any per-shard failures are returned in <see cref="ConduitShardUpdateResponse.Errors"/>.</description>
+    /// </item>
+    /// <item>
     /// <term>400 Bad Request</term>
     /// <description>The described parameter was missing or invalid.</description>
     /// </item>

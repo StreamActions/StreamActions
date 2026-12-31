@@ -16,12 +16,10 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-using System.Net.WebSockets;
-
 namespace StreamActions.Discord.Gateway;
 
 /// <summary>
-/// Coordinates a multi-shard Discord Gateway topology and routes guild operations using <c>(guild_id &gt;&gt; 22) % num_shards</c>.
+/// Coordinates a multi-shard or sparse-subset Discord Gateway topology and routes guild operations using <c>(guild_id &gt;&gt; 22) % num_shards</c>.
 /// </summary>
 public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposable
 {
@@ -33,9 +31,14 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
     private readonly TimeSpan _identifyDelay;
 
     /// <summary>
-    /// Ordered array of managed shards indexed by <c>0 .. NumShards - 1</c>.
+    /// Ordered array of managed shards sorted by ascending <see cref="DiscordGatewayShardClient.ShardId"/>.
     /// </summary>
     private readonly DiscordGatewayShardClient[] _shards;
+
+    /// <summary>
+    /// Lookup map of managed shards keyed by <see cref="DiscordGatewayShardClient.ShardId"/>.
+    /// </summary>
+    private readonly Dictionary<int, DiscordGatewayShardClient> _shardsById;
 
     /// <summary>
     /// Time provider used for inter-shard startup pacing.
@@ -47,13 +50,17 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
     #region Public Constructors
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="DiscordGatewayShardCoordinator"/> class for <c>numShards</c> shards.
+    /// Initializes a new instance of the <see cref="DiscordGatewayShardCoordinator"/> class for all shards or a specified subset of shard identifiers.
     /// </summary>
     /// <param name="baseOptions">The base shard options (token, Gateway URI, intents, total <c>NumShards</c>, and callbacks).</param>
     /// <param name="identifyDelay">Optional delay between shard startups; defaults to <see cref="TimeSpan.Zero"/>.</param>
+    /// <param name="ownedShardIds">Optional subset of zero-based shard identifiers owned by this coordinator; when <see langword="null"/>, all shards <c>0 .. NumShards - 1</c> are created.</param>
     /// <exception cref="ArgumentNullException"><paramref name="baseOptions"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><see cref="DiscordGatewayShardOptions.NumShards"/> or <paramref name="identifyDelay"/> is invalid.</exception>
-    public DiscordGatewayShardCoordinator(DiscordGatewayShardOptions baseOptions, TimeSpan? identifyDelay = null)
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="DiscordGatewayShardOptions.NumShards"/>, <paramref name="identifyDelay"/>, or any identifier in <paramref name="ownedShardIds"/> is invalid.</exception>
+    public DiscordGatewayShardCoordinator(
+        DiscordGatewayShardOptions baseOptions,
+        TimeSpan? identifyDelay = null,
+        IEnumerable<int>? ownedShardIds = null)
     {
         ArgumentNullException.ThrowIfNull(baseOptions);
 
@@ -65,9 +72,14 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
         this._identifyDelay = identifyDelay ?? TimeSpan.Zero;
         ArgumentOutOfRangeException.ThrowIfLessThan(this._identifyDelay, TimeSpan.Zero);
 
-        this._shards = new DiscordGatewayShardClient[numShards];
-        for (int shardId = 0; shardId < numShards; shardId++)
+        int[] resolvedOwnedShardIds = ResolveOwnedShardIds(numShards, ownedShardIds);
+        this.OwnedShardIds = Array.AsReadOnly(resolvedOwnedShardIds);
+        this._shards = new DiscordGatewayShardClient[resolvedOwnedShardIds.Length];
+        this._shardsById = new Dictionary<int, DiscordGatewayShardClient>(resolvedOwnedShardIds.Length);
+
+        for (int index = 0; index < resolvedOwnedShardIds.Length; index++)
         {
+            int shardId = resolvedOwnedShardIds[index];
             DiscordGatewayShardOptions shardOptions = baseOptions with
             {
                 ShardId = shardId,
@@ -82,7 +94,9 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
                 }
             };
 
-            this._shards[shardId] = new DiscordGatewayShardClient(shardOptions);
+            DiscordGatewayShardClient shard = new(shardOptions);
+            this._shards[index] = shard;
+            this._shardsById[shardId] = shard;
         }
     }
 
@@ -100,12 +114,17 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
     #region Public Properties
 
     /// <summary>
-    /// Gets the total number of shards managed by this coordinator.
+    /// Gets the total number of shards in the global Gateway topology.
     /// </summary>
     public int NumShards { get; }
 
     /// <summary>
-    /// Gets the ordered read-only collection of managed shard clients.
+    /// Gets the sorted, deduplicated read-only list of shard identifiers owned by this coordinator.
+    /// </summary>
+    public IReadOnlyList<int> OwnedShardIds { get; }
+
+    /// <summary>
+    /// Gets the read-only collection of managed shard clients ordered by ascending <see cref="DiscordGatewayShardClient.ShardId"/>.
     /// </summary>
     public IReadOnlyList<DiscordGatewayShardClient> Shards => this._shards;
 
@@ -118,38 +137,32 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
     /// </summary>
     /// <param name="guildId">The 64-bit Discord guild snowflake.</param>
     /// <returns>The <see cref="DiscordGatewayShardClient"/> assigned to <paramref name="guildId"/>.</returns>
-    public DiscordGatewayShardClient GetShardForGuild(ulong guildId)
-    {
-        int shardId = DiscordSnowflake.ComputeShardId(guildId, this.NumShards);
-        return this._shards[shardId];
-    }
+    /// <exception cref="KeyNotFoundException">The shard assigned to <paramref name="guildId"/> is not owned by this coordinator.</exception>
+    public DiscordGatewayShardClient GetShardForGuild(ulong guildId) =>
+        this.GetShard(DiscordSnowflake.ComputeShardId(guildId, this.NumShards));
 
     /// <summary>
     /// Computes the shard index for <paramref name="guildId"/> and returns the responsible <see cref="DiscordGatewayShardClient"/>.
     /// </summary>
     /// <param name="guildId">The string Discord guild snowflake.</param>
     /// <returns>The <see cref="DiscordGatewayShardClient"/> assigned to <paramref name="guildId"/>.</returns>
-    public DiscordGatewayShardClient GetShardForGuild(string guildId)
-    {
-        int shardId = DiscordSnowflake.ComputeShardId(guildId, this.NumShards);
-        return this._shards[shardId];
-    }
+    /// <exception cref="KeyNotFoundException">The shard assigned to <paramref name="guildId"/> is not owned by this coordinator.</exception>
+    public DiscordGatewayShardClient GetShardForGuild(string guildId) =>
+        this.GetShard(DiscordSnowflake.ComputeShardId(guildId, this.NumShards));
 
     /// <summary>
     /// Returns the shard client for a specific zero-based <paramref name="shardId"/>.
     /// </summary>
     /// <param name="shardId">The zero-based shard index.</param>
     /// <returns>The <see cref="DiscordGatewayShardClient"/>.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shardId"/> is out of range.</exception>
-    public DiscordGatewayShardClient GetShard(int shardId)
-    {
-        if (shardId < 0 || shardId >= this.NumShards)
-        {
-            throw new ArgumentOutOfRangeException(nameof(shardId), shardId, $"ShardId must be between 0 and {this.NumShards - 1}.");
-        }
-
-        return this._shards[shardId];
-    }
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shardId"/> is out of range for <see cref="NumShards"/>.</exception>
+    /// <exception cref="KeyNotFoundException"><paramref name="shardId"/> is valid for <see cref="NumShards"/> but is not owned by this coordinator.</exception>
+    public DiscordGatewayShardClient GetShard(int shardId) =>
+        shardId < 0 || shardId >= this.NumShards
+            ? throw new ArgumentOutOfRangeException(nameof(shardId), shardId, $"ShardId must be between 0 and {this.NumShards - 1}.")
+            : !this._shardsById.TryGetValue(shardId, out DiscordGatewayShardClient? shard)
+            ? throw new KeyNotFoundException($"ShardId {shardId} is not owned by this coordinator (NumShards: {this.NumShards}).")
+            : shard;
 
     /// <summary>
     /// Routes a Gateway opcode payload to the shard owning <paramref name="guildId"/>.
@@ -159,6 +172,7 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
     /// <param name="data">The payload data object.</param>
     /// <param name="cancellationToken">A cancellation token to cancel the send.</param>
     /// <returns>A <see cref="Task"/> representing the send operation.</returns>
+    /// <exception cref="KeyNotFoundException">The shard assigned to <paramref name="guildId"/> is not owned by this coordinator.</exception>
     public Task SendToGuildShardAsync(
         ulong guildId,
         DiscordGatewayOpcodes opcode,
@@ -218,4 +232,43 @@ public sealed class DiscordGatewayShardCoordinator : IAsyncDisposable, IDisposab
     public void Dispose() => this.DisposeAsync().AsTask().ConfigureAwait(false).GetAwaiter().GetResult();
 
     #endregion Public Methods
+
+    #region Private Methods
+
+    /// <summary>
+    /// Validates, deduplicates, and sorts the shard identifiers owned by this coordinator.
+    /// </summary>
+    /// <param name="numShards">The total number of shards in the global Gateway topology.</param>
+    /// <param name="ownedShardIds">Optional subset of zero-based shard identifiers to own, or <see langword="null"/> to own all shards.</param>
+    /// <returns>A sorted, deduplicated array of owned shard identifiers.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Any identifier in <paramref name="ownedShardIds"/> is less than <c>0</c> or greater than or equal to <paramref name="numShards"/>.</exception>
+    private static int[] ResolveOwnedShardIds(int numShards, IEnumerable<int>? ownedShardIds)
+    {
+        if (ownedShardIds is null)
+        {
+            int[] allShardIds = new int[numShards];
+            for (int shardId = 0; shardId < numShards; shardId++)
+            {
+                allShardIds[shardId] = shardId;
+            }
+
+            return allShardIds;
+        }
+
+        SortedSet<int> uniqueSortedShardIds = [];
+        foreach (int shardId in ownedShardIds)
+        {
+            if (shardId < 0 || shardId >= numShards)
+            {
+                throw new ArgumentOutOfRangeException(nameof(ownedShardIds), shardId, $"Each owned shard ID must be between 0 and {numShards - 1}.");
+            }
+
+            _ = uniqueSortedShardIds.Add(shardId);
+        }
+
+        return [.. uniqueSortedShardIds];
+    }
+
+    #endregion Private Methods
 }
+

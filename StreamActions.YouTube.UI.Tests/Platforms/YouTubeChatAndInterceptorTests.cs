@@ -18,11 +18,13 @@
 
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using StreamActions.Abstractions.Events;
 using StreamActions.Abstractions.Messaging;
 using StreamActions.Abstractions.Platforms;
 using StreamActions.Abstractions.Plugins;
+using StreamActions.YouTube.Api.Channels;
 using StreamActions.YouTube.Api.Common;
 using StreamActions.YouTube.Api.LatestVideos;
 using StreamActions.YouTube.Api.LiveChatMessages;
@@ -349,6 +351,166 @@ public sealed class YouTubeChatAndInterceptorTests
         }
     }
 
+    [Fact]
+    [Trait("Member", "StartListeningAsync")]
+    public async Task StartListeningAsyncDynamicLeaseInitiallyUnownedConnectsOnSourceAcquireAndIgnoresSinkRole()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 15, 20, 0, 0, TimeSpan.Zero));
+        YouTubeQuotaBudgetService quotaService = new(new YouTubePluginOptions(), timeProvider);
+        StubPlatformSessionCredentialProvider credentialProvider = CreateCredentialProvider(workspaceId, timeProvider);
+        YouTubeWorkspaceSessionProvider sessionProvider = new(credentialProvider, quotaService, timeProvider);
+        YouTubeLiveChatEventNormalizer normalizer = new(new RecordingInboundChatIngress(), new RecordingPlatformEventCoordinator(), timeProvider);
+        MutablePartitionLeaseCoordinator leaseCoordinator = new();
+        BucketWorkspaceShardRouter shardRouter = new(leaseCoordinator, _ => 3);
+
+        int streamStarts = 0;
+        TaskCompletionSource<bool> startedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        YouTubeChatPlatform platform = new(
+            sessionProvider,
+            normalizer,
+            streamFactory: (_, _, token) =>
+            {
+                _ = Interlocked.Increment(ref streamStarts);
+                return WaitUntilCancelledAsync(startedTcs, cancelledTcs: null, token);
+            },
+            nodeTopology: new TestNodeTopology(NodeMode.Source),
+            shardRouter: shardRouter,
+            partitionLeaseCoordinator: leaseCoordinator);
+        await using (platform.ConfigureAwait(true))
+        {
+            await platform.ConnectWorkspaceAsync(workspaceId, ct);
+            await platform.StartListeningAsync(workspaceId, "chat-dyn-1", "UC-chan", "@streamer", cancellationToken: ct);
+
+            _ = platform.IsWorkspaceConnected(workspaceId).Should().BeFalse("the workspace bucket is initially unowned");
+            _ = platform.IsListening(workspaceId).Should().BeFalse("the gRPC listener must not start before bucket ownership is acquired");
+            _ = Volatile.Read(ref streamStarts).Should().Be(0);
+
+            leaseCoordinator.SetOwnedBuckets("sink", [3]);
+            _ = platform.IsWorkspaceConnected(workspaceId).Should().BeFalse("sink ownership changes must be ignored by source platforms");
+            _ = platform.IsListening(workspaceId).Should().BeFalse("sink ownership changes must not start gRPC listeners");
+            _ = Volatile.Read(ref streamStarts).Should().Be(0);
+
+            leaseCoordinator.SetOwnedBuckets("source", [3]);
+            _ = await startedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = platform.IsWorkspaceConnected(workspaceId).Should().BeTrue();
+            _ = platform.IsListening(workspaceId).Should().BeTrue();
+            _ = platform.GetActiveLiveChatId(workspaceId).Should().Be("chat-dyn-1");
+            _ = Volatile.Read(ref streamStarts).Should().Be(1);
+        }
+    }
+
+    [Fact]
+    [Trait("Member", "StopListeningAsync")]
+    public async Task OwnershipChangedDynamicLeaseReleaseStopsActiveListenerAndUnregistersResolver()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 15, 20, 0, 0, TimeSpan.Zero));
+        YouTubeQuotaBudgetService quotaService = new(new YouTubePluginOptions(), timeProvider);
+        StubPlatformSessionCredentialProvider credentialProvider = CreateCredentialProvider(workspaceId, timeProvider);
+        YouTubeWorkspaceSessionProvider sessionProvider = new(credentialProvider, quotaService, timeProvider);
+        YouTubeLiveChatEventNormalizer normalizer = new(new RecordingInboundChatIngress(), new RecordingPlatformEventCoordinator(), timeProvider);
+
+        MutablePartitionLeaseCoordinator listenerCoordinator = new();
+        listenerCoordinator.SetOwnedBuckets("source", [5]);
+        BucketWorkspaceShardRouter listenerRouter = new(listenerCoordinator, _ => 5);
+        TaskCompletionSource<bool> startedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> cancelledTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        YouTubeChatPlatform listenerPlatform = new(
+            sessionProvider,
+            normalizer,
+            streamFactory: (_, _, token) => WaitUntilCancelledAsync(startedTcs, cancelledTcs, token),
+            nodeTopology: new TestNodeTopology(NodeMode.Source),
+            shardRouter: listenerRouter,
+            partitionLeaseCoordinator: listenerCoordinator);
+        await using (listenerPlatform.ConfigureAwait(true))
+        {
+            await listenerPlatform.ConnectWorkspaceAsync(workspaceId, ct);
+            await listenerPlatform.StartListeningAsync(workspaceId, "chat-dyn-2", "UC-chan", "@streamer", cancellationToken: ct);
+            _ = await startedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            _ = listenerPlatform.IsListening(workspaceId).Should().BeTrue();
+
+            listenerCoordinator.SetOwnedBuckets("source", []);
+            _ = await cancelledTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+            _ = listenerPlatform.IsWorkspaceConnected(workspaceId).Should().BeFalse();
+            _ = listenerPlatform.IsListening(workspaceId).Should().BeFalse();
+        }
+
+        MutablePartitionLeaseCoordinator resolverCoordinator = new();
+        BucketWorkspaceShardRouter resolverRouter = new(resolverCoordinator, _ => 5);
+        RecordingBroadcastResolver recordingResolver = new();
+        ServiceCollection services = new();
+        _ = services.AddSingleton<IYouTubeBroadcastResolver>(recordingResolver);
+        ServiceProvider provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(true))
+        {
+            YouTubeChatPlatform diPlatform = new(
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                normalizer,
+                nodeTopology: new TestNodeTopology(NodeMode.Source),
+                shardRouter: resolverRouter,
+                partitionLeaseCoordinator: resolverCoordinator);
+            await using (diPlatform.ConfigureAwait(true))
+            {
+                await diPlatform.ConnectWorkspaceAsync(workspaceId, ct);
+                _ = recordingResolver.RegisterCount.Should().Be(0);
+
+                resolverCoordinator.SetOwnedBuckets("source", [5]);
+                _ = await recordingResolver.FirstRegisterTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                _ = diPlatform.IsWorkspaceConnected(workspaceId).Should().BeTrue();
+
+                resolverCoordinator.SetOwnedBuckets("source", []);
+                _ = await recordingResolver.UnregisterTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                _ = diPlatform.IsWorkspaceConnected(workspaceId).Should().BeFalse();
+
+                resolverCoordinator.SetOwnedBuckets("source", [5]);
+                _ = await recordingResolver.SecondRegisterTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                _ = diPlatform.IsWorkspaceConnected(workspaceId).Should().BeTrue();
+                _ = recordingResolver.RegisterCount.Should().Be(2);
+                _ = recordingResolver.UnregisterCount.Should().Be(1);
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Member", "DisposeAsync")]
+    public async Task DisposeAsyncDynamicLeaseSourceUnsubscribesFromOwnershipChangedAndSinkDoesNotSubscribe()
+    {
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 15, 20, 0, 0, TimeSpan.Zero));
+        YouTubeQuotaBudgetService quotaService = new(new YouTubePluginOptions(), timeProvider);
+        YouTubeWorkspaceSessionProvider sessionProvider = new(new StubPlatformSessionCredentialProvider(), quotaService, timeProvider);
+        YouTubeLiveChatEventNormalizer normalizer = new(new RecordingInboundChatIngress(), new RecordingPlatformEventCoordinator(), timeProvider);
+        MutablePartitionLeaseCoordinator leaseCoordinator = new();
+        BucketWorkspaceShardRouter shardRouter = new(leaseCoordinator, _ => 1);
+
+        YouTubeChatPlatform sinkPlatform = new(
+            sessionProvider,
+            normalizer,
+            nodeTopology: new TestNodeTopology(NodeMode.Sink),
+            shardRouter: shardRouter,
+            partitionLeaseCoordinator: leaseCoordinator);
+        await using (sinkPlatform.ConfigureAwait(true))
+        {
+            _ = leaseCoordinator.SubscriberCount.Should().Be(0, "nodes that do not run platform sources must not subscribe");
+        }
+
+        YouTubeChatPlatform sourcePlatform = new(
+            sessionProvider,
+            normalizer,
+            nodeTopology: new TestNodeTopology(NodeMode.Source),
+            shardRouter: shardRouter,
+            partitionLeaseCoordinator: leaseCoordinator);
+        _ = leaseCoordinator.SubscriberCount.Should().Be(1);
+
+        await sourcePlatform.DisposeAsync();
+        _ = leaseCoordinator.SubscriberCount.Should().Be(0);
+    }
+
     #endregion YouTubeChatPlatform
 
     #region YouTubeOutboundChatInterceptor
@@ -578,6 +740,105 @@ public sealed class YouTubeChatAndInterceptorTests
         {
             // Expected on stop/disconnect.
         }
+    }
+
+    /// <summary>
+    /// Fake live chat stream that signals when started and when its cancellation token is triggered.
+    /// </summary>
+    private static async IAsyncEnumerable<LiveChatMessageListResponse> WaitUntilCancelledAsync(
+        TaskCompletionSource<bool> startedTcs,
+        TaskCompletionSource<bool>? cancelledTcs,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        _ = startedTcs.TrySetResult(true);
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            _ = cancelledTcs?.TrySetResult(true);
+        }
+
+        yield break;
+    }
+
+    /// <summary>
+    /// Recording <see cref="IYouTubeBroadcastResolver"/> stub tracking dynamic lease register and unregister calls.
+    /// </summary>
+    private sealed class RecordingBroadcastResolver : IYouTubeBroadcastResolver
+    {
+        private int _registerCount;
+        private int _unregisterCount;
+
+        /// <summary>
+        /// Gets a signal completed on the first <see cref="RegisterWorkspaceAsync"/> call.
+        /// </summary>
+        public TaskCompletionSource<bool> FirstRegisterTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>
+        /// Gets a signal completed on the second <see cref="RegisterWorkspaceAsync"/> call.
+        /// </summary>
+        public TaskCompletionSource<bool> SecondRegisterTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>
+        /// Gets a signal completed on <see cref="UnregisterWorkspaceAsync"/>.
+        /// </summary>
+        public TaskCompletionSource<bool> UnregisterTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>
+        /// Gets the total number of registrations observed.
+        /// </summary>
+        public int RegisterCount => Volatile.Read(ref this._registerCount);
+
+        /// <summary>
+        /// Gets the total number of unregistrations observed.
+        /// </summary>
+        public int UnregisterCount => Volatile.Read(ref this._unregisterCount);
+
+        /// <inheritdoc/>
+        public ValueTask RegisterWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        {
+            int count = Interlocked.Increment(ref this._registerCount);
+            if (count == 1)
+            {
+                _ = this.FirstRegisterTcs.TrySetResult(true);
+            }
+            else if (count == 2)
+            {
+                _ = this.SecondRegisterTcs.TrySetResult(true);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask UnregisterWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        {
+            _ = Interlocked.Increment(ref this._unregisterCount);
+            _ = this.UnregisterTcs.TrySetResult(true);
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<YouTubeBroadcastState?> RefreshWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<YouTubeBroadcastState?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask PollDueWorkspacesAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask<YouTubeBroadcastState?> GetStateAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<YouTubeBroadcastState?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyDictionary<string, Video>> GetPublicVideosBatchedAsync(YouTubeSession session, IEnumerable<string> videoIds, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyDictionary<string, Video>>(new Dictionary<string, Video>(StringComparer.Ordinal));
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyDictionary<string, Channel>> GetPublicChannelsBatchedAsync(YouTubeSession session, IEnumerable<string> channelIds, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyDictionary<string, Channel>>(new Dictionary<string, Channel>(StringComparer.Ordinal));
     }
 
     /// <summary>

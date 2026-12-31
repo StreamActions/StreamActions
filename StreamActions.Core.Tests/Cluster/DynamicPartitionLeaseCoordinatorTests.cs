@@ -17,6 +17,8 @@
  */
 
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -25,6 +27,7 @@ using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Events;
 using StreamActions.Core.Plugins;
+using System.Diagnostics.CodeAnalysis;
 using Xunit;
 
 namespace StreamActions.Core.Tests.Cluster;
@@ -374,6 +377,160 @@ public sealed class DynamicPartitionLeaseCoordinatorTests
         _ = deserialized.Should().Be(evt);
     }
     #endregion
+
+    #region StaticHeartbeatAndLoadScore
+    [Fact]
+    [Trait("Member", "StartAsync")]
+    public async Task StartAsyncStaticMultiShardSourceHeartbeatsWithLoadScore()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DateTimeOffset now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider timeProvider = new(now);
+        InMemoryClusterLeaseStore store = new();
+        BootstrapOptions bootstrapOptions = new()
+        {
+            Node = new NodeBootstrapOptions
+            {
+                InstanceId = "source-static-0",
+                Mode = NodeMode.Source,
+                ShardId = 0,
+                TotalShards = 2,
+                ShardingMode = ShardAssignmentMode.Static,
+                LeaseDurationSeconds = 15,
+                LeaseRenewIntervalSeconds = 60,
+            },
+        };
+
+        DefaultNodeTopology topology = new(bootstrapOptions.Node);
+        using DynamicPartitionLeaseCoordinator coordinator = new(
+            store,
+            topology,
+            new NodeLifecycleState(timeProvider),
+            Options.Create(bootstrapOptions),
+            eventBus: null,
+            timeProvider,
+            logger: null,
+            loadScoreProvider: new FixedLoadScoreProvider(4.5d));
+
+        await coordinator.StartAsync(ct);
+        try
+        {
+            IReadOnlyList<ClusterNodeEntity> nodes = await store.GetActiveNodesAsync(now.AddSeconds(-15), NodeMode.Source, cancellationToken: ct);
+            ClusterNodeEntity node = nodes.Should().ContainSingle().Subject;
+            _ = node.InstanceId.Should().Be("source-static-0");
+            _ = node.LoadScore.Should().BeApproximately(4.5d, 0.0001d);
+        }
+        finally
+        {
+            await coordinator.StopAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a singleton <see cref="IPlatformShardParticipant"/> injecting <see cref="IPartitionLeaseCoordinator"/>
+    /// and <see cref="IWorkspaceShardRouter"/> resolves without a DI cycle and participates in lazy reconciliation.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous test execution.</returns>
+    [Fact]
+    [Trait("Member", "PlatformShardCoordinatorHostedService")]
+    public async Task AddStreamActionsCoreWhenShardParticipantDependsOnLeaseCoordinatorAndRouterResolvesWithoutCycle()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Bootstrap:Node:InstanceId"] = "source-di-cycle-test",
+                ["Bootstrap:Node:Mode"] = nameof(NodeMode.Source),
+                ["Bootstrap:Node:ShardingMode"] = nameof(ShardAssignmentMode.DynamicLease),
+            })
+            .Build();
+
+        ServiceCollection services = new();
+        _ = services.AddLogging();
+        _ = services.AddStreamActionsCore(configuration);
+        _ = services.AddSingleton<IPlatformShardParticipant, CyclicShardParticipantStub>();
+
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+        });
+
+        IPartitionLeaseCoordinator leaseCoordinator = provider.GetRequiredService<IPartitionLeaseCoordinator>();
+        PlatformShardCoordinatorHostedService shardCoordinator = provider.GetRequiredService<PlatformShardCoordinatorHostedService>();
+        CyclicShardParticipantStub participant = provider.GetServices<IPlatformShardParticipant>()
+            .OfType<CyclicShardParticipantStub>()
+            .Should()
+            .ContainSingle()
+            .Subject;
+
+        _ = participant.LeaseCoordinator.Should().BeSameAs(leaseCoordinator);
+        _ = participant.ShardRouter.Should().NotBeNull();
+
+        await shardCoordinator.ReconcileOnceAsync(ct);
+        double score = await shardCoordinator.GetCurrentLoadScoreAsync(ct);
+
+        _ = participant.ReconcileCalls.Should().Be(1);
+        _ = score.Should().BeApproximately(3.25d, 0.0001d);
+    }
+    #endregion
+
+    /// <summary>
+    /// Shard participant stub intentionally depending on <see cref="IPartitionLeaseCoordinator"/> and <see cref="IWorkspaceShardRouter"/>
+    /// to guard against singleton constructor cycles.
+    /// </summary>
+    /// <param name="leaseCoordinator">The partition lease coordinator.</param>
+    /// <param name="shardRouter">The workspace shard router.</param>
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Activated by dependency injection to verify cycle-free singleton resolution.")]
+    private sealed class CyclicShardParticipantStub(
+        IPartitionLeaseCoordinator leaseCoordinator,
+        IWorkspaceShardRouter shardRouter) : IPlatformShardParticipant
+    {
+        /// <inheritdoc/>
+        public string PlatformId => "stub";
+
+        /// <summary>
+        /// Gets the injected <see cref="IPartitionLeaseCoordinator"/>.
+        /// </summary>
+        public IPartitionLeaseCoordinator LeaseCoordinator { get; } = leaseCoordinator;
+
+        /// <summary>
+        /// Gets the injected <see cref="IWorkspaceShardRouter"/>.
+        /// </summary>
+        public IWorkspaceShardRouter ShardRouter { get; } = shardRouter;
+
+        /// <summary>
+        /// Gets the number of times <see cref="ReconcileShardsAsync"/> was invoked.
+        /// </summary>
+        public int ReconcileCalls { get; private set; }
+
+        public bool SupportsDynamicShardScaling => throw new NotImplementedException();
+
+        /// <inheritdoc/>
+        public ValueTask<double> GetCurrentLoadScoreAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(3.25d);
+
+        /// <inheritdoc/>
+        public ValueTask ReconcileShardsAsync(PlatformShardReconcileContext context, CancellationToken cancellationToken = default)
+        {
+            this.ReconcileCalls++;
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask PrepareForDrainAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Fixed <see cref="INodeLoadScoreProvider"/> stub for heartbeat load score verification.
+    /// </summary>
+    /// <param name="score">The fixed load score to return.</param>
+    private sealed class FixedLoadScoreProvider(double score) : INodeLoadScoreProvider
+    {
+        /// <inheritdoc/>
+        public ValueTask<double> GetCurrentLoadScoreAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(score);
+    }
 
     /// <summary>
     /// Creates a configured <see cref="DynamicPartitionLeaseCoordinator"/> for testing.

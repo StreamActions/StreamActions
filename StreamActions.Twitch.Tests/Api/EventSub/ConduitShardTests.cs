@@ -582,5 +582,78 @@ public sealed class ConduitShardTests : IDisposable
         _ = request.Body.Should().Contain("\"session_id\":\"ws-session-1\"");
     }
 
+    /// <summary>
+    /// Tests that <see cref="ConduitShard.UpdateConduitShards"/> deserializes both updated shards and partial errors when the server returns <see cref="HttpStatusCode.Accepted"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "UpdateConduitShards")]
+    public async Task UpdateConduitShards_WhenResponseIsAccepted_ReturnsUpdatedShardsAndErrorsWithAcceptedStatus()
+    {
+        Guid conduitId = Guid.Parse("bf17725e-3991-4d1a-9694-845b412a8069");
+        this._fixture.RegisterJsonResponse(
+            "PATCH",
+            "/helix/eventsub/conduits/shards",
+            new
+            {
+                data = new[]
+                {
+                    new
+                    {
+                        id = "0",
+                        status = "enabled",
+                        transport = new
+                        {
+                            method = "webhook",
+                            callback = "https://example.com/callback"
+                        }
+                    }
+                },
+                errors = new[]
+                {
+                    new
+                    {
+                        id = "1",
+                        message = "The callback URL is invalid.",
+                        code = "invalid_callback"
+                    }
+                }
+            },
+            HttpStatusCode.Accepted);
+
+        using TwitchSession session = TestTokenFactory.CreateAppSession();
+        ConduitShardUpdateParameters parameters = new()
+        {
+            ConduitId = conduitId,
+            Shards =
+            [
+                new()
+                {
+                    Id = "0",
+                    Transport = new() { Method = ConduitShardTransport.TransportMethod.Webhook, Callback = "https://example.com/callback" }
+                }
+            ]
+        };
+
+        ConduitShardUpdateResponse? response = await ConduitShard.UpdateConduitShards(session, parameters).ConfigureAwait(true);
+
+        _ = response.Should().NotBeNull();
+        _ = response.Status.Should().Be(HttpStatusCode.Accepted);
+        _ = response.Data.Should().NotBeNull();
+
+        ConduitShard shard = response.Data.Should().ContainSingle().Which;
+        _ = shard.Id.Should().Be("0");
+        _ = shard.Status.Should().Be(ConduitShard.ShardStatus.Enabled);
+        _ = shard.Transport.Should().NotBeNull();
+        _ = shard.Transport.Method.Should().Be(ConduitShardTransport.TransportMethod.Webhook);
+        _ = shard.Transport.Callback.Should().Be("https://example.com/callback");
+
+        _ = response.Errors.Should().NotBeNull();
+
+        ConduitShardUpdateError error = response.Errors.Should().ContainSingle().Which;
+        _ = error.Id.Should().Be("1");
+        _ = error.Message.Should().Be("The callback URL is invalid.");
+        _ = error.Code.Should().Be("invalid_callback");
+    }
+
     #endregion UpdateConduitShards
 }

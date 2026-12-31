@@ -20,6 +20,9 @@ StreamActions.Web.Abstractions.IPlatformUiModule.NavCategories.get -> System.Col
 StreamActions.Web.Abstractions.IPlatformUiModule.PlatformId.get -> string!
 StreamActions.Web.Abstractions.IPluginEndpointMapper
 StreamActions.Web.Abstractions.IPluginEndpointMapper.MapEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints) -> void
+StreamActions.Web.Abstractions.IPluginWebhookEndpointMapper
+StreamActions.Web.Abstractions.IPluginWebhookEndpointMapper.MapWebhookEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints) -> void
+StreamActions.Web.Abstractions.IPluginWebhookEndpointMapper.PluginId.get -> string!
 StreamActions.Web.Abstractions.IWorkspaceSearchProvider
 StreamActions.Web.Abstractions.IWorkspaceSearchProvider.ProviderId.get -> string!
 StreamActions.Web.Abstractions.IWorkspaceSearchProvider.SearchAsync(StreamActions.Web.Abstractions.WorkspaceSearchQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Web.Abstractions.WorkspaceSearchResultItem!>!>

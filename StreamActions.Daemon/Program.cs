@@ -285,6 +285,12 @@ public partial class Program
                     _ = app.MapClusterEventBusHub();
                 }
 
+                if (nodeTopology.RunsPlatformSources)
+                {
+                    _ = app.UseRateLimiter();
+                    _ = app.MapPluginWebhookEndpoints();
+                }
+
                 if (resolvedBootstrap.Node.ExposeMetrics)
                 {
                     _ = app.MapClusterMetrics();

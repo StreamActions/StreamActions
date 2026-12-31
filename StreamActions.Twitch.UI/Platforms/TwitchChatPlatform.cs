@@ -42,7 +42,7 @@ namespace StreamActions.Twitch.UI.Platforms;
 /// <summary>
 /// Implements <see cref="IChatPlatform"/> for Twitch chat delivery and native Helix moderation operations.
 /// </summary>
-public sealed partial class TwitchChatPlatform : IChatPlatform
+public sealed partial class TwitchChatPlatform : IChatPlatform, IDisposable
 {
     #region Private Constants
 
@@ -111,9 +111,24 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     private readonly EventSubConnectionPool? _eventSubPool;
 
     /// <summary>
+    /// Optional partition lease coordinator emitting <c>source</c> ownership rebalance transitions.
+    /// </summary>
+    private readonly IPartitionLeaseCoordinator? _partitionLeaseCoordinator;
+
+    /// <summary>
     /// Tracks workspaces currently connected via EventSub subscriptions to keep <see cref="ConnectWorkspaceAsync"/> idempotent.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, byte> _connectedWorkspaces = new();
+
+    /// <summary>
+    /// Tracks all workspaces requested via <see cref="ConnectWorkspaceAsync"/> so dynamic rebalances can connect newly acquired workspaces.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _knownWorkspaces = new();
+
+    /// <summary>
+    /// Disposal guard flag (<c>0</c> = active, <c>1</c> = disposed).
+    /// </summary>
+    private int _disposed;
 
     #endregion Private Fields
 
@@ -126,12 +141,14 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// <param name="logger">Optional logger instance.</param>
     /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
     /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic rebalance transitions.</param>
     [ActivatorUtilitiesConstructor]
     public TwitchChatPlatform(
         IServiceScopeFactory scopeFactory,
         ILogger<TwitchChatPlatform>? logger = null,
         INodeTopology? nodeTopology = null,
-        IWorkspaceShardRouter? shardRouter = null)
+        IWorkspaceShardRouter? shardRouter = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
 
@@ -139,6 +156,9 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
         this._logger = logger ?? NullLogger<TwitchChatPlatform>.Instance;
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
+
+        this._partitionLeaseCoordinator?.OwnershipChanged += this.OnPartitionOwnershipChanged;
     }
 
     #endregion Public Constructors
@@ -153,12 +173,14 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// <param name="nodeTopology">Optional node topology for source/shard gating.</param>
     /// <param name="shardRouter">Optional workspace shard router for source-shard ownership checks.</param>
     /// <param name="eventSubPool">Optional explicit EventSub connection pool for unit testing.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic rebalance transitions.</param>
     internal TwitchChatPlatform(
         ITwitchWorkspaceSessionProvider sessionProvider,
         ILogger<TwitchChatPlatform>? logger = null,
         INodeTopology? nodeTopology = null,
         IWorkspaceShardRouter? shardRouter = null,
-        EventSubConnectionPool? eventSubPool = null)
+        EventSubConnectionPool? eventSubPool = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(sessionProvider);
 
@@ -167,6 +189,9 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
         this._eventSubPool = eventSubPool;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
+
+        this._partitionLeaseCoordinator?.OwnershipChanged += this.OnPartitionOwnershipChanged;
     }
 
     #endregion Internal Constructors
@@ -187,7 +212,10 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
         | PlatformCapabilities.Loyalty
         | PlatformCapabilities.EventSub
         | PlatformCapabilities.Moderation
-        | PlatformCapabilities.Streaming;
+        | PlatformCapabilities.Streaming
+        | PlatformCapabilities.PlatformManagedSharding
+        | PlatformCapabilities.DynamicPlatformShardScaling
+        | PlatformCapabilities.WebhookTransport;
 
     /// <inheritdoc/>
     public int MaxMessageLength => _maxReasonLength;
@@ -202,6 +230,11 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     /// <inheritdoc/>
     public async ValueTask ConnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
+        if (workspaceId != Guid.Empty)
+        {
+            this._knownWorkspaces[workspaceId] = 0;
+        }
+
         if (!this.ShouldConnectWorkspace(workspaceId))
         {
             LogWorkspaceSkippedForTopology(
@@ -301,6 +334,77 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
                 && (this._nodeTopology.Mode != NodeMode.Source
                     || this._shardRouter is null
                     || this._shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))));
+
+    /// <summary>
+    /// Disconnects released workspaces and connects newly acquired workspaces when <c>source</c> partition ownership changes.
+    /// </summary>
+    /// <param name="args">The partition ownership change event arguments.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rebalance operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Rebalance transitions must isolate per-workspace failures so remaining workspaces still update.")]
+    internal async Task HandlePartitionOwnershipChangedAsync(
+        PartitionOwnershipChangedEventArgs args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!string.Equals(args.Role, "source", StringComparison.OrdinalIgnoreCase)
+            || Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        foreach (Guid workspaceId in this._connectedWorkspaces.Keys.ToList())
+        {
+            bool released = !this.ShouldConnectWorkspace(workspaceId)
+                || (this._shardRouter is not null
+                    && args.ReleasedBuckets.Contains(this._shardRouter.GetShardForWorkspace(workspaceId)));
+            if (released)
+            {
+                try
+                {
+                    await this.DisconnectWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Continue disconnecting remaining released workspaces.
+                }
+            }
+        }
+
+        foreach (Guid workspaceId in this._knownWorkspaces.Keys.ToList())
+        {
+            if (this._connectedWorkspaces.ContainsKey(workspaceId))
+            {
+                continue;
+            }
+
+            bool acquired = this.ShouldConnectWorkspace(workspaceId)
+                && (this._shardRouter is null
+                    || args.AcquiredBuckets.Contains(this._shardRouter.GetShardForWorkspace(workspaceId)));
+            if (acquired)
+            {
+                try
+                {
+                    await this.ConnectWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Continue connecting remaining acquired workspaces.
+                }
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref this._disposed, 1) != 0)
+        {
+            return;
+        }
+
+        this._partitionLeaseCoordinator?.OwnershipChanged -= this.OnPartitionOwnershipChanged;
+    }
 
     /// <inheritdoc/>
     public async ValueTask DisconnectWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
@@ -561,6 +665,33 @@ public sealed partial class TwitchChatPlatform : IChatPlatform
     #endregion Public Methods
 
     #region Private Methods
+
+    /// <summary>
+    /// Handles dynamic partition lease ownership changes for the <c>source</c> role on a background task.
+    /// </summary>
+    /// <param name="sender">The partition lease coordinator.</param>
+    /// <param name="args">The ownership change event arguments.</param>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Event handler background tasks must isolate disposal and transient rebalance failures.")]
+    private void OnPartitionOwnershipChanged(object? sender, PartitionOwnershipChangedEventArgs args)
+    {
+        if (!string.Equals(args.Role, "source", StringComparison.OrdinalIgnoreCase)
+            || Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await this.HandlePartitionOwnershipChangedAsync(args, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Ignored during shutdown or transient rebalance failures.
+            }
+        });
+    }
 
     /// <summary>
     /// Acquires a workspace session lease and optional DI service scope that are disposed together.

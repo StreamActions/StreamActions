@@ -561,7 +561,7 @@ public sealed class IntegrationsRazorPagesBunitTests
                 SecretLabel = secretLabel,
                 SupportsWebhook = supportsWebhook,
                 IsWebhookOnly = isWebhookOnly,
-                WebhookUrl = supportsWebhook ? $"http://localhost:5000/api/workspaces/22222222-2222-2222-2222-222222222222/integrations/webhooks/{providerId}" : null,
+                WebhookUrl = supportsWebhook ? $"http://localhost:5000/webhooks/integrations/22222222-2222-2222-2222-222222222222/{providerId}" : null,
                 SocketState = socketState,
                 SetupNote = setupNote,
             };
@@ -841,7 +841,7 @@ public sealed class IntegrationsRazorPagesBunitTests
         _ = kofi.HasSecretConfigured.Should().BeTrue();
         _ = kofi.MaskedSecretPlaceholder.Should().Be(IntegrationsManagementKeys.SecretMaskPlaceholder);
         _ = kofi.IsEnabled.Should().BeTrue();
-        _ = kofi.WebhookUrl.Should().Be($"http://127.0.0.1:5000/api/workspaces/{workspaceId:D}/integrations/webhooks/kofi");
+        _ = kofi.WebhookUrl.Should().Be($"http://127.0.0.1:5000/webhooks/integrations/{workspaceId:D}/kofi");
 
         _ = await sut.SaveSocialSettingsAsync(
             workspaceId,
@@ -889,6 +889,57 @@ public sealed class IntegrationsRazorPagesBunitTests
         _ = IntegrationsUiHelpers.IsLocalOrLanHost(new("https://stream.example.com/")).Should().BeFalse();
         _ = IntegrationsUiHelpers.IsLocalOrLanHost(new("http://stream.example.com/")).Should().BeTrue();
         _ = IntegrationsUiHelpers.IsLocalOrLanHost(new("https://192.168.1.50:5001/")).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="IntegrationsManagementService"/> prefers <see cref="PlatformShardingSettings.PublicWebhookBaseUrl"/>
+    /// when configured and falls back to the panel base URI or a relative webhook route otherwise.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Fact]
+    [Trait("Member", "BuildWebhookUrl")]
+    public async Task BuildWebhookUrl_WhenPublicWebhookBaseUrlConfigured_UsesConfiguredBaseUrlAndWebhookRoute()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        InMemoryWorkspaceKeyValueStore kv = new();
+        ServiceCollection services = [];
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        StubPlatformShardingSettingsProvider configuredProvider = new("https://hooks.example.com/edge/");
+        IntegrationsManagementService configuredSut = new(kv, provider, shardingSettingsProvider: configuredProvider);
+
+        TipsOverviewModel configuredTips = await configuredSut.GetTipsOverviewAsync(workspaceId, new("http://127.0.0.1:5000/"), ct);
+        CharityOverviewModel configuredCharity = await configuredSut.GetCharityOverviewAsync(workspaceId, new("http://127.0.0.1:5000/"), ct);
+
+        IntegrationProviderStatusModel kofi = configuredTips.Providers.Should().ContainSingle(p => p.ProviderId == IntegrationProviderIds.KoFi).Subject;
+        IntegrationProviderStatusModel tiltify = configuredCharity.Providers.Should().ContainSingle(p => p.ProviderId == IntegrationProviderIds.Tiltify).Subject;
+        _ = kofi.WebhookUrl.Should().Be($"https://hooks.example.com/edge/webhooks/integrations/{workspaceId:D}/kofi");
+        _ = tiltify.WebhookUrl.Should().Be($"https://hooks.example.com/edge/webhooks/integrations/{workspaceId:D}/tiltify");
+
+        StubPlatformShardingSettingsProvider emptyProvider = new("   ");
+        IntegrationsManagementService emptySut = new(kv, provider, shardingSettingsProvider: emptyProvider);
+        TipsOverviewModel relativeTips = await emptySut.GetTipsOverviewAsync(workspaceId, baseUri: null, ct);
+        IntegrationProviderStatusModel relativeKofi = relativeTips.Providers.Should().ContainSingle(p => p.ProviderId == IntegrationProviderIds.KoFi).Subject;
+        _ = relativeKofi.WebhookUrl.Should().Be($"/webhooks/integrations/{workspaceId:D}/kofi");
+    }
+
+    /// <summary>
+    /// Stub <see cref="IPlatformShardingSettingsProvider"/> returning a fixed <see cref="PlatformShardingSettings.PublicWebhookBaseUrl"/> value.
+    /// </summary>
+    /// <param name="publicWebhookBaseUrl">The configured public webhook base URL to return.</param>
+    private sealed class StubPlatformShardingSettingsProvider(string? publicWebhookBaseUrl) : IPlatformShardingSettingsProvider
+    {
+        /// <inheritdoc/>
+        public event EventHandler? SettingsChanged
+        {
+            add { }
+            remove { }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<PlatformShardingSettings> GetSettingsAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new PlatformShardingSettings(publicWebhookBaseUrl, 50, "auto"));
     }
 
     #endregion IntegrationsManagementService

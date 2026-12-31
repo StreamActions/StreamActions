@@ -164,66 +164,68 @@ public sealed class YouTubeBroadcastResolverTests
                         hybridCache,
                         options: options,
                         timeProvider: timeProvider);
+                    await using (resolver.ConfigureAwait(true))
+                    {
+                        await resolver.RegisterWorkspaceAsync(workspaceId, ct);
 
-                    await resolver.RegisterWorkspaceAsync(workspaceId, ct);
+                        // 1. Offline poll -> zero liveChatMessages quota, zero search.list calls.
+                        await resolver.PollDueWorkspacesAsync(ct);
+                        YouTubeBroadcastState? offlineState = await resolver.GetStateAsync(workspaceId, ct);
+                        _ = offlineState.Should().NotBeNull();
+                        _ = offlineState!.IsLive.Should().BeFalse();
+                        _ = offlineState.CurrentPollInterval.Should().Be(TimeSpan.FromMinutes(5));
+                        _ = chatPlatform.IsListening(workspaceId).Should().BeFalse();
+                        _ = mockServer.Requests.Should().NotContain(static r => r.Path.Contains("search", StringComparison.OrdinalIgnoreCase));
+                        _ = mockServer.Requests.Should().NotContain(static r => r.Path.Contains("liveChat", StringComparison.OrdinalIgnoreCase));
 
-                    // 1. Offline poll -> zero liveChatMessages quota, zero search.list calls.
-                    await resolver.PollDueWorkspacesAsync(ct);
-                    YouTubeBroadcastState? offlineState = await resolver.GetStateAsync(workspaceId, ct);
-                    _ = offlineState.Should().NotBeNull();
-                    _ = offlineState!.IsLive.Should().BeFalse();
-                    _ = offlineState.CurrentPollInterval.Should().Be(TimeSpan.FromMinutes(5));
-                    _ = chatPlatform.IsListening(workspaceId).Should().BeFalse();
-                    _ = mockServer.Requests.Should().NotContain(static r => r.Path.Contains("search", StringComparison.OrdinalIgnoreCase));
-                    _ = mockServer.Requests.Should().NotContain(static r => r.Path.Contains("liveChat", StringComparison.OrdinalIgnoreCase));
+                        // Before 5m elapses, PollDueWorkspacesAsync should not issue another HTTP poll.
+                        int reqCountBefore = mockServer.Requests.Count;
+                        timeProvider.Advance(TimeSpan.FromMinutes(4));
+                        await resolver.PollDueWorkspacesAsync(ct);
+                        _ = mockServer.Requests.Count.Should().Be(reqCountBefore);
 
-                    // Before 5m elapses, PollDueWorkspacesAsync should not issue another HTTP poll.
-                    int reqCountBefore = mockServer.Requests.Count;
-                    timeProvider.Advance(TimeSpan.FromMinutes(4));
-                    await resolver.PollDueWorkspacesAsync(ct);
-                    _ = mockServer.Requests.Count.Should().Be(reqCountBefore);
+                        // 2. Advance past 5m and transition to LIVE.
+                        phase = "live";
+                        timeProvider.Advance(TimeSpan.FromMinutes(1));
+                        await resolver.PollDueWorkspacesAsync(ct);
 
-                    // 2. Advance past 5m and transition to LIVE.
-                    phase = "live";
-                    timeProvider.Advance(TimeSpan.FromMinutes(1));
-                    await resolver.PollDueWorkspacesAsync(ct);
+                        _ = await streamBoundTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                        YouTubeBroadcastState? liveState = await resolver.GetStateAsync(workspaceId, ct);
+                        _ = liveState!.IsLive.Should().BeTrue();
+                        _ = liveState.BroadcastId.Should().Be("bc-123");
+                        _ = liveState.LiveChatId.Should().Be("chat-abc");
+                        _ = liveState.ConcurrentViewers.Should().Be(120UL);
+                        _ = liveState.CurrentPollInterval.Should().Be(TimeSpan.FromSeconds(45));
+                        _ = chatPlatform.IsListening(workspaceId).Should().BeTrue();
+                        _ = eventCoordinator.Events.Should().Contain(static e => e.EventType == "stream.online");
+                        _ = (await kvStore.GetStringAsync(workspaceId, YouTubeBroadcastResolver.BroadcastCacheTableName, YouTubeBroadcastResolver.BroadcastSectionName, "live_broadcast_id", null, ct))
+                            .Should().Be("bc-123");
 
-                    _ = await streamBoundTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-                    YouTubeBroadcastState? liveState = await resolver.GetStateAsync(workspaceId, ct);
-                    _ = liveState!.IsLive.Should().BeTrue();
-                    _ = liveState.BroadcastId.Should().Be("bc-123");
-                    _ = liveState.LiveChatId.Should().Be("chat-abc");
-                    _ = liveState.ConcurrentViewers.Should().Be(120UL);
-                    _ = liveState.CurrentPollInterval.Should().Be(TimeSpan.FromSeconds(45));
-                    _ = chatPlatform.IsListening(workspaceId).Should().BeTrue();
-                    _ = eventCoordinator.Events.Should().Contain(static e => e.EventType == "stream.online");
-                    _ = (await kvStore.GetStringAsync(workspaceId, YouTubeBroadcastResolver.BroadcastCacheTableName, YouTubeBroadcastResolver.BroadcastSectionName, "live_broadcast_id", null, ct))
-                        .Should().Be("bc-123");
+                        // 3. Advance 45s -> title/category change emits channel.update + chapter marker.
+                        streamTitle = "Boss Rush!";
+                        categoryId = "21";
+                        viewers = 450;
+                        timeProvider.Advance(TimeSpan.FromSeconds(45));
+                        await resolver.PollDueWorkspacesAsync(ct);
 
-                    // 3. Advance 45s -> title/category change emits channel.update + chapter marker.
-                    streamTitle = "Boss Rush!";
-                    categoryId = "21";
-                    viewers = 450;
-                    timeProvider.Advance(TimeSpan.FromSeconds(45));
-                    await resolver.PollDueWorkspacesAsync(ct);
+                        YouTubeBroadcastState? updatedState = await resolver.GetStateAsync(workspaceId, ct);
+                        _ = updatedState!.Title.Should().Be("Boss Rush!");
+                        _ = updatedState.ConcurrentViewers.Should().Be(450UL);
+                        _ = eventCoordinator.Events.Should().Contain(static e => e.EventType == "channel.update");
+                        _ = (await chapterTracker.GetMarkersAsync(workspaceId, ct))
+                            .Should().Contain(static m => m.Source == "category" && m.Label == "21");
 
-                    YouTubeBroadcastState? updatedState = await resolver.GetStateAsync(workspaceId, ct);
-                    _ = updatedState!.Title.Should().Be("Boss Rush!");
-                    _ = updatedState.ConcurrentViewers.Should().Be(450UL);
-                    _ = eventCoordinator.Events.Should().Contain(static e => e.EventType == "channel.update");
-                    _ = (await chapterTracker.GetMarkersAsync(workspaceId, ct))
-                        .Should().Contain(static m => m.Source == "category" && m.Label == "21");
+                        // 4. Advance 45s -> broadcast completes -> detaches live chat listener + emits stream.offline.
+                        phase = "complete";
+                        timeProvider.Advance(TimeSpan.FromSeconds(45));
+                        await resolver.PollDueWorkspacesAsync(ct);
 
-                    // 4. Advance 45s -> broadcast completes -> detaches live chat listener + emits stream.offline.
-                    phase = "complete";
-                    timeProvider.Advance(TimeSpan.FromSeconds(45));
-                    await resolver.PollDueWorkspacesAsync(ct);
-
-                    YouTubeBroadcastState? endedState = await resolver.GetStateAsync(workspaceId, ct);
-                    _ = endedState!.IsLive.Should().BeFalse();
-                    _ = endedState.CurrentPollInterval.Should().Be(TimeSpan.FromMinutes(5));
-                    _ = chatPlatform.IsListening(workspaceId).Should().BeFalse();
-                    _ = eventCoordinator.Events.Should().Contain(static e => e.EventType == "stream.offline");
+                        YouTubeBroadcastState? endedState = await resolver.GetStateAsync(workspaceId, ct);
+                        _ = endedState!.IsLive.Should().BeFalse();
+                        _ = endedState.CurrentPollInterval.Should().Be(TimeSpan.FromMinutes(5));
+                        _ = chatPlatform.IsListening(workspaceId).Should().BeFalse();
+                        _ = eventCoordinator.Events.Should().Contain(static e => e.EventType == "stream.offline");
+                    }
                 }
             }
         }
@@ -258,18 +260,20 @@ public sealed class YouTubeBroadcastResolverTests
             await using (chatPlatform.ConfigureAwait(true))
             {
                 YouTubeBroadcastResolver resolver = new(sessionProvider, quotaService, chatPlatform, options: options, timeProvider: timeProvider);
+                await using (resolver.ConfigureAwait(true))
+                {
+                    // Push usage to 75% -> 2x slow-poll backoff -> 10m cadence.
+                    quotaService.RecordConsumption("yt-client-1", "seed", 75);
+                    YouTubeBroadcastState? state2x = await resolver.RefreshWorkspaceAsync(workspaceId, ct);
+                    _ = state2x!.CurrentPollInterval.Should().Be(TimeSpan.FromMinutes(10));
+                    int requestsBeforeHardCap = mockServer.Requests.Count;
 
-                // Push usage to 75% -> 2x slow-poll backoff -> 10m cadence.
-                quotaService.RecordConsumption("yt-client-1", "seed", 75);
-                YouTubeBroadcastState? state2x = await resolver.RefreshWorkspaceAsync(workspaceId, ct);
-                _ = state2x!.CurrentPollInterval.Should().Be(TimeSpan.FromMinutes(10));
-                int requestsBeforeHardCap = mockServer.Requests.Count;
-
-                // Push usage to 100% -> hard cap reached -> offline poll skipped with zero API calls.
-                quotaService.RecordConsumption("yt-client-1", "seed", 25);
-                YouTubeBroadcastState? blockedState = await resolver.RefreshWorkspaceAsync(workspaceId, ct);
-                _ = blockedState!.LastError.Should().Contain("hard cap");
-                _ = mockServer.Requests.Count.Should().Be(requestsBeforeHardCap);
+                    // Push usage to 100% -> hard cap reached -> offline poll skipped with zero API calls.
+                    quotaService.RecordConsumption("yt-client-1", "seed", 25);
+                    YouTubeBroadcastState? blockedState = await resolver.RefreshWorkspaceAsync(workspaceId, ct);
+                    _ = blockedState!.LastError.Should().Contain("hard cap");
+                    _ = mockServer.Requests.Count.Should().Be(requestsBeforeHardCap);
+                }
             }
         }
     }
@@ -314,30 +318,32 @@ public sealed class YouTubeBroadcastResolverTests
                     nodeTopology: new TestNodeTopology(NodeMode.Source),
                     shardRouter: new TestWorkspaceShardRouter(id => id == ownedWorkspace),
                     timeProvider: timeProvider);
-
-                // Shard gating rejects unowned workspace.
-                _ = await resolver.RefreshWorkspaceAsync(unownedWorkspace, ct);
-                _ = mockServer.Requests.Should().BeEmpty();
-
-                using YouTubeSession publicSession = new()
+                await using (resolver.ConfigureAwait(true))
                 {
-                    ApiKey = "public-key",
-                    CustomBaseUri = mockServer.BaseUri,
-                    Token = YouTubeToken.Empty,
-                };
+                    // Shard gating rejects unowned workspace.
+                    _ = await resolver.RefreshWorkspaceAsync(unownedWorkspace, ct);
+                    _ = mockServer.Requests.Should().BeEmpty();
 
-                string[] videoIds = [.. Enumerable.Range(1, 55).Select(i => $"v{i}")];
-                IReadOnlyDictionary<string, Video> videos = await resolver.GetPublicVideosBatchedAsync(publicSession, videoIds, ct);
-                _ = videos.Should().HaveCount(55);
-                _ = mockServer.Requests.Count(static r => r.Path == "/videos").Should().Be(2);
+                    using YouTubeSession publicSession = new()
+                    {
+                        ApiKey = "public-key",
+                        CustomBaseUri = mockServer.BaseUri,
+                        Token = YouTubeToken.Empty,
+                    };
 
-                string[] channelIds = [.. Enumerable.Range(1, 52).Select(i => $"UC{i}")];
-                IReadOnlyDictionary<string, YouTube.Api.Channels.Channel> channels = await resolver.GetPublicChannelsBatchedAsync(publicSession, channelIds, ct);
-                _ = channels.Should().HaveCount(52);
-                _ = mockServer.Requests.Count(static r => r.Path == "/channels").Should().Be(2);
+                    string[] videoIds = [.. Enumerable.Range(1, 55).Select(i => $"v{i}")];
+                    IReadOnlyDictionary<string, Video> videos = await resolver.GetPublicVideosBatchedAsync(publicSession, videoIds, ct);
+                    _ = videos.Should().HaveCount(55);
+                    _ = mockServer.Requests.Count(static r => r.Path == "/videos").Should().Be(2);
 
-                await resolver.RegisterWorkspaceAsync(ownedWorkspace, ct);
-                await resolver.UnregisterWorkspaceAsync(ownedWorkspace, ct);
+                    string[] channelIds = [.. Enumerable.Range(1, 52).Select(i => $"UC{i}")];
+                    IReadOnlyDictionary<string, YouTube.Api.Channels.Channel> channels = await resolver.GetPublicChannelsBatchedAsync(publicSession, channelIds, ct);
+                    _ = channels.Should().HaveCount(52);
+                    _ = mockServer.Requests.Count(static r => r.Path == "/channels").Should().Be(2);
+
+                    await resolver.RegisterWorkspaceAsync(ownedWorkspace, ct);
+                    await resolver.UnregisterWorkspaceAsync(ownedWorkspace, ct);
+                }
             }
         }
     }
@@ -372,6 +378,100 @@ public sealed class YouTubeBroadcastResolverTests
     }
 
     #endregion BatchedPublicAndShardRouting
+
+    #region OwnershipChanged
+
+    [Fact]
+    [Trait("Member", "RegisterWorkspaceAsync")]
+    public async Task OwnershipChangedDynamicLeaseAcquireAndReleaseSynchronizesResolverAndStopsListener()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 15, 18, 0, 0, TimeSpan.Zero));
+        YouTubeQuotaBudgetService quotaService = new(new YouTubePluginOptions(), timeProvider);
+        MutablePartitionLeaseCoordinator leaseCoordinator = new();
+        BucketWorkspaceShardRouter shardRouter = new(leaseCoordinator, _ => 7);
+
+        KestrelMockServer mockServer = await KestrelMockServer.StartAsync(async (ctx, _) =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status200OK;
+            if (ctx.Request.Path == "/liveBroadcasts")
+            {
+                await ctx.Response.WriteAsync(JsonSerializer.Serialize(new
+                {
+                    items = new[]
+                    {
+                        new
+                        {
+                            id = "bc-dyn-1",
+                            snippet = new
+                            {
+                                title = "Dynamic Lease Stream",
+                                liveChatId = "chat-dyn-7",
+                                actualStartTime = "2026-06-15T18:00:00Z",
+                            },
+                            status = new { lifeCycleStatus = "live" },
+                        },
+                    },
+                })).ConfigureAwait(false);
+                return;
+            }
+
+            await ctx.Response.WriteAsync("{\"items\":[]}").ConfigureAwait(false);
+        }, ct);
+        await using (mockServer.ConfigureAwait(true))
+        {
+            StubPlatformSessionCredentialProvider credentialProvider = CreateCredentialProvider(workspaceId, timeProvider);
+            YouTubeWorkspaceSessionProvider sessionProvider = new(credentialProvider, quotaService, timeProvider, mockServer.BaseUri);
+            TaskCompletionSource<bool> startedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<bool> cancelledTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            YouTubeChatPlatform chatPlatform = new(
+                sessionProvider,
+                new YouTubeLiveChatEventNormalizer(),
+                streamFactory: (_, _, token) => WaitUntilCancelledAsync(startedTcs, cancelledTcs, token),
+                nodeTopology: new TestNodeTopology(NodeMode.Source),
+                shardRouter: shardRouter,
+                partitionLeaseCoordinator: leaseCoordinator);
+            await using (chatPlatform.ConfigureAwait(true))
+            {
+                YouTubeBroadcastResolver resolver = new(
+                    sessionProvider,
+                    quotaService,
+                    chatPlatform,
+                    nodeTopology: new TestNodeTopology(NodeMode.Source),
+                    shardRouter: shardRouter,
+                    timeProvider: timeProvider,
+                    partitionLeaseCoordinator: leaseCoordinator);
+                _ = leaseCoordinator.SubscriberCount.Should().Be(2);
+
+                await resolver.RegisterWorkspaceAsync(workspaceId, ct);
+                _ = (await resolver.GetStateAsync(workspaceId, ct)).Should().BeNull("bucket 7 is initially unowned");
+                await resolver.PollDueWorkspacesAsync(ct);
+                _ = mockServer.Requests.Should().BeEmpty();
+
+                leaseCoordinator.SetOwnedBuckets("source", [7]);
+                YouTubeBroadcastState? acquiredState = await WaitForStateAsync(resolver, workspaceId, expectPresent: true, ct);
+                _ = acquiredState.Should().NotBeNull();
+
+                await resolver.PollDueWorkspacesAsync(ct);
+                _ = await startedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                _ = chatPlatform.IsListening(workspaceId).Should().BeTrue();
+
+                leaseCoordinator.SetOwnedBuckets("source", []);
+                _ = await cancelledTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                _ = (await WaitForStateAsync(resolver, workspaceId, expectPresent: false, ct)).Should().BeNull();
+                _ = chatPlatform.IsListening(workspaceId).Should().BeFalse();
+
+                await resolver.DisposeAsync();
+                _ = leaseCoordinator.SubscriberCount.Should().Be(1);
+            }
+
+            _ = leaseCoordinator.SubscriberCount.Should().Be(0);
+        }
+    }
+
+    #endregion OwnershipChanged
 
     #region Private Helpers
 
@@ -444,8 +544,38 @@ public sealed class YouTubeBroadcastResolverTests
         return provider;
     }
 
+    private static async Task<YouTubeBroadcastState?> WaitForStateAsync(
+        YouTubeBroadcastResolver resolver,
+        Guid workspaceId,
+        bool expectPresent,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+        while (true)
+        {
+            YouTubeBroadcastState? state = await resolver.GetStateAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            if ((state is not null) == expectPresent || DateTimeOffset.UtcNow >= deadline)
+            {
+                return state;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private static async IAsyncEnumerable<LiveChatMessageListResponse> WaitUntilCancelledAsync(
         TaskCompletionSource<bool> boundSignal,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (LiveChatMessageListResponse page in WaitUntilCancelledAsync(boundSignal, cancelledTcs: null, cancellationToken).ConfigureAwait(false))
+        {
+            yield return page;
+        }
+    }
+
+    private static async IAsyncEnumerable<LiveChatMessageListResponse> WaitUntilCancelledAsync(
+        TaskCompletionSource<bool> boundSignal,
+        TaskCompletionSource<bool>? cancelledTcs,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         _ = boundSignal.TrySetResult(true);
@@ -455,7 +585,7 @@ public sealed class YouTubeBroadcastResolverTests
         }
         catch (OperationCanceledException)
         {
-            // Expected on stop/disconnect.
+            _ = cancelledTcs?.TrySetResult(true);
         }
 
         yield break;

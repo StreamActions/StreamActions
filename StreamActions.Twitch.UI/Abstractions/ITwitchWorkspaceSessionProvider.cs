@@ -81,6 +81,16 @@ public sealed class TwitchWorkspaceSessionLease : IDisposable, IAsyncDisposable
     /// </summary>
     public string BroadcasterLogin { get; }
 
+    /// <summary>
+    /// Gets the OAuth application client identifier bound to this session, if known.
+    /// </summary>
+    public string? ClientId { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether this session represents the instance-level application credentials rather than a workspace-specific override.
+    /// </summary>
+    public bool IsInstanceApp { get; init; }
+
     #endregion Public Properties
 
     #region Public Methods
@@ -124,4 +134,16 @@ public interface ITwitchWorkspaceSessionProvider
     ValueTask<TwitchWorkspaceSessionLease?> GetSessionAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Acquires a disposable application-token <see cref="TwitchWorkspaceSessionLease"/> for the specified <paramref name="workspaceId"/>,
+    /// or for instance-level application credentials when <paramref name="workspaceId"/> is <see langword="null"/>.
+    /// </summary>
+    /// <param name="workspaceId">The optional workspace identifier, or <see langword="null"/> for instance-level credentials.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="TwitchWorkspaceSessionLease"/> backed by an App Access Token when available; otherwise, <see langword="null"/>.</returns>
+    ValueTask<TwitchWorkspaceSessionLease?> GetAppSessionAsync(
+        Guid? workspaceId,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<TwitchWorkspaceSessionLease?>(null);
 }

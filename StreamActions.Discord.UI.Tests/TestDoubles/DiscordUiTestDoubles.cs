@@ -869,6 +869,429 @@ internal sealed class TestWorkspaceShardRouter(Func<Guid, bool>? ownershipPredic
 }
 
 /// <summary>
+/// Thread-safe shared in-memory backing store exposing per-node <see cref="IPlatformShardLeaseStore"/> views for multi-node tests.
+/// </summary>
+/// <param name="timeProvider">Optional time provider supplying lease timestamps.</param>
+internal sealed class InMemorySharedPlatformShardLeaseStore(TimeProvider? timeProvider = null)
+{
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly Lock _gate = new();
+    private readonly List<ActiveSourceNodeInfo> _activeNodes = [];
+    private readonly Dictionary<(string PlatformId, string ScopeKey, int ShardIndex), PlatformShardLease> _leases = [];
+
+    /// <summary>
+    /// Gets or sets the lease duration applied when acquiring or renewing shards.
+    /// </summary>
+    public TimeSpan LeaseDuration { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Replaces the active source node snapshot returned to all node-scoped store views.
+    /// </summary>
+    /// <param name="nodes">The active source nodes.</param>
+    public void SetActiveSourceNodes(IReadOnlyList<ActiveSourceNodeInfo> nodes)
+    {
+        lock (this._gate)
+        {
+            this._activeNodes.Clear();
+            this._activeNodes.AddRange(nodes);
+        }
+    }
+
+    /// <summary>
+    /// Creates a node-scoped <see cref="IPlatformShardLeaseStore"/> bound to <paramref name="instanceId"/>.
+    /// </summary>
+    /// <param name="instanceId">The source node instance identifier.</param>
+    /// <returns>A node-scoped <see cref="IPlatformShardLeaseStore"/> sharing this backing store.</returns>
+    public IPlatformShardLeaseStore CreateNodeStore(string instanceId) =>
+        new NodeScopedLeaseStore(this, instanceId);
+
+    /// <summary>
+    /// Returns a sorted snapshot of stored leases for <paramref name="platformId"/> and <paramref name="scopeKey"/>.
+    /// </summary>
+    /// <param name="platformId">The platform identifier.</param>
+    /// <param name="scopeKey">The shard scope key.</param>
+    /// <returns>A read-only list of shard leases ordered by <see cref="PlatformShardLease.ShardIndex"/>.</returns>
+    public IReadOnlyList<PlatformShardLease> GetLeases(string platformId, string scopeKey)
+    {
+        lock (this._gate)
+        {
+            return [.. this._leases.Values
+                .Where(lease => string.Equals(lease.PlatformId, platformId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(lease.ScopeKey, scopeKey, StringComparison.Ordinal))
+                .OrderBy(static lease => lease.ShardIndex)];
+        }
+    }
+
+    /// <summary>
+    /// Node-scoped <see cref="IPlatformShardLeaseStore"/> delegating atomic transitions to <see cref="InMemorySharedPlatformShardLeaseStore"/>.
+    /// </summary>
+    /// <param name="parent">The shared backing store.</param>
+    /// <param name="instanceId">The local source node instance identifier.</param>
+    private sealed class NodeScopedLeaseStore(InMemorySharedPlatformShardLeaseStore parent, string instanceId) : IPlatformShardLeaseStore
+    {
+        private readonly InMemorySharedPlatformShardLeaseStore _parent = parent;
+        private readonly string _instanceId = instanceId;
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<ActiveSourceNodeInfo>> GetActiveSourceNodesAsync(CancellationToken cancellationToken = default)
+        {
+            lock (this._parent._gate)
+            {
+                return ValueTask.FromResult<IReadOnlyList<ActiveSourceNodeInfo>>(
+                    [.. this._parent._activeNodes.OrderBy(static node => node.InstanceId, StringComparer.Ordinal)]);
+            }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<bool> IsSourceLeaderAsync(CancellationToken cancellationToken = default)
+        {
+            lock (this._parent._gate)
+            {
+                string? leader = this._parent._activeNodes
+                    .Where(static node => !node.IsDraining)
+                    .OrderBy(static node => node.InstanceId, StringComparer.Ordinal)
+                    .Select(static node => node.InstanceId)
+                    .FirstOrDefault();
+
+                return ValueTask.FromResult(string.Equals(leader, this._instanceId, StringComparison.Ordinal));
+            }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<PlatformShardLease>> GetShardLeasesAsync(
+            string platformId,
+            string scopeKey,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(this._parent.GetLeases(platformId, scopeKey));
+
+        /// <inheritdoc/>
+        public ValueTask EnsureShardSlotsAsync(
+            string platformId,
+            string scopeKey,
+            string? externalCoordinatorId,
+            int desiredShardCount,
+            CancellationToken cancellationToken = default)
+        {
+            string storedPlatform = platformId.Trim();
+            string normalizedPlatform = storedPlatform.ToUpperInvariant();
+            string normalizedScope = scopeKey.Trim();
+            DateTimeOffset now = this._parent._timeProvider.GetUtcNow();
+
+            lock (this._parent._gate)
+            {
+                for (int index = 0; index < desiredShardCount; index++)
+                {
+                    (string PlatformId, string ScopeKey, int ShardIndex) key = (normalizedPlatform, normalizedScope, index);
+                    if (!this._parent._leases.ContainsKey(key))
+                    {
+                        this._parent._leases[key] = new PlatformShardLease(
+                            storedPlatform,
+                            normalizedScope,
+                            externalCoordinatorId,
+                            index,
+                            OwnerInstanceId: null,
+                            FencingToken: 0,
+                            PlatformShardTransportKind.WebSocket,
+                            ShardStatus: null,
+                            IsHandingOff: false,
+                            PendingOwnerInstanceId: null,
+                            LeaseAcquiredAtUtc: now,
+                            LeaseExpiresAtUtc: now,
+                            UpdatedAtUtc: now);
+                    }
+                }
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<int> PruneReleasedShardSlotsAboveAsync(
+            string platformId,
+            string scopeKey,
+            int targetShardCount,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(0);
+
+        /// <inheritdoc/>
+        public ValueTask<long?> TryAcquireShardLeaseAsync(
+            string platformId,
+            string scopeKey,
+            int shardIndex,
+            long expectedFencingToken,
+            PlatformShardTransportKind transportKind,
+            CancellationToken cancellationToken = default)
+        {
+            string normalizedPlatform = platformId.Trim().ToUpperInvariant();
+            string normalizedScope = scopeKey.Trim();
+            DateTimeOffset now = this._parent._timeProvider.GetUtcNow();
+            DateTimeOffset expiresAt = now + this._parent.LeaseDuration;
+
+            lock (this._parent._gate)
+            {
+                (string PlatformId, string ScopeKey, int ShardIndex) key = (normalizedPlatform, normalizedScope, shardIndex);
+                if (!this._parent._leases.TryGetValue(key, out PlatformShardLease? existing)
+                    || existing.FencingToken != expectedFencingToken)
+                {
+                    return ValueTask.FromResult<long?>(null);
+                }
+
+                bool acquirable = existing.OwnerInstanceId is null
+                    || string.Equals(existing.OwnerInstanceId, this._instanceId, StringComparison.Ordinal)
+                    || existing.LeaseExpiresAtUtc <= now
+                    || existing.IsHandingOff;
+                if (!acquirable)
+                {
+                    return ValueTask.FromResult<long?>(null);
+                }
+
+                long nextToken = expectedFencingToken + 1;
+                this._parent._leases[key] = existing with
+                {
+                    OwnerInstanceId = this._instanceId,
+                    FencingToken = nextToken,
+                    TransportKind = transportKind,
+                    IsHandingOff = false,
+                    PendingOwnerInstanceId = null,
+                    LeaseAcquiredAtUtc = now,
+                    LeaseExpiresAtUtc = expiresAt,
+                    UpdatedAtUtc = now,
+                };
+
+                return ValueTask.FromResult<long?>(nextToken);
+            }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<bool> TryRenewShardLeaseAsync(
+            string platformId,
+            string scopeKey,
+            int shardIndex,
+            long fencingToken,
+            string? shardStatus = null,
+            CancellationToken cancellationToken = default)
+        {
+            string normalizedPlatform = platformId.Trim().ToUpperInvariant();
+            string normalizedScope = scopeKey.Trim();
+            DateTimeOffset now = this._parent._timeProvider.GetUtcNow();
+            DateTimeOffset expiresAt = now + this._parent.LeaseDuration;
+
+            lock (this._parent._gate)
+            {
+                (string PlatformId, string ScopeKey, int ShardIndex) key = (normalizedPlatform, normalizedScope, shardIndex);
+                if (!this._parent._leases.TryGetValue(key, out PlatformShardLease? existing)
+                    || !string.Equals(existing.OwnerInstanceId, this._instanceId, StringComparison.Ordinal)
+                    || existing.FencingToken != fencingToken
+                    || existing.IsHandingOff)
+                {
+                    return ValueTask.FromResult(false);
+                }
+
+                this._parent._leases[key] = existing with
+                {
+                    ShardStatus = shardStatus ?? existing.ShardStatus,
+                    LeaseExpiresAtUtc = expiresAt,
+                    UpdatedAtUtc = now,
+                };
+
+                return ValueTask.FromResult(true);
+            }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<bool> MarkShardHandingOffAsync(
+            string platformId,
+            string scopeKey,
+            int shardIndex,
+            string? pendingOwnerInstanceId = null,
+            CancellationToken cancellationToken = default)
+        {
+            string normalizedPlatform = platformId.Trim().ToUpperInvariant();
+            string normalizedScope = scopeKey.Trim();
+            DateTimeOffset now = this._parent._timeProvider.GetUtcNow();
+
+            lock (this._parent._gate)
+            {
+                (string PlatformId, string ScopeKey, int ShardIndex) key = (normalizedPlatform, normalizedScope, shardIndex);
+                if (!this._parent._leases.TryGetValue(key, out PlatformShardLease? existing)
+                    || !string.Equals(existing.OwnerInstanceId, this._instanceId, StringComparison.Ordinal))
+                {
+                    return ValueTask.FromResult(false);
+                }
+
+                this._parent._leases[key] = existing with
+                {
+                    IsHandingOff = true,
+                    PendingOwnerInstanceId = string.IsNullOrWhiteSpace(pendingOwnerInstanceId) ? null : pendingOwnerInstanceId.Trim(),
+                    UpdatedAtUtc = now,
+                };
+
+                return ValueTask.FromResult(true);
+            }
+        }
+
+        /// <inheritdoc/>
+        public ValueTask ReleaseShardLeaseAsync(
+            string platformId,
+            string scopeKey,
+            int shardIndex,
+            CancellationToken cancellationToken = default)
+        {
+            string normalizedPlatform = platformId.Trim().ToUpperInvariant();
+            string normalizedScope = scopeKey.Trim();
+            DateTimeOffset now = this._parent._timeProvider.GetUtcNow();
+
+            lock (this._parent._gate)
+            {
+                (string PlatformId, string ScopeKey, int ShardIndex) key = (normalizedPlatform, normalizedScope, shardIndex);
+                if (this._parent._leases.TryGetValue(key, out PlatformShardLease? existing)
+                    && string.Equals(existing.OwnerInstanceId, this._instanceId, StringComparison.Ordinal))
+                {
+                    this._parent._leases[key] = existing with
+                    {
+                        OwnerInstanceId = null,
+                        IsHandingOff = false,
+                        PendingOwnerInstanceId = null,
+                        UpdatedAtUtc = now,
+                    };
+                }
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc/>
+        public ValueTask ReleaseAllOwnedShardLeasesAsync(CancellationToken cancellationToken = default)
+        {
+            DateTimeOffset now = this._parent._timeProvider.GetUtcNow();
+
+            lock (this._parent._gate)
+            {
+                foreach ((string PlatformId, string ScopeKey, int ShardIndex) key in this._parent._leases.Keys.ToArray())
+                {
+                    PlatformShardLease existing = this._parent._leases[key];
+                    if (string.Equals(existing.OwnerInstanceId, this._instanceId, StringComparison.Ordinal))
+                    {
+                        this._parent._leases[key] = existing with
+                        {
+                            OwnerInstanceId = null,
+                            IsHandingOff = false,
+                            PendingOwnerInstanceId = null,
+                            UpdatedAtUtc = now,
+                        };
+                    }
+                }
+            }
+
+            return ValueTask.CompletedTask;
+        }
+    }
+}
+
+/// <summary>
+/// Configurable stub <see cref="IPartitionLeaseCoordinator"/> tracking active <see cref="OwnershipChanged"/> subscribers for tests.
+/// </summary>
+/// <param name="assignmentMode">The active shard assignment mode.</param>
+/// <param name="virtualBucketCount">Total configured virtual bucket count.</param>
+internal sealed class StubPartitionLeaseCoordinator(
+    ShardAssignmentMode assignmentMode = ShardAssignmentMode.DynamicLease,
+    int virtualBucketCount = 8) : IPartitionLeaseCoordinator
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, HashSet<int>> _ownedBucketsByRole = new(StringComparer.OrdinalIgnoreCase);
+    private EventHandler<PartitionOwnershipChangedEventArgs>? _ownershipChanged;
+
+    /// <inheritdoc/>
+    public ShardAssignmentMode AssignmentMode { get; } = assignmentMode;
+
+    /// <inheritdoc/>
+    public int VirtualBucketCount { get; } = virtualBucketCount;
+
+    /// <summary>
+    /// Gets the number of active subscribers attached to <see cref="OwnershipChanged"/>.
+    /// </summary>
+    public int SubscriberCount
+    {
+        get
+        {
+            lock (this._gate)
+            {
+                return this._ownershipChanged?.GetInvocationList().Length ?? 0;
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public event EventHandler<PartitionOwnershipChangedEventArgs>? OwnershipChanged
+    {
+        add
+        {
+            lock (this._gate)
+            {
+                this._ownershipChanged += value;
+            }
+        }
+        remove
+        {
+            lock (this._gate)
+            {
+                this._ownershipChanged -= value;
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<int> GetOwnedBuckets(string role)
+    {
+        lock (this._gate)
+        {
+            return this._ownedBucketsByRole.TryGetValue(role, out HashSet<int>? buckets)
+                ? [.. buckets.Order()]
+                : [];
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool IsBucketOwned(string role, int bucketId)
+    {
+        lock (this._gate)
+        {
+            return this._ownedBucketsByRole.TryGetValue(role, out HashSet<int>? buckets) && buckets.Contains(bucketId);
+        }
+    }
+
+    /// <inheritdoc/>
+    public long? GetFencingToken(string role, int bucketId) =>
+        this.IsBucketOwned(role, bucketId) ? 1L : null;
+
+    /// <inheritdoc/>
+    public ValueTask TriggerRebalanceAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Updates the owned bucket set for <paramref name="role"/> and raises <see cref="OwnershipChanged"/>.
+    /// </summary>
+    /// <param name="role">The partition role name.</param>
+    /// <param name="ownedBuckets">The updated set of owned buckets.</param>
+    /// <param name="acquiredBuckets">Buckets acquired during this transition.</param>
+    /// <param name="releasedBuckets">Buckets released during this transition.</param>
+    public void RaiseOwnershipChanged(
+        string role,
+        IReadOnlyCollection<int> ownedBuckets,
+        IReadOnlyCollection<int> acquiredBuckets,
+        IReadOnlyCollection<int> releasedBuckets)
+    {
+        EventHandler<PartitionOwnershipChangedEventArgs>? handler;
+        lock (this._gate)
+        {
+            this._ownedBucketsByRole[role] = [.. ownedBuckets];
+            handler = this._ownershipChanged;
+        }
+
+        handler?.Invoke(this, new PartitionOwnershipChangedEventArgs(role, ownedBuckets, acquiredBuckets, releasedBuckets));
+    }
+}
+
+/// <summary>
 /// Stub <see cref="IActionExecutionContext"/> for testing all 13 Discord <see cref="IPlatformActionHandler"/>s.
 /// </summary>
 /// <remarks>

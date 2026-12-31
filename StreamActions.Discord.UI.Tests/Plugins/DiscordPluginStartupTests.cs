@@ -141,6 +141,11 @@ public sealed class DiscordPluginStartupTests
             _ = provider.GetServices<IPlatformUiModule>().Should().ContainSingle(m => m.PlatformId == "discord");
             _ = provider.GetServices<IPlatformOAuthProvider>().Should().ContainSingle(o => o.PlatformId == "discord");
             _ = provider.GetServices<IChatPlatform>().Should().ContainSingle(c => c.PlatformId == "discord");
+            IPlatformShardParticipant shardParticipant = provider.GetServices<IPlatformShardParticipant>()
+                .Should().ContainSingle(p => p.PlatformId == "discord")
+                .Which;
+            _ = shardParticipant.Should().BeOfType<DiscordChatPlatform>();
+            _ = shardParticipant.SupportsDynamicShardScaling.Should().BeFalse();
             _ = provider.GetServices<IOutboundChatInterceptor>().Should().ContainSingle(i => i.PlatformId == "discord");
             _ = provider.GetServices<IHostedService>().Should().Contain(h => h.GetType().Name == "DiscordBackgroundSyncHostedService");
 

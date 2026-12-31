@@ -46,7 +46,7 @@ namespace StreamActions.Discord.UI.Platforms;
 /// coordinating sharded Gateway sessions (<c>(guild_id &gt;&gt; 22) % num_shards</c>) for the shared root bot,
 /// isolated per-workspace Gateway sessions for custom bots, and rate-limited Discord REST operations.
 /// </summary>
-public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposable
+public sealed partial class DiscordChatPlatform : IChatPlatform, IPlatformShardParticipant, IAsyncDisposable
 {
     #region Private Constants
 
@@ -54,6 +54,26 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     /// Canonical lowercase platform identifier for Discord.
     /// </summary>
     private const string _discordPlatformId = "discord";
+
+    /// <summary>
+    /// Scope key used for shared root bot Gateway shard leases in <see cref="IPlatformShardLeaseStore"/>.
+    /// </summary>
+    private const string _rootScopeKey = "root";
+
+    /// <summary>
+    /// Partition role name governing dynamic custom bot ownership transitions.
+    /// </summary>
+    private const string _sourcePartitionRole = "source";
+
+    /// <summary>
+    /// Relative load score weight assigned to each owned shared root bot Gateway shard.
+    /// </summary>
+    private const double _rootShardLoadWeight = 1.0d;
+
+    /// <summary>
+    /// Relative load score weight assigned to each active custom bot Gateway coordinator.
+    /// </summary>
+    private const double _customBotLoadWeight = 1.0d;
 
     /// <summary>
     /// Human-readable platform display name.
@@ -119,6 +139,26 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     /// Optional workspace shard router governing workspace ownership.
     /// </summary>
     private readonly IWorkspaceShardRouter? _shardRouter;
+
+    /// <summary>
+    /// Optional platform shard lease store coordinating shared root bot Gateway shards across source nodes.
+    /// </summary>
+    private readonly IPlatformShardLeaseStore? _platformShardLeaseStore;
+
+    /// <summary>
+    /// Optional dynamic partition lease coordinator governing custom bot workspace ownership transitions.
+    /// </summary>
+    private readonly IPartitionLeaseCoordinator? _partitionLeaseCoordinator;
+
+    /// <summary>
+    /// Lock guarding lazy resolution and subscription to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/>.
+    /// </summary>
+    private readonly Lock _subscriptionLock = new();
+
+    /// <summary>
+    /// Partition lease coordinator instance currently subscribed to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/>.
+    /// </summary>
+    private IPartitionLeaseCoordinator? _subscribedLeaseCoordinator;
 
     /// <summary>
     /// Message cache service gated by <c>feature.discord.message_cache</c>.
@@ -207,14 +247,39 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     private readonly ConcurrentDictionary<Guid, DiscordGatewayShardCoordinator> _customBotCoordinators = new();
 
     /// <summary>
+    /// Desired custom bot workspace identifiers tracked while dynamic partition leasing is active.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _desiredCustomBotWorkspaces = new();
+
+    /// <summary>
+    /// Owned shared root bot Gateway shard indices mapped to their active fencing tokens.
+    /// </summary>
+    private readonly Dictionary<int, long> _ownedRootShardFencingTokens = [];
+
+    /// <summary>
     /// Cached guild display names observed from <c>GUILD_CREATE</c> dispatches.
     /// </summary>
     private readonly ConcurrentDictionary<string, string> _guildNames = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Synchronization lock protecting shared root bot Gateway coordinator lifecycle.
+    /// Synchronization lock protecting shared root bot Gateway coordinator and shard lease lifecycle.
     /// </summary>
     private readonly SemaphoreSlim _gatewayLock = new(1, 1);
+
+    /// <summary>
+    /// Synchronization gate serializing dynamic partition ownership rebalance transitions.
+    /// </summary>
+    private readonly SemaphoreSlim _rebalanceGate = new(1, 1);
+
+    /// <summary>
+    /// Cancellation source signaled during <see cref="DisposeAsync"/> to abort pending rebalance operations.
+    /// </summary>
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    /// <summary>
+    /// Stored event handler delegate subscribed to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/>.
+    /// </summary>
+    private EventHandler<PartitionOwnershipChangedEventArgs>? _ownershipChangedHandler;
 
     /// <summary>
     /// Shared coordinated Gateway shard coordinator used by the root bot token.
@@ -225,6 +290,31 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     /// Bot token currently used by <see cref="_rootBotCoordinator"/>.
     /// </summary>
     private string? _rootBotToken;
+
+    /// <summary>
+    /// Gateway WebSocket URI currently configured for <see cref="_rootBotCoordinator"/>.
+    /// </summary>
+    private Uri? _rootGatewayUri;
+
+    /// <summary>
+    /// Global shard count currently configured for the shared root bot Gateway topology.
+    /// </summary>
+    private int _rootNumShards;
+
+    /// <summary>
+    /// Gateway intents currently configured for <see cref="_rootBotCoordinator"/>.
+    /// </summary>
+    private DiscordGatewayIntents _rootIntents = _baseIntents;
+
+    /// <summary>
+    /// Whether the <c>MessageContent</c> intent is currently enabled for <see cref="_rootBotCoordinator"/>.
+    /// </summary>
+    private bool _rootAllowMessageContent;
+
+    /// <summary>
+    /// Whether <see cref="PrepareForDrainAsync"/> has marked this node as draining.
+    /// </summary>
+    private bool _isDraining;
 
     /// <summary>
     /// Tracks whether <see cref="DisposeAsync"/> has already run (<c>1</c>) to keep disposal idempotent.
@@ -254,6 +344,8 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     /// <param name="pluginOptions">Optional plugin options.</param>
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger.</param>
+    /// <param name="platformShardLeaseStore">Optional platform shard lease store for shared root bot sharding.</param>
+    /// <param name="partitionLeaseCoordinator">Optional dynamic partition lease coordinator for custom bot ownership transitions.</param>
     [ActivatorUtilitiesConstructor]
     public DiscordChatPlatform(
         IServiceProvider serviceProvider,
@@ -271,7 +363,9 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
         IOptions<DiscordOAuthEndpointOptions>? endpointOptions = null,
         IOptions<DiscordPluginOptions>? pluginOptions = null,
         TimeProvider? timeProvider = null,
-        ILogger<DiscordChatPlatform>? logger = null)
+        ILogger<DiscordChatPlatform>? logger = null,
+        IPlatformShardLeaseStore? platformShardLeaseStore = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(serviceProvider);
         ArgumentNullException.ThrowIfNull(scopeFactory);
@@ -299,6 +393,10 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
         this._pluginOptions = pluginOptions?.Value ?? new DiscordPluginOptions();
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<DiscordChatPlatform>.Instance;
+        this._platformShardLeaseStore = platformShardLeaseStore;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
+
+        this.SubscribeOwnershipChanged();
     }
 
     #endregion Public Constructors
@@ -326,7 +424,9 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
         DiscordOAuthEndpointOptions? endpointOptions = null,
         DiscordPluginOptions? pluginOptions = null,
         TimeProvider? timeProvider = null,
-        ILogger<DiscordChatPlatform>? logger = null)
+        ILogger<DiscordChatPlatform>? logger = null,
+        IPlatformShardLeaseStore? platformShardLeaseStore = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(sessionProvider);
         ArgumentNullException.ThrowIfNull(platformRegistry);
@@ -355,6 +455,10 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
         this._pluginOptions = pluginOptions ?? new DiscordPluginOptions();
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<DiscordChatPlatform>.Instance;
+        this._platformShardLeaseStore = platformShardLeaseStore;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
+
+        this.SubscribeOwnershipChanged();
     }
 
     #endregion Internal Constructors
@@ -373,7 +477,11 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
         | PlatformCapabilities.WorkspaceAddon
         | PlatformCapabilities.Chat
         | PlatformCapabilities.SlashCommands
-        | PlatformCapabilities.Moderation;
+        | PlatformCapabilities.Moderation
+        | PlatformCapabilities.PlatformManagedSharding;
+
+    /// <inheritdoc/>
+    public bool SupportsDynamicShardScaling => false;
 
     /// <inheritdoc/>
     public int MaxMessageLength => _maxMessageLength;
@@ -408,9 +516,19 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
         await using (lease.ConfigureAwait(false))
         {
             bool isCustomBot = lease.IsCustomBotAccount;
-            if (isCustomBot && this._shardRouter is not null && !this._shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))
+            if (isCustomBot)
             {
-                return;
+                this.EnsureOwnershipChangedSubscribed();
+                if (this.UsesDynamicLeasing)
+                {
+                    _ = this._desiredCustomBotWorkspaces.TryAdd(workspaceId, 0);
+                }
+
+                IWorkspaceShardRouter? shardRouter = this.ResolveShardRouter();
+                if (shardRouter is not null && !shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))
+                {
+                    return;
+                }
             }
 
             (DiscordGatewayIntents intents, bool allowMessageContent) = await this
@@ -425,46 +543,62 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
                     if (!this._customBotCoordinators.ContainsKey(workspaceId))
                     {
                         Uri gatewayUri = await this.ResolveGatewayUriAsync(lease, cancellationToken).ConfigureAwait(false);
-                        DiscordGatewayShardCoordinator coordinator = new(new DiscordGatewayShardOptions
-                        {
-                            Token = lease.BotToken,
-                            GatewayUri = gatewayUri,
-                            NumShards = 1,
-                            Intents = intents,
-                            AllowMessageContentIntent = allowMessageContent,
-                            TimeProvider = this._timeProvider,
-                            OnDispatch = (evt, ct) => this.HandleGatewayDispatchAsync(workspaceId, evt, ct),
-                        });
-
-                        await coordinator.StartAllAsync(cancellationToken).ConfigureAwait(false);
-                        this._customBotCoordinators[workspaceId] = coordinator;
+                        await this
+                            .StartCustomBotCoordinatorLockedAsync(workspaceId, lease.BotToken, gatewayUri, intents, allowMessageContent, cancellationToken)
+                            .ConfigureAwait(false);
                     }
                 }
                 else
                 {
-                    if (this._rootBotCoordinator is null || !string.Equals(this._rootBotToken, lease.BotToken, StringComparison.Ordinal))
+                    bool tokenChanged = !string.Equals(this._rootBotToken, lease.BotToken, StringComparison.Ordinal);
+                    if (this._rootBotCoordinator is null || tokenChanged)
                     {
-                        if (this._rootBotCoordinator is not null)
-                        {
-                            await this._rootBotCoordinator.StopAllAsync(cancellationToken).ConfigureAwait(false);
-                            await this._rootBotCoordinator.DisposeAsync().ConfigureAwait(false);
-                        }
-
                         (Uri gatewayUri, int numShards) = await this.ResolveGatewayTopologyAsync(lease, cancellationToken).ConfigureAwait(false);
-                        DiscordGatewayShardCoordinator coordinator = new(new DiscordGatewayShardOptions
-                        {
-                            Token = lease.BotToken,
-                            GatewayUri = gatewayUri,
-                            NumShards = numShards,
-                            Intents = intents,
-                            AllowMessageContentIntent = allowMessageContent,
-                            TimeProvider = this._timeProvider,
-                            OnDispatch = (evt, ct) => this.HandleGatewayDispatchAsync(knownWorkspaceId: null, evt, ct),
-                        });
-
-                        await coordinator.StartAllAsync(cancellationToken).ConfigureAwait(false);
-                        this._rootBotCoordinator = coordinator;
                         this._rootBotToken = lease.BotToken;
+                        this._rootGatewayUri = gatewayUri;
+                        this._rootNumShards = numShards;
+                        this._rootIntents = intents;
+                        this._rootAllowMessageContent = allowMessageContent;
+                        this._connectedWorkspaces[workspaceId] = false;
+
+                        if (this._platformShardLeaseStore is not null && this._nodeTopology is { Mode: NodeMode.Source })
+                        {
+                            IReadOnlyList<ActiveSourceNodeInfo> activeNodes = await this._platformShardLeaseStore
+                                .GetActiveSourceNodesAsync(cancellationToken)
+                                .ConfigureAwait(false);
+                            bool isLeader = await this._platformShardLeaseStore
+                                .IsSourceLeaderAsync(cancellationToken)
+                                .ConfigureAwait(false);
+
+                            PlatformShardReconcileContext context = new(
+                                this._nodeTopology.InstanceId,
+                                isLeader,
+                                this._isDraining,
+                                activeNodes,
+                                WorkspaceThreshold: 1,
+                                PublicWebhookBaseUrl: null);
+
+                            if (this.ShouldCoordinateRootShards(context, numShards))
+                            {
+                                if (activeNodes.Count > 0)
+                                {
+                                    await this.ReconcileRootBotShardsLockedAsync(context, numShards, tokenChanged, cancellationToken).ConfigureAwait(false);
+                                }
+                                else if (this._ownedRootShardFencingTokens.Count > 0)
+                                {
+                                    int[] existingOwnedShards = [.. this._ownedRootShardFencingTokens.Keys.Order()];
+                                    await this.SwapRootCoordinatorIfChangedLockedAsync(numShards, existingOwnedShards, tokenChanged, cancellationToken).ConfigureAwait(false);
+                                }
+                            }
+                            else
+                            {
+                                await this.SwapRootCoordinatorIfChangedLockedAsync(numShards, ownedShardIds: null, tokenChanged, cancellationToken).ConfigureAwait(false);
+                            }
+                        }
+                        else
+                        {
+                            await this.SwapRootCoordinatorIfChangedLockedAsync(numShards, ownedShardIds: null, tokenChanged, cancellationToken).ConfigureAwait(false);
+                        }
                     }
                 }
 
@@ -485,24 +619,17 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
             return;
         }
 
+        _ = this._desiredCustomBotWorkspaces.TryRemove(workspaceId, out _);
+
         await this._gatewayLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            _ = this._connectedWorkspaces.TryRemove(workspaceId, out _);
-
-            if (this._customBotCoordinators.TryRemove(workspaceId, out DiscordGatewayShardCoordinator? customCoordinator))
-            {
-                await customCoordinator.StopAllAsync(cancellationToken).ConfigureAwait(false);
-                await customCoordinator.DisposeAsync().ConfigureAwait(false);
-            }
+            await this.StopCustomBotCoordinatorLockedAsync(workspaceId, cancellationToken).ConfigureAwait(false);
 
             bool anySharedWorkspacesRemaining = this._connectedWorkspaces.Values.Any(static isCustom => !isCustom);
-            if (!anySharedWorkspacesRemaining && this._rootBotCoordinator is not null)
+            if (!anySharedWorkspacesRemaining)
             {
-                await this._rootBotCoordinator.StopAllAsync(cancellationToken).ConfigureAwait(false);
-                await this._rootBotCoordinator.DisposeAsync().ConfigureAwait(false);
-                this._rootBotCoordinator = null;
-                this._rootBotToken = null;
+                await this.StopAndReleaseRootCoordinatorLockedAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -664,8 +791,100 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     /// <returns>The computed zero-based shard index.</returns>
     public int GetShardIndexForGuild(string guildId)
     {
-        int numShards = this._rootBotCoordinator?.NumShards ?? Math.Max(1, this._nodeTopology?.TotalShards ?? 1);
+        int numShards = this._rootBotCoordinator?.NumShards ?? this.ResolveConfiguredTotalShards();
         return DiscordSnowflake.ComputeShardId(guildId, numShards);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask ReconcileShardsAsync(
+        PlatformShardReconcileContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (Volatile.Read(ref this._disposed) != 0 || this._platformShardLeaseStore is null)
+        {
+            return;
+        }
+
+        this.EnsureOwnershipChangedSubscribed();
+
+        await this._gatewayLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            int numShards = this.ResolveConfiguredTotalShards();
+            if (!this.ShouldCoordinateRootShards(context, numShards) && this._ownedRootShardFencingTokens.Count == 0)
+            {
+                return;
+            }
+
+            await this.ReconcileRootBotShardsLockedAsync(context, numShards, forceRestart: false, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = this._gatewayLock.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask PrepareForDrainAsync(CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        await this._gatewayLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            this._isDraining = true;
+            if (this._platformShardLeaseStore is null)
+            {
+                return;
+            }
+
+            int[] shardIds = this._ownedRootShardFencingTokens.Count > 0
+                ? [.. this._ownedRootShardFencingTokens.Keys.Order()]
+                : this._rootBotCoordinator is not null
+                    ? [.. this._rootBotCoordinator.OwnedShardIds]
+                    : [];
+
+            foreach (int shardId in shardIds)
+            {
+                _ = await this._platformShardLeaseStore
+                    .MarkShardHandingOffAsync(_discordPlatformId, _rootScopeKey, shardId, pendingOwnerInstanceId: null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _ = this._gatewayLock.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<double> GetCurrentLoadScoreAsync(CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref this._disposed) != 0)
+        {
+            return 0.0d;
+        }
+
+        int customBotCount = this._customBotCoordinators.Count;
+        int ownedRootShardCount;
+        await this._gatewayLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ownedRootShardCount = this._ownedRootShardFencingTokens.Count > 0
+                ? this._ownedRootShardFencingTokens.Count
+                : this._rootBotCoordinator?.OwnedShardIds.Count ?? 0;
+        }
+        finally
+        {
+            _ = this._gatewayLock.Release();
+        }
+
+        return (ownedRootShardCount * _rootShardLoadWeight) + (customBotCount * _customBotLoadWeight);
     }
 
     /// <inheritdoc/>
@@ -676,31 +895,48 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
             return;
         }
 
-        await this._gatewayLock.WaitAsync().ConfigureAwait(false);
+        this.UnsubscribeOwnershipChanged();
+        await this._disposeCts.CancelAsync().ConfigureAwait(false);
+
+        await this._rebalanceGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            foreach (DiscordGatewayShardCoordinator coordinator in this._customBotCoordinators.Values)
+            await this._gatewayLock.WaitAsync().ConfigureAwait(false);
+            try
             {
-                await coordinator.StopAllAsync().ConfigureAwait(false);
-                await coordinator.DisposeAsync().ConfigureAwait(false);
-            }
+                foreach (DiscordGatewayShardCoordinator coordinator in this._customBotCoordinators.Values)
+                {
+                    await coordinator.StopAllAsync().ConfigureAwait(false);
+                    await coordinator.DisposeAsync().ConfigureAwait(false);
+                }
 
-            this._customBotCoordinators.Clear();
+                this._customBotCoordinators.Clear();
+                this._desiredCustomBotWorkspaces.Clear();
 
-            if (this._rootBotCoordinator is not null)
-            {
-                await this._rootBotCoordinator.StopAllAsync().ConfigureAwait(false);
-                await this._rootBotCoordinator.DisposeAsync().ConfigureAwait(false);
-                this._rootBotCoordinator = null;
+                if (this._rootBotCoordinator is not null)
+                {
+                    await this._rootBotCoordinator.StopAllAsync().ConfigureAwait(false);
+                    await this._rootBotCoordinator.DisposeAsync().ConfigureAwait(false);
+                    this._rootBotCoordinator = null;
+                }
+
                 this._rootBotToken = null;
+                this._rootGatewayUri = null;
+                this._rootNumShards = 0;
+                this._ownedRootShardFencingTokens.Clear();
+                this._connectedWorkspaces.Clear();
             }
-
-            this._connectedWorkspaces.Clear();
+            finally
+            {
+                _ = this._gatewayLock.Release();
+                this._gatewayLock.Dispose();
+            }
         }
         finally
         {
-            _ = this._gatewayLock.Release();
-            this._gatewayLock.Dispose();
+            _ = this._rebalanceGate.Release();
+            this._rebalanceGate.Dispose();
+            this._disposeCts.Dispose();
         }
     }
 
@@ -757,9 +993,14 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
                 ? PlatformEventOrigin.Primary
                 : PlatformEventOrigin.Addon;
 
-            if (this._shardRouter is not null && !this._shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))
+            // Shared root bot dispatches publish regardless of source workspace ownership so cluster sinks route by WorkspaceId.
+            if (knownWorkspaceId.HasValue)
             {
-                return;
+                IWorkspaceShardRouter? shardRouter = this.ResolveShardRouter();
+                if (shardRouter is not null && !shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId))
+                {
+                    return;
+                }
             }
 
             switch (dispatchEvent.EventName)
@@ -1283,6 +1524,568 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     #region Private Helpers
 
     /// <summary>
+    /// Gets a value indicating whether dynamic partition lease rebalancing applies to custom bot sessions on this node.
+    /// </summary>
+    private bool UsesDynamicLeasing =>
+        this.GetEffectivePartitionLeaseCoordinator() is { AssignmentMode: ShardAssignmentMode.DynamicLease }
+        && (this._nodeTopology is null || this._nodeTopology.Mode == NodeMode.Source);
+
+    /// <summary>
+    /// Returns the injected or lazily resolved <see cref="IPartitionLeaseCoordinator"/> instance, if any.
+    /// </summary>
+    /// <returns>The active <see cref="IPartitionLeaseCoordinator"/>, or <see langword="null"/>.</returns>
+    private IPartitionLeaseCoordinator? GetEffectivePartitionLeaseCoordinator()
+    {
+        if (this._partitionLeaseCoordinator is not null)
+        {
+            return this._partitionLeaseCoordinator;
+        }
+
+        lock (this._subscriptionLock)
+        {
+            return this._subscribedLeaseCoordinator;
+        }
+    }
+
+    /// <summary>
+    /// Returns the injected or lazily resolved <see cref="IWorkspaceShardRouter"/> instance, if any.
+    /// </summary>
+    /// <returns>The active <see cref="IWorkspaceShardRouter"/>, or <see langword="null"/>.</returns>
+    private IWorkspaceShardRouter? ResolveShardRouter() =>
+        this._shardRouter ?? this._serviceProvider?.GetService<IWorkspaceShardRouter>();
+
+    /// <summary>
+    /// Evaluates whether the local node runs platform sources.
+    /// </summary>
+    private bool IsNodeEligibleForSources() =>
+        this._nodeTopology is null || this._nodeTopology.RunsPlatformSources;
+
+    /// <summary>
+    /// Determines whether shared root bot Gateway shard leasing should run for the specified <paramref name="context"/> and <paramref name="numShards"/>.
+    /// </summary>
+    /// <param name="context">The active shard reconciliation context.</param>
+    /// <param name="numShards">The global shard count.</param>
+    /// <returns><see langword="true"/> when coordinated shard leasing applies; otherwise, <see langword="false"/>.</returns>
+    private bool ShouldCoordinateRootShards(PlatformShardReconcileContext context, int numShards) =>
+        this._platformShardLeaseStore is not null
+        && (context.ActiveSourceNodes.Count > 1
+            || (this._nodeTopology is { Mode: NodeMode.Source } && numShards > 1));
+
+    /// <summary>
+    /// Resolves the global shard count from the active root bot topology or configured node topology.
+    /// </summary>
+    /// <returns>A positive shard count.</returns>
+    private int ResolveConfiguredTotalShards() =>
+        Math.Max(1, this._rootNumShards > 0 ? this._rootNumShards : this._nodeTopology?.TotalShards ?? 1);
+
+    /// <summary>
+    /// Subscribes to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> when explicitly injected and this node runs platform sources.
+    /// </summary>
+    private void SubscribeOwnershipChanged()
+    {
+        if (this._partitionLeaseCoordinator is null)
+        {
+            return;
+        }
+
+        this.EnsureOwnershipChangedSubscribed();
+    }
+
+    /// <summary>
+    /// Lazily resolves <see cref="IPartitionLeaseCoordinator"/> when needed and attaches the ownership change handler once.
+    /// </summary>
+    private void EnsureOwnershipChangedSubscribed()
+    {
+        if (Volatile.Read(ref this._disposed) != 0 || !this.IsNodeEligibleForSources())
+        {
+            return;
+        }
+
+        IPartitionLeaseCoordinator? coordinator = this._partitionLeaseCoordinator
+            ?? this._serviceProvider?.GetService<IPartitionLeaseCoordinator>();
+        if (coordinator is null)
+        {
+            return;
+        }
+
+        lock (this._subscriptionLock)
+        {
+            if (this._ownershipChangedHandler is not null || Volatile.Read(ref this._disposed) != 0)
+            {
+                return;
+            }
+
+            EventHandler<PartitionOwnershipChangedEventArgs> handler = this.OnLeaseOwnershipChanged;
+            this._ownershipChangedHandler = handler;
+            this._subscribedLeaseCoordinator = coordinator;
+            coordinator.OwnershipChanged += handler;
+        }
+    }
+
+    /// <summary>
+    /// Unsubscribes any active <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> handler.
+    /// </summary>
+    private void UnsubscribeOwnershipChanged()
+    {
+        EventHandler<PartitionOwnershipChangedEventArgs>? handler;
+        IPartitionLeaseCoordinator? coordinator;
+
+        lock (this._subscriptionLock)
+        {
+            handler = this._ownershipChangedHandler;
+            coordinator = this._subscribedLeaseCoordinator;
+            this._ownershipChangedHandler = null;
+            this._subscribedLeaseCoordinator = null;
+        }
+
+        if (handler is not null && coordinator is not null)
+        {
+            coordinator.OwnershipChanged -= handler;
+        }
+    }
+
+    /// <summary>
+    /// Handles <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> transitions for the <c>source</c> role.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The partition ownership transition details.</param>
+    private void OnLeaseOwnershipChanged(object? sender, PartitionOwnershipChangedEventArgs args)
+    {
+        if (Volatile.Read(ref this._disposed) != 0
+            || !this.UsesDynamicLeasing
+            || !string.Equals(args.Role, _sourcePartitionRole, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = this.RebalanceOwnershipAsync(args);
+    }
+
+    /// <summary>
+    /// Serializes dynamic lease ownership transitions for custom bot workspaces on this source node.
+    /// </summary>
+    /// <param name="args">The partition ownership transition details.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rebalance pass.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Background rebalance transitions must not fault lease coordinator threads.")]
+    private async Task RebalanceOwnershipAsync(PartitionOwnershipChangedEventArgs args)
+    {
+        if (Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        CancellationToken token;
+        bool gateAcquired = false;
+        try
+        {
+            token = this._disposeCts.Token;
+            await this._rebalanceGate.WaitAsync(token).ConfigureAwait(false);
+            gateAcquired = true;
+
+            if (Volatile.Read(ref this._disposed) != 0)
+            {
+                return;
+            }
+
+            HashSet<int> releasedBuckets = [.. args.ReleasedBuckets];
+            HashSet<int> acquiredBuckets = [.. args.AcquiredBuckets];
+            Guid[] desiredWorkspaces = [.. this._desiredCustomBotWorkspaces.Keys];
+
+            foreach (Guid workspaceId in desiredWorkspaces)
+            {
+                token.ThrowIfCancellationRequested();
+
+                IWorkspaceShardRouter? shardRouter = this.ResolveShardRouter();
+                int? bucketId = shardRouter?.GetShardForWorkspace(workspaceId);
+                bool isReleased = bucketId.HasValue && releasedBuckets.Contains(bucketId.Value);
+                bool isAcquired = bucketId.HasValue && acquiredBuckets.Contains(bucketId.Value);
+                bool isOwned = shardRouter is null || shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId);
+
+                if (isReleased || !isOwned)
+                {
+                    await this._gatewayLock.WaitAsync(token).ConfigureAwait(false);
+                    try
+                    {
+                        await this.StopCustomBotCoordinatorLockedAsync(workspaceId, token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _ = this._gatewayLock.Release();
+                    }
+                }
+                else if (isAcquired || !this._customBotCoordinators.ContainsKey(workspaceId))
+                {
+                    await this.ConnectCustomBotWorkspaceAsync(workspaceId, token).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (Volatile.Read(ref this._disposed) != 0)
+        {
+            // Normal shutdown.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogRebalanceFailed(this._logger, ex);
+        }
+        finally
+        {
+            if (gateAcquired)
+            {
+                _ = this._rebalanceGate.Release();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Connects a custom bot Gateway coordinator for <paramref name="workspaceId"/> when still desired and owned.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the connection operation.</returns>
+    private async ValueTask ConnectCustomBotWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        DiscordWorkspaceSessionLease? lease = await this.AcquireLeaseAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        if (lease is null)
+        {
+            return;
+        }
+
+        await using (lease.ConfigureAwait(false))
+        {
+            if (!lease.IsCustomBotAccount)
+            {
+                return;
+            }
+
+            (DiscordGatewayIntents intents, bool allowMessageContent) = await this
+                .ComputeWorkspaceIntentsAsync(workspaceId, cancellationToken)
+                .ConfigureAwait(false);
+            Uri gatewayUri = await this.ResolveGatewayUriAsync(lease, cancellationToken).ConfigureAwait(false);
+
+            await this._gatewayLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                IWorkspaceShardRouter? shardRouter = this.ResolveShardRouter();
+                if (Volatile.Read(ref this._disposed) != 0
+                    || !this._desiredCustomBotWorkspaces.ContainsKey(workspaceId)
+                    || this._customBotCoordinators.ContainsKey(workspaceId)
+                    || (shardRouter is not null && !shardRouter.IsWorkspaceOwnedByCurrentNode(workspaceId)))
+                {
+                    return;
+                }
+
+                await this
+                    .StartCustomBotCoordinatorLockedAsync(workspaceId, lease.BotToken, gatewayUri, intents, allowMessageContent, cancellationToken)
+                    .ConfigureAwait(false);
+                this._connectedWorkspaces[workspaceId] = true;
+            }
+            finally
+            {
+                _ = this._gatewayLock.Release();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts and registers an isolated custom bot Gateway coordinator while <see cref="_gatewayLock"/> is held.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="botToken">The custom bot token.</param>
+    /// <param name="gatewayUri">The Discord Gateway WebSocket URI.</param>
+    /// <param name="intents">The computed Gateway intents.</param>
+    /// <param name="allowMessageContent">Whether the <c>MessageContent</c> intent is enabled.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the startup operation.</returns>
+    private async ValueTask StartCustomBotCoordinatorLockedAsync(
+        Guid workspaceId,
+        string botToken,
+        Uri gatewayUri,
+        DiscordGatewayIntents intents,
+        bool allowMessageContent,
+        CancellationToken cancellationToken)
+    {
+        DiscordGatewayShardCoordinator coordinator = new(new DiscordGatewayShardOptions
+        {
+            Token = botToken,
+            GatewayUri = gatewayUri,
+            NumShards = 1,
+            Intents = intents,
+            AllowMessageContentIntent = allowMessageContent,
+            TimeProvider = this._timeProvider,
+            OnDispatch = (evt, ct) => this.HandleGatewayDispatchAsync(workspaceId, evt, ct),
+        });
+
+        await coordinator.StartAllAsync(cancellationToken).ConfigureAwait(false);
+        this._customBotCoordinators[workspaceId] = coordinator;
+    }
+
+    /// <summary>
+    /// Stops, disposes, and removes any active custom bot coordinator for <paramref name="workspaceId"/> while <see cref="_gatewayLock"/> is held.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the stop operation.</returns>
+    private async ValueTask StopCustomBotCoordinatorLockedAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        _ = this._connectedWorkspaces.TryRemove(workspaceId, out _);
+
+        if (this._customBotCoordinators.TryRemove(workspaceId, out DiscordGatewayShardCoordinator? customCoordinator))
+        {
+            await customCoordinator.StopAllAsync(cancellationToken).ConfigureAwait(false);
+            await customCoordinator.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Stops and disposes the shared root bot coordinator and releases any leased root shards while <see cref="_gatewayLock"/> is held.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the stop and release operation.</returns>
+    private async ValueTask StopAndReleaseRootCoordinatorLockedAsync(CancellationToken cancellationToken)
+    {
+        if (this._rootBotCoordinator is not null)
+        {
+            await this._rootBotCoordinator.StopAllAsync(cancellationToken).ConfigureAwait(false);
+            await this._rootBotCoordinator.DisposeAsync().ConfigureAwait(false);
+            this._rootBotCoordinator = null;
+        }
+
+        if (this._platformShardLeaseStore is not null && this._ownedRootShardFencingTokens.Count > 0)
+        {
+            foreach (int shardId in this._ownedRootShardFencingTokens.Keys)
+            {
+                await this._platformShardLeaseStore
+                    .ReleaseShardLeaseAsync(_discordPlatformId, _rootScopeKey, shardId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        this._ownedRootShardFencingTokens.Clear();
+        this._rootBotToken = null;
+        this._rootGatewayUri = null;
+        this._rootNumShards = 0;
+    }
+
+    /// <summary>
+    /// Reconciles shared root bot shard leases and updates <see cref="_rootBotCoordinator"/> while <see cref="_gatewayLock"/> is held.
+    /// </summary>
+    /// <param name="context">The active cluster shard reconciliation context.</param>
+    /// <param name="numShards">The global shard count.</param>
+    /// <param name="forceRestart">Whether to rebuild the coordinator even when the owned shard set is unchanged.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the reconciliation operation.</returns>
+    private async ValueTask ReconcileRootBotShardsLockedAsync(
+        PlatformShardReconcileContext context,
+        int numShards,
+        bool forceRestart,
+        CancellationToken cancellationToken)
+    {
+        IPlatformShardLeaseStore leaseStore = this._platformShardLeaseStore!;
+        if (context.IsSourceLeader)
+        {
+            await leaseStore
+                .EnsureShardSlotsAsync(
+                    _discordPlatformId,
+                    _rootScopeKey,
+                    externalCoordinatorId: null,
+                    desiredShardCount: numShards,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        IReadOnlyList<PlatformShardLease> leases = await leaseStore
+            .GetShardLeasesAsync(_discordPlatformId, _rootScopeKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        HashSet<int> targetShards = ComputeTargetRootShardIds(numShards, context.CurrentInstanceId, context.ActiveSourceNodes);
+        bool isDraining = context.IsCurrentNodeDraining || this._isDraining;
+        Dictionary<int, long> nextOwnedTokens = [];
+
+        foreach (PlatformShardLease lease in leases.OrderBy(static item => item.ShardIndex))
+        {
+            if (lease.ShardIndex < 0 || lease.ShardIndex >= numShards)
+            {
+                continue;
+            }
+
+            bool isOwnedBySelf = string.Equals(lease.OwnerInstanceId, context.CurrentInstanceId, StringComparison.Ordinal);
+            if (isDraining)
+            {
+                if (isOwnedBySelf)
+                {
+                    if (!lease.IsHandingOff)
+                    {
+                        _ = await leaseStore
+                            .MarkShardHandingOffAsync(_discordPlatformId, _rootScopeKey, lease.ShardIndex, pendingOwnerInstanceId: null, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
+                    nextOwnedTokens[lease.ShardIndex] = lease.FencingToken;
+                }
+
+                continue;
+            }
+
+            bool isTargetShard = targetShards.Contains(lease.ShardIndex);
+            bool isHandingOffToUs = lease.IsHandingOff
+                && !isOwnedBySelf
+                && (string.IsNullOrWhiteSpace(lease.PendingOwnerInstanceId)
+                    || string.Equals(lease.PendingOwnerInstanceId, context.CurrentInstanceId, StringComparison.Ordinal));
+
+            if (isOwnedBySelf)
+            {
+                if (lease.IsHandingOff)
+                {
+                    nextOwnedTokens[lease.ShardIndex] = lease.FencingToken;
+                }
+                else if (!isTargetShard)
+                {
+                    await leaseStore
+                        .ReleaseShardLeaseAsync(_discordPlatformId, _rootScopeKey, lease.ShardIndex, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    bool renewed = await leaseStore
+                        .TryRenewShardLeaseAsync(_discordPlatformId, _rootScopeKey, lease.ShardIndex, lease.FencingToken, shardStatus: null, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (renewed)
+                    {
+                        nextOwnedTokens[lease.ShardIndex] = lease.FencingToken;
+                    }
+                }
+            }
+            else if (isTargetShard || isHandingOffToUs)
+            {
+                long? acquiredToken = await leaseStore
+                    .TryAcquireShardLeaseAsync(
+                        _discordPlatformId,
+                        _rootScopeKey,
+                        lease.ShardIndex,
+                        lease.FencingToken,
+                        PlatformShardTransportKind.WebSocket,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (acquiredToken.HasValue)
+                {
+                    nextOwnedTokens[lease.ShardIndex] = acquiredToken.Value;
+                }
+            }
+        }
+
+        this._ownedRootShardFencingTokens.Clear();
+        foreach (KeyValuePair<int, long> entry in nextOwnedTokens)
+        {
+            this._ownedRootShardFencingTokens[entry.Key] = entry.Value;
+        }
+
+        int[] ownedShardIds = [.. nextOwnedTokens.Keys.Order()];
+        await this.SwapRootCoordinatorIfChangedLockedAsync(numShards, ownedShardIds, forceRestart, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Computes the deterministic disjoint subset of root Gateway shard indices assigned to <paramref name="currentInstanceId"/>.
+    /// </summary>
+    /// <param name="numShards">The global shard count.</param>
+    /// <param name="currentInstanceId">The local source node instance identifier.</param>
+    /// <param name="activeSourceNodes">The active source nodes observed in the cluster.</param>
+    /// <returns>The set of zero-based shard indices targeted by the local node.</returns>
+    private static HashSet<int> ComputeTargetRootShardIds(
+        int numShards,
+        string currentInstanceId,
+        IReadOnlyList<ActiveSourceNodeInfo> activeSourceNodes)
+    {
+        List<string> eligibleNodeIds = [.. activeSourceNodes
+            .Where(static node => !node.IsDraining && !string.IsNullOrWhiteSpace(node.InstanceId))
+            .Select(static node => node.InstanceId)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static id => id, StringComparer.Ordinal)];
+
+        int nodeIndex = eligibleNodeIds.FindIndex(id => string.Equals(id, currentInstanceId, StringComparison.Ordinal));
+        if (nodeIndex < 0)
+        {
+            return [];
+        }
+
+        HashSet<int> target = [];
+        int nodeCount = eligibleNodeIds.Count;
+        for (int shardId = 0; shardId < numShards; shardId++)
+        {
+            if (shardId % nodeCount == nodeIndex)
+            {
+                _ = target.Add(shardId);
+            }
+        }
+
+        return target;
+    }
+
+    /// <summary>
+    /// Replaces <see cref="_rootBotCoordinator"/> when its topology or owned shard subset changed while <see cref="_gatewayLock"/> is held.
+    /// </summary>
+    /// <param name="numShards">The global shard count.</param>
+    /// <param name="ownedShardIds">The sorted shard identifiers owned by this node, or <see langword="null"/> for all shards.</param>
+    /// <param name="forceRestart">Whether to recreate the coordinator even when the topology and owned shard list match.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the coordinator swap operation.</returns>
+    private async ValueTask SwapRootCoordinatorIfChangedLockedAsync(
+        int numShards,
+        IReadOnlyList<int>? ownedShardIds,
+        bool forceRestart,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<int>? effectiveShardIds = ownedShardIds;
+        if (!forceRestart && this._rootBotCoordinator is not null && this._rootBotCoordinator.NumShards == numShards)
+        {
+            bool matches = effectiveShardIds is null
+                ? this._rootBotCoordinator.OwnedShardIds.Count == numShards
+                : this._rootBotCoordinator.OwnedShardIds.SequenceEqual(effectiveShardIds);
+            if (matches)
+            {
+                return;
+            }
+        }
+
+        if (this._rootBotCoordinator is not null)
+        {
+            await this._rootBotCoordinator.StopAllAsync(cancellationToken).ConfigureAwait(false);
+            await this._rootBotCoordinator.DisposeAsync().ConfigureAwait(false);
+            this._rootBotCoordinator = null;
+        }
+
+        bool hasSharedWorkspace = this._connectedWorkspaces.Values.Any(static isCustom => !isCustom);
+        if (!hasSharedWorkspace || this._rootBotToken is null || this._rootGatewayUri is null)
+        {
+            return;
+        }
+
+        if (effectiveShardIds is { Count: 0 })
+        {
+            return;
+        }
+
+        DiscordGatewayShardCoordinator coordinator = new(
+            new DiscordGatewayShardOptions
+            {
+                Token = this._rootBotToken,
+                GatewayUri = this._rootGatewayUri,
+                NumShards = numShards,
+                Intents = this._rootIntents,
+                AllowMessageContentIntent = this._rootAllowMessageContent,
+                TimeProvider = this._timeProvider,
+                OnDispatch = (evt, ct) => this.HandleGatewayDispatchAsync(knownWorkspaceId: null, evt, ct),
+            },
+            ownedShardIds: effectiveShardIds);
+
+        await coordinator.StartAllAsync(cancellationToken).ConfigureAwait(false);
+        this._rootBotCoordinator = coordinator;
+    }
+
+    /// <summary>
     /// Resolves the target workspace and platform role for a Gateway dispatch event.
     /// </summary>
     private async ValueTask<(Guid WorkspaceId, PlatformRole Role)?> ResolveDispatchTargetAsync(
@@ -1422,6 +2225,12 @@ public sealed partial class DiscordChatPlatform : IChatPlatform, IAsyncDisposabl
     /// </summary>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Unhandled exception processing Discord Gateway event '{EventName}'.")]
     private static partial void LogDispatchError(ILogger logger, string eventName, Exception exception);
+
+    /// <summary>
+    /// Logs a warning when dynamic custom bot partition rebalancing fails.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to rebalance Discord custom bot sessions after partition ownership change.")]
+    private static partial void LogRebalanceFailed(ILogger logger, Exception exception);
 
     #endregion Logging
 }

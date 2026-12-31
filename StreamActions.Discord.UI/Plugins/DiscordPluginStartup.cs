@@ -19,6 +19,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using StreamActions.Abstractions.Actions;
 using StreamActions.Abstractions.Messaging;
 using StreamActions.Abstractions.Platforms;
@@ -76,8 +78,28 @@ public sealed class DiscordPluginStartup : IPluginStartup
         services.TryAddSingleton<DiscordContentFeedPosterService>();
         services.TryAddSingleton<DiscordChatRelayService>();
 
-        services.TryAddSingleton<DiscordChatPlatform>();
+        services.TryAddSingleton(static sp => new DiscordChatPlatform(
+            sp,
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<IWorkspacePlatformRegistry>(),
+            sp.GetRequiredService<DiscordMessageCacheService>(),
+            sp.GetRequiredService<DiscordAuditLogService>(),
+            sp.GetRequiredService<DiscordCommunityAutomationService>(),
+            sp.GetRequiredService<DiscordInteractionRouterService>(),
+            sp.GetRequiredService<DiscordRolePanelService>(),
+            sp.GetRequiredService<DiscordRoleMappingService>(),
+            sp.GetService<DiscordChatRelayService>(),
+            sp.GetService<INodeTopology>(),
+            shardRouter: null,
+            sp.GetService<IOptions<DiscordOAuthEndpointOptions>>(),
+            sp.GetService<IOptions<DiscordPluginOptions>>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILogger<DiscordChatPlatform>>(),
+            sp.GetService<IPlatformShardLeaseStore>(),
+            partitionLeaseCoordinator: null));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChatPlatform, DiscordChatPlatform>(
+            static sp => sp.GetRequiredService<DiscordChatPlatform>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformShardParticipant, DiscordChatPlatform>(
             static sp => sp.GetRequiredService<DiscordChatPlatform>()));
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IOutboundChatInterceptor, DiscordOutboundChatInterceptor>());

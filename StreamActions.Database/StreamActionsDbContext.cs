@@ -421,6 +421,16 @@ public class StreamActionsDbContext : DbContext
     public DbSet<ClusterPartitionLeaseEntity> ClusterPartitionLeases => this.Set<ClusterPartitionLeaseEntity>();
 
     /// <summary>
+    /// Gets the platform-managed conduit and shard coordinator state table.
+    /// </summary>
+    public DbSet<PlatformConduitStateEntity> PlatformConduitStates => this.Set<PlatformConduitStateEntity>();
+
+    /// <summary>
+    /// Gets the platform-managed shard lease table.
+    /// </summary>
+    public DbSet<PlatformShardLeaseEntity> PlatformShardLeases => this.Set<PlatformShardLeaseEntity>();
+
+    /// <summary>
     /// Applies the shared StreamActions EF Core defaults (<see cref="QueryTrackingBehavior.NoTracking"/> and snake_case naming)
     /// to a <see cref="DbContextOptionsBuilder"/> without modifying options inside <c>OnConfiguring</c> (preserving pooling).
     /// </summary>

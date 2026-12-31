@@ -438,7 +438,7 @@ public sealed class ProviderWebhookHandlersTests
         /// <param name="providerId">The canonical provider identifier.</param>
         /// <returns>The composed request <see cref="Uri"/>.</returns>
         public Uri WebhookUri(Guid workspaceId, string providerId) =>
-            new(this.BaseUri, $"/api/workspaces/{workspaceId}/integrations/webhooks/{providerId}");
+            new(this.BaseUri, $"/webhooks/integrations/{workspaceId}/{providerId}");
 
         /// <summary>
         /// Starts a new ephemeral Kestrel webhook host with all 5 handlers registered.
@@ -469,7 +469,7 @@ public sealed class ProviderWebhookHandlersTests
             ];
 
             IntegrationWebhookEndpointMapper mapper = new(handlers, dispatcher, timeProvider);
-            mapper.MapEndpoints(app);
+            mapper.MapWebhookEndpoints(app.MapGroup($"/webhooks/{mapper.PluginId}"));
 
             await dispatcher.StartAsync(cancellationToken).ConfigureAwait(false);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);

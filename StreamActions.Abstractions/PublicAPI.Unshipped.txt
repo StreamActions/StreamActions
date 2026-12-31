@@ -1514,6 +1514,7 @@ StreamActions.Abstractions.Platforms.IPlatformOAuthProvider.ValidateTokenAsync(s
 StreamActions.Abstractions.Platforms.IPlatformScopeRequirement
 StreamActions.Abstractions.Platforms.IPlatformScopeRequirement.GetRequiredScopes(string! platformId) -> System.Collections.Generic.IReadOnlyCollection<string!>!
 StreamActions.Abstractions.Platforms.IPlatformSessionCredentialProvider
+StreamActions.Abstractions.Platforms.IPlatformSessionCredentialProvider.GetAppCredentialsAsync(System.Guid? workspaceId, string! platformId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials?>
 StreamActions.Abstractions.Platforms.IPlatformSessionCredentialProvider.GetSessionCredentialsAsync(System.Guid workspaceId, string! platformId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials?>
 StreamActions.Abstractions.Platforms.IPlatformSessionCredentialProvider.RefreshTokenAsync(System.Guid? scopeWorkspaceId, string! platformId, StreamActions.Abstractions.Platforms.TokenRole role, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Platforms.PlatformTokenPayload?>
 StreamActions.Abstractions.Platforms.IPlatformUserLookup
@@ -1528,13 +1529,16 @@ StreamActions.Abstractions.Platforms.IWorkspacePlatformRegistry.GetAttachmentsFo
 StreamActions.Abstractions.Platforms.IWorkspacePlatformRegistry.UpsertPlatformAttachmentAsync(System.Guid workspaceId, string! platformId, StreamActions.Abstractions.Platforms.PlatformRole role, string! platformChannelId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? extraSettings = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.Chat = 4 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.DynamicPlatformShardScaling = 512 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.EventSub = 16 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.Loyalty = 8 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.Moderation = 64 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.None = 0 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.PlatformManagedSharding = 256 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.PrimaryWorkspace = 1 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.SlashCommands = 32 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.Streaming = 128 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
+StreamActions.Abstractions.Platforms.PlatformCapabilities.WebhookTransport = 1024 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformCapabilities.WorkspaceAddon = 2 -> StreamActions.Abstractions.Platforms.PlatformCapabilities
 StreamActions.Abstractions.Platforms.PlatformContentFeedItem
 StreamActions.Abstractions.Platforms.PlatformContentFeedItem.AuthorName.get -> string?
@@ -1688,6 +1692,8 @@ StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ClientS
 StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ClientSecret.init -> void
 StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ExtraSettings.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.ExtraSettings.init -> void
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.IsInstanceApp.get -> bool
+StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.IsInstanceApp.init -> void
 StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.Payload.get -> StreamActions.Abstractions.Platforms.PlatformTokenPayload!
 StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.Payload.init -> void
 StreamActions.Abstractions.Platforms.PlatformWorkspaceSessionCredentials.PlatformWorkspaceSessionCredentials(string! BroadcasterId, string! BroadcasterLogin, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! ExtraSettings, System.Guid? ScopeWorkspaceId, StreamActions.Abstractions.Platforms.TokenRole ResolvedRole, StreamActions.Abstractions.Platforms.PlatformTokenPayload! Payload, string? ClientId, string? ClientSecret) -> void
@@ -4172,3 +4178,154 @@ StreamActions.Abstractions.Plugins.PartitionOwnershipChangedEventArgs.Role.get -
 StreamActions.Abstractions.Plugins.ShardAssignmentMode
 StreamActions.Abstractions.Plugins.ShardAssignmentMode.DynamicLease = 1 -> StreamActions.Abstractions.Plugins.ShardAssignmentMode
 StreamActions.Abstractions.Plugins.ShardAssignmentMode.Static = 0 -> StreamActions.Abstractions.Plugins.ShardAssignmentMode
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.<Clone>$() -> StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo!
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.ActiveSourceNodeInfo(string! InstanceId, bool IsDraining, double LoadScore, System.DateTimeOffset LastHeartbeatUtc) -> void
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.Deconstruct(out string! InstanceId, out bool IsDraining, out double LoadScore, out System.DateTimeOffset LastHeartbeatUtc) -> void
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.Equals(StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo? other) -> bool
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.InstanceId.get -> string!
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.InstanceId.init -> void
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.IsDraining.get -> bool
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.IsDraining.init -> void
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.LastHeartbeatUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.LastHeartbeatUtc.init -> void
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.LoadScore.get -> double
+StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.LoadScore.init -> void
+override StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.ToString() -> string!
+static StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.operator !=(StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo? left, StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo? right) -> bool
+static StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo.operator ==(StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo? left, StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo? right) -> bool
+StreamActions.Abstractions.Plugins.IPlatformConduitStateStore
+StreamActions.Abstractions.Plugins.IPlatformConduitStateStore.DeleteAsync(string! platformId, string! scopeKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlatformConduitStateStore.GetAllForPlatformAsync(string! platformId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PlatformConduitState!>!>
+StreamActions.Abstractions.Plugins.IPlatformConduitStateStore.GetAsync(string! platformId, string! scopeKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PlatformConduitState?>
+StreamActions.Abstractions.Plugins.IPlatformConduitStateStore.GetByConduitIdAsync(string! platformId, string! conduitId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PlatformConduitState?>
+StreamActions.Abstractions.Plugins.IPlatformConduitStateStore.UpsertAsync(StreamActions.Abstractions.Plugins.PlatformConduitState! state, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.EnsureShardSlotsAsync(string! platformId, string! scopeKey, string? externalCoordinatorId, int desiredShardCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.GetActiveSourceNodesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo!>!>
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.GetShardLeasesAsync(string! platformId, string! scopeKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.PlatformShardLease!>!>
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.IsSourceLeaderAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.MarkShardHandingOffAsync(string! platformId, string! scopeKey, int shardIndex, string? pendingOwnerInstanceId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.PruneReleasedShardSlotsAboveAsync(string! platformId, string! scopeKey, int targetShardCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.ReleaseAllOwnedShardLeasesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.ReleaseShardLeaseAsync(string! platformId, string! scopeKey, int shardIndex, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.TryAcquireShardLeaseAsync(string! platformId, string! scopeKey, int shardIndex, long expectedFencingToken, StreamActions.Abstractions.Plugins.PlatformShardTransportKind transportKind, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long?>
+StreamActions.Abstractions.Plugins.IPlatformShardLeaseStore.TryRenewShardLeaseAsync(string! platformId, string! scopeKey, int shardIndex, long fencingToken, string? shardStatus = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+StreamActions.Abstractions.Plugins.IPlatformShardParticipant
+StreamActions.Abstractions.Plugins.IPlatformShardParticipant.GetCurrentLoadScoreAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<double>
+StreamActions.Abstractions.Plugins.IPlatformShardParticipant.PlatformId.get -> string!
+StreamActions.Abstractions.Plugins.IPlatformShardParticipant.PrepareForDrainAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlatformShardParticipant.ReconcileShardsAsync(StreamActions.Abstractions.Plugins.PlatformShardReconcileContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPlatformShardParticipant.SupportsDynamicShardScaling.get -> bool
+StreamActions.Abstractions.Plugins.IPlatformShardingSettingsProvider
+StreamActions.Abstractions.Plugins.IPlatformShardingSettingsProvider.GetSettingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<StreamActions.Abstractions.Plugins.PlatformShardingSettings!>
+StreamActions.Abstractions.Plugins.IPlatformShardingSettingsProvider.SettingsChanged -> System.EventHandler?
+StreamActions.Abstractions.Plugins.PlatformConduitState
+StreamActions.Abstractions.Plugins.PlatformConduitState.<Clone>$() -> StreamActions.Abstractions.Plugins.PlatformConduitState!
+StreamActions.Abstractions.Plugins.PlatformConduitState.ActiveShardCount.get -> int
+StreamActions.Abstractions.Plugins.PlatformConduitState.ActiveShardCount.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.ConduitId.get -> string?
+StreamActions.Abstractions.Plugins.PlatformConduitState.ConduitId.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.CreatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PlatformConduitState.CreatedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.Deconstruct(out string! PlatformId, out string! ScopeKey, out string? ConduitId, out int DesiredShardCount, out int ActiveShardCount, out StreamActions.Abstractions.Plugins.PlatformShardTransportKind PreferredTransportKind, out string? WebhookSecret, out System.DateTimeOffset? ScaleDownCandidateSinceUtc, out System.DateTimeOffset CreatedAtUtc, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.DesiredShardCount.get -> int
+StreamActions.Abstractions.Plugins.PlatformConduitState.DesiredShardCount.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.Equals(StreamActions.Abstractions.Plugins.PlatformConduitState? other) -> bool
+StreamActions.Abstractions.Plugins.PlatformConduitState.PlatformConduitState(string! PlatformId, string! ScopeKey, string? ConduitId, int DesiredShardCount, int ActiveShardCount, StreamActions.Abstractions.Plugins.PlatformShardTransportKind PreferredTransportKind, string? WebhookSecret, System.DateTimeOffset? ScaleDownCandidateSinceUtc, System.DateTimeOffset CreatedAtUtc, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.PlatformId.get -> string!
+StreamActions.Abstractions.Plugins.PlatformConduitState.PlatformId.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.PreferredTransportKind.get -> StreamActions.Abstractions.Plugins.PlatformShardTransportKind
+StreamActions.Abstractions.Plugins.PlatformConduitState.PreferredTransportKind.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.ScaleDownCandidateSinceUtc.get -> System.DateTimeOffset?
+StreamActions.Abstractions.Plugins.PlatformConduitState.ScaleDownCandidateSinceUtc.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.ScopeKey.get -> string!
+StreamActions.Abstractions.Plugins.PlatformConduitState.ScopeKey.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PlatformConduitState.UpdatedAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PlatformConduitState.WebhookSecret.get -> string?
+StreamActions.Abstractions.Plugins.PlatformConduitState.WebhookSecret.init -> void
+override StreamActions.Abstractions.Plugins.PlatformConduitState.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PlatformConduitState.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PlatformConduitState.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PlatformConduitState.operator !=(StreamActions.Abstractions.Plugins.PlatformConduitState? left, StreamActions.Abstractions.Plugins.PlatformConduitState? right) -> bool
+static StreamActions.Abstractions.Plugins.PlatformConduitState.operator ==(StreamActions.Abstractions.Plugins.PlatformConduitState? left, StreamActions.Abstractions.Plugins.PlatformConduitState? right) -> bool
+StreamActions.Abstractions.Plugins.PlatformShardingSettings
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.<Clone>$() -> StreamActions.Abstractions.Plugins.PlatformShardingSettings!
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.Deconstruct(out string? PublicWebhookBaseUrl, out int WorkspaceThreshold, out string! TwitchEventSubTransportMode) -> void
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.Equals(StreamActions.Abstractions.Plugins.PlatformShardingSettings? other) -> bool
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.PlatformShardingSettings(string? PublicWebhookBaseUrl, int WorkspaceThreshold, string! TwitchEventSubTransportMode) -> void
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.PublicWebhookBaseUrl.get -> string?
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.PublicWebhookBaseUrl.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.TwitchEventSubTransportMode.get -> string!
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.TwitchEventSubTransportMode.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.WorkspaceThreshold.get -> int
+StreamActions.Abstractions.Plugins.PlatformShardingSettings.WorkspaceThreshold.init -> void
+override StreamActions.Abstractions.Plugins.PlatformShardingSettings.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PlatformShardingSettings.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PlatformShardingSettings.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PlatformShardingSettings.operator !=(StreamActions.Abstractions.Plugins.PlatformShardingSettings? left, StreamActions.Abstractions.Plugins.PlatformShardingSettings? right) -> bool
+static StreamActions.Abstractions.Plugins.PlatformShardingSettings.operator ==(StreamActions.Abstractions.Plugins.PlatformShardingSettings? left, StreamActions.Abstractions.Plugins.PlatformShardingSettings? right) -> bool
+StreamActions.Abstractions.Plugins.PlatformShardLease
+StreamActions.Abstractions.Plugins.PlatformShardLease.<Clone>$() -> StreamActions.Abstractions.Plugins.PlatformShardLease!
+StreamActions.Abstractions.Plugins.PlatformShardLease.Deconstruct(out string! PlatformId, out string! ScopeKey, out string? ExternalCoordinatorId, out int ShardIndex, out string? OwnerInstanceId, out long FencingToken, out StreamActions.Abstractions.Plugins.PlatformShardTransportKind TransportKind, out string? ShardStatus, out bool IsHandingOff, out string? PendingOwnerInstanceId, out System.DateTimeOffset LeaseAcquiredAtUtc, out System.DateTimeOffset LeaseExpiresAtUtc, out System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.Equals(StreamActions.Abstractions.Plugins.PlatformShardLease? other) -> bool
+StreamActions.Abstractions.Plugins.PlatformShardLease.ExternalCoordinatorId.get -> string?
+StreamActions.Abstractions.Plugins.PlatformShardLease.ExternalCoordinatorId.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.FencingToken.get -> long
+StreamActions.Abstractions.Plugins.PlatformShardLease.FencingToken.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.IsHandingOff.get -> bool
+StreamActions.Abstractions.Plugins.PlatformShardLease.IsHandingOff.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.LeaseAcquiredAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PlatformShardLease.LeaseAcquiredAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.LeaseExpiresAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PlatformShardLease.LeaseExpiresAtUtc.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.OwnerInstanceId.get -> string?
+StreamActions.Abstractions.Plugins.PlatformShardLease.OwnerInstanceId.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.PendingOwnerInstanceId.get -> string?
+StreamActions.Abstractions.Plugins.PlatformShardLease.PendingOwnerInstanceId.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.PlatformId.get -> string!
+StreamActions.Abstractions.Plugins.PlatformShardLease.PlatformId.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.PlatformShardLease(string! PlatformId, string! ScopeKey, string? ExternalCoordinatorId, int ShardIndex, string? OwnerInstanceId, long FencingToken, StreamActions.Abstractions.Plugins.PlatformShardTransportKind TransportKind, string? ShardStatus, bool IsHandingOff, string? PendingOwnerInstanceId, System.DateTimeOffset LeaseAcquiredAtUtc, System.DateTimeOffset LeaseExpiresAtUtc, System.DateTimeOffset UpdatedAtUtc) -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.ScopeKey.get -> string!
+StreamActions.Abstractions.Plugins.PlatformShardLease.ScopeKey.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.ShardIndex.get -> int
+StreamActions.Abstractions.Plugins.PlatformShardLease.ShardIndex.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.ShardStatus.get -> string?
+StreamActions.Abstractions.Plugins.PlatformShardLease.ShardStatus.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.TransportKind.get -> StreamActions.Abstractions.Plugins.PlatformShardTransportKind
+StreamActions.Abstractions.Plugins.PlatformShardLease.TransportKind.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardLease.UpdatedAtUtc.get -> System.DateTimeOffset
+StreamActions.Abstractions.Plugins.PlatformShardLease.UpdatedAtUtc.init -> void
+override StreamActions.Abstractions.Plugins.PlatformShardLease.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PlatformShardLease.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PlatformShardLease.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PlatformShardLease.operator !=(StreamActions.Abstractions.Plugins.PlatformShardLease? left, StreamActions.Abstractions.Plugins.PlatformShardLease? right) -> bool
+static StreamActions.Abstractions.Plugins.PlatformShardLease.operator ==(StreamActions.Abstractions.Plugins.PlatformShardLease? left, StreamActions.Abstractions.Plugins.PlatformShardLease? right) -> bool
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.<Clone>$() -> StreamActions.Abstractions.Plugins.PlatformShardReconcileContext!
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.ActiveSourceNodes.get -> System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo!>!
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.ActiveSourceNodes.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.CurrentInstanceId.get -> string!
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.CurrentInstanceId.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.Deconstruct(out string! CurrentInstanceId, out bool IsSourceLeader, out bool IsCurrentNodeDraining, out System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo!>! ActiveSourceNodes, out int WorkspaceThreshold, out string? PublicWebhookBaseUrl) -> void
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.Equals(StreamActions.Abstractions.Plugins.PlatformShardReconcileContext? other) -> bool
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.IsCurrentNodeDraining.get -> bool
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.IsCurrentNodeDraining.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.IsSourceLeader.get -> bool
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.IsSourceLeader.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.PlatformShardReconcileContext(string! CurrentInstanceId, bool IsSourceLeader, bool IsCurrentNodeDraining, System.Collections.Generic.IReadOnlyList<StreamActions.Abstractions.Plugins.ActiveSourceNodeInfo!>! ActiveSourceNodes, int WorkspaceThreshold, string? PublicWebhookBaseUrl) -> void
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.PublicWebhookBaseUrl.get -> string?
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.PublicWebhookBaseUrl.init -> void
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.WorkspaceThreshold.get -> int
+StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.WorkspaceThreshold.init -> void
+override StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.Equals(object? obj) -> bool
+override StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.GetHashCode() -> int
+override StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.ToString() -> string!
+static StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.operator !=(StreamActions.Abstractions.Plugins.PlatformShardReconcileContext? left, StreamActions.Abstractions.Plugins.PlatformShardReconcileContext? right) -> bool
+static StreamActions.Abstractions.Plugins.PlatformShardReconcileContext.operator ==(StreamActions.Abstractions.Plugins.PlatformShardReconcileContext? left, StreamActions.Abstractions.Plugins.PlatformShardReconcileContext? right) -> bool
+StreamActions.Abstractions.Plugins.PlatformShardTransportKind
+StreamActions.Abstractions.Plugins.PlatformShardTransportKind.Webhook = 1 -> StreamActions.Abstractions.Plugins.PlatformShardTransportKind
+StreamActions.Abstractions.Plugins.PlatformShardTransportKind.WebSocket = 0 -> StreamActions.Abstractions.Plugins.PlatformShardTransportKind

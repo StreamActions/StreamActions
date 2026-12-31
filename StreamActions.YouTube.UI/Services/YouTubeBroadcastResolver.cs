@@ -44,7 +44,7 @@ namespace StreamActions.YouTube.UI.Services;
 /// <see cref="IPlatformEventCoordinator"/> event emission, <see cref="IYouTubeChapterTracker"/> notifications,
 /// and 50-ID batched public channel/video queries.
 /// </summary>
-public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
+public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver, IAsyncDisposable
 {
     #region Public Constants
 
@@ -127,6 +127,11 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
     private readonly IWorkspaceShardRouter? _shardRouter;
 
     /// <summary>
+    /// Optional dynamic partition lease coordinator raising ownership transitions for clustered source nodes.
+    /// </summary>
+    private readonly IPartitionLeaseCoordinator? _partitionLeaseCoordinator;
+
+    /// <summary>
     /// Time provider governing polling cadences and event timestamps.
     /// </summary>
     private readonly TimeProvider _timeProvider;
@@ -142,9 +147,34 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
     private readonly ILogger<YouTubeBroadcastResolver> _logger;
 
     /// <summary>
+    /// Desired workspace identifiers whose polling state may toggle during dynamic lease rebalancing.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _desiredWorkspaces = new();
+
+    /// <summary>
     /// Tracked workspace polling entries keyed by workspace identifier.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, WorkspaceTrackingEntry> _entries = new();
+
+    /// <summary>
+    /// Cancellation source signaled during <see cref="DisposeAsync"/> to stop in-flight ownership rebalance work.
+    /// </summary>
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    /// <summary>
+    /// Asynchronous mutex serializing dynamic lease ownership rebalance transitions.
+    /// </summary>
+    private readonly SemaphoreSlim _rebalanceGate = new(1, 1);
+
+    /// <summary>
+    /// Active event handler subscribed to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/>.
+    /// </summary>
+    private EventHandler<PartitionOwnershipChangedEventArgs>? _ownershipChangedHandler;
+
+    /// <summary>
+    /// Non-zero once <see cref="DisposeAsync"/> has begun.
+    /// </summary>
+    private int _disposed;
 
     #endregion Private Fields
 
@@ -165,6 +195,7 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
     /// <param name="options">Optional plugin options.</param>
     /// <param name="timeProvider">Optional time provider.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic source bucket rebalancing.</param>
     [ActivatorUtilitiesConstructor]
     public YouTubeBroadcastResolver(
         IServiceScopeFactory scopeFactory,
@@ -178,7 +209,8 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
         IWorkspaceShardRouter? shardRouter = null,
         IOptions<YouTubePluginOptions>? options = null,
         TimeProvider? timeProvider = null,
-        ILogger<YouTubeBroadcastResolver>? logger = null)
+        ILogger<YouTubeBroadcastResolver>? logger = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(quotaBudgetService);
@@ -193,9 +225,11 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
         this._hybridCache = hybridCache;
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
         this._options = options?.Value ?? new YouTubePluginOptions();
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<YouTubeBroadcastResolver>.Instance;
+        this.SubscribeOwnershipChanged();
     }
 
     #endregion Public Constructors
@@ -205,6 +239,19 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
     /// <summary>
     /// Initializes a new instance of the <see cref="YouTubeBroadcastResolver"/> class with explicit test doubles.
     /// </summary>
+    /// <param name="sessionProvider">The workspace session provider.</param>
+    /// <param name="quotaBudgetService">The YouTube quota budget service.</param>
+    /// <param name="chatPlatform">The YouTube chat platform adapter.</param>
+    /// <param name="chapterTracker">Optional VOD chapter tracker.</param>
+    /// <param name="eventCoordinator">Optional unified platform event coordinator.</param>
+    /// <param name="keyValueStore">Optional workspace key-value store.</param>
+    /// <param name="hybridCache">Optional <see cref="HybridCache"/>.</param>
+    /// <param name="nodeTopology">Optional node topology.</param>
+    /// <param name="shardRouter">Optional workspace shard router.</param>
+    /// <param name="options">Optional plugin options.</param>
+    /// <param name="timeProvider">Optional time provider.</param>
+    /// <param name="logger">Optional logger instance.</param>
+    /// <param name="partitionLeaseCoordinator">Optional partition lease coordinator for dynamic source bucket rebalancing.</param>
     internal YouTubeBroadcastResolver(
         IYouTubeWorkspaceSessionProvider sessionProvider,
         IYouTubeQuotaBudgetService quotaBudgetService,
@@ -217,7 +264,8 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
         IWorkspaceShardRouter? shardRouter = null,
         YouTubePluginOptions? options = null,
         TimeProvider? timeProvider = null,
-        ILogger<YouTubeBroadcastResolver>? logger = null)
+        ILogger<YouTubeBroadcastResolver>? logger = null,
+        IPartitionLeaseCoordinator? partitionLeaseCoordinator = null)
     {
         ArgumentNullException.ThrowIfNull(sessionProvider);
         ArgumentNullException.ThrowIfNull(quotaBudgetService);
@@ -232,9 +280,11 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
         this._hybridCache = hybridCache;
         this._nodeTopology = nodeTopology;
         this._shardRouter = shardRouter;
+        this._partitionLeaseCoordinator = partitionLeaseCoordinator;
         this._options = options ?? new YouTubePluginOptions();
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<YouTubeBroadcastResolver>.Instance;
+        this.SubscribeOwnershipChanged();
     }
 
     #endregion Internal Constructors
@@ -244,6 +294,16 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
     /// <inheritdoc/>
     public ValueTask RegisterWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
+        if (workspaceId == Guid.Empty || !this.IsNodeEligibleForSources())
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        if (this.UsesDynamicLeasing)
+        {
+            _ = this._desiredWorkspaces.TryAdd(workspaceId, 0);
+        }
+
         if (!this.ShouldPollWorkspace(workspaceId))
         {
             return ValueTask.CompletedTask;
@@ -259,6 +319,7 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
     /// <inheritdoc/>
     public async ValueTask UnregisterWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
+        _ = this._desiredWorkspaces.TryRemove(workspaceId, out _);
         _ = this._entries.TryRemove(workspaceId, out _);
         await this._chatPlatform.StopListeningAsync(workspaceId, cancellationToken).ConfigureAwait(false);
     }
@@ -314,7 +375,10 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
             await pair.Value.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (this._timeProvider.GetUtcNow() >= pair.Value.NextPollAtUtc)
+                if (this.ShouldPollWorkspace(pair.Key)
+                    && this._entries.TryGetValue(pair.Key, out WorkspaceTrackingEntry? current)
+                    && ReferenceEquals(current, pair.Value)
+                    && this._timeProvider.GetUtcNow() >= pair.Value.NextPollAtUtc)
                 {
                     _ = await this.PollWorkspaceCoreAsync(pair.Key, pair.Value, cancellationToken).ConfigureAwait(false);
                 }
@@ -427,9 +491,164 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
         return results;
     }
 
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref this._disposed, 1) != 0)
+        {
+            return;
+        }
+
+        this.UnsubscribeOwnershipChanged();
+        await this._disposeCts.CancelAsync().ConfigureAwait(false);
+        await this._rebalanceGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _ = this._rebalanceGate.Release();
+        }
+        finally
+        {
+            this._rebalanceGate.Dispose();
+            this._disposeCts.Dispose();
+        }
+    }
+
     #endregion Public Methods
 
     #region Private Methods
+
+    /// <summary>
+    /// Gets a value indicating whether dynamic lease rebalancing applies to this node.
+    /// </summary>
+    private bool UsesDynamicLeasing =>
+        this._partitionLeaseCoordinator is { AssignmentMode: ShardAssignmentMode.DynamicLease }
+        && (this._nodeTopology is null || this._nodeTopology.Mode == NodeMode.Source);
+
+    /// <summary>
+    /// Subscribes to <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> when this node runs platform sources.
+    /// </summary>
+    private void SubscribeOwnershipChanged()
+    {
+        if (this._partitionLeaseCoordinator is null || !this.IsNodeEligibleForSources())
+        {
+            return;
+        }
+
+        EventHandler<PartitionOwnershipChangedEventArgs> handler = this.OnLeaseOwnershipChanged;
+        this._ownershipChangedHandler = handler;
+        this._partitionLeaseCoordinator.OwnershipChanged += handler;
+    }
+
+    /// <summary>
+    /// Unsubscribes any active <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> handler.
+    /// </summary>
+    private void UnsubscribeOwnershipChanged()
+    {
+        EventHandler<PartitionOwnershipChangedEventArgs>? handler = Interlocked.Exchange(ref this._ownershipChangedHandler, null);
+        if (handler is not null && this._partitionLeaseCoordinator is not null)
+        {
+            this._partitionLeaseCoordinator.OwnershipChanged -= handler;
+        }
+    }
+
+    /// <summary>
+    /// Handles <see cref="IPartitionLeaseCoordinator.OwnershipChanged"/> transitions for the <c>source</c> role.
+    /// </summary>
+    /// <param name="sender">The event source.</param>
+    /// <param name="args">The partition ownership transition details.</param>
+    private void OnLeaseOwnershipChanged(object? sender, PartitionOwnershipChangedEventArgs args)
+    {
+        if (Volatile.Read(ref this._disposed) != 0
+            || !this.UsesDynamicLeasing
+            || !string.Equals(args.Role, "source", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = this.RebalanceOwnershipAsync(args);
+    }
+
+    /// <summary>
+    /// Serializes dynamic lease ownership transitions for registered workspaces on this source node.
+    /// </summary>
+    /// <param name="args">The partition ownership transition details.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rebalance pass.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Background rebalance transitions must not fault lease coordinator threads.")]
+    private async Task RebalanceOwnershipAsync(PartitionOwnershipChangedEventArgs args)
+    {
+        if (Volatile.Read(ref this._disposed) != 0)
+        {
+            return;
+        }
+
+        CancellationToken token;
+        bool gateAcquired = false;
+        try
+        {
+            token = this._disposeCts.Token;
+            await this._rebalanceGate.WaitAsync(token).ConfigureAwait(false);
+            gateAcquired = true;
+
+            if (Volatile.Read(ref this._disposed) != 0)
+            {
+                return;
+            }
+
+            HashSet<int> releasedBuckets = [.. args.ReleasedBuckets];
+            HashSet<int> acquiredBuckets = [.. args.AcquiredBuckets];
+            Guid[] desiredWorkspaces = [.. this._desiredWorkspaces.Keys];
+
+            foreach (Guid workspaceId in desiredWorkspaces)
+            {
+                token.ThrowIfCancellationRequested();
+
+                int? bucketId = this._shardRouter?.GetShardForWorkspace(workspaceId);
+                bool isReleased = bucketId.HasValue && releasedBuckets.Contains(bucketId.Value);
+                bool isAcquired = bucketId.HasValue && acquiredBuckets.Contains(bucketId.Value);
+                bool isOwned = this.ShouldPollWorkspace(workspaceId);
+
+                if (isReleased || !isOwned)
+                {
+                    if (this._entries.TryRemove(workspaceId, out _))
+                    {
+                        await this._chatPlatform.StopListeningAsync(workspaceId, token).ConfigureAwait(false);
+                    }
+                }
+                else if (isAcquired || !this._entries.ContainsKey(workspaceId))
+                {
+                    _ = this._entries.GetOrAdd(workspaceId, _ => new WorkspaceTrackingEntry(
+                        this.CreateDefaultState(workspaceId),
+                        this._timeProvider.GetUtcNow()));
+                }
+            }
+        }
+        catch (OperationCanceledException) when (Volatile.Read(ref this._disposed) != 0)
+        {
+            // Normal shutdown.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogRebalanceFailed(this._logger, ex);
+        }
+        finally
+        {
+            if (gateAcquired)
+            {
+                try
+                {
+                    _ = this._rebalanceGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Normal shutdown.
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Evaluates whether the current node runs platform sources.
@@ -563,6 +782,11 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
                         }
                     }
 
+                    if (!this.IsActiveEntry(workspaceId, entry))
+                    {
+                        return entry.State;
+                    }
+
                     bool wentOnline = !previous.IsLive || !string.Equals(previous.BroadcastId, broadcastId, StringComparison.Ordinal);
 
                     if (!string.IsNullOrWhiteSpace(liveChatId))
@@ -641,6 +865,11 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
                         LastPolledAtUtc: now,
                         CurrentPollInterval: liveCadence);
 
+                    return entry.State;
+                }
+
+                if (!this.IsActiveEntry(workspaceId, entry))
+                {
                     return entry.State;
                 }
 
@@ -1035,10 +1264,24 @@ public sealed partial class YouTubeBroadcastResolver : IYouTubeBroadcastResolver
     }
 
     /// <summary>
+    /// Determines whether <paramref name="entry"/> is still the active owned polling entry for <paramref name="workspaceId"/>.
+    /// </summary>
+    private bool IsActiveEntry(Guid workspaceId, WorkspaceTrackingEntry entry) =>
+        this.ShouldPollWorkspace(workspaceId)
+        && this._entries.TryGetValue(workspaceId, out WorkspaceTrackingEntry? current)
+        && ReferenceEquals(current, entry);
+
+    /// <summary>
     /// Logs a warning when polling a workspace broadcast fails.
     /// </summary>
     [LoggerMessage(Level = LogLevel.Warning, Message = "YouTube broadcast poll failed for workspace {WorkspaceId}.")]
     private static partial void LogPollFailed(ILogger logger, Guid workspaceId, Exception exception);
+
+    /// <summary>
+    /// Logs an unexpected failure while reconciling workspace polling entries after a dynamic lease ownership change.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to reconcile YouTube broadcast polling after dynamic lease ownership change.")]
+    private static partial void LogRebalanceFailed(ILogger logger, Exception exception);
 
     #endregion Private Methods
 

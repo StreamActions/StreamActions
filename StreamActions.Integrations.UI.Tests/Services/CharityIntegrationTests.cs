@@ -87,7 +87,7 @@ public sealed class CharityIntegrationTests
         byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
         string signature = ComputeTimestampedHmacSha256Base64(bodyBytes, timestamp, secret);
 
-        using HttpRequestMessage request = new(HttpMethod.Post, $"/api/workspaces/{workspaceId}/integrations/webhooks/tiltify")
+        using HttpRequestMessage request = new(HttpMethod.Post, $"/webhooks/integrations/{workspaceId}/tiltify")
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
@@ -125,7 +125,7 @@ public sealed class CharityIntegrationTests
         const string body = """{"meta":{"id":"m1","event_type":"public:direct:fact_updated"},"data":{"id":"f1","amount_raised":{"value":"10.00","currency":"USD"}}}""";
         string signature = ComputeTimestampedHmacSha256Base64(Encoding.UTF8.GetBytes(body), staleTimestamp, secret);
 
-        using HttpRequestMessage request = new(HttpMethod.Post, $"/api/workspaces/{workspaceId}/integrations/webhooks/tiltify")
+        using HttpRequestMessage request = new(HttpMethod.Post, $"/webhooks/integrations/{workspaceId}/tiltify")
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
@@ -402,7 +402,7 @@ public sealed class CharityIntegrationTests
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
             _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
             this._app = builder.Build();
-            mapper.MapEndpoints(this._app);
+            mapper.MapWebhookEndpoints(this._app.MapGroup($"/webhooks/{mapper.PluginId}"));
             this.Client = new();
         }
 

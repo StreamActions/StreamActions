@@ -196,9 +196,9 @@ public sealed class IntegrationsUiCoverageTests
         _ = IntegrationsUiHelpers.IsLocalOrLanHost(new Uri("https://stream.example.com")).Should().BeFalse();
 
         Guid workspaceId = Guid.CreateVersion7();
-        _ = IntegrationsUiHelpers.BuildWebhookUrl(null, workspaceId, " KoFi ").Should().Be($"/api/workspaces/{workspaceId:D}/integrations/webhooks/kofi");
+        _ = IntegrationsUiHelpers.BuildWebhookUrl(null, workspaceId, " KoFi ").Should().Be($"/webhooks/integrations/{workspaceId:D}/kofi");
         _ = IntegrationsUiHelpers.BuildWebhookUrl(new Uri("https://panel.example.com:8443/sub"), workspaceId, "tiltify")
-            .Should().Be($"https://panel.example.com:8443/api/workspaces/{workspaceId:D}/integrations/webhooks/tiltify");
+            .Should().Be($"https://panel.example.com:8443/webhooks/integrations/{workspaceId:D}/tiltify");
 
         _ = (await IntegrationsUiHelpers.ResolveUiStringAsync(null, workspaceId, "k", "fallback")).Should().Be("fallback");
         _ = (await IntegrationsUiHelpers.ResolveUiStringAsync(new StubLocalizer("k"), workspaceId, "k", "fallback")).Should().Be("fallback");

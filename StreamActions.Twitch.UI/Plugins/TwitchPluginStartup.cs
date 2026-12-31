@@ -49,7 +49,9 @@ public sealed class TwitchPluginStartup : IPluginStartup
         _ = services.AddOptions<TwitchOAuthEndpointOptions>();
         _ = services.AddOptions<EventSubConnectionPoolOptions>();
         _ = services.AddOptions<TwitchEventSubWebhookOptions>();
+        _ = services.AddOptions<TwitchConduitCoordinatorOptions>();
 
+        services.TryAddSingleton<TwitchAppTokenCache>();
         services.TryAddSingleton<TwitchPlatformOAuthProvider>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformOAuthProvider, TwitchPlatformOAuthProvider>(
             static sp => sp.GetRequiredService<TwitchPlatformOAuthProvider>()));
@@ -67,10 +69,15 @@ public sealed class TwitchPluginStartup : IPluginStartup
         services.TryAddSingleton<TwitchCheermoteCatalogService>();
         services.TryAddSingleton<ITwitchStreamHistoryProvider, KeyValueTwitchStreamHistoryProvider>();
 
+        services.TryAddSingleton<TwitchEventSubTransportResolver>();
         services.TryAddSingleton<TwitchEventSubNotificationDispatcher>();
         services.TryAddSingleton<EventSubConnectionPool>();
+        services.TryAddSingleton<TwitchEventSubTransportSynchronizer>();
+        services.TryAddSingleton<TwitchConduitCoordinator>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformShardParticipant, TwitchConduitCoordinator>(
+            static sp => sp.GetRequiredService<TwitchConduitCoordinator>()));
         services.TryAddSingleton<TwitchEventSubWebhookEndpointMapper>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPluginEndpointMapper, TwitchEventSubWebhookEndpointMapper>(
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPluginWebhookEndpointMapper, TwitchEventSubWebhookEndpointMapper>(
             static sp => sp.GetRequiredService<TwitchEventSubWebhookEndpointMapper>()));
 
         foreach (ICommandTagHandler handler in TwitchTagRegistryFactory.CreateDefaultHandlers())

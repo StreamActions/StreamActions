@@ -16,6 +16,7 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -66,6 +67,89 @@ public static class RendezvousPartitionAssigner
         for (int bucketId = 0; bucketId < bucketCount; bucketId++)
         {
             assignments[bucketId] = SelectOwnerFromSortedPeers(bucketId, sortedPeers);
+        }
+
+        return assignments;
+    }
+
+    /// <summary>
+    /// Computes the deterministic weighted owner mapping for every virtual bucket <c>0 .. <paramref name="bucketCount"/> - 1</c>,
+    /// smoothly favoring lower-load peers without starving heavily loaded peers.
+    /// </summary>
+    /// <param name="bucketCount">The total number of virtual buckets.</param>
+    /// <param name="activeNodeLoadScores">A mapping from active peer instance identifier to its relative load score.</param>
+    /// <returns>A dictionary mapping each virtual bucket identifier to its preferred owner instance identifier.</returns>
+    public static IReadOnlyDictionary<int, string> AssignBucketsWeighted(
+        int bucketCount,
+        IReadOnlyDictionary<string, double> activeNodeLoadScores)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(bucketCount, 1);
+        ArgumentNullException.ThrowIfNull(activeNodeLoadScores);
+
+        Dictionary<string, double> normalized = new(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, double> entry in activeNodeLoadScores)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Key))
+            {
+                continue;
+            }
+
+            string peerId = entry.Key.Trim();
+            double sanitizedLoad = double.IsFinite(entry.Value) && entry.Value > 0.0d
+                ? entry.Value
+                : double.IsPositiveInfinity(entry.Value)
+                    ? 1_000_000.0d
+                    : 0.0d;
+            double weight = 1.0d / (1.0d + sanitizedLoad);
+            normalized[peerId] = weight;
+        }
+
+        Dictionary<int, string> assignments = new(bucketCount);
+        if (normalized.Count == 0)
+        {
+            return assignments;
+        }
+
+        List<string> sortedPeers = [.. normalized.Keys];
+        sortedPeers.Sort(StringComparer.Ordinal);
+
+        if (sortedPeers.Count == 1)
+        {
+            string onlyPeer = sortedPeers[0];
+            for (int bucketId = 0; bucketId < bucketCount; bucketId++)
+            {
+                assignments[bucketId] = onlyPeer;
+            }
+
+            return assignments;
+        }
+
+        double[] weights = new double[sortedPeers.Count];
+        for (int i = 0; i < sortedPeers.Count; i++)
+        {
+            weights[i] = normalized[sortedPeers[i]];
+        }
+
+        Span<byte> hash = stackalloc byte[32];
+        for (int bucketId = 0; bucketId < bucketCount; bucketId++)
+        {
+            string bucketPrefix = string.Create(CultureInfo.InvariantCulture, $"{bucketId}:");
+            string bestOwner = sortedPeers[0];
+            double bestScore = ComputeWeightedScore(bucketPrefix, bestOwner, weights[0], hash);
+
+            for (int i = 1; i < sortedPeers.Count; i++)
+            {
+                string candidate = sortedPeers[i];
+                double candidateScore = ComputeWeightedScore(bucketPrefix, candidate, weights[i], hash);
+                if (candidateScore > bestScore
+                    || (candidateScore.Equals(bestScore) && StringComparer.Ordinal.Compare(candidate, bestOwner) < 0))
+                {
+                    bestOwner = candidate;
+                    bestScore = candidateScore;
+                }
+            }
+
+            assignments[bucketId] = bestOwner;
         }
 
         return assignments;
@@ -126,6 +210,23 @@ public static class RendezvousPartitionAssigner
         List<string> sorted = [.. unique];
         sorted.Sort(StringComparer.Ordinal);
         return sorted;
+    }
+
+    /// <summary>
+    /// Computes the weighted Rendezvous Hashing score (<c>weight / -ln(u)</c>) from the SHA-256 digest of <paramref name="bucketPrefix"/> and <paramref name="instanceId"/>.
+    /// </summary>
+    /// <param name="bucketPrefix">Preformatted <c>"{bucketId}:"</c> prefix.</param>
+    /// <param name="instanceId">The peer instance identifier.</param>
+    /// <param name="weight">The positive capacity weight derived from the peer's load score.</param>
+    /// <param name="hashBuffer">A 32-byte scratch buffer receiving the SHA-256 digest.</param>
+    /// <returns>The positive finite weighted Rendezvous score.</returns>
+    private static double ComputeWeightedScore(string bucketPrefix, string instanceId, double weight, Span<byte> hashBuffer)
+    {
+        ComputeWeight(bucketPrefix, instanceId, hashBuffer);
+        ulong top64 = BinaryPrimitives.ReadUInt64BigEndian(hashBuffer[..8]);
+        // Map the top 53 bits strictly into (0, 1) so -ln(u) is always finite and positive.
+        double uniform = ((top64 >> 11) + 0.5d) / (1UL << 53);
+        return weight / -Math.Log(uniform);
     }
 
     /// <summary>

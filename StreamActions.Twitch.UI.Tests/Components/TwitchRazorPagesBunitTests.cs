@@ -226,6 +226,68 @@ public sealed class TwitchRazorPagesBunitTests
         _ = cut.Find("[data-twitch-eventsub-empty='true']").Should().NotBeNull();
     }
 
+    /// <summary>
+    /// Verifies that <see cref="TwitchEventSub"/> displays transport mode badge, copyable Direct Webhook URL,
+    /// custom-OAuth override selector, revocation banners, and Root/admin-gated Conduit shard diagnostics.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "TwitchEventSub")]
+    public void TwitchEventSubDisplaysTransportWebhookUrlOverrideRevocationAndAdminOnlyConduitDiagnostics()
+    {
+        TwitchConduitDiagnostics conduit = new(
+            ConduitId: "cond-1234",
+            ScopeKey: "root-client",
+            DesiredShardCount: 2,
+            ActiveShardCount: 3,
+            PreferredTransportKind: PlatformShardTransportKind.Webhook,
+            ScaleDownCandidateSinceUtc: DateTimeOffset.UtcNow,
+            Shards:
+            [
+                new TwitchConduitShardDiagnostics(0, "source-0", PlatformShardTransportKind.Webhook, "enabled", false, DateTimeOffset.UtcNow.AddMinutes(5)),
+                new TwitchConduitShardDiagnostics(2, "source-1", PlatformShardTransportKind.WebSocket, "enabled", true, DateTimeOffset.UtcNow.AddMinutes(5)),
+            ]);
+
+        TwitchConnectionSummary webhookSummary = new(
+            IsConnected: true,
+            BroadcasterId: "1001",
+            BroadcasterLogin: "streamer_one",
+            Shards: [],
+            ShardSplitThreshold: 90,
+            MaxSubscriptionsPerShard: 100,
+            MaxConnectionsPerCredentialPair: 3,
+            TransportMode: TwitchEventSubTransportMode.Webhook,
+            WebhookUrl: "https://panel.example.com/webhooks/twitch/eventsub/11111111-1111-1111-1111-111111111111",
+            CanOverrideTransport: true,
+            WorkspaceTransportOverride: "Webhook",
+            RequiresReauthorization: true,
+            PendingResubscribe: true,
+            ConduitDiagnostics: conduit);
+
+        using TwitchBunitHarness nonAdminHarness = new([TwitchUiPermissions.UiTwitchEventSubView]);
+        nonAdminHarness.Client.ConnectionSummary = webhookSummary;
+        IRenderedComponent<TwitchEventSub> nonAdminCut = nonAdminHarness.Bunit.Render<TwitchEventSub>();
+        _ = nonAdminCut.FindAll("[style]").Should().BeEmpty();
+        _ = nonAdminCut.Find("[data-twitch-eventsub-transport-mode='Webhook']").TextContent.Trim().Should().Be("Direct Webhook");
+        _ = nonAdminCut.Find("[data-twitch-eventsub-webhook-url='true']").GetAttribute("value").Should().Be(webhookSummary.WebhookUrl);
+        _ = nonAdminCut.Find("[data-twitch-eventsub-reauth-required='true']").Should().NotBeNull();
+        _ = nonAdminCut.Find("[data-twitch-eventsub-resubscribe-pending='true']").Should().NotBeNull();
+        _ = nonAdminCut.FindAll("[data-twitch-eventsub-conduit='true']").Should().BeEmpty();
+
+        nonAdminCut.Find("[data-twitch-eventsub-transport-select='true']").Change("WebSocket");
+        nonAdminCut.Find("[data-twitch-eventsub-transport-save='true']").Click();
+        _ = nonAdminHarness.Client.SavedTransportOverrides.Should().ContainSingle().Which.Should().Be("WebSocket");
+
+        using TwitchBunitHarness adminHarness = new([TwitchUiPermissions.UiTwitchEventSubView], isRootOrAdmin: true);
+        adminHarness.Client.ConnectionSummary = webhookSummary;
+        IRenderedComponent<TwitchEventSub> adminCut = adminHarness.Bunit.Render<TwitchEventSub>();
+        _ = adminCut.FindAll("[style]").Should().BeEmpty();
+        _ = adminCut.Find("[data-twitch-eventsub-conduit='true']").Should().NotBeNull();
+        _ = adminCut.Find("[data-twitch-conduit-id='true']").TextContent.Should().Be("cond-1234");
+        _ = adminCut.Find("[data-twitch-conduit-counts='true']").TextContent.Should().Be("2 / 3");
+        _ = adminCut.Find("[data-twitch-conduit-shard-row='0']").TextContent.Should().Contain("source-0");
+        _ = adminCut.Find("[data-twitch-conduit-handoff='2']").TextContent.Should().Contain("Handing off");
+    }
+
     #endregion
 
     #region TwitchChannelPoints
@@ -492,7 +554,8 @@ public sealed class TwitchRazorPagesBunitTests
         /// Initializes a new instance of the <see cref="TwitchBunitHarness"/> class.
         /// </summary>
         /// <param name="allowedPermissions">Permission keys granted to the active test user.</param>
-        public TwitchBunitHarness(IEnumerable<string> allowedPermissions)
+        /// <param name="isRootOrAdmin">Whether the simulated authenticated user has Root privileges.</param>
+        public TwitchBunitHarness(IEnumerable<string> allowedPermissions, bool isRootOrAdmin = false)
         {
             this.WorkspaceId = Guid.NewGuid();
             this.EventBus = new InMemoryEventBus(NullLogger<InMemoryEventBus>.Instance);
@@ -503,6 +566,8 @@ public sealed class TwitchRazorPagesBunitTests
             _ = this.Bunit.Services.AddSingleton<IPanelWorkspaceContext>(this.WorkspaceContext);
             _ = this.Bunit.Services.AddSingleton<ITwitchManagementClient>(this.Client);
             _ = this.Bunit.Services.AddSingleton<IEventBus>(this.EventBus);
+            _ = this.Bunit.Services.AddSingleton<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(
+                new StubAuthStateProvider(isRootOrAdmin));
         }
 
         /// <summary>
@@ -600,6 +665,11 @@ public sealed class TwitchRazorPagesBunitTests
         public int DisconnectCalls { get; private set; }
 
         /// <summary>
+        /// Gets the saved workspace transport overrides recorded.
+        /// </summary>
+        public List<string> SavedTransportOverrides { get; } = [];
+
+        /// <summary>
         /// Gets the mutable list of custom rewards.
         /// </summary>
         public List<ChannelPointsReward> Rewards { get; } = [];
@@ -635,6 +705,14 @@ public sealed class TwitchRazorPagesBunitTests
         {
             this.DisconnectCalls++;
             this.ConnectionSummary = this.ConnectionSummary with { Shards = [] };
+            return ValueTask.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public ValueTask SetWorkspaceTransportOverrideAsync(Guid workspaceId, string transportMode, CancellationToken cancellationToken = default)
+        {
+            this.SavedTransportOverrides.Add(transportMode);
+            this.ConnectionSummary = this.ConnectionSummary with { WorkspaceTransportOverride = transportMode };
             return ValueTask.CompletedTask;
         }
 
@@ -770,6 +848,22 @@ public sealed class TwitchRazorPagesBunitTests
             Poll updated = this.Polls[index] with { Status = status };
             this.Polls[index] = updated;
             return ValueTask.FromResult<Poll?>(updated);
+        }
+    }
+
+    /// <summary>
+    /// Minimal <see cref="Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider"/> stub for Root/admin bUnit assertions.
+    /// </summary>
+    /// <param name="isRoot">Whether the user principal carries the <c>sa:is_root=true</c> claim.</param>
+    private sealed class StubAuthStateProvider(bool isRoot) : Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider
+    {
+        /// <inheritdoc />
+        public override Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> GetAuthenticationStateAsync()
+        {
+            System.Security.Claims.ClaimsIdentity identity = new(
+                isRoot ? [new System.Security.Claims.Claim("sa:is_root", "true")] : [],
+                authenticationType: "Test");
+            return Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(new System.Security.Claims.ClaimsPrincipal(identity)));
         }
     }
 

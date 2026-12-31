@@ -128,6 +128,8 @@ public sealed class PlatformSessionCredentialProvider : IPlatformSessionCredenti
             (_, TokenRole.Broadcaster) => "broadcaster",
             (not null, TokenRole.BotChat) => "bot",
             (null, TokenRole.BotChat) => "instance-bot",
+            (null, TokenRole.App) => "instance-bot",
+            (not null, TokenRole.App) => "broadcaster",
             _ => "bot",
         };
         ResolvedOAuthClientConfig? oauthConfig = await this._oauthClientConfigResolver
@@ -152,7 +154,85 @@ public sealed class PlatformSessionCredentialProvider : IPlatformSessionCredenti
             ResolvedRole: resolvedRole,
             Payload: payload,
             ClientId: clientId,
-            ClientSecret: clientSecret);
+            ClientSecret: clientSecret)
+        {
+            IsInstanceApp = resolvedRole == TokenRole.App && scopeWorkspaceId is null,
+        };
+    }
+
+    /// <inheritdoc />
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "StreamActions normalizes platform identifiers to lowercase invariant.")]
+    public async ValueTask<PlatformWorkspaceSessionCredentials?> GetAppCredentialsAsync(
+        Guid? workspaceId,
+        string platformId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(platformId);
+
+        if (workspaceId == Guid.Empty)
+        {
+            return null;
+        }
+
+        string normalizedPlatformId = platformId.Trim().ToLowerInvariant();
+        string flow = workspaceId.HasValue ? "broadcaster" : "instance-bot";
+        ResolvedOAuthClientConfig? oauthConfig = await this._oauthClientConfigResolver
+            .ResolveAsync(normalizedPlatformId, workspaceId, actor: null, flow: flow, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+
+        bool isInstanceApp = !workspaceId.HasValue || oauthConfig is { IsWorkspaceOverride: false };
+        Guid? effectiveScopeWorkspaceId = isInstanceApp ? null : workspaceId;
+
+        (Guid? ScopeWorkspaceId, TokenRole ResolvedRole, PlatformTokenPayload Payload)? tokenEntry = await this
+            .TryResolveCandidateTokenAsync(effectiveScopeWorkspaceId, normalizedPlatformId, TokenRole.App, cancellationToken)
+            .ConfigureAwait(false);
+
+        string? clientId = !string.IsNullOrWhiteSpace(oauthConfig?.ClientId)
+            ? oauthConfig.ClientId.Trim()
+            : !string.IsNullOrWhiteSpace(tokenEntry?.Payload.ClientId)
+                ? tokenEntry.Value.Payload.ClientId.Trim()
+                : null;
+
+        string? clientSecret = !string.IsNullOrWhiteSpace(oauthConfig?.ClientSecret)
+            ? oauthConfig.ClientSecret
+            : null;
+
+        if (tokenEntry is null && (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret)))
+        {
+            return null;
+        }
+
+        PlatformTokenPayload payload = tokenEntry?.Payload
+            ?? new PlatformTokenPayload(
+                AccessToken: string.Empty,
+                Scopes: [],
+                TokenType: "bearer",
+                ClientId: clientId);
+
+        WorkspacePlatform? platform = workspaceId.HasValue
+            ? await this._workspaceStore
+                .GetPlatformAsync(workspaceId.Value, normalizedPlatformId, cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+
+        string broadcasterId = ResolveBroadcasterId(platform, TokenRole.App, payload);
+        string broadcasterLogin = ResolveBroadcasterLogin(platform, TokenRole.App, payload);
+        IReadOnlyDictionary<string, string> extraSettings = platform?.Metadata.ExtraSettings is { Count: > 0 } settings
+            ? new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(settings, StringComparer.OrdinalIgnoreCase))
+            : _emptyExtraSettings;
+
+        return new PlatformWorkspaceSessionCredentials(
+            BroadcasterId: broadcasterId,
+            BroadcasterLogin: broadcasterLogin,
+            ExtraSettings: extraSettings,
+            ScopeWorkspaceId: effectiveScopeWorkspaceId,
+            ResolvedRole: TokenRole.App,
+            Payload: payload,
+            ClientId: clientId,
+            ClientSecret: clientSecret)
+        {
+            IsInstanceApp = isInstanceApp,
+        };
     }
 
     /// <inheritdoc />

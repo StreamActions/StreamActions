@@ -256,21 +256,41 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
     }
 
     /// <summary>
-    /// Clears the locally cached <see cref="InstanceSettings"/> snapshot when a peer node invalidates <see cref="CacheTag"/>.
+    /// Clears the locally cached <see cref="InstanceSettings"/> snapshot when a peer node invalidates <see cref="CacheTag"/>,
+    /// reloading and raising <see cref="SettingsChanged"/> when subscribers are attached.
     /// </summary>
     /// <param name="evt">The cluster cache tag invalidation event.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>A completed <see cref="ValueTask"/>.</returns>
-    private ValueTask OnCacheTagInvalidatedAsync(CacheTagInvalidatedEvent evt, CancellationToken cancellationToken)
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous invalidation handling.</returns>
+    private async ValueTask OnCacheTagInvalidatedAsync(CacheTagInvalidatedEvent evt, CancellationToken cancellationToken)
     {
-        if (string.Equals(evt.Tag, CacheTag, StringComparison.Ordinal)
-            && (this._nodeTopology is null
-                || !string.Equals(evt.OriginInstanceId, this._nodeTopology.InstanceId, StringComparison.Ordinal)))
+        if (!string.Equals(evt.Tag, CacheTag, StringComparison.Ordinal)
+            || (this._nodeTopology is not null
+                && string.Equals(evt.OriginInstanceId, this._nodeTopology.InstanceId, StringComparison.Ordinal)))
         {
-            _ = Interlocked.Exchange(ref this._cachedSettings, null);
+            return;
         }
 
-        return ValueTask.CompletedTask;
+        _ = Interlocked.Exchange(ref this._cachedSettings, null);
+
+        if (this.SettingsChanged is null)
+        {
+            return;
+        }
+
+        try
+        {
+            InstanceSettings reloaded = await this.GetAsync(cancellationToken).ConfigureAwait(false);
+            this.SettingsChanged?.Invoke(this, new InstanceSettingsChangedEventArgs(reloaded));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Expected during host shutdown.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Expected if the service was disposed concurrently with an incoming invalidation event.
+        }
     }
 
     /// <summary>
@@ -302,6 +322,25 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
         {
             settings.PluginUpdateScanIntervalMinutes = 360;
         }
+
+        string? trimmedWebhookUrl = settings.PublicWebhookBaseUrl?.Trim().TrimEnd('/');
+        settings.PublicWebhookBaseUrl = string.IsNullOrWhiteSpace(trimmedWebhookUrl)
+            ? null
+            : trimmedWebhookUrl;
+
+        settings.PlatformShardingWorkspaceThreshold = settings.PlatformShardingWorkspaceThreshold <= 0
+            ? 2
+            : Math.Clamp(settings.PlatformShardingWorkspaceThreshold, 1, 1000);
+
+        settings.TwitchEventSubTransportMode = settings.TwitchEventSubTransportMode?.Trim() switch
+        {
+            string mode when string.Equals(mode, "Auto", StringComparison.OrdinalIgnoreCase) => "Auto",
+            string mode when string.Equals(mode, "WebSocket", StringComparison.OrdinalIgnoreCase) => "WebSocket",
+            string mode when string.Equals(mode, "Webhook", StringComparison.OrdinalIgnoreCase) => "Webhook",
+            string mode when string.Equals(mode, "ConduitWebSocket", StringComparison.OrdinalIgnoreCase) => "ConduitWebSocket",
+            string mode when string.Equals(mode, "ConduitWebhook", StringComparison.OrdinalIgnoreCase) => "ConduitWebhook",
+            _ => "Auto",
+        };
 
         if (settings.MaxVerifierTokenLifetimeDays.HasValue)
         {

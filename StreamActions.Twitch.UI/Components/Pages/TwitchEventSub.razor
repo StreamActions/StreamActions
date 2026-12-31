@@ -22,6 +22,9 @@
 @implements IDisposable
 
 @using System.Diagnostics.CodeAnalysis
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.JSInterop
 
 @inject IServiceProvider ServiceProvider
 
@@ -84,7 +87,25 @@ else
             </span>
         </div>
 
+        @if (_summary.RequiresReauthorization)
+        {
+            <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-twitch-eventsub-reauth-required="true">
+                <div class="sa-banner-content">@_reauthRequiredLabel</div>
+            </div>
+        }
+
+        @if (_summary.PendingResubscribe)
+        {
+            <div class="sa-banner sa-banner-warning sa-page-section" role="status" data-twitch-eventsub-resubscribe-pending="true">
+                <div class="sa-banner-content">@_pendingResubscribeLabel</div>
+            </div>
+        }
+
         <div class="sa-metric-grid" data-twitch-eventsub-thresholds="true">
+            <article class="sa-metric-card">
+                <span class="sa-form-help">@_transportModeLabel</span>
+                <strong data-twitch-eventsub-transport-mode="@_summary.TransportMode">@FormatTransportLabel(_summary.TransportMode)</strong>
+            </article>
             <article class="sa-metric-card">
                 <span class="sa-form-help">Active Shards</span>
                 <strong>@(_summary.Shards.Count(static s => s.IsConnected)) / @_summary.MaxConnectionsPerCredentialPair max</strong>
@@ -102,6 +123,54 @@ else
                 <strong>@TotalCost</strong>
             </article>
         </div>
+
+        @if (_summary.TransportMode == TwitchEventSubTransportMode.Webhook && !string.IsNullOrWhiteSpace(_summary.WebhookUrl))
+        {
+            <div class="sa-form-field sa-page-section" data-twitch-eventsub-webhook-panel="true">
+                <label class="sa-form-label" for="twitch-eventsub-webhook-url">@_webhookUrlLabel</label>
+                <div class="sa-form-actions">
+                    <input id="twitch-eventsub-webhook-url"
+                           class="sa-input"
+                           type="text"
+                           readonly
+                           value="@_summary.WebhookUrl"
+                           data-twitch-eventsub-webhook-url="true" />
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-twitch-eventsub-copy-webhook="true"
+                            disabled="@_busy"
+                            @onclick="CopyWebhookUrlAsync">
+                        @_copyWebhookUrlLabel
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (_summary.CanOverrideTransport)
+        {
+            <div class="sa-form-field sa-page-section" data-twitch-eventsub-override-panel="true">
+                <label class="sa-form-label" for="twitch-eventsub-transport-select">@_workspaceOverrideLabel</label>
+                <div class="sa-form-actions">
+                    <select id="twitch-eventsub-transport-select"
+                            class="sa-select"
+                            data-twitch-eventsub-transport-select="true"
+                            disabled="@_busy"
+                            @bind="_selectedTransportOverride">
+                        <option value="Auto">@_overrideAutoLabel</option>
+                        <option value="WebSocket">@_directWebSocketLabel</option>
+                        <option value="Webhook">@_directWebhookLabel</option>
+                    </select>
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            data-twitch-eventsub-transport-save="true"
+                            disabled="@_busy"
+                            @onclick="SaveTransportOverrideAsync">
+                        @_saveOverrideLabel
+                    </button>
+                </div>
+                <p class="sa-form-help">@_workspaceOverrideHelpLabel</p>
+            </div>
+        }
 
         <div class="sa-form-actions">
             <button type="button"
@@ -220,6 +289,92 @@ else
             </div>
         }
     </section>
+
+    @if (_isRootOrAdmin && _summary.ConduitDiagnostics is { } conduit)
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="eventsub-conduit-heading" data-twitch-eventsub-conduit="true">
+            <div class="sa-mobile-card-header">
+                <div>
+                    <h2 id="eventsub-conduit-heading">@_conduitHeadingLabel</h2>
+                    <p class="sa-policy-notice">
+                        @_conduitIdLabel: <code class="sa-code-wrap" data-twitch-conduit-id="true">@(conduit.ConduitId ?? "—")</code>
+                        · @_conduitScalingLabel: <strong data-twitch-conduit-counts="true">@conduit.DesiredShardCount / @conduit.ActiveShardCount</strong>
+                    </p>
+                </div>
+                <span class="sa-badge sa-badge-info">@conduit.PreferredTransportKind</span>
+            </div>
+
+            @if (conduit.Shards.Count == 0)
+            {
+                <div class="sa-datatable-empty">
+                    <p>@_conduitNoShardsLabel</p>
+                </div>
+            }
+            else
+            {
+                <div class="sa-datatable-grid sa-datatable-has-mobile-cards">
+                    <div class="sa-datatable-table-container">
+                        <table class="sa-datatable-table" aria-label="@_conduitHeadingLabel">
+                            <thead>
+                                <tr>
+                                    <th>@_conduitShardColumnLabel</th>
+                                    <th>@_conduitOwnerColumnLabel</th>
+                                    <th>@_conduitTransportColumnLabel</th>
+                                    <th>@_conduitStatusColumnLabel</th>
+                                    <th>@_conduitHandoffColumnLabel</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (TwitchConduitShardDiagnostics shard in conduit.Shards)
+                                {
+                                    <tr @key="shard.ShardIndex" data-twitch-conduit-shard-row="@shard.ShardIndex">
+                                        <td><code class="sa-code-wrap">@shard.ShardIndex</code></td>
+                                        <td>@(string.IsNullOrWhiteSpace(shard.OwnerInstanceId) ? "—" : shard.OwnerInstanceId)</td>
+                                        <td>@shard.TransportKind</td>
+                                        <td>@(string.IsNullOrWhiteSpace(shard.ShardStatus) ? "—" : shard.ShardStatus)</td>
+                                        <td>
+                                            @if (shard.IsHandingOff)
+                                            {
+                                                <span class="sa-badge sa-badge-warning" data-twitch-conduit-handoff="@shard.ShardIndex">@_handingOffLabel</span>
+                                            }
+                                            else
+                                            {
+                                                <span>—</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="sa-datatable-mobile-cards">
+                        @foreach (TwitchConduitShardDiagnostics shard in conduit.Shards)
+                        {
+                            <article class="sa-datatable-mobile-card" @key="shard.ShardIndex" data-twitch-conduit-shard-card="@shard.ShardIndex">
+                                <header class="sa-mobile-card-header">
+                                    <code class="sa-code-wrap">#@shard.ShardIndex</code>
+                                    @if (shard.IsHandingOff)
+                                    {
+                                        <span class="sa-badge sa-badge-warning">@_handingOffLabel</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sa-badge sa-badge-neutral">@shard.TransportKind</span>
+                                    }
+                                </header>
+                                <div class="sa-mobile-card-meta">
+                                    <span>@_conduitOwnerColumnLabel: <strong>@(string.IsNullOrWhiteSpace(shard.OwnerInstanceId) ? "—" : shard.OwnerInstanceId)</strong></span>
+                                    <span>@_conduitTransportColumnLabel: <strong>@shard.TransportKind</strong></span>
+                                    <span>@_conduitStatusColumnLabel: <strong>@(string.IsNullOrWhiteSpace(shard.ShardStatus) ? "—" : shard.ShardStatus)</strong></span>
+                                </div>
+                            </article>
+                        }
+                    </div>
+                </div>
+            }
+        </section>
+    }
 }
 
 @code {
@@ -267,6 +422,16 @@ else
     /// Whether the current user has permission to view EventSub status.
     /// </summary>
     private bool _hasViewPermission;
+
+    /// <summary>
+    /// Whether the current authenticated user holds Root or Global Admin privileges.
+    /// </summary>
+    private bool _isRootOrAdmin;
+
+    /// <summary>
+    /// Currently selected workspace EventSub transport override value.
+    /// </summary>
+    private string _selectedTransportOverride = "Auto";
 
     /// <summary>
     /// Whether the disconnect confirmation alert dialog is visible.
@@ -341,6 +506,147 @@ else
     private string _cancelLabel = "Cancel";
 
     /// <summary>
+    /// Localized transport mode metric label.
+    /// </summary>
+    private string _transportModeLabel = "Transport Mode";
+
+    /// <summary>
+    /// Localized Direct WebSocket transport label.
+    /// </summary>
+    private string _directWebSocketLabel = "Direct WebSocket";
+
+    /// <summary>
+    /// Localized Direct Webhook transport label.
+    /// </summary>
+    private string _directWebhookLabel = "Direct Webhook";
+
+    /// <summary>
+    /// Localized Conduit WebSocket transport label.
+    /// </summary>
+    private string _conduitWebSocketLabel = "Conduit WebSocket";
+
+    /// <summary>
+    /// Localized Conduit Webhook transport label.
+    /// </summary>
+    private string _conduitWebhookLabel = "Conduit Webhook";
+
+    /// <summary>
+    /// Localized webhook URL input label.
+    /// </summary>
+    private string _webhookUrlLabel = "Direct Webhook Callback URL";
+
+    /// <summary>
+    /// Localized copy webhook URL button label.
+    /// </summary>
+    private string _copyWebhookUrlLabel = "Copy URL";
+
+    /// <summary>
+    /// Localized workspace transport override selector label.
+    /// </summary>
+    private string _workspaceOverrideLabel = "Workspace Transport Override";
+
+    /// <summary>
+    /// Localized Auto override option label.
+    /// </summary>
+    private string _overrideAutoLabel = "Auto";
+
+    /// <summary>
+    /// Localized Save Transport button label.
+    /// </summary>
+    private string _saveOverrideLabel = "Save Transport";
+
+    /// <summary>
+    /// Localized workspace transport override help text.
+    /// </summary>
+    private string _workspaceOverrideHelpLabel = "Applies to this custom OAuth application when public HTTPS webhooks are enabled.";
+
+    /// <summary>
+    /// Localized reauthorization warning copy.
+    /// </summary>
+    private string _reauthRequiredLabel = "Twitch revoked authorization or removed a user for one or more EventSub subscriptions. Reauthorize this workspace on the OAuth & Bot Account page.";
+
+    /// <summary>
+    /// Localized pending resubscription warning copy.
+    /// </summary>
+    private string _pendingResubscribeLabel = "One or more EventSub subscriptions exceeded delivery failure limits and are queued to resubscribe.";
+
+    /// <summary>
+    /// Localized Conduit diagnostics heading.
+    /// </summary>
+    private string _conduitHeadingLabel = "EventSub Conduit Shards";
+
+    /// <summary>
+    /// Localized Conduit ID label.
+    /// </summary>
+    private string _conduitIdLabel = "Conduit ID";
+
+    /// <summary>
+    /// Localized Conduit shard scaling counts label.
+    /// </summary>
+    private string _conduitScalingLabel = "Desired / Active Shards";
+
+    /// <summary>
+    /// Localized empty Conduit shard list copy.
+    /// </summary>
+    private string _conduitNoShardsLabel = "No Conduit shard leases are currently registered.";
+
+    /// <summary>
+    /// Localized shard index column label.
+    /// </summary>
+    private string _conduitShardColumnLabel = "Shard";
+
+    /// <summary>
+    /// Localized shard owner instance column label.
+    /// </summary>
+    private string _conduitOwnerColumnLabel = "Owner Node";
+
+    /// <summary>
+    /// Localized shard transport column label.
+    /// </summary>
+    private string _conduitTransportColumnLabel = "Transport";
+
+    /// <summary>
+    /// Localized shard status column label.
+    /// </summary>
+    private string _conduitStatusColumnLabel = "Status";
+
+    /// <summary>
+    /// Localized handoff column label.
+    /// </summary>
+    private string _conduitHandoffColumnLabel = "Handoff";
+
+    /// <summary>
+    /// Localized handing-off badge label.
+    /// </summary>
+    private string _handingOffLabel = "Handing off";
+
+    /// <summary>
+    /// Localized transport saved banner message.
+    /// </summary>
+    private string _overrideSavedLabel = "Saved workspace EventSub transport override.";
+
+    /// <summary>
+    /// Localized webhook copied banner message.
+    /// </summary>
+    private string _webhookCopiedLabel = "Copied Twitch EventSub webhook URL to clipboard.";
+
+    /// <summary>
+    /// Localized webhook copy fallback message prefix.
+    /// </summary>
+    private string _webhookCopyFallbackLabel = "Twitch EventSub webhook URL ready to copy:";
+
+    /// <summary>
+    /// Localized disconnect status message.
+    /// </summary>
+    private string _disconnectedStatusLabel = "Disconnected workspace EventSub shards.";
+
+    /// <summary>
+    /// Gets or sets the cascading authentication state task used to determine Root or global administrator visibility.
+    /// </summary>
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    /// <summary>
     /// Gets the total active subscriptions across all workspace EventSub shards.
     /// </summary>
     private int TotalSubscriptions => _summary.Shards.Sum(static s => s.SubscriptionCount);
@@ -413,11 +719,70 @@ else
         string disconnectLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.disconnect", "Disconnect Workspace Shards");
         string confirmDisconnectLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.confirmDisconnect", "Confirm Disconnect");
         string cancelLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.cancel", "Cancel");
+        string transportModeLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.transportMode", "Transport Mode");
+        string directWebSocketLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.transport.webSocket", "Direct WebSocket");
+        string directWebhookLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.transport.webhook", "Direct Webhook");
+        string conduitWebSocketLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.transport.conduitWebSocket", "Conduit WebSocket");
+        string conduitWebhookLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.transport.conduitWebhook", "Conduit Webhook");
+        string webhookUrlLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.webhookUrl", "Direct Webhook Callback URL");
+        string copyWebhookUrlLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.copyUrl", "Copy URL");
+        string workspaceOverrideLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.workspaceOverride", "Workspace Transport Override");
+        string overrideAutoLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.transport.auto", "Auto");
+        string saveOverrideLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.saveTransport", "Save Transport");
+        string workspaceOverrideHelpLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.workspaceOverrideHelp", "Applies to this custom OAuth application when public HTTPS webhooks are enabled.");
+        string reauthRequiredLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.reauthRequired", "Twitch revoked authorization or removed a user for one or more EventSub subscriptions. Reauthorize this workspace on the OAuth & Bot Account page.");
+        string pendingResubscribeLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.pendingResubscribe", "One or more EventSub subscriptions exceeded delivery failure limits and are queued to resubscribe.");
+        string conduitHeadingLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.heading", "EventSub Conduit Shards");
+        string conduitIdLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.id", "Conduit ID");
+        string conduitScalingLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.scaling", "Desired / Active Shards");
+        string conduitNoShardsLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.empty", "No Conduit shard leases are currently registered.");
+        string conduitShardColumnLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.shard", "Shard");
+        string conduitOwnerColumnLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.owner", "Owner Node");
+        string conduitTransportColumnLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.transport", "Transport");
+        string conduitStatusColumnLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.status", "Status");
+        string conduitHandoffColumnLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.handoff", "Handoff");
+        string handingOffLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.conduit.handingOff", "Handing off");
+        string overrideSavedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.overrideSaved", "Saved workspace EventSub transport override.");
+        string webhookCopiedLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.webhookCopied", "Copied Twitch EventSub webhook URL to clipboard.");
+        string webhookCopyFallbackLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.webhookCopyFallback", "Twitch EventSub webhook URL ready to copy:");
+        string disconnectedStatusLabel = await TwitchUiHelpers.ResolveUiStringAsync(_localizer, workspaceId, "ui.twitch.eventsub.disconnectedStatus", "Disconnected workspace EventSub shards.");
 
         bool hasViewPermission = false;
         if (workspaceId.HasValue && workspaceId.Value != Guid.Empty && _workspaceContext is not null)
         {
             hasViewPermission = await _workspaceContext.IsPermissionAllowedAsync(TwitchUiPermissions.UiTwitchEventSubView);
+        }
+
+        bool isRootOrAdmin = false;
+        ClaimsPrincipal? user = null;
+        if (AuthenticationStateTask is not null)
+        {
+            AuthenticationState authState = await AuthenticationStateTask;
+            user = authState.User;
+        }
+        else
+        {
+            AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+            if (authStateProvider is not null)
+            {
+                try
+                {
+                    AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+                    user = authState.User;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || string.Equals(ex.GetType().Name, "MissingBunitAuthorizationException", StringComparison.Ordinal))
+                {
+                    user = null;
+                }
+            }
+        }
+
+        if (user is not null)
+        {
+            isRootOrAdmin = user.HasClaim(static c =>
+                (string.Equals(c.Type, "sa:is_root", StringComparison.Ordinal)
+                    || string.Equals(c.Type, "sa:is_global_admin", StringComparison.Ordinal))
+                && string.Equals(c.Value, "true", StringComparison.OrdinalIgnoreCase));
         }
 
         TwitchConnectionSummary loadedSummary = _summary;
@@ -444,12 +809,117 @@ else
         _disconnectLabel = disconnectLabel;
         _confirmDisconnectLabel = confirmDisconnectLabel;
         _cancelLabel = cancelLabel;
+        _transportModeLabel = transportModeLabel;
+        _directWebSocketLabel = directWebSocketLabel;
+        _directWebhookLabel = directWebhookLabel;
+        _conduitWebSocketLabel = conduitWebSocketLabel;
+        _conduitWebhookLabel = conduitWebhookLabel;
+        _webhookUrlLabel = webhookUrlLabel;
+        _copyWebhookUrlLabel = copyWebhookUrlLabel;
+        _workspaceOverrideLabel = workspaceOverrideLabel;
+        _overrideAutoLabel = overrideAutoLabel;
+        _saveOverrideLabel = saveOverrideLabel;
+        _workspaceOverrideHelpLabel = workspaceOverrideHelpLabel;
+        _reauthRequiredLabel = reauthRequiredLabel;
+        _pendingResubscribeLabel = pendingResubscribeLabel;
+        _conduitHeadingLabel = conduitHeadingLabel;
+        _conduitIdLabel = conduitIdLabel;
+        _conduitScalingLabel = conduitScalingLabel;
+        _conduitNoShardsLabel = conduitNoShardsLabel;
+        _conduitShardColumnLabel = conduitShardColumnLabel;
+        _conduitOwnerColumnLabel = conduitOwnerColumnLabel;
+        _conduitTransportColumnLabel = conduitTransportColumnLabel;
+        _conduitStatusColumnLabel = conduitStatusColumnLabel;
+        _conduitHandoffColumnLabel = conduitHandoffColumnLabel;
+        _handingOffLabel = handingOffLabel;
+        _overrideSavedLabel = overrideSavedLabel;
+        _webhookCopiedLabel = webhookCopiedLabel;
+        _webhookCopyFallbackLabel = webhookCopyFallbackLabel;
+        _disconnectedStatusLabel = disconnectedStatusLabel;
         _workspaceId = workspaceId is { } id && id != Guid.Empty ? id : null;
         _workspaceName = workspaceName;
         _hasViewPermission = hasViewPermission;
+        _isRootOrAdmin = isRootOrAdmin;
         _summary = loadedSummary;
+        _selectedTransportOverride = string.IsNullOrWhiteSpace(loadedSummary.WorkspaceTransportOverride)
+            ? "Auto"
+            : loadedSummary.WorkspaceTransportOverride;
         _confirmingDisconnect = false;
         _errorMessage = errorMessage;
+    }
+
+    /// <summary>
+    /// Formats a <see cref="TwitchEventSubTransportMode"/> into its localized display label.
+    /// </summary>
+    /// <param name="mode">The active transport mode.</param>
+    /// <returns>The localized label.</returns>
+    private string FormatTransportLabel(TwitchEventSubTransportMode mode) => mode switch
+    {
+        TwitchEventSubTransportMode.Webhook => _directWebhookLabel,
+        TwitchEventSubTransportMode.ConduitWebSocket => _conduitWebSocketLabel,
+        TwitchEventSubTransportMode.ConduitWebhook => _conduitWebhookLabel,
+        _ => _directWebSocketLabel,
+    };
+
+    /// <summary>
+    /// Copies the direct webhook URL to the clipboard when JS interop is available.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous clipboard copy operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Clipboard JS interop may be unavailable in headless or non-secure browser contexts.")]
+    private async Task CopyWebhookUrlAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_summary.WebhookUrl))
+        {
+            return;
+        }
+
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            _statusMessage = $"{_webhookCopyFallbackLabel} {_summary.WebhookUrl}";
+            return;
+        }
+
+        try
+        {
+            await jsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", _summary.WebhookUrl);
+            _statusMessage = _webhookCopiedLabel;
+        }
+        catch
+        {
+            _statusMessage = $"{_webhookCopyFallbackLabel} {_summary.WebhookUrl}";
+        }
+    }
+
+    /// <summary>
+    /// Saves the selected workspace EventSub transport override and refreshes diagnostics.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "UI actions must catch API errors and render them in the error banner.")]
+    private async Task SaveTransportOverrideAsync()
+    {
+        if (_workspaceId is not Guid workspaceId || _managementClient is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _errorMessage = null;
+        _statusMessage = null;
+        try
+        {
+            await _managementClient.SetWorkspaceTransportOverrideAsync(workspaceId, _selectedTransportOverride);
+            await LoadAsync();
+            _statusMessage = _overrideSavedLabel;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     /// <summary>
@@ -497,7 +967,7 @@ else
         {
             await _managementClient.DisconnectEventSubWorkspaceAsync(workspaceId);
             await LoadAsync();
-            _statusMessage = "Disconnected workspace EventSub shards.";
+            _statusMessage = _disconnectedStatusLabel;
         }
         catch (Exception ex)
         {

@@ -68,5 +68,20 @@ public enum PlatformCapabilities
     /// Platform supports live broadcasting and stream online or offline lifecycle states.
     /// </summary>
     Streaming = 1 << 7,
+
+    /// <summary>
+    /// Platform supports opt-in platform-managed sharding coordinated across source nodes.
+    /// </summary>
+    PlatformManagedSharding = 1 << 8,
+
+    /// <summary>
+    /// Platform supports dynamic scaling of platform-managed shard counts at runtime.
+    /// </summary>
+    DynamicPlatformShardScaling = 1 << 9,
+
+    /// <summary>
+    /// Platform supports inbound webhook event delivery as a shard transport.
+    /// </summary>
+    WebhookTransport = 1 << 10,
 }
 

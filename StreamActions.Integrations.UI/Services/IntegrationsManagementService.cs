@@ -973,7 +973,7 @@ public static class IntegrationsUiHelpers
         string normalizedProvider = string.IsNullOrWhiteSpace(providerId)
             ? string.Empty
             : providerId.Trim().ToLowerInvariant();
-        string path = $"/api/workspaces/{workspaceId:D}/integrations/webhooks/{normalizedProvider}";
+        string path = $"/webhooks/integrations/{workspaceId:D}/{normalizedProvider}";
         if (baseUri is null || !baseUri.IsAbsoluteUri)
         {
             return path;
@@ -1130,18 +1130,25 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
     private readonly ILogger<IntegrationsManagementService> _logger;
 
     /// <summary>
+    /// Optional platform sharding settings provider supplying public webhook callback base URLs.
+    /// </summary>
+    private readonly IPlatformShardingSettingsProvider? _shardingSettingsProvider;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="IntegrationsManagementService"/> class.
     /// </summary>
     /// <param name="keyValueStore">Workspace-scoped Tier-B key-value store.</param>
     /// <param name="serviceProvider">Service provider used to lazily resolve optional services.</param>
     /// <param name="timeProvider">Optional clock instance; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="logger">Optional logger instance.</param>
+    /// <param name="shardingSettingsProvider">Optional platform sharding settings provider supplying <see cref="PlatformShardingSettings.PublicWebhookBaseUrl"/>.</param>
     [ActivatorUtilitiesConstructor]
     public IntegrationsManagementService(
         IWorkspaceKeyValueStore keyValueStore,
         IServiceProvider serviceProvider,
         TimeProvider? timeProvider = null,
-        ILogger<IntegrationsManagementService>? logger = null)
+        ILogger<IntegrationsManagementService>? logger = null,
+        IPlatformShardingSettingsProvider? shardingSettingsProvider = null)
     {
         ArgumentNullException.ThrowIfNull(keyValueStore);
         ArgumentNullException.ThrowIfNull(serviceProvider);
@@ -1150,6 +1157,7 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
         this._serviceProvider = serviceProvider;
         this._timeProvider = timeProvider ?? TimeProvider.System;
         this._logger = logger ?? NullLogger<IntegrationsManagementService>.Instance;
+        this._shardingSettingsProvider = shardingSettingsProvider;
     }
 
     /// <inheritdoc/>
@@ -1169,6 +1177,7 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
             : [];
         StreamlabsSocketConnectionDiagnostics? primarySocket = sockets.Count > 0 ? sockets[0] : null;
 
+        string? publicWebhookBasePrefix = await this.ResolvePublicWebhookBasePrefixAsync(cancellationToken).ConfigureAwait(false);
         List<IntegrationProviderStatusModel> providers = [];
         foreach (ProviderCatalogEntry entry in _catalog.Where(static c => c.Area == IntegrationArea.Tips))
         {
@@ -1180,7 +1189,7 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
                 _ => null,
             };
 
-            providers.Add(await this.BuildProviderStatusAsync(workspaceId, entry, baseUri, isConfiguredOverride: null, socketState, cancellationToken).ConfigureAwait(false));
+            providers.Add(await this.BuildProviderStatusAsync(workspaceId, entry, baseUri, isConfiguredOverride: null, socketState, cancellationToken, publicWebhookBasePrefix).ConfigureAwait(false));
         }
 
         AggregatorDeduplicationConfig dedup = dedupService is not null
@@ -1237,6 +1246,7 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
             settings = settings with { DonorDriveTenantBaseUri = diagnostics.DonorDrive.TenantBaseUri };
         }
 
+        string? publicWebhookBasePrefix = await this.ResolvePublicWebhookBasePrefixAsync(cancellationToken).ConfigureAwait(false);
         List<IntegrationProviderStatusModel> providers = [];
         foreach (ProviderCatalogEntry entry in _catalog.Where(static c => c.Area == IntegrationArea.Charity))
         {
@@ -1258,7 +1268,7 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
                         : "Idle")
                 : null;
 
-            providers.Add(await this.BuildProviderStatusAsync(workspaceId, entry, baseUri, configuredOverride, socketState, cancellationToken).ConfigureAwait(false));
+            providers.Add(await this.BuildProviderStatusAsync(workspaceId, entry, baseUri, configuredOverride, socketState, cancellationToken, publicWebhookBasePrefix).ConfigureAwait(false));
         }
 
         CharityDonationLedgerEntry? lastDonation = ledgerService is not null
@@ -1843,6 +1853,7 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
     /// <param name="isConfiguredOverride">Optional override for providers configured via non-secret settings.</param>
     /// <param name="socketState">Optional realtime socket state label.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <param name="publicWebhookBasePrefix">Optional normalized public webhook base URL prefix overriding <paramref name="baseUri"/>.</param>
     /// <returns>The non-sensitive provider status model.</returns>
     private async ValueTask<IntegrationProviderStatusModel> BuildProviderStatusAsync(
         Guid workspaceId,
@@ -1850,7 +1861,8 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
         Uri? baseUri,
         bool? isConfiguredOverride,
         string? socketState,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? publicWebhookBasePrefix = null)
     {
         bool isEnabled = await this.GetProviderEnabledAsync(workspaceId, entry.ProviderId, cancellationToken).ConfigureAwait(false);
         bool hasSecret = false;
@@ -1869,9 +1881,13 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
         }
 
         bool isConfigured = isConfiguredOverride ?? hasSecret;
-        string? webhookUrl = entry.SupportsWebhook
-            ? IntegrationsUiHelpers.BuildWebhookUrl(baseUri, workspaceId, entry.ProviderId)
-            : null;
+        string? webhookUrl = null;
+        if (entry.SupportsWebhook)
+        {
+            webhookUrl = publicWebhookBasePrefix is not null
+                ? $"{publicWebhookBasePrefix}{IntegrationsUiHelpers.BuildWebhookUrl(baseUri: null, workspaceId, entry.ProviderId)}"
+                : IntegrationsUiHelpers.BuildWebhookUrl(baseUri, workspaceId, entry.ProviderId);
+        }
 
         return new IntegrationProviderStatusModel
         {
@@ -1890,6 +1906,32 @@ public sealed partial class IntegrationsManagementService : IIntegrationsManagem
             SetupNote = entry.SetupNote,
             SocketState = socketState,
         };
+    }
+
+    /// <summary>
+    /// Resolves the normalized public webhook base URL prefix from <see cref="IPlatformShardingSettingsProvider"/>, when configured.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The trimmed absolute HTTP or HTTPS base URL prefix without a trailing slash, or <see langword="null"/> when unset or invalid.</returns>
+    private async ValueTask<string?> ResolvePublicWebhookBasePrefixAsync(CancellationToken cancellationToken)
+    {
+        IPlatformShardingSettingsProvider? settingsProvider = this._shardingSettingsProvider
+            ?? this._serviceProvider.GetService<IPlatformShardingSettingsProvider>();
+        if (settingsProvider is null)
+        {
+            return null;
+        }
+
+        PlatformShardingSettings settings = await settingsProvider
+            .GetSettingsAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(settings.PublicWebhookBaseUrl)
+            ? null
+            : !Uri.TryCreate(settings.PublicWebhookBaseUrl.Trim(), UriKind.Absolute, out Uri? configuredUri)
+            || (!string.Equals(configuredUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(configuredUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            ? null
+            : configuredUri.GetLeftPart(UriPartial.Path).TrimEnd('/');
     }
 
     /// <summary>

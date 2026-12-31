@@ -16,14 +16,52 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using StreamActions.Abstractions.Plugins;
 using StreamActions.Twitch.Api.ChannelPoints;
 using StreamActions.Twitch.Api.Polls;
 using StreamActions.Twitch.Api.Polls.Objects;
 using StreamActions.Twitch.Api.Predictions;
 using StreamActions.Twitch.Api.Predictions.Objects;
 using StreamActions.Twitch.UI.EventSub;
+using System.Diagnostics.CodeAnalysis;
 
 namespace StreamActions.Twitch.UI.Abstractions;
+
+/// <summary>
+/// Represents diagnostic state for a single Twitch EventSub Conduit shard lease.
+/// </summary>
+/// <param name="ShardIndex">The zero-based shard index.</param>
+/// <param name="OwnerInstanceId">The owning source node instance identifier, or <see langword="null"/> if unowned.</param>
+/// <param name="TransportKind">The shard transport mechanism.</param>
+/// <param name="ShardStatus">The optional provider-reported shard status string.</param>
+/// <param name="IsHandingOff">Whether the shard is currently marked for graceful handoff.</param>
+/// <param name="LeaseExpiresAtUtc">The UTC expiration timestamp of the shard lease.</param>
+public sealed record TwitchConduitShardDiagnostics(
+    int ShardIndex,
+    string? OwnerInstanceId,
+    PlatformShardTransportKind TransportKind,
+    string? ShardStatus,
+    bool IsHandingOff,
+    DateTimeOffset LeaseExpiresAtUtc);
+
+/// <summary>
+/// Represents diagnostic state for a managed Twitch EventSub Conduit and its shards.
+/// </summary>
+/// <param name="ConduitId">The Twitch Conduit identifier.</param>
+/// <param name="ScopeKey">The owning Twitch client identifier.</param>
+/// <param name="DesiredShardCount">The desired shard count.</param>
+/// <param name="ActiveShardCount">The active provisioned shard count on Twitch.</param>
+/// <param name="PreferredTransportKind">The preferred shard transport mechanism.</param>
+/// <param name="ScaleDownCandidateSinceUtc">The optional UTC timestamp when scale-down cooldown began.</param>
+/// <param name="Shards">The shard lease diagnostic entries.</param>
+public sealed record TwitchConduitDiagnostics(
+    string? ConduitId,
+    string ScopeKey,
+    int DesiredShardCount,
+    int ActiveShardCount,
+    PlatformShardTransportKind PreferredTransportKind,
+    DateTimeOffset? ScaleDownCandidateSinceUtc,
+    IReadOnlyList<TwitchConduitShardDiagnostics> Shards);
 
 /// <summary>
 /// Represents a point-in-time summary of a workspace's Twitch session and EventSub WebSocket shard pool state.
@@ -35,6 +73,15 @@ namespace StreamActions.Twitch.UI.Abstractions;
 /// <param name="ShardSplitThreshold">The configured subscription threshold per shard that triggers proactive shard splitting.</param>
 /// <param name="MaxSubscriptionsPerShard">The configured maximum subscriptions permitted per shard.</param>
 /// <param name="MaxConnectionsPerCredentialPair">The configured maximum concurrent WebSocket connections per credential pair.</param>
+/// <param name="TransportMode">The active concrete EventSub transport mode for the workspace.</param>
+/// <param name="WebhookUrl">The direct per-workspace webhook callback URL when Direct Webhook transport is active.</param>
+/// <param name="CanOverrideTransport">Whether the workspace can choose its EventSub transport override (custom OAuth app with public HTTPS webhooks enabled).</param>
+/// <param name="WorkspaceTransportOverride">The persisted workspace transport override (<c>Auto</c>, <c>WebSocket</c>, or <c>Webhook</c>).</param>
+/// <param name="RequiresReauthorization">Whether Twitch revoked authorization or removed a user, requiring reauthorization.</param>
+/// <param name="PendingResubscribe">Whether notification delivery failures triggered a pending resubscription retry.</param>
+/// <param name="ConduitDiagnostics">Optional Conduit shard diagnostics for Root or global administrators.</param>
+[SuppressMessage("Design", "CA1054:URI-like parameters should not be strings", Justification = "WebhookUrl is displayed verbatim in read-only copyable UI inputs.")]
+[SuppressMessage("Design", "CA1056:URI-like properties should not be strings", Justification = "WebhookUrl is displayed verbatim in read-only copyable UI inputs.")]
 public sealed record TwitchConnectionSummary(
     bool IsConnected,
     string? BroadcasterId,
@@ -42,7 +89,14 @@ public sealed record TwitchConnectionSummary(
     IReadOnlyList<EventSubShardSnapshot> Shards,
     int ShardSplitThreshold,
     int MaxSubscriptionsPerShard,
-    int MaxConnectionsPerCredentialPair);
+    int MaxConnectionsPerCredentialPair,
+    TwitchEventSubTransportMode TransportMode = TwitchEventSubTransportMode.WebSocket,
+    string? WebhookUrl = null,
+    bool CanOverrideTransport = false,
+    string WorkspaceTransportOverride = "Auto",
+    bool RequiresReauthorization = false,
+    bool PendingResubscribe = false,
+    TwitchConduitDiagnostics? ConduitDiagnostics = null);
 
 /// <summary>
 /// Scoped UI management facade for inspecting EventSub shards and managing Twitch Channel Points, Redemptions, Predictions, and Polls.
@@ -68,6 +122,19 @@ public interface ITwitchManagementClient
     ValueTask DisconnectEventSubWorkspaceAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Persists the workspace EventSub transport override (<c>Auto</c>, <c>WebSocket</c>, or <c>Webhook</c>) for custom OAuth apps.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identifier.</param>
+    /// <param name="transportMode">The selected transport override (<c>Auto</c>, <c>WebSocket</c>, or <c>Webhook</c>).</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous save operation.</returns>
+    ValueTask SetWorkspaceTransportOverrideAsync(
+        Guid workspaceId,
+        string transportMode,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.CompletedTask;
 
     /// <summary>
     /// Retrieves custom Channel Points rewards for the workspace's Twitch channel.

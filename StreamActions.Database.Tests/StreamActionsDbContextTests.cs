@@ -56,7 +56,7 @@ public sealed class StreamActionsDbContextTests
 
         Action validate = () => validator.Validate(designTimeModel, logger);
         _ = validate.Should().NotThrow();
-        _ = designTimeModel.GetEntityTypes().Should().HaveCount(74);
+        _ = designTimeModel.GetEntityTypes().Should().HaveCount(76);
     }
 
     [Theory]
@@ -78,12 +78,14 @@ public sealed class StreamActionsDbContextTests
         _ = validate.Should().NotThrow();
 
         Type[] mappedClrTypes = [.. designTimeModel.GetEntityTypes().Select(static et => et.ClrType)];
-        _ = mappedClrTypes.Should().HaveCount(74);
+        _ = mappedClrTypes.Should().HaveCount(76);
 
         Type[] expectedEntityTypes =
         [
             typeof(ClusterNodeEntity),
             typeof(ClusterPartitionLeaseEntity),
+            typeof(PlatformConduitStateEntity),
+            typeof(PlatformShardLeaseEntity),
             typeof(PanelUser),
             typeof(PanelUserMfaCredential),
             typeof(PanelUserSession),
@@ -186,6 +188,9 @@ public sealed class StreamActionsDbContextTests
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.BroadcastSeverity)).Should().NotBeNull();
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.BroadcastExpiresAtUtc)).Should().NotBeNull();
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.DismissedUnsignedPluginFingerprint)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.PublicWebhookBaseUrl)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.PlatformShardingWorkspaceThreshold)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.TwitchEventSubTransportMode)).Should().NotBeNull();
 
         IEntityType panelUserType = designTimeModel.FindEntityType(typeof(PanelUser))!;
         _ = panelUserType.FindProperty(nameof(PanelUser.PreferredTheme)).Should().NotBeNull();

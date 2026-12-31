@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -227,6 +228,19 @@ public static class WebServiceCollectionExtensions
                 limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
                 limiterOptions.QueueLimit = 0;
             });
+            _ = options.AddPolicy(PluginWebhookEndpointExtensions.WebhookRateLimitPolicyName, static httpContext =>
+            {
+                string remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                string routePattern = (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "/webhooks";
+                string partitionKey = $"{remoteIp}|{routePattern}";
+                return RateLimitPartition.GetFixedWindowLimiter(partitionKey, static _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 600,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                    QueueLimit = 0,
+                });
+            });
         });
         _ = services.AddHealthChecks()
             .AddCheck<PluginReadinessHealthCheck>("plugins", tags: ["ready"]);
@@ -304,6 +318,21 @@ public static class WebServiceCollectionExtensions
         foreach (IPluginEndpointMapper endpointMapper in app.Services.GetServices<IPluginEndpointMapper>())
         {
             endpointMapper.MapEndpoints(app);
+        }
+
+        if (nodeTopology?.RunsPlatformSources == true)
+        {
+            _ = app.MapPluginWebhookEndpoints();
+        }
+        else
+        {
+            _ = app.Map("/webhooks/{**rest}", static (string? rest) =>
+            {
+                _ = rest;
+                return Results.NotFound();
+            })
+                .AllowAnonymous()
+                .DisableAntiforgery();
         }
 
         foreach (IPlatformUiModule uiModule in app.Services.GetServices<IPlatformUiModule>())

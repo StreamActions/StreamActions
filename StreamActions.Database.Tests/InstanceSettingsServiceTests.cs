@@ -230,5 +230,56 @@ public sealed class InstanceSettingsServiceTests
 
         _ = reloadedB.InstanceName.Should().Be("ClusterPanel");
     }
+
+    [Fact]
+    [Trait("Member", "UpdateAsync")]
+    public async Task UpdateAsync_NormalizesWebhookAndShardingSettingsAndRaisesSettingsChangedOnRemoteInvalidation()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        ServiceCollection sc = new();
+        _ = sc.AddHybridCache();
+        await using ServiceProvider sp = sc.BuildServiceProvider();
+        HybridCache cache = sp.GetRequiredService<HybridCache>();
+
+        using InMemoryEventBus bus = new(NullLogger<InMemoryEventBus>.Instance);
+        DefaultNodeTopology nodeA = new(new NodeBootstrapOptions { InstanceId = "node-a", Mode = NodeMode.Web });
+        DefaultNodeTopology nodeB = new(new NodeBootstrapOptions { InstanceId = "node-b", Mode = NodeMode.Source });
+        ClusterCacheInvalidator invalidatorA = new(cache, bus, nodeA, timeProvider);
+
+        using InstanceSettingsService serviceA = new(factory, timeProvider, bus, invalidatorA, nodeA);
+        using InstanceSettingsService serviceB = new(factory, timeProvider, bus, nodeTopology: nodeB);
+
+        InstanceSettings defaults = await serviceB.GetAsync(ct);
+        _ = defaults.PublicWebhookBaseUrl.Should().BeNull();
+        _ = defaults.PlatformShardingWorkspaceThreshold.Should().Be(2);
+        _ = defaults.TwitchEventSubTransportMode.Should().Be("Auto");
+
+        TaskCompletionSource<InstanceSettings> remoteChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        serviceB.SettingsChanged += (_, args) => _ = remoteChanged.TrySetResult(args.Settings);
+
+        InstanceSettings updated = await serviceA.GetAsync(ct);
+        updated.PublicWebhookBaseUrl = "  https://hooks.example.com///  ";
+        updated.PlatformShardingWorkspaceThreshold = 2500;
+        updated.TwitchEventSubTransportMode = "conduitwebhook";
+        await serviceA.UpdateAsync(updated, ct);
+
+        InstanceSettings remoteReloaded = await remoteChanged.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        _ = remoteReloaded.PublicWebhookBaseUrl.Should().Be("https://hooks.example.com");
+        _ = remoteReloaded.PlatformShardingWorkspaceThreshold.Should().Be(1000);
+        _ = remoteReloaded.TwitchEventSubTransportMode.Should().Be("ConduitWebhook");
+
+        updated.PublicWebhookBaseUrl = "  ///  ";
+        updated.PlatformShardingWorkspaceThreshold = 0;
+        updated.TwitchEventSubTransportMode = "InvalidMode";
+        await serviceA.UpdateAsync(updated, ct);
+
+        using InstanceSettingsService fresh = new(factory, timeProvider);
+        InstanceSettings persisted = await fresh.GetAsync(ct);
+        _ = persisted.PublicWebhookBaseUrl.Should().BeNull();
+        _ = persisted.PlatformShardingWorkspaceThreshold.Should().Be(2);
+        _ = persisted.TwitchEventSubTransportMode.Should().Be("Auto");
+    }
     #endregion
 }

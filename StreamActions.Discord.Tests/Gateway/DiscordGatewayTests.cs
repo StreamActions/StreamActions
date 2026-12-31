@@ -21,6 +21,7 @@ using StreamActions.Discord.Exceptions;
 using StreamActions.Discord.Gateway.Events;
 using StreamActions.Discord.Tests.Infrastructure;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
 
@@ -66,16 +67,16 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
     public void GatewayIntentValidator_RejectsGuildPresencesAndRequiresOptInForMessageContent()
     {
         Action presences = () => DiscordGatewayIntentValidator.Validate(DiscordGatewayIntents.Guilds | DiscordGatewayIntents.GuildPresences);
-        presences.Should().Throw<DiscordGatewayException>().Where(e => e.CloseCode == (int)DiscordGatewayCloseCodes.DisallowedIntents);
+        _ = presences.Should().Throw<DiscordGatewayException>().Where(e => e.CloseCode == (int)DiscordGatewayCloseCodes.DisallowedIntents);
 
         Action messageContentNoOptIn = () => DiscordGatewayIntentValidator.Validate(DiscordGatewayIntents.GuildMessages | DiscordGatewayIntents.MessageContent, allowMessageContentIntent: false);
-        messageContentNoOptIn.Should().Throw<DiscordGatewayException>();
+        _ = messageContentNoOptIn.Should().Throw<DiscordGatewayException>();
 
         DiscordGatewayIntents optIn = DiscordGatewayIntentValidator.Validate(
             DiscordGatewayIntents.Guilds | DiscordGatewayIntents.GuildMembers | DiscordGatewayIntents.GuildMessages | DiscordGatewayIntents.MessageContent,
             allowMessageContentIntent: true);
-        optIn.HasFlag(DiscordGatewayIntents.GuildMembers).Should().BeTrue();
-        optIn.HasFlag(DiscordGatewayIntents.MessageContent).Should().BeTrue();
+        _ = optIn.HasFlag(DiscordGatewayIntents.GuildMembers).Should().BeTrue();
+        _ = optIn.HasFlag(DiscordGatewayIntents.MessageContent).Should().BeTrue();
     }
 
     #endregion ValidateIntents
@@ -97,7 +98,7 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
             await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":10,\"d\":{\"heartbeat_interval\":10000}}");
 
             string? identifyJson = await DiscordKestrelServerFixture.ReceiveTextAsync(socket);
-            identifyJson.Should().NotBeNull();
+            _ = identifyJson.Should().NotBeNull();
             receivedClientPayloads.Enqueue(identifyJson!);
 
             // Send fragmented READY across small chunks to exercise ArrayPool multi-frame assembly.
@@ -172,17 +173,17 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
         });
 
         await shard.StartAsync();
-        shard.IsConnected.Should().BeTrue();
+        _ = shard.IsConnected.Should().BeTrue();
         Func<Task> doubleStart = () => shard.StartAsync();
-        await doubleStart.Should().ThrowAsync<InvalidOperationException>();
+        _ = await doubleStart.Should().ThrowAsync<InvalidOperationException>();
 
         await heartbeatReceivedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await dispatchCompletedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        shard.IdentifyCount.Should().Be(1);
-        shard.SessionId.Should().Be("sess-abc");
-        shard.ResumeGatewayUrl.Should().Be(this._server.GatewayResumeWsUri);
-        shard.LastSequence.Should().Be(2);
+        _ = shard.IdentifyCount.Should().Be(1);
+        _ = shard.SessionId.Should().Be("sess-abc");
+        _ = shard.ResumeGatewayUrl.Should().Be(this._server.GatewayResumeWsUri);
+        _ = shard.LastSequence.Should().Be(2);
 
         // Advance FakeTimeProvider to trigger scheduled TimeProvider heartbeat.
         long beforeHeartbeats = shard.HeartbeatCount;
@@ -192,20 +193,20 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
             await Task.Delay(10);
         }
 
-        shard.HeartbeatCount.Should().BeGreaterThan(beforeHeartbeats);
+        _ = shard.HeartbeatCount.Should().BeGreaterThan(beforeHeartbeats);
 
         // Verify IDENTIFY contained [1, 4] and NO RequestGuildMembers was sent despite GuildMembers intent.
         string[] sentPayloads = [.. receivedClientPayloads];
-        sentPayloads[0].Should().Contain("\"op\":2").And.Contain("\"shard\":[1,4]");
-        sentPayloads.Should().NotContain(p => p.Contains("\"op\":8", StringComparison.Ordinal));
+        _ = sentPayloads[0].Should().Contain("\"op\":2").And.Contain("\"shard\":[1,4]");
+        _ = sentPayloads.Should().NotContain(p => p.Contains("\"op\":8", StringComparison.Ordinal));
 
-        dispatches[0].ParsedEvent.Should().BeOfType<DiscordReadyEvent>().Which.SessionId.Should().Be("sess-abc");
-        dispatches[1].ParsedEvent.Should().BeOfType<DiscordMessage>().Which.Content.Should().Be("hi");
+        _ = dispatches[0].ParsedEvent.Should().BeOfType<DiscordReadyEvent>().Which.SessionId.Should().Be("sess-abc");
+        _ = dispatches[1].ParsedEvent.Should().BeOfType<DiscordMessage>().Which.Content.Should().Be("hi");
 
         await shard.StopAsync();
-        shard.IsConnected.Should().BeFalse();
+        _ = shard.IsConnected.Should().BeFalse();
         Func<Task> sendDisconnected = () => shard.SendOpcodeAsync(DiscordGatewayOpcodes.Heartbeat, null);
-        await sendDisconnected.Should().ThrowAsync<InvalidOperationException>();
+        _ = await sendDisconnected.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
@@ -213,16 +214,16 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
     public async Task ShardClient_InvalidOptionsAndSynchronousDispose_BehaveCleanly()
     {
         Action nullOpts = () => _ = new DiscordGatewayShardClient(null!);
-        nullOpts.Should().Throw<ArgumentNullException>();
+        _ = nullOpts.Should().Throw<ArgumentNullException>();
 
         Action blankToken = () => _ = new DiscordGatewayShardClient(new DiscordGatewayShardOptions { GatewayUri = this._server.GatewayWsUri, Token = " " });
-        blankToken.Should().Throw<ArgumentNullException>();
+        _ = blankToken.Should().Throw<ArgumentNullException>();
 
         Action badShardId = () => _ = new DiscordGatewayShardClient(new DiscordGatewayShardOptions { GatewayUri = this._server.GatewayWsUri, Token = "t", ShardId = 2, NumShards = 2 });
-        badShardId.Should().Throw<ArgumentOutOfRangeException>();
+        _ = badShardId.Should().Throw<ArgumentOutOfRangeException>();
 
         Action badJitter = () => _ = new DiscordGatewayShardClient(new DiscordGatewayShardOptions { GatewayUri = this._server.GatewayWsUri, Token = "t", InitialHeartbeatDelayFactor = 2.0 });
-        badJitter.Should().Throw<ArgumentOutOfRangeException>();
+        _ = badJitter.Should().Throw<ArgumentOutOfRangeException>();
 
         ExerciseSyncDispose(this._server.GatewayWsUri);
 
@@ -234,7 +235,7 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
                 Token = "t",
                 Intents = DiscordGatewayIntents.Guilds
             });
-            syncDisposed.IsConnected.Should().BeFalse();
+            _ = syncDisposed.IsConnected.Should().BeFalse();
             syncDisposed.Dispose();
         }
 
@@ -314,11 +315,11 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
         // Connection 2: expects RESUME (op 6), then sends RECONNECT (op 7).
         this._server.EnqueueWebSocketHandler(async (socket, context) =>
         {
-            context.Request.Path.Value.Should().Be("/gateway-resume");
+            _ = context.Request.Path.Value.Should().Be("/gateway-resume");
             await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":10,\"d\":{\"heartbeat_interval\":5000}}");
             string? resumeJson = await DiscordKestrelServerFixture.ReceiveTextAsync(socket);
-            resumeJson.Should().NotBeNull();
-            resumeJson!.Should().Contain("\"op\":6").And.Contain("sess-zombie").And.Contain("\"seq\":10");
+            _ = resumeJson.Should().NotBeNull();
+            _ = resumeJson!.Should().Contain("\"op\":6").And.Contain("sess-zombie").And.Contain("\"seq\":10");
             _ = resumedTcs.TrySetResult();
 
             await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":7}");
@@ -329,7 +330,7 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
         {
             await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":10,\"d\":{\"heartbeat_interval\":5000}}");
             string? resume2 = await DiscordKestrelServerFixture.ReceiveTextAsync(socket);
-            resume2!.Should().Contain("\"op\":6");
+            _ = resume2!.Should().Contain("\"op\":6");
             await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":9,\"d\":true}");
         });
 
@@ -338,7 +339,7 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
         {
             await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":10,\"d\":{\"heartbeat_interval\":5000}}");
             string? resume3 = await DiscordKestrelServerFixture.ReceiveTextAsync(socket);
-            resume3!.Should().Contain("\"op\":6");
+            _ = resume3!.Should().Contain("\"op\":6");
             await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":9,\"d\":false}");
         });
 
@@ -407,9 +408,9 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
         await secondIdentifyTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await thirdIdentifyTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        shard.ZombieDisconnectCount.Should().BeGreaterThanOrEqualTo(1);
-        shard.ResumeCount.Should().BeGreaterThanOrEqualTo(3);
-        shard.IdentifyCount.Should().Be(3);
+        _ = shard.ZombieDisconnectCount.Should().BeGreaterThanOrEqualTo(1);
+        _ = shard.ResumeCount.Should().BeGreaterThanOrEqualTo(3);
+        _ = shard.IdentifyCount.Should().Be(3);
 
         await shard.StopAsync();
     }
@@ -434,8 +435,8 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
 
         await authFailShard.StartAsync();
         await faultedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        authFailShard.FatalException.Should().NotBeNull();
-        authFailShard.FatalException!.CloseCode.Should().Be(4004);
+        _ = authFailShard.FatalException.Should().NotBeNull();
+        _ = authFailShard.FatalException!.CloseCode.Should().Be(4004);
 
         // MaxMessageBytes cap test
         TaskCompletionSource tooBigFaultTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -457,8 +458,8 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
 
         await capShard.StartAsync();
         await tooBigFaultTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        capShard.FatalException.Should().NotBeNull();
-        capShard.FatalException!.CloseCode.Should().Be((int)WebSocketCloseStatus.MessageTooBig);
+        _ = capShard.FatalException.Should().NotBeNull();
+        _ = capShard.FatalException!.CloseCode.Should().Be((int)WebSocketCloseStatus.MessageTooBig);
     }
 
     #endregion GatewayLifecycle
@@ -493,13 +494,13 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
         {
             using JsonDocument doc = JsonDocument.Parse(json);
             object? parsed = DiscordGatewayEventParser.ParseDispatch(eventName, doc.RootElement);
-            parsed.Should().NotBeNull($"event {eventName} must parse cleanly");
-            parsed.Should().BeOfType(expectedType);
+            _ = parsed.Should().NotBeNull($"event {eventName} must parse cleanly");
+            _ = parsed.Should().BeOfType(expectedType);
         }
 
         using JsonDocument unknownDoc = JsonDocument.Parse("{\"foo\":1}");
-        DiscordGatewayEventParser.ParseDispatch("TYPING_START", unknownDoc.RootElement).Should().BeNull();
-        DiscordGatewayEventParser.ParseDispatch("MESSAGE_CREATE", null).Should().BeNull();
+        _ = DiscordGatewayEventParser.ParseDispatch("TYPING_START", unknownDoc.RootElement).Should().BeNull();
+        _ = DiscordGatewayEventParser.ParseDispatch("MESSAGE_CREATE", null).Should().BeNull();
     }
 
     #endregion ParseDispatch
@@ -552,22 +553,22 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
         await coordinator.StartAllAsync();
         await allIdentified.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        coordinator.NumShards.Should().Be(3);
-        coordinator.Shards.Should().HaveCount(3);
-        identifies.Should().Contain(i => i.Contains("[0,3]", StringComparison.Ordinal));
-        identifies.Should().Contain(i => i.Contains("[1,3]", StringComparison.Ordinal));
-        identifies.Should().Contain(i => i.Contains("[2,3]", StringComparison.Ordinal));
+        _ = coordinator.NumShards.Should().Be(3);
+        _ = coordinator.Shards.Should().HaveCount(3);
+        _ = identifies.Should().Contain(i => i.Contains("[0,3]", StringComparison.Ordinal));
+        _ = identifies.Should().Contain(i => i.Contains("[1,3]", StringComparison.Ordinal));
+        _ = identifies.Should().Contain(i => i.Contains("[2,3]", StringComparison.Ordinal));
 
         const ulong sampleGuildId = 175928847299117063UL;
         int expectedShard = (int)((sampleGuildId >> 22) % 3U);
-        coordinator.GetShardForGuild(sampleGuildId).ShardId.Should().Be(expectedShard);
-        coordinator.GetShardForGuild("175928847299117063").ShardId.Should().Be(expectedShard);
-        coordinator.GetShard(expectedShard).ShardId.Should().Be(expectedShard);
+        _ = coordinator.GetShardForGuild(sampleGuildId).ShardId.Should().Be(expectedShard);
+        _ = coordinator.GetShardForGuild("175928847299117063").ShardId.Should().Be(expectedShard);
+        _ = coordinator.GetShard(expectedShard).ShardId.Should().Be(expectedShard);
 
         await coordinator.SendToGuildShardAsync(sampleGuildId, DiscordGatewayOpcodes.VoiceStateUpdate, new { guild_id = "175928847299117063", channel_id = (string?)null });
 
         Action outOfRange = () => coordinator.GetShard(9);
-        outOfRange.Should().Throw<ArgumentOutOfRangeException>();
+        _ = outOfRange.Should().Throw<ArgumentOutOfRangeException>();
 
         await coordinator.StopAllAsync();
 
@@ -578,8 +579,180 @@ public sealed class DiscordGatewayTests : IClassFixture<DiscordKestrelServerFixt
             NumShards = 1,
             Intents = DiscordGatewayIntents.Guilds
         });
-        syncDisposedCoord.NumShards.Should().Be(1);
+        _ = syncDisposedCoord.NumShards.Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Member", "OwnedShardIds")]
+    public void DiscordGatewayShardCoordinator_WhenOwnedShardIdsIsNull_SpawnsAllShardsInOrder()
+    {
+        using DiscordGatewayShardCoordinator coordinator = new(new DiscordGatewayShardOptions
+        {
+            GatewayUri = this._server.GatewayWsUri,
+            Token = "coordinator-token",
+            NumShards = 4,
+            Intents = DiscordGatewayIntents.Guilds
+        });
+
+        _ = coordinator.NumShards.Should().Be(4);
+        _ = coordinator.OwnedShardIds.Should().Equal(0, 1, 2, 3);
+        _ = coordinator.Shards.Select(static s => s.ShardId).Should().Equal(0, 1, 2, 3);
+        _ = coordinator.Shards.Should().OnlyContain(static s => s.NumShards == 4);
+    }
+
+    [Fact]
+    [Trait("Member", "OwnedShardIds")]
+    public async Task DiscordGatewayShardCoordinator_WhenOwnedShardIdsIsSubsetWithDuplicates_DeduplicatesSortsAndIdentifiesWithGlobalNumShards()
+    {
+        ConcurrentBag<string> identifies = [];
+        TaskCompletionSource allIdentified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        for (int index = 0; index < 2; index++)
+        {
+            this._server.EnqueueWebSocketHandler(async (socket, ctx) =>
+            {
+                await DiscordKestrelServerFixture.SendTextAsync(socket, "{\"op\":10,\"d\":{\"heartbeat_interval\":30000}}");
+                string? identify = await DiscordKestrelServerFixture.ReceiveTextAsync(socket);
+                if (identify is not null)
+                {
+                    identifies.Add(identify);
+                    if (identifies.Count == 2)
+                    {
+                        _ = allIdentified.TrySetResult();
+                    }
+                }
+
+                while (socket.State == WebSocketState.Open)
+                {
+                    if (await DiscordKestrelServerFixture.ReceiveTextAsync(socket) is null)
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+
+        await using DiscordGatewayShardCoordinator coordinator = new(
+            new DiscordGatewayShardOptions
+            {
+                GatewayUri = this._server.GatewayWsUri,
+                Token = "coordinator-token",
+                NumShards = 4,
+                Intents = DiscordGatewayIntents.Guilds
+            },
+            identifyDelay: TimeSpan.FromMilliseconds(1),
+            ownedShardIds: [3, 1, 1]);
+
+        _ = coordinator.NumShards.Should().Be(4);
+        _ = coordinator.OwnedShardIds.Should().Equal(1, 3);
+        _ = coordinator.Shards.Should().HaveCount(2);
+        _ = coordinator.Shards.Select(static s => s.ShardId).Should().Equal(1, 3);
+        _ = coordinator.Shards.Should().OnlyContain(static s => s.NumShards == 4);
+
+        await coordinator.StartAllAsync();
+        await allIdentified.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        _ = identifies.Should().HaveCount(2);
+        _ = identifies.Should().Contain(static i => i.Contains("[1,4]", StringComparison.Ordinal));
+        _ = identifies.Should().Contain(static i => i.Contains("[3,4]", StringComparison.Ordinal));
+        _ = identifies.Should().NotContain(static i => i.Contains("[0,4]", StringComparison.Ordinal));
+        _ = identifies.Should().NotContain(static i => i.Contains("[2,4]", StringComparison.Ordinal));
+
+        await coordinator.StopAllAsync();
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(4)]
+    [InlineData(10)]
+    [Trait("Member", "OwnedShardIds")]
+    public void DiscordGatewayShardCoordinator_WhenOwnedShardIdsContainsOutOfRangeValue_ThrowsArgumentOutOfRangeException(int invalidShardId)
+    {
+        DiscordGatewayShardOptions options = new()
+        {
+            GatewayUri = this._server.GatewayWsUri,
+            Token = "coordinator-token",
+            NumShards = 4,
+            Intents = DiscordGatewayIntents.Guilds
+        };
+
+        Action act = () => _ = new DiscordGatewayShardCoordinator(options, ownedShardIds: [1, invalidShardId]);
+
+        _ = act.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("ownedShardIds");
+    }
+
+    [Fact]
+    [Trait("Member", "OwnedShardIds")]
+    public async Task DiscordGatewayShardCoordinator_WhenOwnedShardIdsIsEmpty_SpawnsNoShardsAndHandlesOperationsSafely()
+    {
+        await using DiscordGatewayShardCoordinator coordinator = new(
+            new DiscordGatewayShardOptions
+            {
+                GatewayUri = this._server.GatewayWsUri,
+                Token = "coordinator-token",
+                NumShards = 4,
+                Intents = DiscordGatewayIntents.Guilds
+            },
+            ownedShardIds: []);
+
+        _ = coordinator.NumShards.Should().Be(4);
+        _ = coordinator.OwnedShardIds.Should().BeEmpty();
+        _ = coordinator.Shards.Should().BeEmpty();
+
+        await coordinator.StartAllAsync();
+        await coordinator.StopAllAsync();
+
+        Action getUnowned = () => _ = coordinator.GetShard(0);
+        _ = getUnowned.Should().Throw<KeyNotFoundException>();
+    }
+
+    [Fact]
+    [Trait("Member", "GetShardForGuild")]
+    public async Task DiscordGatewayShardCoordinator_OnSparseCoordinator_RoutesOwnedGuildsAndRejectsUnownedSafely()
+    {
+        await using DiscordGatewayShardCoordinator coordinator = new(
+            new DiscordGatewayShardOptions
+            {
+                GatewayUri = this._server.GatewayWsUri,
+                Token = "coordinator-token",
+                NumShards = 4,
+                Intents = DiscordGatewayIntents.Guilds | DiscordGatewayIntents.GuildVoiceStates
+            },
+            ownedShardIds: [1, 3]);
+
+        const ulong guildOnShard0 = 0UL << 22;
+        const ulong guildOnShard1 = 1UL << 22;
+        const ulong guildOnShard2 = 2UL << 22;
+        const ulong guildOnShard3 = 3UL << 22;
+
+        _ = coordinator.GetShard(1).ShardId.Should().Be(1);
+        _ = coordinator.GetShard(3).ShardId.Should().Be(3);
+        _ = coordinator.GetShardForGuild(guildOnShard1).ShardId.Should().Be(1);
+        _ = coordinator.GetShardForGuild(guildOnShard1.ToString(CultureInfo.InvariantCulture)).ShardId.Should().Be(1);
+        _ = coordinator.GetShardForGuild(guildOnShard3).ShardId.Should().Be(3);
+
+        Action getUnownedShard0 = () => _ = coordinator.GetShard(0);
+        Action getUnownedShard2 = () => _ = coordinator.GetShard(2);
+        Action getUnownedGuild0 = () => _ = coordinator.GetShardForGuild(guildOnShard0);
+        Action getUnownedGuild2 = () => _ = coordinator.GetShardForGuild(guildOnShard2.ToString(CultureInfo.InvariantCulture));
+        Action getNegativeShard = () => _ = coordinator.GetShard(-1);
+        Action getOverflowShard = () => _ = coordinator.GetShard(4);
+
+        _ = getUnownedShard0.Should().Throw<KeyNotFoundException>();
+        _ = getUnownedShard2.Should().Throw<KeyNotFoundException>();
+        _ = getUnownedGuild0.Should().Throw<KeyNotFoundException>();
+        _ = getUnownedGuild2.Should().Throw<KeyNotFoundException>();
+        _ = getNegativeShard.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("shardId");
+        _ = getOverflowShard.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("shardId");
+
+        Func<Task> sendToUnowned = () => coordinator.SendToGuildShardAsync(
+            guildOnShard0,
+            DiscordGatewayOpcodes.VoiceStateUpdate,
+            new { guild_id = guildOnShard0.ToString(CultureInfo.InvariantCulture), channel_id = (string?)null });
+        _ = await sendToUnowned.Should().ThrowAsync<KeyNotFoundException>();
     }
 
     #endregion Coordinator
 }
+

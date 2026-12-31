@@ -48,5 +48,18 @@ public interface IPlatformSessionCredentialProvider
         string platformId,
         TokenRole role,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves application-level credentials for the specified workspace and platform.
+    /// </summary>
+    /// <param name="workspaceId">The optional workspace identifier, or <see langword="null"/> for instance-level application credentials.</param>
+    /// <param name="platformId">The normalized platform identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The resolved <see cref="PlatformWorkspaceSessionCredentials"/>, or <see langword="null"/> if no application credentials are available.</returns>
+    ValueTask<PlatformWorkspaceSessionCredentials?> GetAppCredentialsAsync(
+        Guid? workspaceId,
+        string platformId,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<PlatformWorkspaceSessionCredentials?>(null);
 }
 

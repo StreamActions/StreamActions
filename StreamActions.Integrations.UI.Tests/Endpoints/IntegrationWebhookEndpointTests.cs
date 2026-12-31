@@ -63,7 +63,7 @@ public sealed class IntegrationWebhookEndpointTests
         using StringContent oversizedBody = new(new string('x', BoundedRequestBodyReader.DefaultMaxBytes + 1), Encoding.UTF8, "application/json");
 
         using HttpResponseMessage response = await host.Client.PostAsync(
-            new Uri(host.BaseUri, $"/api/workspaces/{workspaceId}/integrations/webhooks/{IntegrationProviderIds.KoFi}"),
+            new Uri(host.BaseUri, $"/webhooks/integrations/{workspaceId}/{IntegrationProviderIds.KoFi}"),
             oversizedBody,
             ct);
 
@@ -91,13 +91,13 @@ public sealed class IntegrationWebhookEndpointTests
 
         using StringContent payload = new("{}", Encoding.UTF8, "application/json");
         using HttpResponseMessage unknownProviderResponse = await host.Client.PostAsync(
-            new Uri(host.BaseUri, $"/api/workspaces/{Guid.NewGuid()}/integrations/webhooks/unknown_provider"),
+            new Uri(host.BaseUri, $"/webhooks/integrations/{Guid.NewGuid()}/unknown_provider"),
             payload,
             ct);
 
         using StringContent emptyWorkspacePayload = new("{}", Encoding.UTF8, "application/json");
         using HttpResponseMessage emptyWorkspaceResponse = await host.Client.PostAsync(
-            new Uri(host.BaseUri, $"/api/workspaces/{Guid.Empty}/integrations/webhooks/{IntegrationProviderIds.KoFi}"),
+            new Uri(host.BaseUri, $"/webhooks/integrations/{Guid.Empty}/{IntegrationProviderIds.KoFi}"),
             emptyWorkspacePayload,
             ct);
 
@@ -135,7 +135,7 @@ public sealed class IntegrationWebhookEndpointTests
         using StringContent payload = new("{\"bad\":true}", Encoding.UTF8, "application/json");
 
         using HttpResponseMessage response = await host.Client.PostAsync(
-            new Uri(host.BaseUri, $"/api/workspaces/{workspaceId}/integrations/webhooks/{IntegrationProviderIds.Tiltify}"),
+            new Uri(host.BaseUri, $"/webhooks/integrations/{workspaceId}/{IntegrationProviderIds.Tiltify}"),
             payload,
             ct);
 
@@ -175,7 +175,7 @@ public sealed class IntegrationWebhookEndpointTests
         using StringContent payload = new("{\"event\":\"tip\"}", Encoding.UTF8, "application/json");
 
         using HttpResponseMessage response = await host.Client.PostAsync(
-            new Uri(host.BaseUri, $"/api/workspaces/{workspaceId}/integrations/webhooks/{IntegrationProviderIds.KoFi}"),
+            new Uri(host.BaseUri, $"/webhooks/integrations/{workspaceId}/{IntegrationProviderIds.KoFi}"),
             payload,
             ct);
 
@@ -216,7 +216,7 @@ public sealed class IntegrationWebhookEndpointTests
         using StringContent payload = new("{\"event\":\"tip\"}", Encoding.UTF8, "application/json");
 
         using HttpResponseMessage response = await host.Client.PostAsync(
-            new Uri(host.BaseUri, $"/api/workspaces/{workspaceId}/integrations/webhooks/{IntegrationProviderIds.KoFi}"),
+            new Uri(host.BaseUri, $"/webhooks/integrations/{workspaceId}/{IntegrationProviderIds.KoFi}"),
             payload,
             ct);
 
@@ -283,7 +283,7 @@ public sealed class IntegrationWebhookEndpointTests
             WebApplication app = builder.Build();
 
             IntegrationWebhookEndpointMapper mapper = new(handlers, dispatcher);
-            mapper.MapEndpoints(app);
+            mapper.MapWebhookEndpoints(app.MapGroup($"/webhooks/{mapper.PluginId}"));
 
             if (startDispatcher)
             {

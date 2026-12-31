@@ -18,6 +18,7 @@
 
 using Microsoft.Extensions.Options;
 using StreamActions.Abstractions.Platforms;
+using StreamActions.Abstractions.Plugins;
 using StreamActions.Common.Net;
 using StreamActions.Twitch.Api.ChannelPoints;
 using StreamActions.Twitch.Api.Common;
@@ -58,6 +59,26 @@ public sealed class TwitchManagementClient : ITwitchManagementClient
     /// </summary>
     private readonly EventSubConnectionPoolOptions _poolOptions;
 
+    /// <summary>
+    /// Optional EventSub transport synchronizer tracking active mode and revocation health.
+    /// </summary>
+    private readonly TwitchEventSubTransportSynchronizer? _transportSynchronizer;
+
+    /// <summary>
+    /// Optional Conduit coordinator providing shard diagnostics.
+    /// </summary>
+    private readonly TwitchConduitCoordinator? _conduitCoordinator;
+
+    /// <summary>
+    /// Optional platform sharding settings provider exposing the configured public webhook base URL.
+    /// </summary>
+    private readonly IPlatformShardingSettingsProvider? _shardingSettingsProvider;
+
+    /// <summary>
+    /// Optional workspace platform registry used to read and persist per-workspace transport overrides.
+    /// </summary>
+    private readonly IWorkspacePlatformRegistry? _workspacePlatformRegistry;
+
     #endregion Private Fields
 
     #region Public Constructors
@@ -69,11 +90,19 @@ public sealed class TwitchManagementClient : ITwitchManagementClient
     /// <param name="connectionPool">The EventSub connection pool.</param>
     /// <param name="redemptionUpdater">Optional channel point redemption status updater.</param>
     /// <param name="poolOptions">Optional EventSub connection pool configuration.</param>
+    /// <param name="transportSynchronizer">Optional EventSub transport synchronizer.</param>
+    /// <param name="conduitCoordinator">Optional Twitch Conduit coordinator.</param>
+    /// <param name="shardingSettingsProvider">Optional platform sharding settings provider.</param>
+    /// <param name="workspacePlatformRegistry">Optional workspace platform registry.</param>
     public TwitchManagementClient(
         ITwitchWorkspaceSessionProvider sessionProvider,
         EventSubConnectionPool connectionPool,
         IChannelPointRedemptionUpdater? redemptionUpdater = null,
-        IOptions<EventSubConnectionPoolOptions>? poolOptions = null)
+        IOptions<EventSubConnectionPoolOptions>? poolOptions = null,
+        TwitchEventSubTransportSynchronizer? transportSynchronizer = null,
+        TwitchConduitCoordinator? conduitCoordinator = null,
+        IPlatformShardingSettingsProvider? shardingSettingsProvider = null,
+        IWorkspacePlatformRegistry? workspacePlatformRegistry = null)
     {
         ArgumentNullException.ThrowIfNull(sessionProvider);
         ArgumentNullException.ThrowIfNull(connectionPool);
@@ -82,6 +111,10 @@ public sealed class TwitchManagementClient : ITwitchManagementClient
         this._connectionPool = connectionPool;
         this._redemptionUpdater = redemptionUpdater;
         this._poolOptions = poolOptions?.Value ?? new EventSubConnectionPoolOptions();
+        this._transportSynchronizer = transportSynchronizer;
+        this._conduitCoordinator = conduitCoordinator;
+        this._shardingSettingsProvider = shardingSettingsProvider;
+        this._workspacePlatformRegistry = workspacePlatformRegistry;
     }
 
     #endregion Public Constructors
@@ -110,6 +143,84 @@ public sealed class TwitchManagementClient : ITwitchManagementClient
         }
 
         IReadOnlyList<EventSubShardSnapshot> shards = this._connectionPool.GetWorkspaceShardSnapshots(workspaceId);
+        TwitchEventSubRevocationState? revocationState = this._transportSynchronizer?.GetWorkspaceRevocationState(workspaceId);
+        TwitchEventSubTransportMode? activeMode = this._transportSynchronizer?.GetWorkspaceMode(workspaceId);
+
+        PlatformShardingSettings? shardingSettings = this._shardingSettingsProvider is not null
+            ? await this._shardingSettingsProvider.GetSettingsAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+        bool hasPublicHttpsWebhook = TwitchEventSubTransportResolver.TryParsePublicHttpsWebhookBaseUri(
+            shardingSettings?.PublicWebhookBaseUrl,
+            out _);
+
+        string workspaceOverride = "Auto";
+        bool isCustomOAuth = false;
+        if (this._workspacePlatformRegistry is not null)
+        {
+            IReadOnlyList<WorkspacePlatformAttachment> attachments = await this._workspacePlatformRegistry
+                .GetAttachmentsForPlatformAsync(TwitchWorkspaceSessionProvider.TwitchPlatformId, cancellationToken)
+                .ConfigureAwait(false);
+            WorkspacePlatformAttachment? match = attachments.FirstOrDefault(a => a.WorkspaceId == workspaceId);
+            if (match?.ExtraSettings is { Count: > 0 } extra
+                && extra.TryGetValue(TwitchEventSubTransportResolver.WorkspaceTransportModeSettingKey, out string? rawOverride)
+                && !string.IsNullOrWhiteSpace(rawOverride))
+            {
+                TwitchEventSubTransportMode parsed = TwitchEventSubTransportResolver.ParseWorkspaceMode(rawOverride);
+                workspaceOverride = parsed switch
+                {
+                    TwitchEventSubTransportMode.WebSocket => "WebSocket",
+                    TwitchEventSubTransportMode.Webhook => "Webhook",
+                    TwitchEventSubTransportMode.Auto => "Auto",
+                    TwitchEventSubTransportMode.ConduitWebSocket => "Auto",
+                    TwitchEventSubTransportMode.ConduitWebhook => "Auto",
+                    _ => "Auto",
+                };
+            }
+        }
+
+        TwitchConduitDiagnostics? conduitDiagnostics = null;
+        if (this._conduitCoordinator is not null)
+        {
+            IReadOnlyList<TwitchConduitDiagnosticsSnapshot> snapshots = await this._conduitCoordinator
+                .GetDiagnosticsAsync(clientId: null, cancellationToken)
+                .ConfigureAwait(false);
+            TwitchConduitDiagnosticsSnapshot? first = snapshots.Count > 0 ? snapshots[0] : null;
+            if (first is not null)
+            {
+                conduitDiagnostics = new TwitchConduitDiagnostics(
+                    first.ConduitId,
+                    first.ScopeKey,
+                    first.DesiredShardCount,
+                    first.ActiveShardCount,
+                    first.PreferredTransportKind,
+                    first.ScaleDownCandidateSinceUtc,
+                    [
+                        .. first.Shards.Select(static s => new TwitchConduitShardDiagnostics(
+                            s.ShardIndex,
+                            s.OwnerInstanceId,
+                            s.TransportKind,
+                            s.ShardStatus,
+                            s.IsHandingOff,
+                            s.LeaseExpiresAtUtc)),
+                    ]);
+            }
+        }
+
+        TwitchWorkspaceSessionLease? appLease = await this._sessionProvider.GetAppSessionAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        if (appLease is not null)
+        {
+            await using (appLease.ConfigureAwait(false))
+            {
+                isCustomOAuth = !appLease.IsInstanceApp;
+            }
+        }
+
+        TwitchEventSubTransportMode resolvedMode = activeMode ?? TwitchEventSubTransportMode.WebSocket;
+        string? webhookUrl = resolvedMode == TwitchEventSubTransportMode.Webhook
+            ? TwitchEventSubTransportResolver.BuildDirectWebhookCallbackUrl(shardingSettings?.PublicWebhookBaseUrl, workspaceId)
+            : null;
+        bool canOverrideTransport = isCustomOAuth && hasPublicHttpsWebhook;
+
         TwitchWorkspaceSessionLease? lease = await this._sessionProvider.GetSessionAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         if (lease is null)
         {
@@ -120,7 +231,14 @@ public sealed class TwitchManagementClient : ITwitchManagementClient
                 Shards: shards,
                 ShardSplitThreshold: splitThreshold,
                 MaxSubscriptionsPerShard: maxPerShard,
-                MaxConnectionsPerCredentialPair: maxConnections);
+                MaxConnectionsPerCredentialPair: maxConnections,
+                TransportMode: resolvedMode,
+                WebhookUrl: webhookUrl,
+                CanOverrideTransport: canOverrideTransport,
+                WorkspaceTransportOverride: workspaceOverride,
+                RequiresReauthorization: revocationState?.RequiresReauthorization ?? false,
+                PendingResubscribe: revocationState?.PendingResubscribe ?? false,
+                ConduitDiagnostics: conduitDiagnostics);
         }
 
         await using (lease.ConfigureAwait(false))
@@ -133,8 +251,61 @@ public sealed class TwitchManagementClient : ITwitchManagementClient
                 Shards: shards,
                 ShardSplitThreshold: splitThreshold,
                 MaxSubscriptionsPerShard: maxPerShard,
-                MaxConnectionsPerCredentialPair: maxConnections);
+                MaxConnectionsPerCredentialPair: maxConnections,
+                TransportMode: resolvedMode,
+                WebhookUrl: webhookUrl,
+                CanOverrideTransport: canOverrideTransport,
+                WorkspaceTransportOverride: workspaceOverride,
+                RequiresReauthorization: revocationState?.RequiresReauthorization ?? false,
+                PendingResubscribe: revocationState?.PendingResubscribe ?? false,
+                ConduitDiagnostics: conduitDiagnostics);
         }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask SetWorkspaceTransportOverrideAsync(
+        Guid workspaceId,
+        string transportMode,
+        CancellationToken cancellationToken = default)
+    {
+        if (workspaceId == Guid.Empty || this._workspacePlatformRegistry is null)
+        {
+            return;
+        }
+
+        TwitchEventSubTransportMode parsed = TwitchEventSubTransportResolver.ParseWorkspaceMode(transportMode);
+        string normalized = parsed switch
+        {
+            TwitchEventSubTransportMode.WebSocket => "WebSocket",
+            TwitchEventSubTransportMode.Webhook => "Webhook",
+            TwitchEventSubTransportMode.Auto => "Auto",
+            TwitchEventSubTransportMode.ConduitWebSocket => "Auto",
+            TwitchEventSubTransportMode.ConduitWebhook => "Auto",
+            _ => "Auto",
+        };
+
+        IReadOnlyList<WorkspacePlatformAttachment> attachments = await this._workspacePlatformRegistry
+            .GetAttachmentsForPlatformAsync(TwitchWorkspaceSessionProvider.TwitchPlatformId, cancellationToken)
+            .ConfigureAwait(false);
+        WorkspacePlatformAttachment? existing = attachments.FirstOrDefault(a => a.WorkspaceId == workspaceId);
+        if (existing is null)
+        {
+            return;
+        }
+
+        Dictionary<string, string> settings = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [TwitchEventSubTransportResolver.WorkspaceTransportModeSettingKey] = normalized,
+        };
+        await this._workspacePlatformRegistry
+            .UpsertPlatformAttachmentAsync(
+                workspaceId,
+                TwitchWorkspaceSessionProvider.TwitchPlatformId,
+                existing.Role,
+                existing.PlatformChannelId,
+                settings,
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />

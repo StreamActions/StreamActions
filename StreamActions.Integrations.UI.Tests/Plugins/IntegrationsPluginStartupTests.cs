@@ -108,8 +108,9 @@ public sealed class IntegrationsPluginStartupTests
             _ = hostedServices.OfType<IntegrationLedgerEventSubscriber>().Should().ContainSingle();
             _ = hostedServices.OfType<IntegrationWebhookDispatcher>().Should().ContainSingle();
 
-            IReadOnlyList<IPluginEndpointMapper> endpointMappers = [.. provider.GetServices<IPluginEndpointMapper>()];
-            _ = endpointMappers.OfType<IntegrationWebhookEndpointMapper>().Should().ContainSingle();
+            IReadOnlyList<IPluginWebhookEndpointMapper> endpointMappers = [.. provider.GetServices<IPluginWebhookEndpointMapper>()];
+            IntegrationWebhookEndpointMapper webhookMapper = endpointMappers.OfType<IntegrationWebhookEndpointMapper>().Should().ContainSingle().Subject;
+            _ = webhookMapper.PluginId.Should().Be("integrations");
 
             IReadOnlyList<IntegrationProviderPluginBase> integrationPlugins =
             [

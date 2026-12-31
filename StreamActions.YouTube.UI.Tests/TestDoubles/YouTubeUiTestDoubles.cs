@@ -354,6 +354,137 @@ internal sealed class TestWorkspaceShardRouter(Func<Guid, bool> ownsWorkspace) :
     public int GetShardForWorkspace(Guid workspaceId) => 0;
 }
 
+/// <summary>
+/// Mutable <see cref="IPartitionLeaseCoordinator"/> test double tracking event subscribers and raising <see cref="OwnershipChanged"/> on bucket transitions.
+/// </summary>
+internal sealed class MutablePartitionLeaseCoordinator(
+    ShardAssignmentMode assignmentMode = ShardAssignmentMode.DynamicLease,
+    int virtualBucketCount = 16) : IPartitionLeaseCoordinator
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, HashSet<int>> _ownedByRole = new(StringComparer.OrdinalIgnoreCase);
+    private EventHandler<PartitionOwnershipChangedEventArgs>? _ownershipChanged;
+    private int _subscriberCount;
+
+    /// <inheritdoc/>
+    public ShardAssignmentMode AssignmentMode { get; } = assignmentMode;
+
+    /// <inheritdoc/>
+    public int VirtualBucketCount { get; } = virtualBucketCount;
+
+    /// <summary>
+    /// Gets the current number of active subscribers attached to <see cref="OwnershipChanged"/>.
+    /// </summary>
+    public int SubscriberCount => Volatile.Read(ref this._subscriberCount);
+
+    /// <inheritdoc/>
+    public event EventHandler<PartitionOwnershipChangedEventArgs>? OwnershipChanged
+    {
+        add
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            lock (this._lock)
+            {
+                this._ownershipChanged += value;
+                this._subscriberCount++;
+            }
+        }
+        remove
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            lock (this._lock)
+            {
+                int before = this._ownershipChanged?.GetInvocationList().Length ?? 0;
+                this._ownershipChanged -= value;
+                int after = this._ownershipChanged?.GetInvocationList().Length ?? 0;
+                if (after < before)
+                {
+                    this._subscriberCount--;
+                }
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<int> GetOwnedBuckets(string role)
+    {
+        lock (this._lock)
+        {
+            return this._ownedByRole.TryGetValue(role, out HashSet<int>? buckets)
+                ? [.. buckets.Order()]
+                : [];
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool IsBucketOwned(string role, int bucketId)
+    {
+        lock (this._lock)
+        {
+            return this._ownedByRole.TryGetValue(role, out HashSet<int>? buckets) && buckets.Contains(bucketId);
+        }
+    }
+
+    /// <inheritdoc/>
+    public long? GetFencingToken(string role, int bucketId) =>
+        this.IsBucketOwned(role, bucketId) ? 1L : null;
+
+    /// <inheritdoc/>
+    public ValueTask TriggerRebalanceAsync(CancellationToken cancellationToken = default) =>
+        ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Replaces owned buckets for <paramref name="role"/> and raises <see cref="OwnershipChanged"/> with acquired and released deltas.
+    /// </summary>
+    public void SetOwnedBuckets(string role, IReadOnlyCollection<int> ownedBuckets)
+    {
+        int[] owned;
+        int[] acquired;
+        int[] released;
+        EventHandler<PartitionOwnershipChangedEventArgs>? handler;
+
+        lock (this._lock)
+        {
+            HashSet<int> previous = this._ownedByRole.TryGetValue(role, out HashSet<int>? existing)
+                ? [.. existing]
+                : [];
+            HashSet<int> next = [.. ownedBuckets];
+            this._ownedByRole[role] = next;
+
+            owned = [.. next.Order()];
+            acquired = [.. next.Except(previous).Order()];
+            released = [.. previous.Except(next).Order()];
+            handler = this._ownershipChanged;
+        }
+
+        handler?.Invoke(this, new PartitionOwnershipChangedEventArgs(role, owned, acquired, released));
+    }
+}
+
+/// <summary>
+/// <see cref="IWorkspaceShardRouter"/> test double mapping workspaces to explicit virtual bucket identifiers backed by an <see cref="IPartitionLeaseCoordinator"/>.
+/// </summary>
+internal sealed class BucketWorkspaceShardRouter(
+    IPartitionLeaseCoordinator leaseCoordinator,
+    Func<Guid, int> bucketSelector,
+    string role = "source") : IWorkspaceShardRouter
+{
+    /// <inheritdoc/>
+    public bool IsWorkspaceOwnedByCurrentNode(Guid workspaceId) =>
+        leaseCoordinator.IsBucketOwned(role, bucketSelector(workspaceId));
+
+    /// <inheritdoc/>
+    public int GetShardForWorkspace(Guid workspaceId) => bucketSelector(workspaceId);
+}
+
 internal sealed class StubActionExecutionContext(
     Guid workspaceId,
     IServiceProvider? serviceProvider,

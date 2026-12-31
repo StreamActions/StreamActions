@@ -152,6 +152,8 @@ public static class ServiceCollectionExtensions
         _ = services.Replace(ServiceDescriptor.Singleton<IPluginRepositoryStore, DatabasePluginRepositoryStore>());
         _ = services.Replace(ServiceDescriptor.Singleton<IPluginStateStore, DatabasePluginStateStore>());
         _ = services.Replace(ServiceDescriptor.Singleton<IClusterLeaseStore, DatabaseClusterLeaseStore>());
+        _ = services.Replace(ServiceDescriptor.Singleton<IPlatformConduitStateStore, DatabasePlatformConduitStateStore>());
+        _ = services.Replace(ServiceDescriptor.Singleton<IPlatformShardLeaseStore, DatabasePlatformShardLeaseStore>());
         services.TryAddSingleton<ISecretVault, SecretVault>();
         services.TryAddSingleton<IVerifierTokenStore, VerifierTokenStore>();
         services.TryAddSingleton<IMfaCredentialStore, MfaCredentialStore>();

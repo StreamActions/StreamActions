@@ -57,6 +57,19 @@ public sealed class ClusterMetricsEndpointTests
 
         StubPartitionLeaseCoordinator leaseCoordinator = new([1, 4, 9]);
         StubClusterHubBackplane hubBackplane = new(2);
+        StubPlatformShardMetricsProvider shardMetricsProvider = new(
+            new PlatformShardMetricsSnapshot(
+                new Dictionary<(string PlatformId, PlatformShardTransportKind TransportKind), int>
+                {
+                    [("twitch", PlatformShardTransportKind.Webhook)] = 3,
+                    [("discord", PlatformShardTransportKind.WebSocket)] = 2,
+                },
+                TotalReassignments: 7,
+                TotalReconciliations: 4,
+                TotalReconcileErrors: 0,
+                LastLoadScore: 4.25d,
+                LastReconciledAtUtc: DateTimeOffset.UtcNow));
+        StubNodeLoadScoreProvider loadScoreProvider = new(4.25d);
         NodeBootstrapOptions nodeOptions = new()
         {
             InstanceId = "sink-0",
@@ -71,6 +84,8 @@ public sealed class ClusterMetricsEndpointTests
         _ = builder.Services.AddSingleton(registry);
         _ = builder.Services.AddSingleton<IClusterHubBackplane>(hubBackplane);
         _ = builder.Services.AddSingleton<IOverlayPresenceTracker>(overlayTracker);
+        _ = builder.Services.AddSingleton<IPlatformShardMetricsProvider>(shardMetricsProvider);
+        _ = builder.Services.AddSingleton<INodeLoadScoreProvider>(loadScoreProvider);
         _ = builder.Services.AddSingleton(Options.Create(new BootstrapOptions { Node = nodeOptions }));
 
         await using WebApplication app = builder.Build();
@@ -85,6 +100,13 @@ public sealed class ClusterMetricsEndpointTests
         string body = await activeResponse.Content.ReadAsStringAsync(ct);
         _ = body.Should().Contain("# TYPE streamactions_node_draining gauge");
         _ = body.Should().Contain("streamactions_node_draining 0\n");
+        _ = body.Should().Contain("# TYPE streamactions_node_load_score gauge");
+        _ = body.Should().Contain("streamactions_node_load_score 4.25\n");
+        _ = body.Should().Contain("# TYPE streamactions_platform_shards_owned gauge");
+        _ = body.Should().Contain("streamactions_platform_shards_owned{platform=\"discord\",transport=\"websocket\"} 2\n");
+        _ = body.Should().Contain("streamactions_platform_shards_owned{platform=\"twitch\",transport=\"webhook\"} 3\n");
+        _ = body.Should().Contain("# TYPE streamactions_platform_conduit_shard_reassignments_total counter");
+        _ = body.Should().Contain("streamactions_platform_conduit_shard_reassignments_total{platform=\"all\"} 7\n");
         _ = body.Should().Contain("streamactions_cluster_owned_buckets{role=\"sink\"} 3\n");
         _ = body.Should().Contain("streamactions_cluster_hub_connections 2\n");
         _ = body.Should().Contain("streamactions_cluster_peer_hubs_connected 2\n");
@@ -147,5 +169,36 @@ public sealed class ClusterMetricsEndpointTests
         /// <inheritdoc/>
         public ValueTask PublishToPeerHubsAsync(ClusterEventEnvelope envelope, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Minimal <see cref="IPlatformShardMetricsProvider"/> stub supplying a deterministic snapshot.
+    /// </summary>
+    /// <param name="snapshot">The snapshot to return.</param>
+    private sealed class StubPlatformShardMetricsProvider(PlatformShardMetricsSnapshot snapshot) : IPlatformShardMetricsProvider
+    {
+        /// <inheritdoc/>
+        public PlatformShardMetricsSnapshot GetSnapshot() => snapshot;
+
+        /// <inheritdoc/>
+        public void ReportOwnedShards(string platformId, IReadOnlyDictionary<PlatformShardTransportKind, int> countsByTransport)
+        {
+        }
+
+        /// <inheritdoc/>
+        public void RecordReassignments(long delta = 1)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Minimal <see cref="INodeLoadScoreProvider"/> stub supplying a fixed node load score.
+    /// </summary>
+    /// <param name="score">The load score to return.</param>
+    private sealed class StubNodeLoadScoreProvider(double score) : INodeLoadScoreProvider
+    {
+        /// <inheritdoc/>
+        public ValueTask<double> GetCurrentLoadScoreAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(score);
     }
 }

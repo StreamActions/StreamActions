@@ -626,6 +626,112 @@ public sealed class AdminSettingsAndWorkspaceSettingsTests
         }, BunitInteractionExtensions.DefaultWaitTimeout);
     }
 
+    /// <summary>
+    /// Verifies that Root operators see and save Distributed Ingress &amp; Platform Sharding settings
+    /// with HTTPS validation on <see cref="InstanceSettings.PublicWebhookBaseUrl"/> and zero inline styles,
+    /// while non-Root GlobalAdmin operators do not see the section.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous test execution.</returns>
+    [Fact]
+    [Trait("Member", "AdminSettings")]
+    public async Task AdminSettings_DistributedShardingSection_ValidatesHttpsSavesForRootAndHidesFromNonRoot()
+    {
+        PanelUser rootUser = new()
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = "RootOperator",
+            IsRoot = true,
+            IsGlobalAdmin = true,
+        };
+        PanelUser globalAdmin = new()
+        {
+            Id = Guid.NewGuid(),
+            DisplayName = "GlobalAdminOperator",
+            IsRoot = false,
+            IsGlobalAdmin = true,
+        };
+
+        StubInstanceSettingsService settingsService = new(new InstanceSettings
+        {
+            PublicWebhookBaseUrl = null,
+            PlatformShardingWorkspaceThreshold = 2,
+            TwitchEventSubTransportMode = "Auto",
+        });
+
+        using (BunitContext rootContext = new())
+        {
+            _ = rootContext.AddAuthorization().SetAuthorized("RootOperator").SetPolicies(AuthClaims.RootOrGlobalAdminPolicy);
+            _ = rootContext.Services.AddSingleton<AuthenticationStateProvider>(
+                new StubAuthStateProvider(AuthClaims.BuildClaimsPrincipal(rootUser)));
+            _ = rootContext.Services.AddSingleton<IMfaPolicyService>(
+                new StubMfaPolicyService(new EffectiveMfaPolicy(
+                    MfaMethodAvailability.Allowed,
+                    MfaMethodAvailability.Allowed,
+                    PanelLoginMfaRequirement.Optional,
+                    StepUpSudoPolicy.Optional)));
+            _ = rootContext.Services.AddSingleton<IInstanceSettingsService>(settingsService);
+            _ = rootContext.Services.AddSingleton(TimeProvider.System);
+
+            IRenderedComponent<AdminSettings> component = rootContext.Render<AdminSettings>();
+            component.WaitForAssertion(() =>
+            {
+                _ = component.Find("[data-admin-sharding-section='true']").Should().NotBeNull();
+                _ = component.Find("[data-admin-sharding-proxy-preview='true']").TextContent
+                    .Should().Contain("/webhooks/* -> Source")
+                    .And.Contain("/* -> Web");
+                _ = component.FindAll("[style]").Should().BeEmpty();
+            }, BunitInteractionExtensions.DefaultWaitTimeout);
+
+            // Reject non-HTTPS URL with accessible alert and without persisting.
+            await component.ChangeElementAsync("[data-admin-webhook-base-url='true']", "http://hooks.example.com");
+            await component.ClickElementAsync("[data-admin-save-sharding='true']");
+
+            component.WaitForAssertion(() =>
+            {
+                IElement errorBanner = component.Find("[data-admin-sharding-validation-error='true']");
+                _ = errorBanner.GetAttribute("role").Should().Be("alert");
+                _ = errorBanner.TextContent.Should().Contain("https://");
+            }, BunitInteractionExtensions.DefaultWaitTimeout);
+            _ = settingsService.Current.PublicWebhookBaseUrl.Should().BeNull();
+
+            // Save valid HTTPS URL, threshold, and transport override.
+            await component.ChangeElementAsync("[data-admin-webhook-base-url='true']", "https://hooks.example.com/");
+            await component.ChangeElementAsync("[data-admin-sharding-threshold='true']", "5");
+            await component.ChangeElementAsync("[data-admin-twitch-transport='true']", "ConduitWebhook");
+            await component.ClickElementAsync("[data-admin-save-sharding='true']");
+
+            _ = settingsService.Current.PublicWebhookBaseUrl.Should().Be("https://hooks.example.com");
+            _ = settingsService.Current.PlatformShardingWorkspaceThreshold.Should().Be(5);
+            _ = settingsService.Current.TwitchEventSubTransportMode.Should().Be("ConduitWebhook");
+            _ = component.FindAll("[data-admin-sharding-validation-error='true']").Should().BeEmpty();
+
+            // Blank URL clears/disables webhook callbacks.
+            await component.ChangeElementAsync("[data-admin-webhook-base-url='true']", "   ");
+            await component.ClickElementAsync("[data-admin-save-sharding='true']");
+            _ = settingsService.Current.PublicWebhookBaseUrl.Should().BeNull();
+        }
+
+        using BunitContext adminContext = new();
+        _ = adminContext.AddAuthorization().SetAuthorized("GlobalAdminOperator").SetPolicies(AuthClaims.RootOrGlobalAdminPolicy);
+        _ = adminContext.Services.AddSingleton<AuthenticationStateProvider>(
+            new StubAuthStateProvider(AuthClaims.BuildClaimsPrincipal(globalAdmin)));
+        _ = adminContext.Services.AddSingleton<IMfaPolicyService>(
+            new StubMfaPolicyService(new EffectiveMfaPolicy(
+                MfaMethodAvailability.Allowed,
+                MfaMethodAvailability.Allowed,
+                PanelLoginMfaRequirement.Optional,
+                StepUpSudoPolicy.Optional)));
+        _ = adminContext.Services.AddSingleton<IInstanceSettingsService>(settingsService);
+        _ = adminContext.Services.AddSingleton(TimeProvider.System);
+
+        IRenderedComponent<AdminSettings> nonRootComponent = adminContext.Render<AdminSettings>();
+        nonRootComponent.WaitForAssertion(() =>
+        {
+            _ = nonRootComponent.Find("[data-admin-appearance-section='true']").Should().NotBeNull();
+            _ = nonRootComponent.FindAll("[data-admin-sharding-section='true']").Should().BeEmpty();
+        }, BunitInteractionExtensions.DefaultWaitTimeout);
+    }
+
     #endregion
 
     #region GlobalPermissionsQuotas
