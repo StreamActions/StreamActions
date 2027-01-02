@@ -100,6 +100,16 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
     private const string _cultureCookieName = "StreamActions.Culture";
 
     /// <summary>
+    /// Playwright route pattern matching outbound YouTube privacy-enhanced embed requests.
+    /// </summary>
+    private const string _youTubeEmbedRoutePattern = "https://www.youtube-nocookie.com/**";
+
+    /// <summary>
+    /// Minimal placeholder HTML document returned for stubbed YouTube embed requests during E2E tests.
+    /// </summary>
+    private const string _youTubeEmbedPlaceholderHtml = "<!DOCTYPE html><html lang=\"en\"><head><title>Embedded Player</title></head><body></body></html>";
+
+    /// <summary>
     /// Test-only HTTP GET route that issues an authenticated <see cref="AuthClaims.AuthCookieName"/> session cookie.
     /// </summary>
     private const string _signInRoute = "/__e2e/signin";
@@ -397,6 +407,15 @@ public sealed class PlaywrightWebAppFixture : WebApplicationFactory<DaemonProgra
         };
 
         IBrowserContext context = await browser.NewContextAsync(options).ConfigureAwait(false);
+
+        _ = await context.RouteAsync(
+            _youTubeEmbedRoutePattern,
+            route => route.FulfillAsync(new RouteFulfillOptions
+            {
+                Status = StatusCodes.Status200OK,
+                ContentType = "text/html; charset=utf-8",
+                Body = _youTubeEmbedPlaceholderHtml,
+            })).ConfigureAwait(false);
 
         List<Cookie> cookies = [];
         string baseUrl = this.BaseUri.ToString();

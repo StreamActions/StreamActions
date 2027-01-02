@@ -269,10 +269,43 @@ public static class ResponsiveUiAssertions
     /// </summary>
     /// <param name="page">The Playwright page instance to audit.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous accessibility audit.</returns>
-    public static async Task AssertWcag22AaAccessibleAsync(IPage page)
+    public static Task AssertWcag22AaAccessibleAsync(IPage page) =>
+        AssertWcag22AaAccessibleAsync(page, includeIframes: true);
+
+    /// <summary>
+    /// Runs a Deque AxeCore WCAG 2.2 Level AA audit against <paramref name="page"/> and fails with exact violation IDs and target selectors if any violations are found.
+    /// </summary>
+    /// <param name="page">The Playwright page instance to audit.</param>
+    /// <param name="includeIframes">
+    /// <see langword="true"/> to descend into nested <c>&lt;iframe&gt;</c> browsing contexts (AxeCore default);
+    /// <see langword="false"/> to audit only the host document (still auditing host <c>&lt;iframe&gt;</c> attributes such as <c>frame-title</c>)
+    /// without injecting AxeCore into third-party or CSP-blocked child frames whose execution context never commits in WebKit.
+    /// </param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous accessibility audit.</returns>
+    public static async Task AssertWcag22AaAccessibleAsync(IPage page, bool includeIframes)
     {
         ArgumentNullException.ThrowIfNull(page);
 
+        AxeRunOptions options = CreateWcag22AaRunOptions(includeIframes);
+
+        AxeResult result = await page.RunAxe(options).ConfigureAwait(false);
+        if (result.Violations is { Length: > 0 })
+        {
+            string formattedViolations = FormatViolations(page.Url, result.Violations);
+            _ = result.Violations.Should().BeEmpty(formattedViolations);
+        }
+    }
+
+    /// <summary>
+    /// Builds the <see cref="AxeRunOptions"/> configuration used for WCAG 2.2 Level AA audits.
+    /// </summary>
+    /// <param name="includeIframes">
+    /// <see langword="true"/> to leave AxeCore's default iframe traversal enabled;
+    /// <see langword="false"/> to set <see cref="AxeRunOptions.Iframes"/> to <see langword="false"/> so AxeCore audits the host document without descending into nested frame contexts.
+    /// </param>
+    /// <returns>An <see cref="AxeRunOptions"/> instance configured with the WCAG 2.0, 2.1, and 2.2 Level A and AA tags.</returns>
+    internal static AxeRunOptions CreateWcag22AaRunOptions(bool includeIframes = true)
+    {
         AxeRunOptions options = new()
         {
             RunOnly = new RunOnlyOptions
@@ -282,12 +315,12 @@ public static class ResponsiveUiAssertions
             },
         };
 
-        AxeResult result = await page.RunAxe(options).ConfigureAwait(false);
-        if (result.Violations is { Length: > 0 })
+        if (!includeIframes)
         {
-            string formattedViolations = FormatViolations(page.Url, result.Violations);
-            _ = result.Violations.Should().BeEmpty(formattedViolations);
+            options.Iframes = false;
         }
+
+        return options;
     }
 
     /// <summary>

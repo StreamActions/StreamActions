@@ -22,6 +22,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
@@ -111,10 +113,15 @@ public sealed partial class ResponsiveShellAndLocalizationTests
         HttpResponseMessage shellJsResp = await client.GetAsync(new Uri("/js/shell.js", UriKind.Relative), ct);
         _ = shellJsResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
+        const string expectedPanelCsp =
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'";
+        const string expectedYtPlayerCsp =
+            expectedPanelCsp + "; frame-src https://www.youtube-nocookie.com";
+
         HttpResponseMessage homeResp = await client.GetAsync(new Uri("/login", UriKind.Relative), ct);
         _ = homeResp.StatusCode.Should().Be(HttpStatusCode.OK);
         _ = homeResp.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? cspValues).Should().BeTrue();
-        _ = cspValues!.Single().Should().Contain("frame-ancestors 'none'").And.Contain("object-src 'none'");
+        _ = cspValues.Should().ContainSingle().Which.Should().Be(expectedPanelCsp);
         _ = homeResp.Headers.TryGetValues("X-Frame-Options", out IEnumerable<string>? xfoValues).Should().BeTrue();
         _ = xfoValues.Should().Contain("DENY");
         _ = homeResp.Headers.TryGetValues("X-Content-Type-Options", out IEnumerable<string>? nosniffValues).Should().BeTrue();
@@ -122,11 +129,107 @@ public sealed partial class ResponsiveShellAndLocalizationTests
         _ = homeResp.Headers.TryGetValues("Referrer-Policy", out IEnumerable<string>? referrerValues).Should().BeTrue();
         _ = referrerValues.Should().Contain("strict-origin-when-cross-origin");
 
+        HttpResponseMessage ytPlayerResp = await client.GetAsync(new Uri("/ytplayer", UriKind.Relative), ct);
+        _ = ytPlayerResp.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? ytPlayerCsp).Should().BeTrue();
+        _ = ytPlayerCsp.Should().ContainSingle().Which.Should().Be(expectedYtPlayerCsp);
+        _ = ytPlayerResp.Headers.TryGetValues("X-Frame-Options", out IEnumerable<string>? ytPlayerXfo).Should().BeTrue();
+        _ = ytPlayerXfo.Should().Contain("DENY");
+        _ = ytPlayerResp.Headers.TryGetValues("X-Content-Type-Options", out IEnumerable<string>? ytPlayerNosniff).Should().BeTrue();
+        _ = ytPlayerNosniff.Should().Contain("nosniff");
+        _ = ytPlayerResp.Headers.TryGetValues("Referrer-Policy", out IEnumerable<string>? ytPlayerReferrer).Should().BeTrue();
+        _ = ytPlayerReferrer.Should().Contain("strict-origin-when-cross-origin");
+
+        HttpResponseMessage ytPlayerPrefixResp = await client.GetAsync(new Uri("/ytplayer-other", UriKind.Relative), ct);
+        _ = ytPlayerPrefixResp.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? ytPlayerPrefixCsp).Should().BeTrue();
+        _ = ytPlayerPrefixCsp.Should().ContainSingle().Which.Should().Be(expectedPanelCsp);
+        _ = ytPlayerPrefixResp.Headers.TryGetValues("X-Frame-Options", out IEnumerable<string>? ytPlayerPrefixXfo).Should().BeTrue();
+        _ = ytPlayerPrefixXfo.Should().Contain("DENY");
+
         HttpResponseMessage overlayResp = await client.GetAsync(new Uri("/overlay/test-widget", UriKind.Relative), ct);
         _ = overlayResp.StatusCode.Should().Be(HttpStatusCode.OK);
         _ = overlayResp.Headers.Contains("X-Frame-Options").Should().BeFalse();
         _ = overlayResp.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? overlayCsp).Should().BeTrue();
-        _ = overlayCsp!.Single().Should().NotContain("frame-ancestors 'none'");
+        _ = overlayCsp.Should().ContainSingle().Which.Should().NotContain("frame-ancestors 'none'").And.NotContain("frame-src");
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="SecurityHeadersMiddleware"/> emits route-scoped Content-Security-Policy headers
+    /// across panel routes, case-insensitive and sub-path <c>/ytplayer</c> routes, non-matching <c>/ytplayer-other</c>,
+    /// and <c>/overlay/</c> routes without overwriting pre-existing overlay CSP values.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous test.</returns>
+    [Fact]
+    [Trait("Member", "SecurityHeadersMiddleware")]
+    public async Task SecurityHeadersMiddleware_AppliesRouteScopedCspAndHardeningHeaders()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        const string expectedPanelCsp =
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'";
+        const string expectedYtPlayerCsp =
+            expectedPanelCsp + "; frame-src https://www.youtube-nocookie.com";
+        const string expectedOverlayCsp =
+            "default-src 'self'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'";
+        const string customOverlayCsp =
+            "default-src 'self'; frame-src https://clips.twitch.tv";
+
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using WebApplication app = builder.Build();
+        _ = app.UseMiddleware<SecurityHeadersMiddleware>();
+        _ = app.MapGet("/overlay/custom", static (HttpContext context) =>
+        {
+            context.Response.Headers.ContentSecurityPolicy = customOverlayCsp;
+            return Results.Ok("custom");
+        });
+        _ = app.MapFallback(static () => Results.Ok("ok"));
+
+        await app.StartAsync(ct);
+        try
+        {
+            Uri baseUri = new(app.Services.GetRequiredService<IServer>().Features
+                .Get<IServerAddressesFeature>()!
+                .Addresses
+                .First());
+            using HttpClient client = new() { BaseAddress = baseUri };
+
+            string[] ytPlayerPaths = ["/ytplayer", "/YTPLAYER", "/ytplayer/", "/ytplayer/embed"];
+            foreach (string path in ytPlayerPaths)
+            {
+                HttpResponseMessage response = await client.GetAsync(new Uri(path, UriKind.Relative), ct);
+                _ = response.StatusCode.Should().Be(HttpStatusCode.OK);
+                _ = response.Headers.GetValues("Content-Security-Policy").Should().ContainSingle().Which.Should().Be(expectedYtPlayerCsp);
+                _ = response.Headers.GetValues("X-Frame-Options").Should().ContainSingle().Which.Should().Be("DENY");
+                _ = response.Headers.GetValues("X-Content-Type-Options").Should().ContainSingle().Which.Should().Be("nosniff");
+                _ = response.Headers.GetValues("Referrer-Policy").Should().ContainSingle().Which.Should().Be("strict-origin-when-cross-origin");
+            }
+
+            string[] panelPaths = ["/login", "/ytplayer-other"];
+            foreach (string path in panelPaths)
+            {
+                HttpResponseMessage response = await client.GetAsync(new Uri(path, UriKind.Relative), ct);
+                _ = response.StatusCode.Should().Be(HttpStatusCode.OK);
+                _ = response.Headers.GetValues("Content-Security-Policy").Should().ContainSingle().Which.Should().Be(expectedPanelCsp);
+                _ = response.Headers.GetValues("X-Frame-Options").Should().ContainSingle().Which.Should().Be("DENY");
+                _ = response.Headers.GetValues("X-Content-Type-Options").Should().ContainSingle().Which.Should().Be("nosniff");
+                _ = response.Headers.GetValues("Referrer-Policy").Should().ContainSingle().Which.Should().Be("strict-origin-when-cross-origin");
+            }
+
+            HttpResponseMessage overlayResponse = await client.GetAsync(new Uri("/overlay/test-widget", UriKind.Relative), ct);
+            _ = overlayResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            _ = overlayResponse.Headers.GetValues("Content-Security-Policy").Should().ContainSingle().Which.Should().Be(expectedOverlayCsp);
+            _ = overlayResponse.Headers.Contains("X-Frame-Options").Should().BeFalse();
+            _ = overlayResponse.Headers.GetValues("X-Content-Type-Options").Should().ContainSingle().Which.Should().Be("nosniff");
+            _ = overlayResponse.Headers.GetValues("Referrer-Policy").Should().ContainSingle().Which.Should().Be("strict-origin-when-cross-origin");
+
+            HttpResponseMessage customOverlayResponse = await client.GetAsync(new Uri("/overlay/custom", UriKind.Relative), ct);
+            _ = customOverlayResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            _ = customOverlayResponse.Headers.GetValues("Content-Security-Policy").Should().ContainSingle().Which.Should().Be(customOverlayCsp);
+            _ = customOverlayResponse.Headers.Contains("X-Frame-Options").Should().BeFalse();
+        }
+        finally
+        {
+            await app.StopAsync(ct);
+        }
     }
 
     #endregion
@@ -402,6 +505,8 @@ public sealed partial class ResponsiveShellAndLocalizationTests
 
         IRenderedComponent<NavMenu> rootNav = rootContext.Render<NavMenu>();
         _ = rootNav.Find("[data-nav-plugin-update-badge='true']").TextContent.Should().Contain("Plugin Update Available (1)");
+        _ = rootNav.Find("a[href='/ytplayer']").GetAttribute("target").Should().Be("_top");
+        _ = rootNav.Find("a[href='/songs']").GetAttribute("target").Should().BeNull();
     }
 
     [Fact]

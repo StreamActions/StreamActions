@@ -149,10 +149,12 @@ public sealed class SongRequestsPageTests
 
         IRenderedComponent<Songs> component = harness.Context.Render<Songs>();
 
-        _ = component.Find("[data-songs-ytplayer-link='true']").GetAttribute("href").Should().Be("/ytplayer");
+        AngleSharp.Dom.IElement ytPlayerLink = component.Find("[data-songs-ytplayer-link='true']");
+        _ = ytPlayerLink.GetAttribute("href").Should().Be("/ytplayer");
+        _ = ytPlayerLink.GetAttribute("target").Should().Be("_top");
 
         // MobileCardTemplate rendered with .sa-touch-target controls and zero inline styles.
-        _ = component.Find("[data-songs-ytplayer-link='true']").ClassList.Should().Contain("sa-touch-target");
+        _ = ytPlayerLink.ClassList.Should().Contain("sa-touch-target");
         _ = component.Find($"[data-mobile-song-card='{first.Item!.Id}']").TextContent.Should().Contain("Never Gonna Give You Up");
         AngleSharp.Dom.IElement mobilePromote = component.Find($"[data-mobile-song-promote='{second.Item!.Id}']");
         _ = mobilePromote.ClassList.Should().Contain("sa-touch-target");

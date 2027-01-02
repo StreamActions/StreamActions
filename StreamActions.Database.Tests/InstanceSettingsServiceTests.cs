@@ -256,30 +256,46 @@ public sealed class InstanceSettingsServiceTests
         _ = defaults.PlatformShardingWorkspaceThreshold.Should().Be(2);
         _ = defaults.TwitchEventSubTransportMode.Should().Be("Auto");
 
-        TaskCompletionSource<InstanceSettings> remoteChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        serviceB.SettingsChanged += (_, args) => _ = remoteChanged.TrySetResult(args.Settings);
+        TaskCompletionSource<InstanceSettings> firstRemoteChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<InstanceSettings> secondRemoteChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int remoteChangedCount = 0;
+        EventHandler<InstanceSettingsChangedEventArgs> onRemoteSettingsChanged = (_, args) => _ = Interlocked.Increment(ref remoteChangedCount) == 1
+                ? firstRemoteChanged.TrySetResult(args.Settings)
+                : secondRemoteChanged.TrySetResult(args.Settings);
+        serviceB.SettingsChanged += onRemoteSettingsChanged;
+        try
+        {
+            InstanceSettings updated = await serviceA.GetAsync(ct);
+            updated.PublicWebhookBaseUrl = "  https://hooks.example.com///  ";
+            updated.PlatformShardingWorkspaceThreshold = 2500;
+            updated.TwitchEventSubTransportMode = "conduitwebhook";
+            await serviceA.UpdateAsync(updated, ct);
 
-        InstanceSettings updated = await serviceA.GetAsync(ct);
-        updated.PublicWebhookBaseUrl = "  https://hooks.example.com///  ";
-        updated.PlatformShardingWorkspaceThreshold = 2500;
-        updated.TwitchEventSubTransportMode = "conduitwebhook";
-        await serviceA.UpdateAsync(updated, ct);
+            InstanceSettings remoteReloaded = await firstRemoteChanged.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            _ = remoteReloaded.PublicWebhookBaseUrl.Should().Be("https://hooks.example.com");
+            _ = remoteReloaded.PlatformShardingWorkspaceThreshold.Should().Be(1000);
+            _ = remoteReloaded.TwitchEventSubTransportMode.Should().Be("ConduitWebhook");
 
-        InstanceSettings remoteReloaded = await remoteChanged.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-        _ = remoteReloaded.PublicWebhookBaseUrl.Should().Be("https://hooks.example.com");
-        _ = remoteReloaded.PlatformShardingWorkspaceThreshold.Should().Be(1000);
-        _ = remoteReloaded.TwitchEventSubTransportMode.Should().Be("ConduitWebhook");
+            updated.PublicWebhookBaseUrl = "  ///  ";
+            updated.PlatformShardingWorkspaceThreshold = 0;
+            updated.TwitchEventSubTransportMode = "InvalidMode";
+            await serviceA.UpdateAsync(updated, ct);
 
-        updated.PublicWebhookBaseUrl = "  ///  ";
-        updated.PlatformShardingWorkspaceThreshold = 0;
-        updated.TwitchEventSubTransportMode = "InvalidMode";
-        await serviceA.UpdateAsync(updated, ct);
+            InstanceSettings remoteFallback = await secondRemoteChanged.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            _ = remoteFallback.PublicWebhookBaseUrl.Should().BeNull();
+            _ = remoteFallback.PlatformShardingWorkspaceThreshold.Should().Be(2);
+            _ = remoteFallback.TwitchEventSubTransportMode.Should().Be("Auto");
 
-        using InstanceSettingsService fresh = new(factory, timeProvider);
-        InstanceSettings persisted = await fresh.GetAsync(ct);
-        _ = persisted.PublicWebhookBaseUrl.Should().BeNull();
-        _ = persisted.PlatformShardingWorkspaceThreshold.Should().Be(2);
-        _ = persisted.TwitchEventSubTransportMode.Should().Be("Auto");
+            using InstanceSettingsService fresh = new(factory, timeProvider);
+            InstanceSettings persisted = await fresh.GetAsync(ct);
+            _ = persisted.PublicWebhookBaseUrl.Should().BeNull();
+            _ = persisted.PlatformShardingWorkspaceThreshold.Should().Be(2);
+            _ = persisted.TwitchEventSubTransportMode.Should().Be("Auto");
+        }
+        finally
+        {
+            serviceB.SettingsChanged -= onRemoteSettingsChanged;
+        }
     }
 
     [Fact]

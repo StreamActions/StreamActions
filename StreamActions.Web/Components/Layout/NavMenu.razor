@@ -98,8 +98,9 @@
                             NavLinkMatch matchMode = string.Equals(item.Route, "/", StringComparison.Ordinal)
                                 ? NavLinkMatch.All
                                 : NavLinkMatch.Prefix;
+                            string? linkTarget = IsYtPlayerRoute(item.Route) ? "_top" : null;
                             <li class="sa-nav-item">
-                                <NavLink class="sa-nav-link" href="@item.Route" Match="matchMode" @onclick="HandleLinkClickedAsync">
+                                <NavLink class="sa-nav-link" href="@item.Route" Match="matchMode" target="@linkTarget" @onclick="HandleLinkClickedAsync">
                                     <span class="sa-nav-link-text">@item.Title</span>
                                     @if (!string.IsNullOrWhiteSpace(item.BadgeText))
                                     {
@@ -576,6 +577,18 @@
             string.Equals(c.Id, categoryId, StringComparison.OrdinalIgnoreCase));
         bool current = category is not null && IsCategoryExpanded(category);
         _expandedOverrides[categoryId] = !current;
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="route"/> targets <c>/ytplayer</c>, requiring a full document navigation so the browser receives its route-scoped Content-Security-Policy header.
+    /// </summary>
+    /// <param name="route">The navigation link route.</param>
+    /// <returns><see langword="true"/> if <paramref name="route"/> targets <c>/ytplayer</c>; otherwise, <see langword="false"/>.</returns>
+    private static bool IsYtPlayerRoute(string route)
+    {
+        string path = route.Split('?', '#')[0].TrimEnd('/');
+        return string.Equals(path, "/ytplayer", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/ytplayer/", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

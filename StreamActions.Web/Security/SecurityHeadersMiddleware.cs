@@ -32,6 +32,12 @@ internal sealed class SecurityHeadersMiddleware
         "default-src 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'";
 
     /// <summary>
+    /// The Content-Security-Policy applied to <c>/ytplayer</c> routes, preserving <see cref="_panelCsp"/> while allowing privacy-enhanced YouTube embed frames.
+    /// </summary>
+    private const string _ytPlayerCsp =
+        _panelCsp + "; frame-src https://www.youtube-nocookie.com";
+
+    /// <summary>
     /// The Content-Security-Policy applied to <c>/overlay/</c> routes without <c>frame-ancestors 'none'</c>.
     /// </summary>
     private const string _overlayCsp =
@@ -62,10 +68,11 @@ internal sealed class SecurityHeadersMiddleware
         ArgumentNullException.ThrowIfNull(context);
 
         bool isOverlayRoute = context.Request.Path.StartsWithSegments("/overlay", StringComparison.OrdinalIgnoreCase);
+        bool isYtPlayerRoute = context.Request.Path.StartsWithSegments("/ytplayer", StringComparison.OrdinalIgnoreCase);
 
         context.Response.OnStarting(static state =>
         {
-            (HttpResponse response, bool isOverlay) = ((HttpResponse, bool))state;
+            (HttpResponse response, bool isOverlay, bool isYtPlayer) = ((HttpResponse, bool, bool))state;
             IHeaderDictionary headers = response.Headers;
             headers.XContentTypeOptions = "nosniff";
             headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
@@ -79,12 +86,12 @@ internal sealed class SecurityHeadersMiddleware
             }
             else
             {
-                headers.ContentSecurityPolicy = _panelCsp;
+                headers.ContentSecurityPolicy = isYtPlayer ? _ytPlayerCsp : _panelCsp;
                 headers.XFrameOptions = "DENY";
             }
 
             return Task.CompletedTask;
-        }, (context.Response, isOverlayRoute));
+        }, (context.Response, isOverlayRoute, isYtPlayerRoute));
 
         return this._next(context);
     }

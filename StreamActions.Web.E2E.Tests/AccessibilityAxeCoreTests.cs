@@ -437,7 +437,7 @@ public sealed class AccessibilityAxeCoreTests
                     await ytPlayerPage.Locator("[data-small-screen-continue='true']").ClickAsync();
                     await ytPlayerPage.Locator("[data-ytplayer-host='true']")
                         .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
-                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(ytPlayerPage);
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(ytPlayerPage, includeIframes: false);
                 }
                 else
                 {
@@ -449,7 +449,7 @@ public sealed class AccessibilityAxeCoreTests
                     string? appliedTheme = await ytPlayerPage.Locator("html").GetAttributeAsync("data-theme");
                     _ = appliedTheme.Should().Be(theme);
 
-                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(ytPlayerPage);
+                    await ResponsiveUiAssertions.AssertWcag22AaAccessibleAsync(ytPlayerPage, includeIframes: false);
                 }
             }
             finally
