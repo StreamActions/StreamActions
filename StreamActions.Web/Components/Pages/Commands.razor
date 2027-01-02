@@ -1309,6 +1309,11 @@ else
     private IDisposable? _commandInvalidationSubscription;
 
     /// <summary>
+    /// Tracks whether this component has been disposed (<c>0</c> = active, <c>1</c> = disposed).
+    /// </summary>
+    private int _disposed;
+
+    /// <summary>
     /// Indicates whether the initial load has completed.
     /// </summary>
     private bool _loaded;
@@ -1783,6 +1788,11 @@ else
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         if (_workspaceSession is not null)
         {
             _workspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
@@ -1811,18 +1821,43 @@ else
     /// <summary>
     /// Reloads workspace command state when <see cref="CommandsInvalidatedEvent"/> is received.
     /// </summary>
-    private ValueTask OnCommandsInvalidatedAsync(CommandsInvalidatedEvent evt, CancellationToken cancellationToken)
+    /// <param name="evt">The invalidation event payload.</param>
+    /// <param name="cancellationToken">Cancellation token tied to event bus dispatch.</param>
+    /// <returns>A <see cref="ValueTask"/> that completes after the reload and render finish, or when ignored due to disposal or cancellation.</returns>
+    private async ValueTask OnCommandsInvalidatedAsync(CommandsInvalidatedEvent evt, CancellationToken cancellationToken)
     {
-        if (_workspaceId.HasValue && (!evt.WorkspaceId.HasValue || evt.WorkspaceId.Value == _workspaceId.Value))
+        if (Volatile.Read(ref _disposed) != 0 || cancellationToken.IsCancellationRequested)
         {
-            _ = InvokeAsync(async () =>
-            {
-                await LoadAsync();
-                StateHasChanged();
-            });
+            return;
         }
 
-        return ValueTask.CompletedTask;
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (Volatile.Read(ref _disposed) != 0 || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (_workspaceId.HasValue && (!evt.WorkspaceId.HasValue || evt.WorkspaceId.Value == _workspaceId.Value))
+                {
+                    await LoadAsync();
+                    if (Volatile.Read(ref _disposed) == 0 && !cancellationToken.IsCancellationRequested)
+                    {
+                        StateHasChanged();
+                    }
+                }
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit or renderer disposed concurrently.
+        }
+        catch (OperationCanceledException)
+        {
+            // Event bus shutdown cancelled dispatch concurrently.
+        }
     }
 
     /// <summary>

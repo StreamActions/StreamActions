@@ -301,6 +301,7 @@ public sealed class RealtimeTipAndAggregatorDedupTests
         CancellationToken ct = XunitTestContext.Current.CancellationToken;
         Guid workspaceId = Guid.NewGuid();
         int serverConnections = 0;
+        TaskCompletionSource leasesAcquired = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -319,6 +320,8 @@ public sealed class RealtimeTipAndAggregatorDedupTests
             using WebSocket webSocket = await context.WebSockets.AcceptWebSocketAsync();
             await SendTextAsync(webSocket, $"0{{\"sid\":\"shared-{conn}\",\"pingInterval\":60000,\"pingTimeout\":5000,\"upgrades\":[]}}", ct);
             await SendTextAsync(webSocket, "40", ct);
+
+            await leasesAcquired.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
 
             await SendTextAsync(
                 webSocket,
@@ -354,8 +357,18 @@ public sealed class RealtimeTipAndAggregatorDedupTests
             normalizationService,
             clientFactory: () => new StreamlabsSocketClient(socketUri));
 
-        SharedStreamlabsSocketLease tipsLease = await manager.AcquireAsync(workspaceId, "shared-token-1", enableTips: true, enableCharity: false, ct);
-        SharedStreamlabsSocketLease charityLease = await manager.AcquireAsync(workspaceId, "shared-token-1", enableTips: false, enableCharity: true, ct);
+        SharedStreamlabsSocketLease tipsLease;
+        SharedStreamlabsSocketLease charityLease;
+        try
+        {
+            tipsLease = await manager.AcquireAsync(workspaceId, "shared-token-1", enableTips: true, enableCharity: false, ct);
+            charityLease = await manager.AcquireAsync(workspaceId, "shared-token-1", enableTips: false, enableCharity: true, ct);
+            _ = leasesAcquired.TrySetResult();
+        }
+        finally
+        {
+            _ = leasesAcquired.TrySetCanceled(ct);
+        }
 
         _ = serverConnections.Should().Be(1);
         _ = charityLease.Client.Should().BeSameAs(tipsLease.Client);
@@ -384,6 +397,82 @@ public sealed class RealtimeTipAndAggregatorDedupTests
         await charityLease.DisposeAsync();
         IReadOnlyList<StreamlabsSocketConnectionDiagnostics> remaining = await manager.GetDiagnosticsAsync(workspaceId, ct);
         _ = remaining.Should().BeEmpty();
+
+        await app.StopAsync(ct);
+    }
+
+    /// <summary>
+    /// Verifies that a Streamlabs donation frame sent immediately after the Engine.IO open and Socket.IO connect
+    /// packets (before <see cref="SharedStreamlabsSocketManager.AcquireAsync"/> returns) is delivered and not dropped.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Fact]
+    [Trait("Member", "AcquireAsync")]
+    public async Task SharedStreamlabsSocketManager_WhenDonationSentImmediatelyAfterOpen_DeliversEventWithoutDropping()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        Guid workspaceId = Guid.NewGuid();
+        TaskCompletionSource serverSentDonation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
+
+        await using WebApplication app = builder.Build();
+        _ = app.UseWebSockets();
+        _ = app.Map("/", async context =>
+        {
+            if (!context.WebSockets.IsWebSocketRequest)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            using WebSocket webSocket = await context.WebSockets.AcceptWebSocketAsync();
+            await SendTextAsync(webSocket, "0{\"sid\":\"early-1\",\"pingInterval\":60000,\"pingTimeout\":5000,\"upgrades\":[]}", ct);
+            await SendTextAsync(webSocket, "40", ct);
+            await SendTextAsync(
+                webSocket,
+                "42[\"event\",{\"for\":\"streamlabs\",\"type\":\"donation\",\"message\":[{\"id\":\"d-early\",\"name\":\"EarlyTipper\",\"amount\":\"5.00\",\"currency\":\"USD\"}]}]",
+                ct);
+            _ = serverSentDonation.TrySetResult();
+
+            byte[] buffer = new byte[1024];
+            while (webSocket.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                ValueWebSocketReceiveResult result = await webSocket.ReceiveAsync(buffer.AsMemory(), ct);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+            }
+        });
+
+        await app.StartAsync(ct);
+        IServerAddressesFeature addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!;
+        Uri httpUri = new(addresses.Addresses.Single());
+        Uri socketUri = new($"ws://{httpUri.Host}:{httpUri.Port}/");
+
+        InMemoryWorkspaceKeyValueStore kvStore = new();
+        WorkspaceAggregatorDeduplicationService dedupService = new(kvStore);
+        RecordingPlatformEventCoordinator coordinator = new();
+        RealtimeTipNormalizationService normalizationService = new(dedupService, coordinator);
+
+        await using SharedStreamlabsSocketManager manager = new(
+            normalizationService,
+            clientFactory: () => new StreamlabsSocketClient(socketUri));
+
+        await using SharedStreamlabsSocketLease tipsLease = await manager.AcquireAsync(
+            workspaceId,
+            "early-token-1",
+            enableTips: true,
+            enableCharity: false,
+            ct);
+
+        await serverSentDonation.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await WaitUntilAsync(() => coordinator.Events.Count >= 1, TimeSpan.FromSeconds(5), ct);
+
+        _ = coordinator.Events.Should().ContainSingle()
+            .Which.EventType.Should().Be("tip");
 
         await app.StopAsync(ct);
     }

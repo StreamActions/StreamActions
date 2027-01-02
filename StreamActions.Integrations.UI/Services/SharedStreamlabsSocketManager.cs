@@ -64,12 +64,16 @@ public sealed partial class SharedStreamlabsSocketManager : IAsyncDisposable
     /// <param name="donationHandler">Stored donation handler delegate for unsubscription.</param>
     /// <param name="charityHandler">Stored charity donation handler delegate for unsubscription.</param>
     /// <param name="relayedHandler">Stored relayed event handler delegate for unsubscription.</param>
+    /// <param name="initialTipsLeaseCount">Initial count of active leases enabling standard Streamlabs tips.</param>
+    /// <param name="initialCharityLeaseCount">Initial count of active leases enabling Streamlabs Charity donations.</param>
     private sealed class SharedSocketEntry(
         (Guid WorkspaceId, string TokenHash) key,
         StreamlabsSocketClient client,
         EventHandler<StreamlabsDonationEventArgs> donationHandler,
         EventHandler<StreamlabsCharityDonationEventArgs> charityHandler,
-        EventHandler<StreamlabsRelayedEventArgs> relayedHandler)
+        EventHandler<StreamlabsRelayedEventArgs> relayedHandler,
+        int initialTipsLeaseCount,
+        int initialCharityLeaseCount)
     {
 
         /// <summary>
@@ -100,12 +104,20 @@ public sealed partial class SharedStreamlabsSocketManager : IAsyncDisposable
         /// <summary>
         /// Gets or sets the count of active leases enabling standard Streamlabs tips.
         /// </summary>
-        public int TipsLeaseCount { get; set; }
+        public int TipsLeaseCount
+        {
+            get => Volatile.Read(ref field);
+            set => Volatile.Write(ref field, value);
+        } = initialTipsLeaseCount;
 
         /// <summary>
         /// Gets or sets the count of active leases enabling Streamlabs Charity donations.
         /// </summary>
-        public int CharityLeaseCount { get; set; }
+        public int CharityLeaseCount
+        {
+            get => Volatile.Read(ref field);
+            set => Volatile.Write(ref field, value);
+        } = initialCharityLeaseCount;
 
         /// <summary>
         /// Gets a value indicating whether at least one active lease enables standard Streamlabs tips.
@@ -264,6 +276,43 @@ public sealed partial class SharedStreamlabsSocketManager : IAsyncDisposable
             if (!this._entries.TryGetValue(key, out SharedSocketEntry? entry))
             {
                 StreamlabsSocketClient client = this._clientFactory();
+                SharedSocketEntry? createdEntry = null;
+                EventHandler<StreamlabsDonationEventArgs> donationHandler = (sender, args) =>
+                {
+                    if (Volatile.Read(ref createdEntry) is { TipsEnabled: true })
+                    {
+                        _ = this.ForwardDonationSafeAsync(workspaceId, args.Donation);
+                    }
+                };
+                EventHandler<StreamlabsCharityDonationEventArgs> charityHandler = (sender, args) =>
+                {
+                    if (Volatile.Read(ref createdEntry) is { CharityEnabled: true })
+                    {
+                        _ = this.ForwardCharityDonationSafeAsync(workspaceId, args.CharityDonation);
+                    }
+                };
+                EventHandler<StreamlabsRelayedEventArgs> relayedHandler = (sender, args) =>
+                {
+                    if (Volatile.Read(ref createdEntry) is { TipsEnabled: true })
+                    {
+                        _ = this.ForwardRelayedEventSafeAsync(workspaceId, args.RelayedEvent);
+                    }
+                };
+
+                SharedSocketEntry pendingEntry = new(
+                    key,
+                    client,
+                    donationHandler,
+                    charityHandler,
+                    relayedHandler,
+                    initialTipsLeaseCount: enableTips ? 1 : 0,
+                    initialCharityLeaseCount: enableCharity ? 1 : 0);
+                Volatile.Write(ref createdEntry, pendingEntry);
+
+                client.DonationReceived += donationHandler;
+                client.CharityDonationReceived += charityHandler;
+                client.RelayedEventReceived += relayedHandler;
+
                 bool connected = false;
                 try
                 {
@@ -274,49 +323,24 @@ public sealed partial class SharedStreamlabsSocketManager : IAsyncDisposable
                 {
                     if (!connected)
                     {
-                        await client.DisposeAsync().ConfigureAwait(false);
+                        await DisposeEntryAsync(pendingEntry).ConfigureAwait(false);
                     }
                 }
 
-                SharedSocketEntry? createdEntry = null;
-                EventHandler<StreamlabsDonationEventArgs> donationHandler = (sender, args) =>
-                {
-                    if (createdEntry is { TipsEnabled: true })
-                    {
-                        _ = this.ForwardDonationSafeAsync(workspaceId, args.Donation);
-                    }
-                };
-                EventHandler<StreamlabsCharityDonationEventArgs> charityHandler = (sender, args) =>
-                {
-                    if (createdEntry is { CharityEnabled: true })
-                    {
-                        _ = this.ForwardCharityDonationSafeAsync(workspaceId, args.CharityDonation);
-                    }
-                };
-                EventHandler<StreamlabsRelayedEventArgs> relayedHandler = (sender, args) =>
-                {
-                    if (createdEntry is { TipsEnabled: true })
-                    {
-                        _ = this.ForwardRelayedEventSafeAsync(workspaceId, args.RelayedEvent);
-                    }
-                };
-
-                createdEntry = new(key, client, donationHandler, charityHandler, relayedHandler);
-                client.DonationReceived += donationHandler;
-                client.CharityDonationReceived += charityHandler;
-                client.RelayedEventReceived += relayedHandler;
-                this._entries[key] = createdEntry;
-                entry = createdEntry;
+                this._entries[key] = pendingEntry;
+                entry = pendingEntry;
             }
-
-            if (enableTips)
+            else
             {
-                entry.TipsLeaseCount++;
-            }
+                if (enableTips)
+                {
+                    entry.TipsLeaseCount++;
+                }
 
-            if (enableCharity)
-            {
-                entry.CharityLeaseCount++;
+                if (enableCharity)
+                {
+                    entry.CharityLeaseCount++;
+                }
             }
 
             return new(this, key, entry.Client, enableTips, enableCharity);

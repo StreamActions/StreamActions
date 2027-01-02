@@ -576,12 +576,12 @@ public sealed class CommandsPageTests
         IRenderedComponent<Commands> component = harness.Context.Render<Commands>();
         using IDisposable sub = harness.EventBus.Subscribe<CommandsInvalidatedEvent>((evt, ct) =>
         {
-            invalidatedCount++;
-            if (invalidatedCount == 1)
+            int count = Interlocked.Increment(ref invalidatedCount);
+            if (count == 1)
             {
                 _ = toggleInvalidatedTcs.TrySetResult();
             }
-            else if (invalidatedCount >= 2)
+            else if (count >= 2)
             {
                 _ = saveInvalidatedTcs.TrySetResult();
             }
@@ -601,20 +601,29 @@ public sealed class CommandsPageTests
             _ = component.FindAll("[style]").Should().BeEmpty();
         }, BunitInteractionExtensions.DefaultWaitTimeout);
 
+        int builtInCount = harness.BuiltInRegistry.GetAll().Count;
+
         // Toggle top-level !shortcut switch via IBuiltInCommandRegistry and wait for async reload continuation
+        int toggleReloadTarget = harness.Localizer.ResponseTemplateReadCount + builtInCount;
+        Task toggleReloadTask = harness.Localizer.WaitForResponseTemplateReadCountAsync(toggleReloadTarget);
         await component.ChangeElementAsync("[data-builtin-shortcut-toggle='bot.lurk']", false);
-        await toggleInvalidatedTcs.Task.WaitAsync(BunitInteractionExtensions.DefaultWaitTimeout, Xunit.TestContext.Current.CancellationToken);
+        await Task.WhenAll(toggleInvalidatedTcs.Task, toggleReloadTask)
+            .WaitAsync(BunitInteractionExtensions.DefaultWaitTimeout, Xunit.TestContext.Current.CancellationToken);
         await component.InvokeAsync(static () => Task.CompletedTask);
         bool isAliasEnabled = await harness.BuiltInRegistry.IsTopLevelAliasEnabledAsync(harness.WorkspaceId, "bot.lurk", Xunit.TestContext.Current.CancellationToken);
         _ = isAliasEnabled.Should().BeFalse();
 
         // Customize cooldown + localized {tag} template inline and save
+        int saveReloadTarget = harness.Localizer.ResponseTemplateReadCount + builtInCount;
+        Task saveReloadTask = harness.Localizer.WaitForResponseTemplateReadCountAsync(saveReloadTarget);
         await component.ChangeElementAsync("[data-builtin-global-cooldown='bot.lurk']", "12");
         await component.ChangeElementAsync("[data-builtin-user-cooldown='bot.lurk']", "30");
         await component.InvokeAsync(() => component.Find("[data-builtin-template-input='bot.lurk']").Input("{sender} faded into the shadows!"));
         await component.ClickElementAsync("[data-builtin-save='bot.lurk']");
-        await saveInvalidatedTcs.Task.WaitAsync(BunitInteractionExtensions.DefaultWaitTimeout, Xunit.TestContext.Current.CancellationToken);
+        await Task.WhenAll(saveInvalidatedTcs.Task, saveReloadTask)
+            .WaitAsync(BunitInteractionExtensions.DefaultWaitTimeout, Xunit.TestContext.Current.CancellationToken);
         await component.InvokeAsync(static () => Task.CompletedTask);
+        _ = Volatile.Read(ref invalidatedCount).Should().Be(2);
 
         string? overriddenTemplate = await harness.Localizer.GetResponseTemplateAsync(harness.WorkspaceId, "core", "lurkStarted", cancellationToken: Xunit.TestContext.Current.CancellationToken);
         _ = overriddenTemplate.Should().Be("{sender} faded into the shadows!");
@@ -1274,6 +1283,46 @@ public sealed class CommandsPageTests
         /// <summary>Workspace overrides.</summary>
         private readonly Dictionary<(Guid WorkspaceId, string Module, string Key), string> _overrides = [];
 
+        /// <summary>Lock synchronizing access to <see cref="_readWaiters"/>.</summary>
+        private readonly Lock _waiterLock = new();
+
+        /// <summary>Pending waiters keyed by cumulative <see cref="GetResponseTemplateAsync"/> call count.</summary>
+        private readonly List<(int TargetCount, TaskCompletionSource Completion)> _readWaiters = [];
+
+        /// <summary>Cumulative number of calls to <see cref="GetResponseTemplateAsync"/>.</summary>
+        private int _responseTemplateReadCount;
+
+        /// <summary>
+        /// Gets the cumulative number of calls to <see cref="GetResponseTemplateAsync"/>.
+        /// </summary>
+        public int ResponseTemplateReadCount => Volatile.Read(ref this._responseTemplateReadCount);
+
+        /// <summary>
+        /// Returns a task that completes once <see cref="ResponseTemplateReadCount"/> reaches at least <paramref name="targetCount"/>.
+        /// </summary>
+        /// <param name="targetCount">The minimum cumulative call count required.</param>
+        /// <returns>A task representing the wait for the target read count.</returns>
+        public Task WaitForResponseTemplateReadCountAsync(int targetCount)
+        {
+            if (Volatile.Read(ref this._responseTemplateReadCount) >= targetCount)
+            {
+                return Task.CompletedTask;
+            }
+
+            TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (this._waiterLock)
+            {
+                if (Volatile.Read(ref this._responseTemplateReadCount) >= targetCount)
+                {
+                    return Task.CompletedTask;
+                }
+
+                this._readWaiters.Add((targetCount, tcs));
+            }
+
+            return tcs.Task;
+        }
+
         /// <inheritdoc/>
         public LocalizedString this[string name] => new(name, name, resourceNotFound: true);
 
@@ -1295,9 +1344,41 @@ public sealed class CommandsPageTests
         public ValueTask<string?> GetResponseTemplateAsync(Guid workspaceId, string module, string key, string? cultureOverride = null, CancellationToken cancellationToken = default)
         {
             string prefixed = key.StartsWith("responses.", StringComparison.OrdinalIgnoreCase) ? key : $"responses.{key}";
-            return this._overrides.TryGetValue((workspaceId, module, prefixed), out string? over)
-                ? ValueTask.FromResult<string?>(over)
-                : ValueTask.FromResult(this._defaults.TryGetValue((module, prefixed), out string? def) ? def : null);
+            string? result = this._overrides.TryGetValue((workspaceId, module, prefixed), out string? over)
+                ? over
+                : this._defaults.TryGetValue((module, prefixed), out string? def) ? def : null;
+            int count = Interlocked.Increment(ref this._responseTemplateReadCount);
+            this.NotifyReadWaiters(count);
+            return ValueTask.FromResult(result);
+        }
+
+        /// <summary>
+        /// Completes pending waiters whose target count is satisfied by <paramref name="count"/>.
+        /// </summary>
+        /// <param name="count">The latest cumulative read count.</param>
+        private void NotifyReadWaiters(int count)
+        {
+            List<TaskCompletionSource>? completed = null;
+            lock (this._waiterLock)
+            {
+                for (int i = this._readWaiters.Count - 1; i >= 0; i--)
+                {
+                    if (count >= this._readWaiters[i].TargetCount)
+                    {
+                        completed ??= [];
+                        completed.Add(this._readWaiters[i].Completion);
+                        this._readWaiters.RemoveAt(i);
+                    }
+                }
+            }
+
+            if (completed is not null)
+            {
+                foreach (TaskCompletionSource tcs in completed)
+                {
+                    _ = tcs.TrySetResult();
+                }
+            }
         }
 
         /// <inheritdoc/>

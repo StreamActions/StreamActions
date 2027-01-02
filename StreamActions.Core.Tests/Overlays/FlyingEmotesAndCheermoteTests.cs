@@ -24,6 +24,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -73,7 +74,8 @@ public sealed class FlyingEmotesAndCheermoteTests
         int bttvGlobalHits = 0;
         int bttvChannelHits = 0;
 
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        _ = builder.Logging.ClearProviders();
         _ = builder.WebHost.UseKestrel(static opt => opt.Listen(IPAddress.Loopback, 0));
         await using WebApplication app = builder.Build();
 
@@ -157,9 +159,10 @@ public sealed class FlyingEmotesAndCheermoteTests
         string boundAddress = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         int port = new Uri(boundAddress).Port;
 
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
         using SafeExternalHttpClient safeHttp = new(
             new SecretRedactor(),
-            TimeProvider.System,
+            fakeTime,
             NullLogger<SafeExternalHttpClient>.Instance,
             secretVault: null,
             resolveHostAddressesAsync: static (_, _) => ValueTask.FromResult(new[] { IPAddress.Parse("93.184.216.34") }),
@@ -179,7 +182,6 @@ public sealed class FlyingEmotesAndCheermoteTests
 
         FrankerFaceZEmoteProvider ffzProvider = new(safeHttp, endpointOptions);
         BetterTtvEmoteProvider bttvProvider = new(safeHttp, endpointOptions);
-        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
         EmoteCatalogService catalog = new([ffzProvider, bttvProvider], hybridCache, endpointOptions, fakeTime);
 
         NativeChatEmoteFragment twitchKappa = new(
@@ -394,7 +396,8 @@ public sealed class FlyingEmotesAndCheermoteTests
         int sevenTvGlobalHits = 0;
         int sevenTvChannelHits = 0;
 
-        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        _ = builder.Logging.ClearProviders();
         _ = builder.WebHost.UseKestrel(static opt => opt.Listen(IPAddress.Loopback, 0));
         await using WebApplication app = builder.Build();
 
@@ -482,9 +485,10 @@ public sealed class FlyingEmotesAndCheermoteTests
         string boundAddress = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         int port = new Uri(boundAddress).Port;
 
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
         using SafeExternalHttpClient safeHttp = new(
             new SecretRedactor(),
-            TimeProvider.System,
+            fakeTime,
             NullLogger<SafeExternalHttpClient>.Instance,
             secretVault: null,
             resolveHostAddressesAsync: static (_, _) => ValueTask.FromResult(new[] { IPAddress.Parse("93.184.216.34") }),
@@ -502,7 +506,6 @@ public sealed class FlyingEmotesAndCheermoteTests
         HybridCache hybridCache = provider.GetRequiredService<HybridCache>();
 
         SevenTvEmoteProvider sevenTvProvider = new(safeHttp, endpointOptions);
-        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
         EmoteCatalogService catalog = new([sevenTvProvider], hybridCache, endpointOptions, fakeTime);
 
         // Default options include "7tv" and default SevenTvBaseUri is https://7tv.io.
