@@ -368,76 +368,92 @@ jobs:
           $perTestFailures = @{}
 
           for ($i = 1; $i -le $iterations; $i++) {
-            Write-Host "=== Iteration $i / $iterations ==="
-            Get-ChildItem -Path . -Directory | ForEach-Object {
-              $tr = Join-Path $_.FullName 'TestResults'
-              if (Test-Path $tr) {
-                Remove-Item -Path $tr -Recurse -Force
-              }
-            }
-
-            $testArgs = @(
-              'test'
-              $env:TARGET
-              '-c', $env:CONFIGURATION
-              '--no-build'
-              '--filter', $effectiveFilter
-              '--logger', 'trx'
-              '--logger', 'console;verbosity=minimal'
-              '-nologo'
-            )
-
-            & dotnet @testArgs
-            if ($LASTEXITCODE -eq 0) {
-              $passed++
+            $iterFailed = $false
+            $testExitCode = 0
+            $iterTestFailures = 0
+            Write-Host "::group::Iteration $i / $iterations"
+            try {
               Get-ChildItem -Path . -Directory | ForEach-Object {
                 $tr = Join-Path $_.FullName 'TestResults'
                 if (Test-Path $tr) {
                   Remove-Item -Path $tr -Recurse -Force
                 }
               }
-            } else {
-              $failed++
-              $failedIterations.Add($i)
-              $iterDir = "./StressResults/iter-$i"
-              New-Item -ItemType Directory -Path $iterDir -Force | Out-Null
-              Get-ChildItem -Path . -Directory | ForEach-Object {
-                $tr = Join-Path $_.FullName 'TestResults'
-                if (Test-Path $tr) {
-                  $destDir = Join-Path $iterDir $_.Name
-                  Move-Item -Path $tr -Destination $destDir -Force
-                }
-              }
 
-              $iterTestFailures = 0
-              $trxFiles = Get-ChildItem -Path $iterDir -Filter '*.trx' -Recurse -File -ErrorAction SilentlyContinue
-              foreach ($trxFile in $trxFiles) {
-                try {
-                  [xml]$trxDoc = Get-Content -Path $trxFile.FullName -Raw -Encoding utf8
-                  $failedNodes = $trxDoc.SelectNodes("//*[local-name()='UnitTestResult' and @outcome!='Passed' and @outcome!='NotExecuted']")
-                  if ($null -ne $failedNodes) {
-                    foreach ($node in $failedNodes) {
-                      $iterTestFailures++
-                      $testName = $node.GetAttribute('testName')
-                      if ([string]::IsNullOrWhiteSpace($testName)) {
-                        $testName = '<unknown test>'
-                      }
-                      if ($perTestFailures.ContainsKey($testName)) {
-                        $perTestFailures[$testName]++
-                      } else {
-                        $perTestFailures[$testName] = 1
+              $testArgs = @(
+                'test'
+                $env:TARGET
+                '-c', $env:CONFIGURATION
+                '--no-build'
+                '--filter', $effectiveFilter
+                '--logger', 'trx'
+                '--logger', 'console;verbosity=minimal'
+                '-nologo'
+              )
+
+              & dotnet @testArgs
+              $testExitCode = $LASTEXITCODE
+              if ($testExitCode -eq 0) {
+                $passed++
+                Get-ChildItem -Path . -Directory | ForEach-Object {
+                  $tr = Join-Path $_.FullName 'TestResults'
+                  if (Test-Path $tr) {
+                    Remove-Item -Path $tr -Recurse -Force
+                  }
+                }
+              } else {
+                $iterFailed = $true
+                $failed++
+                $failedIterations.Add($i)
+                $iterDir = "./StressResults/iter-$i"
+                New-Item -ItemType Directory -Path $iterDir -Force | Out-Null
+                Get-ChildItem -Path . -Directory | ForEach-Object {
+                  $tr = Join-Path $_.FullName 'TestResults'
+                  if (Test-Path $tr) {
+                    $destDir = Join-Path $iterDir $_.Name
+                    Move-Item -Path $tr -Destination $destDir -Force
+                  }
+                }
+
+                $trxFiles = Get-ChildItem -Path $iterDir -Filter '*.trx' -Recurse -File -ErrorAction SilentlyContinue
+                foreach ($trxFile in $trxFiles) {
+                  try {
+                    [xml]$trxDoc = Get-Content -Path $trxFile.FullName -Raw -Encoding utf8
+                    $failedNodes = $trxDoc.SelectNodes("//*[local-name()='UnitTestResult' and @outcome!='Passed' and @outcome!='NotExecuted']")
+                    if ($null -ne $failedNodes) {
+                      foreach ($node in $failedNodes) {
+                        $iterTestFailures++
+                        $testName = $node.GetAttribute('testName')
+                        if ([string]::IsNullOrWhiteSpace($testName)) {
+                          $testName = '<unknown test>'
+                        }
+                        if ($perTestFailures.ContainsKey($testName)) {
+                          $perTestFailures[$testName]++
+                        } else {
+                          $perTestFailures[$testName] = 1
+                        }
                       }
                     }
+                  } catch {
+                    Write-Warning "Failed to parse TRX file '$($trxFile.FullName)': $_"
                   }
-                } catch {
-                  Write-Warning "Failed to parse TRX file '$($trxFile.FullName)': $_"
+                }
+
+                if ($iterTestFailures -eq 0) {
+                  $crashOrHangIterations.Add($i)
                 }
               }
+            } finally {
+              Write-Host '::endgroup::'
+            }
 
-              if ($iterTestFailures -eq 0) {
-                $crashOrHangIterations.Add($i)
+            if ($iterFailed) {
+              $failureDetail = if ($iterTestFailures -gt 0) {
+                "$iterTestFailures failing test(s)"
+              } else {
+                'no failing TRX entries'
               }
-
+              Write-Host "Iteration $i / $iterations FAILED (exit code $testExitCode, $failureDetail)"
               if ($stopOnFailure) {
                 Write-Host "Stopping early after failure in iteration $i (stop_on_failure=true)."
                 break
@@ -629,9 +645,15 @@ jobs:
 
             try {
               if ($env:RUNNER_OS -eq 'macOS') {
-                Write-Host "=== Installing Playwright browser '$browser' on macOS ==="
-                & pwsh "StreamActions.Web.E2E.Tests/bin/$($env:CONFIGURATION)/net10.0/playwright.ps1" install $browser
-                if ($LASTEXITCODE -ne 0) {
+                $installExitCode = 0
+                Write-Host "::group::Installing Playwright browser '$browser' on macOS"
+                try {
+                  & pwsh "StreamActions.Web.E2E.Tests/bin/$($env:CONFIGURATION)/net10.0/playwright.ps1" install $browser
+                  $installExitCode = $LASTEXITCODE
+                } finally {
+                  Write-Host '::endgroup::'
+                }
+                if ($installExitCode -ne 0) {
                   $failed++
                   $totalFailed++
                   $crashOrHangIterations.Add(0)
@@ -640,77 +662,93 @@ jobs:
               }
 
               for ($i = 1; $i -le $iterations; $i++) {
-                Write-Host "=== [$browser] Iteration $i / $iterations ==="
-                Get-ChildItem -Path . -Directory | ForEach-Object {
-                  $tr = Join-Path $_.FullName 'TestResults'
-                  if (Test-Path $tr) {
-                    Remove-Item -Path $tr -Recurse -Force
-                  }
-                }
-
-                $testArgs = @(
-                  'test'
-                  $env:TARGET
-                  '-c', $env:CONFIGURATION
-                  '--no-build'
-                  '--filter', $effectiveFilter
-                  '--logger', 'trx'
-                  '--logger', 'console;verbosity=minimal'
-                  '-nologo'
-                )
-
-                & dotnet @testArgs
-                if ($LASTEXITCODE -eq 0) {
-                  $passed++
+                $iterFailed = $false
+                $testExitCode = 0
+                $iterTestFailures = 0
+                Write-Host "::group::[$browser] Iteration $i / $iterations"
+                try {
                   Get-ChildItem -Path . -Directory | ForEach-Object {
                     $tr = Join-Path $_.FullName 'TestResults'
                     if (Test-Path $tr) {
                       Remove-Item -Path $tr -Recurse -Force
                     }
                   }
-                } else {
-                  $failed++
-                  $totalFailed++
-                  $failedIterations.Add($i)
-                  $iterDir = "./StressResults/$browser/iter-$i"
-                  New-Item -ItemType Directory -Path $iterDir -Force | Out-Null
-                  Get-ChildItem -Path . -Directory | ForEach-Object {
-                    $tr = Join-Path $_.FullName 'TestResults'
-                    if (Test-Path $tr) {
-                      $destDir = Join-Path $iterDir $_.Name
-                      Move-Item -Path $tr -Destination $destDir -Force
-                    }
-                  }
 
-                  $iterTestFailures = 0
-                  $trxFiles = Get-ChildItem -Path $iterDir -Filter '*.trx' -Recurse -File -ErrorAction SilentlyContinue
-                  foreach ($trxFile in $trxFiles) {
-                    try {
-                      [xml]$trxDoc = Get-Content -Path $trxFile.FullName -Raw -Encoding utf8
-                      $failedNodes = $trxDoc.SelectNodes("//*[local-name()='UnitTestResult' and @outcome!='Passed' and @outcome!='NotExecuted']")
-                      if ($null -ne $failedNodes) {
-                        foreach ($node in $failedNodes) {
-                          $iterTestFailures++
-                          $testName = $node.GetAttribute('testName')
-                          if ([string]::IsNullOrWhiteSpace($testName)) {
-                            $testName = '<unknown test>'
-                          }
-                          if ($perTestFailures.ContainsKey($testName)) {
-                            $perTestFailures[$testName]++
-                          } else {
-                            $perTestFailures[$testName] = 1
+                  $testArgs = @(
+                    'test'
+                    $env:TARGET
+                    '-c', $env:CONFIGURATION
+                    '--no-build'
+                    '--filter', $effectiveFilter
+                    '--logger', 'trx'
+                    '--logger', 'console;verbosity=minimal'
+                    '-nologo'
+                  )
+
+                  & dotnet @testArgs
+                  $testExitCode = $LASTEXITCODE
+                  if ($testExitCode -eq 0) {
+                    $passed++
+                    Get-ChildItem -Path . -Directory | ForEach-Object {
+                      $tr = Join-Path $_.FullName 'TestResults'
+                      if (Test-Path $tr) {
+                        Remove-Item -Path $tr -Recurse -Force
+                      }
+                    }
+                  } else {
+                    $iterFailed = $true
+                    $failed++
+                    $totalFailed++
+                    $failedIterations.Add($i)
+                    $iterDir = "./StressResults/$browser/iter-$i"
+                    New-Item -ItemType Directory -Path $iterDir -Force | Out-Null
+                    Get-ChildItem -Path . -Directory | ForEach-Object {
+                      $tr = Join-Path $_.FullName 'TestResults'
+                      if (Test-Path $tr) {
+                        $destDir = Join-Path $iterDir $_.Name
+                        Move-Item -Path $tr -Destination $destDir -Force
+                      }
+                    }
+
+                    $trxFiles = Get-ChildItem -Path $iterDir -Filter '*.trx' -Recurse -File -ErrorAction SilentlyContinue
+                    foreach ($trxFile in $trxFiles) {
+                      try {
+                        [xml]$trxDoc = Get-Content -Path $trxFile.FullName -Raw -Encoding utf8
+                        $failedNodes = $trxDoc.SelectNodes("//*[local-name()='UnitTestResult' and @outcome!='Passed' and @outcome!='NotExecuted']")
+                        if ($null -ne $failedNodes) {
+                          foreach ($node in $failedNodes) {
+                            $iterTestFailures++
+                            $testName = $node.GetAttribute('testName')
+                            if ([string]::IsNullOrWhiteSpace($testName)) {
+                              $testName = '<unknown test>'
+                            }
+                            if ($perTestFailures.ContainsKey($testName)) {
+                              $perTestFailures[$testName]++
+                            } else {
+                              $perTestFailures[$testName] = 1
+                            }
                           }
                         }
+                      } catch {
+                        Write-Warning "Failed to parse TRX file '$($trxFile.FullName)': $_"
                       }
-                    } catch {
-                      Write-Warning "Failed to parse TRX file '$($trxFile.FullName)': $_"
+                    }
+
+                    if ($iterTestFailures -eq 0) {
+                      $crashOrHangIterations.Add($i)
                     }
                   }
+                } finally {
+                  Write-Host '::endgroup::'
+                }
 
-                  if ($iterTestFailures -eq 0) {
-                    $crashOrHangIterations.Add($i)
+                if ($iterFailed) {
+                  $failureDetail = if ($iterTestFailures -gt 0) {
+                    "$iterTestFailures failing test(s)"
+                  } else {
+                    'no failing TRX entries'
                   }
-
+                  Write-Host "[$browser] Iteration $i / $iterations FAILED (exit code $testExitCode, $failureDetail)"
                   if ($stopOnFailure) {
                     Write-Host "Stopping early after failure in iteration $i for browser '$browser' (stop_on_failure=true)."
                     break
@@ -719,8 +757,12 @@ jobs:
               }
             } finally {
               if ($env:RUNNER_OS -eq 'macOS') {
-                Write-Host "=== Cleaning Playwright cache after '$browser' on macOS ==="
-                & bash -lc 'rm -rf ~/Library/Caches/ms-playwright'
+                Write-Host "::group::Cleaning Playwright cache after '$browser' on macOS"
+                try {
+                  & bash -lc 'rm -rf ~/Library/Caches/ms-playwright'
+                } finally {
+                  Write-Host '::endgroup::'
+                }
               }
             }
 
