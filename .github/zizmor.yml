@@ -1,0 +1,8 @@
+# Keep workspace-relative ./.github/actions/... references until actionlint supports
+# GitHub's $/... self-repository syntax (https://github.com/rhysd/actionlint/issues/711,
+# https://github.com/rhysd/actionlint/pull/732) while preserving local action.yml input
+# validation. All other low-, medium-, and high-severity zizmor audits remain enabled.
+rules:
+  self-repository:
+    disable: true
+
