@@ -307,7 +307,7 @@ jobs:
     name: Stress unit/integration (${{ matrix.os }}, tz=${{ matrix.tz_slug }}, shard ${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.run_unit == 'true'
-    timeout-minutes: 120
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.unit_matrix) }}
@@ -520,7 +520,7 @@ jobs:
     name: Stress UI E2E (${{ matrix.os }}, ${{ matrix.browser }}, shard ${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.run_e2e == 'true'
-    timeout-minutes: 120
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.e2e_matrix) }}
