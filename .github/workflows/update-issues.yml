@@ -93,7 +93,7 @@ jobs:
                 echo "::error::importUrl must start with https://"
                 exit 1;
             fi
-            NAME=$(echo $NAME | sed 's/\.json$//;s/^.cache\///' | jq -Rj 'def h:ascii_downcase|explode|map(if .>57 then .-87 else .-48 end)|.[0]*16+.[1]; gsub("\\+";" ")|split("%")|.[0]+(.[1:]|map((.[0:2]|h|[.]|implode)+.[2:])|join("")) | @uri')
+            NAME=$(printf '%s\n' "$NAME" | sed 's/\.json$//;s/^.cache\///' | jq -Rj 'def h:ascii_downcase|explode|map(if .>57 then .-87 else .-48 end)|.[0]*16+.[1]; gsub("\\+";" ")|split("%")|.[0]+(.[1:]|map((.[0:2]|h|[.]|implode)+.[2:])|join("")) | @uri')
             mkdir -p .cache
             wget -O ".cache/$NAME.json" -- "$URL"
   listcache:
@@ -147,7 +147,7 @@ jobs:
         env:
             NAME: ${{ inputs.importName }}
         run: |
-            NAME=$(echo $NAME | sed 's/\.json$//;s/^.cache\///' | jq -Rj 'def h:ascii_downcase|explode|map(if .>57 then .-87 else .-48 end)|.[0]*16+.[1]; gsub("\\+";" ")|split("%")|.[0]+(.[1:]|map((.[0:2]|h|[.]|implode)+.[2:])|join("")) | @uri')
+            NAME=$(printf '%s\n' "$NAME" | sed 's/\.json$//;s/^.cache\///' | jq -Rj 'def h:ascii_downcase|explode|map(if .>57 then .-87 else .-48 end)|.[0]*16+.[1]; gsub("\\+";" ")|split("%")|.[0]+(.[1:]|map((.[0:2]|h|[.]|implode)+.[2:])|join("")) | @uri')
             if [ ! -s ".cache/${NAME}.json" ]; then
                 echo "::warning::File ${NAME}.json does not exist, skipping..."
             else

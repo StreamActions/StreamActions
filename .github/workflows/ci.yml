@@ -526,7 +526,7 @@ jobs:
       - name: Audit NuGet packages for vulnerabilities and deprecation
         run: |
           set -euo pipefail
-          proj_list="$(dotnet sln StreamActions.sln list | tr '\\' '/' | grep '\.csproj$' | sort)"
+          proj_list="$(dotnet sln StreamActions.sln list | sed 's|\\|/|g' | grep '\.csproj$' | sort)"
           test -n "$proj_list"
           while IFS= read -r proj; do
             echo "=== Auditing ${proj} ==="
