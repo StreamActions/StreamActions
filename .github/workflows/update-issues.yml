@@ -62,6 +62,7 @@ jobs:
             restore-keys: |
                 docparser
       - name: Check Inputs
+        shell: bash
         env:
             URL: ${{ inputs.importUrl }}
             NAME: ${{ inputs.importName }}
@@ -76,14 +77,23 @@ jobs:
                 echo "::error::Missing NAME"
                 exit 1;
             fi
+            if [[ ! "${URL}" =~ ^https://[^[:space:]]+$ ]]; then
+                echo "::error::importUrl must start with https://"
+                exit 1;
+            fi
       - name: Download File
+        shell: bash
         env:
             URL: ${{ inputs.importUrl }}
             NAME: ${{ inputs.importName }}
         run: |
+            if [[ ! "${URL}" =~ ^https://[^[:space:]]+$ ]]; then
+                echo "::error::importUrl must start with https://"
+                exit 1;
+            fi
             NAME=$(echo $NAME | sed 's/\.json$//;s/^.cache\///' | jq -Rj 'def h:ascii_downcase|explode|map(if .>57 then .-87 else .-48 end)|.[0]*16+.[1]; gsub("\\+";" ")|split("%")|.[0]+(.[1:]|map((.[0:2]|h|[.]|implode)+.[2:])|join("")) | @uri')
             mkdir -p .cache
-            wget -O ".cache/$NAME.json" "$URL"
+            wget -O ".cache/$NAME.json" -- "$URL"
   listcache:
     name: List Cached Files
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'list-cache' }}
@@ -155,6 +165,7 @@ jobs:
             restore-keys: |
                 docparser
       - name: Check Inputs
+        shell: bash
         env:
             URL: ${{ inputs.importUrl }}
             NAME: ${{ inputs.importName }}
@@ -163,13 +174,36 @@ jobs:
                 echo "::error::Missing URL"
                 exit 1;
             fi
+            if [[ ! "${URL}" =~ ^https://[^[:space:]]+$ ]]; then
+                echo "::error::importUrl must start with https://"
+                exit 1;
+            fi
       - name: Download and Extract File
+        shell: bash
         env:
             URL: ${{ inputs.importUrl }}
         run: |
-            FNAME="$(basename ${URL%%\?*})"
+            if [[ ! "${URL}" =~ ^https://[^[:space:]]+$ ]]; then
+                echo "::error::importUrl must start with https://"
+                exit 1;
+            fi
+            FNAME="$(basename -- "${URL%%\?*}")"
+            if [ -z "${FNAME}" ] || [ "${FNAME}" = "." ] || [ "${FNAME}" = ".." ]; then
+                echo "::error::Invalid archive filename derived from importUrl"
+                exit 1;
+            fi
             mkdir -p .cache
-            wget -O "$FNAME" "$URL"
+            wget -O "$FNAME" -- "$URL"
+            ARCHIVE_LIST="$(tar -tf "$FNAME")"
+            while IFS= read -r entry; do
+                [ -z "$entry" ] && continue
+                case "$entry" in
+                    /*|..|../*|*/..|*/../*)
+                        echo "::error::Refusing to extract archive with unsafe path: ${entry}"
+                        exit 1
+                        ;;
+                esac
+            done <<< "$ARCHIVE_LIST"
             tar -xf "$FNAME" -C .cache --no-same-owner --no-same-permissions
   exportcache:
     name: Export Cached Files
@@ -226,489 +260,16 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
             script: |
-                core.info('Preparing...');
-                Object.defineProperty(global, '__stack', {
-                    get: function () {
-                        var orig = Error.prepareStackTrace;
-                        Error.prepareStackTrace = function (_, stack) {
-                            return stack;
-                        };
-                        var err = new Error;
-                        Error.captureStackTrace(err, arguments.callee);
-                        var stack = err.stack;
-                        Error.prepareStackTrace = orig;
-                        return stack;
-                    }
-                });
-
-                Object.defineProperty(global, '__line', {
-                    get: function () {
-                        return __stack[1].getLineNumber();
-                    }
-                });
-
-                Object.defineProperty(global, '__function', {
-                    get: function () {
-                        return __stack[1].getFunctionName();
-                    }
-                });
-
-                core.info('My Line: ' + __line + ' (' + (__line + 221 - 2) + ')'); // Line number = __line + (Line that "script:|" starts on - 2)
-
-                const fs = require('fs');
-                const path = require('path');
-                const issuePattern = /(\[(?<Check>[ xX])\] )?(\[)?(?<Name>[^\[\]]+)(\])?(\((?<URL>[^\(\)]*)\))?( \*&nbsp;\* )?(\[\?\]\((?<WORKFLOW>[^\(\)]*)\))?( \*&nbsp;\* )?(\[\R\]\(# "Removed (?<REMOVALDATE>[^\(\)"]*)"\))?/;
-                const removalTimelimit = 1000 * 60 * 60 * 24 * 30; // Keep endpoints marked as removed for 30 days
-                const removalTimeLimitDays = removalTimelimit / (1000 * 60 * 60 * 24);
-
-                const repoInfo = context.repo.owner + '/' + context.repo.repo;
-                const runUrl = context.serverUrl + '/' + repoInfo + '/actions/runs/' + context.runId;
-
-                fs.mkdirSync('./.cache', { recursive: true });
-                fs.mkdirSync('./.diff', { recursive: true });
-                fs.mkdirSync('./.output', { recursive: true });
-
-                let latestEtags = {};
-                try {
-                    fs.accessSync('./.cache/latest_etags.json');
-                    core.info('Loading latest etags...');
-                    latestEtags = JSON.parse(fs.readFileSync('./.cache/latest_etags.json', 'utf8'));
-                    core.debug('latestEtags: ' + JSON.stringify(latestEtags));
-                } catch (e) {
-                    core.info('No existing etags found');
-                }
-
-                core.info('Finding DocParsers...');
-                let { exitCode, stderr } = await exec.getExecOutput('uv', ['run', '--project', './DocParser', './DocParser/DocParserFinder.py', '--folder', '.', '--out', './.output/docparsers.json'], { ignoreReturnCode: true });
-
-                if (exitCode !== 0) {
-                    core.error('Encountered an error running DocParserFinder, exiting...');
-                    core.error(stderr);
-                    core.setFailed('DocParserFinder encountered an error');
-                    return;
-                }
-
-                try {
-                    fs.accessSync('./.output/docparsers.json');
-                } catch (e) {
-                    core.error('DocParserFinder failed');
-                    core.setFailed('DocParserFinder failed');
-                    return;
-                }
-
-                let docparsers = JSON.parse(fs.readFileSync('./.output/docparsers.json', 'utf8'));
-
-                core.info('Found ' + Object.keys(docparsers).length + ' DocParsers');
-                const seenDocParsers = new Set();
-                for (let file of Object.keys(docparsers)) {
-                    for (let docparser of docparsers[file]) {
-                        const docparserKey = JSON.stringify([
-                            docparser.friendlyname,
-                            docparser.issue,
-                            docparser.url,
-                            docparser.parser
-                        ]);
-                        if (seenDocParsers.has(docparserKey)) {
-                            core.info('Skipping duplicate DocParser ' + docparser.friendlyname + ' (issue ' + docparser.issue + ') from ' + file + '...');
-                            continue;
-                        }
-                        seenDocParsers.add(docparserKey);
-                        core.startGroup(docparser.friendlyname);
-                        let name = encodeURIComponent(docparser.friendlyname);
-                        if (!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(docparser.parser)) {
-                            core.warning('Invalid parser path ' + docparser.parser + ', skipping...');
-                            core.endGroup();
-                            continue;
-                        }
-                        const parsersRoot = path.resolve('./DocParser/parsers');
-                        const parserPath = path.resolve(parsersRoot, docparser.parser + '.py');
-                        if (!parserPath.startsWith(parsersRoot + path.sep)) {
-                            core.warning('Parser path escapes parsers directory: ' + docparser.parser + ', skipping...');
-                            core.endGroup();
-                            continue;
-                        }
-                        try {
-                            fs.accessSync(parserPath);
-                            core.debug('Found parser');
-                        } catch (e) {
-                            core.warning('Parser ' + docparser.parser + ' not found, skipping...');
-                            core.endGroup();
-                            continue;
-                        }
-
-                        let parameters = ['run', '--project', './DocParser', './DocParser/parsers/' + docparser.parser + '.py', '--url', docparser.url, '--out', './.output/' + name + '.json'];
-                        let shouldDiff = false;
-                        try {
-                            fs.accessSync('./.cache/' + name + '.json');
-                            core.debug('Found base file');
-                            parameters = parameters.concat(['--lhs', './.cache/' + name + '.json', '--diffout', './.output/' + name + '.diff.json']);
-                            shouldDiff = true;
-                        } catch (e) {
-                            core.warning('Base file not found, will not diff');
-                        }
-
-                        core.info('Running parser ' + docparser.parser + '...');
-                        let { exitCode, stderr } = await exec.getExecOutput('uv', parameters, { ignoreReturnCode: true });
-
-                        if (exitCode !== 0) {
-                            core.error('Encountered an error running the parser, skipping...');
-                            core.error(parameters.join(' '));
-                            core.error(stderr);
-                            try {
-                                fs.accessSync('./.output/' + name + '.json.stderr.txt');
-                                core.error(fs.readFileSync('./.output/' + name + '.json.stderr.txt', 'utf8'));
-                            } catch (e) {
-                                // Intentionally ignoring, as the parser may not have written a stderr file
-                            }
-                            core.endGroup();
-                            continue;
-                        }
-
-                        let { stdout } = await exec.getExecOutput('sha256sum', ['./.output/' + name + '.json']);
-                        let sha = stdout.split(' ')[0].trim().toUpperCase();
-                        let date = new Date().toISOString();
-                        date = date.substring(0, date.lastIndexOf(':')) + date.substring(date.length - 1);
-                        core.debug(sha);
-                        core.debug(date);
-
-                        if (!latestEtags.hasOwnProperty(docparser.friendlyname)) {
-                            latestEtags[docparser.friendlyname] = {};
-                        }
-                        if (!latestEtags[docparser.friendlyname].hasOwnProperty(docparser.issue)) {
-                            latestEtags[docparser.friendlyname][docparser.issue] = '';
-                        }
-                        let oldEtag = latestEtags[docparser.friendlyname][docparser.issue];
-                        core.debug('Old ETag (' + docparser.friendlyname + '/' + docparser.issue + '): ' + oldEtag);
-
-                        if (shouldDiff) {
-                            core.debug('Diffing');
-                            let diff = JSON.parse(fs.readFileSync('./.output/' + name + '.diff.json', 'utf8'));
-                            let newData = JSON.parse(fs.readFileSync('./.output/' + name + '.json', 'utf8'));
-                            if (Object.keys(diff).length === 0 && oldEtag !== '' && (context.eventName !== 'workflow_dispatch' || context.payload.inputs.forceIssue.toLowerCase() === 'false')) {
-                                core.info('No diff found, skipping issue update...');
-                            } else if (Object.keys(newData).length === 0) {
-                                core.info('No data found, skipping issue update...');
-                            } else {
-                                core.info('Downloading issue ' + docparser.issue + '...');
-                                let { status: issueStatus, data: issue } = await github.rest.issues.get({
-                                    owner: context.repo.owner,
-                                    repo: context.repo.repo,
-                                    issue_number: docparser.issue
-                                });
-
-                                if (issueStatus !== 200) {
-                                    core.warning('Issue ' + docparser.issue + ' not found, skipping...' + issueStatus);
-                                    core.endGroup();
-                                    continue;
-                                }
-
-                                let body = {
-                                    header: [],
-                                    data: {}
-                                };
-
-                                core.debug('Start parsing issue');
-                                let section = '__HEADER';
-                                let category = '__header';
-                                let hasChanges = false;
-                                for (let line of (issue.body ?? '').split('\n')) {
-                                    line = line.replace('\r', '');
-                                    core.debug('Line: ' + line);
-                                    if (line.startsWith('# ')) {
-                                        core.debug('H1');
-                                        issuePattern.lastIndex = 0;
-                                        let match = issuePattern.exec(line.substring(2));
-                                        if (match === null) {
-                                            core.warning('Found non-conforming section header, skipping...');
-                                            core.debug(line);
-                                            continue;
-                                        }
-                                        section = match.groups.Name;
-                                        let url = match.groups.URL;
-                                        core.debug('--Section: ' + section + ' <> URL: ' + url);
-                                        if (!body.data.hasOwnProperty(section)) {
-                                            core.debug('--Add section');
-                                            body.data[section] = { '__header': [], '__url': url, '__etag': '', '__date': '' };
-                                        }
-                                        category = '__header';
-                                    } else if (line.startsWith('ETag: ') && section !== '__HEADER' && category === '__header') {
-                                        core.debug('--ETag');
-                                        body.data[section]['__etag'] = line.substring(6);
-                                    } else if (line.startsWith('Date: ') && section !== '__HEADER' && category === '__header') {
-                                        core.debug('--Date');
-                                        body.data[section]['__date'] = line.substring(6);
-                                    } else if (line.startsWith('### ') && section !== '__HEADER') {
-                                        core.debug('--H3');
-                                        category = line.substring(4);
-                                        core.debug('----Category: ' + category)
-                                        if (!body.data[section].hasOwnProperty(category)) {
-                                            core.debug('----Add Category');
-                                            body.data[section][category] = {};
-                                        }
-                                    } else if (line.startsWith('- ') && section !== '__HEADER' && category !== '__header') {
-                                        core.debug('----LI');
-                                        issuePattern.lastIndex = 0;
-                                        let match = issuePattern.exec(line.substring(2));
-                                        if (match === null) {
-                                            core.warning('Found non-conforming item, skipping...');
-                                            core.debug(line);
-                                            continue;
-                                        }
-                                        let check = match.groups.Check;
-                                        let name = match.groups.Name;
-                                        let url = match.groups.URL;
-                                        let workflow = match.groups.WORKFLOW;
-                                        let removalDate = match.groups.REMOVALDATE;
-                                        if (name.trimEnd().endsWith('*&nbsp;*')) {
-                                            name = name.trimEnd().substring(0, name.trimEnd().length - 9).trimEnd();
-                                        }
-                                        core.debug('------Checked: ' + check + ' <> Name: ' + name + ' <> URL: ' + url + ' <> WORKFLOW: ' + workflow + ' <> Removal Date: ' + removalDate);
-                                        if (!body.data[section][category].hasOwnProperty(name)) {
-                                            core.debug('------Add item');
-                                            body.data[section][category][name] = {};
-                                        }
-                                        body.data[section][category][name].checked = check.toLowerCase() === 'x';
-                                        body.data[section][category][name].url = url;
-                                        body.data[section][category][name].workflow = workflow;
-                                        body.data[section][category][name].removalDate = removalDate === "undefined" ? null : removalDate;
-                                    } else if (section !== '__HEADER' && category === '__header') {
-                                        if (line.trim().length > 0) {
-                                            core.debug('--Header line');
-                                            body.data[section]['__header'].push(line);
-                                        }
-                                    } else if (section === '__HEADER') {
-                                        if (line.trim().length > 0) {
-                                            core.debug('-Global Header Line');
-                                            body.header.push(line);
-                                        }
-                                    } else {
-                                        if (line.trim().length > 0) {
-                                            core.warning('Found random line, skipping...');
-                                            core.debug(line);
-                                        }
-                                        continue;
-                                    }
-                                }
-                                core.debug('body: ' + JSON.stringify(body));
-                                core.debug('diff: ' + JSON.stringify(diff));
-                                core.debug('newData: ' + JSON.stringify(newData));
-                                core.debug('Prep body');
-                                section = docparser.friendlyname;
-                                core.debug('Section ' + section);
-                                if (!body.data.hasOwnProperty(section)) {
-                                    core.debug('--Add section');
-                                    body.data[section] = { '__header': [], '__url': docparser.url, '__etag': '', '__date': '' };
-                                    hasChanges = true;
-                                }
-                                let diffKeys = [];
-                                if (diff.hasOwnProperty('endpoints')) {
-                                    diffKeys = Object.keys(diff['endpoints']);
-                                }
-                                core.debug('Check diffKeys');
-                                if (diffKeys.length > 0 || oldEtag === '') {
-                                    hasChanges = true;
-                                    if (diffKeys.length > 0) {
-                                        core.debug('Found ' + diffKeys.length + ' keys');
-                                    } else {
-                                        core.debug('No keys found, but oldEtag is empty');
-                                    }
-                                    body.data[section]['__etag'] = sha;
-                                    body.data[section]['__date'] = date;
-                                    core.debug('Iterate newData');
-                                    for (let category of Object.keys(newData.toc)) {
-                                        core.debug('Category ' + category);
-                                        if (!body.data[section].hasOwnProperty(category)) {
-                                            core.debug('--Add category');
-                                            body.data[section][category] = {};
-                                        }
-                                        for (let endpoint of newData.toc[category]) {
-                                            core.debug('Endpoint ' + endpoint.endpoint);
-                                            if (!body.data[section][category].hasOwnProperty(endpoint.endpoint)) {
-                                                core.debug('--Add endpoint');
-                                                body.data[section][category][endpoint.endpoint] = { 'checked': false, 'url': '', 'workflow': runUrl, 'removalDate': null };
-                                            }
-                                        }
-                                    }
-                                    core.debug('Iterate diffKeys');
-                                    for (let endpoint of diffKeys) {
-                                        core.debug('Endpoint ' + endpoint);
-                                        for (let category of Object.keys(body.data[section])) {
-                                            core.debug('--Check category ' + category);
-                                            if (body.data[section][category].hasOwnProperty(endpoint)) {
-                                                core.debug('----Found in body');
-                                                core.info(endpoint + ': ' + (diff['endpoints'][endpoint].hasOwnProperty('_operation') && diff['endpoints'][endpoint]['_operation'] !== 'none' ? diff['endpoints'][endpoint]['_operation'] : 'changed'))
-                                                body.data[section][category][endpoint].checked = false;
-                                                body.data[section][category][endpoint].workflow = runUrl;
-                                                if (Object.keys(newData.endpoints).includes(endpoint)) {
-                                                    core.debug('----Found in newData');
-                                                    if (newData.endpoints[endpoint].slug !== undefined && newData.endpoints[endpoint].slug !== null) {
-                                                        core.debug('------Has slug');
-                                                        body.data[section][category][endpoint].url = new URL(newData.endpoints[endpoint].slug, docparser.url).toString();
-                                                    }
-                                                    if (body.data[section][category][endpoint].removalDate !== null) {
-                                                        core.debug('------Was removed, but is now back');
-                                                        body.data[section][category][endpoint].removalDate = null;
-                                                    }
-                                                } else {
-                                                    core.debug('----Was removed');
-                                                    if (body.data[section][category][endpoint].removalDate === null) {
-                                                        body.data[section][category][endpoint].removalDate = new Date().toISOString().slice(0, 10);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if (context.eventName === 'workflow_dispatch' && context.payload.inputs.forceIssue.toLowerCase() === 'true') {
-                                    core.debug('Slug update');
-                                    for (let category of Object.keys(body.data[section])) {
-                                        core.debug('--Check category ' + category);
-                                        for (let endpoint of Object.keys(body.data[section][category])) {
-                                            core.debug('----Check Endpoint ' + endpoint);
-                                            if (Object.keys(newData.endpoints).includes(endpoint)) {
-                                                core.debug('----Found in newData');
-                                                if (newData.endpoints[endpoint].slug !== undefined && newData.endpoints[endpoint].slug !== null) {
-                                                    core.debug('------Has slug');
-                                                    let newUrl = new URL(newData.endpoints[endpoint].slug, docparser.url).toString();
-                                                    if (body.data[section][category][endpoint].url !== newUrl) {
-                                                        hasChanges = true;
-                                                        core.debug('--------Url changed, updating...');
-                                                        body.data[section][category][endpoint].url = newUrl;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                core.debug('Gather lines');
-                                let newBody = [];
-                                core.debug('--Global header');
-                                for (let line of body.header) {
-                                    newBody.push(line);
-                                }
-                                for (let section of Object.keys(body.data)) {
-                                    core.debug('--Section ' + section);
-                                    let sdata = body.data[section];
-                                    core.debug('----URL: ' + sdata['__url']);
-                                    newBody.push('');
-                                    newBody.push('# [' + section + '](' + sdata['__url'] + ')');
-                                    if (sdata['__etag'].length > 0) {
-                                        core.debug('----ETag');
-                                        newBody.push('ETag: ' + sdata['__etag']);
-                                    }
-                                    if (sdata['__date'].length > 0) {
-                                        core.debug('----Date');
-                                        newBody.push('Date: ' + sdata['__date']);
-                                    }
-                                    if (sdata['__header'].length > 0) {
-                                        core.debug('----Header');
-                                        for (let line of sdata['__header']) {
-                                            newBody.push(line);
-                                        }
-                                    }
-                                    for (let category of Object.keys(sdata)) {
-                                        if (category === '__header' || category === '__url' || category === '__etag' || category === '__date') {
-                                            continue;
-                                        }
-                                        core.debug('----Category ' + category);
-                                        let cdata = sdata[category];
-                                        let ckeys = Object.keys(cdata);
-                                        if (ckeys.length > 0) {
-                                            ckeys.sort();
-                                            newBody.push('');
-                                            newBody.push('### ' + category);
-                                            for (let item of ckeys) {
-                                                core.debug('------Item ' + item);
-                                                let idata = cdata[item];
-                                                core.debug('--------Checked: ' + (idata['checked'] ? 'x' : ' ') + ' <> URL: ' + idata['url'] + ' <> Removal Date: ' + idata['removalDate']);
-                                                if (idata['removalDate'] !== null) {
-                                                    let removalDate = new Date(idata['removalDate']);
-                                                    let now = new Date();
-                                                    if (now - removalDate > removalTimelimit) {
-                                                        hasChanges = true;
-                                                        core.debug('--------Item removed more than ' + removalTimeLimitDays + ' days ago, skipping...');
-                                                        continue;
-                                                    }
-                                                }
-                                                let hasNoURL = idata['url'] === undefined || idata['url'] === null || idata['url'].trim().length === 0;
-                                                newBody.push('- [' + (idata['checked'] ? 'x' : ' ') + '] ' + (!hasNoURL ? '[' : '') + item + (!hasNoURL ? '](' + idata['url'] + ')' : '') + (idata['workflow'] !== undefined && idata['workflow'] !== null ? ' *&nbsp;* [?](' + idata['workflow'] + ')' : '') + (idata['removalDate'] !== undefined && idata['removalDate'] !== null ? ' *&nbsp;* [R](# "Removed ' + idata['removalDate'] + '")' : ''));
-                                            }
-                                            newBody.push('');
-                                        }
-                                    }
-                                }
-                                if (hasChanges) {
-                                  core.info('Updating issue...');
-                                  latestEtags[docparser.friendlyname][docparser.issue] = sha;
-                                  let { status: updateStatus } = await github.rest.issues.update({
-                                      owner: context.repo.owner,
-                                      repo: context.repo.repo,
-                                      issue_number: docparser.issue,
-                                      state: 'open',
-                                      status: 'In progress',
-                                      state_reason: 'reopened',
-                                      body: newBody.join('\n')
-                                  });
-
-                                  if (updateStatus !== 200) {
-                                      core.warning('Failed to update issue ' + docparser.issue + ', skipping...' + updateStatus);
-                                      core.endGroup();
-                                      continue;
-                                  }
-                                }
-                            }
-                        }
-
-                        core.info('Updating base file...');
-                        fs.renameSync('./.output/' + name + '.json', './.cache/' + name + '.json');
-                        try {
-                            fs.renameSync('./.output/' + name + '.diff.json', './.diff/' + name + '.diff.json');
-                        } catch (e) {
-                            core.debug('No diff file to move');
-                        }
-
-                        core.endGroup();
-                    }
-                }
-
-                core.info('Saving latest etags...');
-                fs.writeFileSync('./.cache/latest_etags.json', JSON.stringify(latestEtags), 'utf8');
-
-                core.info('Cleaning up old caches...');
-                let { status: cacheStatus, data: caches } = await github.rest.actions.getActionsCacheList({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    key: 'docparser',
-                    ref: 'refs/heads/main',
-                    sort: 'created_at',
-                    direction: 'desc'
-                });
-
-                if (cacheStatus !== 200) {
-                    core.warning('Failed to list caches...' + cacheStatus);
-                } else {
-                    let first = true;
-                    core.startGroup('Cache Cleanup');
-                    for (let cache of caches.actions_caches) {
-                        if (first) {
-                            core.info('Keeping cache ' + cache.key + ' (' + cache.id + ')');
-                            first = false;
-                        } else {
-                            let { status: deleteStatus } = await github.rest.actions.deleteActionsCacheById({
-                                owner: context.repo.owner,
-                                repo: context.repo.repo,
-                                cache_id: cache.id
-                            });
-
-                            if (deleteStatus !== 204) {
-                                core.warning('Failed to delete cache ' + cache.key + ' (' + cache.id + ')...' + deleteStatus);
-                            } else {
-                                core.info('Deleted cache ' + cache.key + ' (' + cache.id + ')');
-                            }
-                        }
-                    }
-                    core.endGroup();
-                }
+                const path = await import('node:path');
+                const { pathToFileURL } = await import('node:url');
+                const scriptPath = path.resolve(
+                    process.env.GITHUB_WORKSPACE ?? process.cwd(),
+                    '.github',
+                    'scripts',
+                    'update-docparser-issues.mjs'
+                );
+                const { run } = await import(pathToFileURL(scriptPath).href);
+                await run({ github, context, core, exec });
       - name: Upload diff artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

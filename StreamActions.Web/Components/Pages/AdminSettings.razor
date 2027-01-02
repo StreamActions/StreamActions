@@ -88,6 +88,49 @@
         </div>
     </section>
 
+    <section id="app-update-checks" class="sa-card sa-page-section" aria-labelledby="app-update-checks-heading" data-admin-app-updates-section="true">
+        <h2 id="app-update-checks-heading">@_appUpdateLabels.SectionTitle</h2>
+        <p class="sa-policy-notice">@_appUpdateLabels.SectionDescription</p>
+
+        @if (!string.IsNullOrWhiteSpace(_appUpdateValidationError))
+        {
+            <p class="sa-banner sa-banner-danger" role="alert" data-admin-app-update-validation-error="true">@_appUpdateValidationError</p>
+        }
+
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label class="sa-checkbox-label" for="admin-app-update-auto-scan">
+                    <input id="admin-app-update-auto-scan"
+                           type="checkbox"
+                           data-admin-app-update-auto-scan="true"
+                           @bind="_appUpdateAutoScanEnabled" />
+                    <span>@_appUpdateLabels.AutoScanEnabledLabel</span>
+                </label>
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-app-update-interval">@_appUpdateLabels.ScanIntervalLabel</label>
+                <input id="admin-app-update-interval"
+                       class="sa-input"
+                       type="number"
+                       min="@InstanceSettings.MinAppUpdateScanIntervalMinutes"
+                       max="@InstanceSettings.MaxAppUpdateScanIntervalMinutes"
+                       step="1"
+                       data-admin-app-update-interval="true"
+                       @bind="_appUpdateScanIntervalMinutes" />
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-admin-save-app-updates="true"
+                        @onclick="SaveAppUpdateSettingsAsync">
+                    @_appUpdateLabels.SaveButton
+                </button>
+            </div>
+        </div>
+    </section>
+
     <section class="sa-card sa-page-section" aria-labelledby="broadcast-banner-heading" data-admin-broadcast-section="true">
         <h2 id="broadcast-banner-heading">System-Wide Broadcast</h2>
         <div class="sa-form-grid">
@@ -1085,6 +1128,26 @@
     /// </summary>
     private ShardingSectionLabels _shardingLabels = ShardingSectionLabels.Default;
 
+    /// <summary>
+    /// Whether periodic background application update checks are enabled.
+    /// </summary>
+    private bool _appUpdateAutoScanEnabled = true;
+
+    /// <summary>
+    /// Background application update check interval in minutes.
+    /// </summary>
+    private int _appUpdateScanIntervalMinutes = InstanceSettings.DefaultAppUpdateScanIntervalMinutes;
+
+    /// <summary>
+    /// Inline validation error displayed for the application update checks form.
+    /// </summary>
+    private string? _appUpdateValidationError;
+
+    /// <summary>
+    /// Localized labels for the application update checks section.
+    /// </summary>
+    private AppUpdateSectionLabels _appUpdateLabels = AppUpdateSectionLabels.Default;
+
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
@@ -1134,6 +1197,7 @@
             ? ServiceProvider.GetService<IRootKeyManagementService>()
             : null;
         ShardingSectionLabels shardingLabels = await LoadShardingLabelsAsync(localizer);
+        AppUpdateSectionLabels appUpdateLabels = await LoadAppUpdateLabelsAsync(localizer);
 
         _pageInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
         _defaultTheme = settings.DefaultTheme;
@@ -1178,6 +1242,14 @@
             ? settings.TwitchEventSubTransportMode
             : "Auto";
         _shardingLabels = shardingLabels;
+        _appUpdateAutoScanEnabled = settings.AppUpdateAutoScanEnabled;
+        _appUpdateScanIntervalMinutes = settings.AppUpdateScanIntervalMinutes > 0
+            ? Math.Clamp(
+                settings.AppUpdateScanIntervalMinutes,
+                InstanceSettings.MinAppUpdateScanIntervalMinutes,
+                InstanceSettings.MaxAppUpdateScanIntervalMinutes)
+            : InstanceSettings.DefaultAppUpdateScanIntervalMinutes;
+        _appUpdateLabels = appUpdateLabels;
     }
 
     /// <summary>
@@ -1213,6 +1285,63 @@
 
         await InstanceSettingsService.UpdateAsync(settings);
         _statusMessage = "Saved default instance theme and UI culture.";
+    }
+
+    /// <summary>
+    /// Validates and persists application update check enablement and interval settings.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveAppUpdateSettingsAsync()
+    {
+        ClearMessages();
+        _appUpdateValidationError = null;
+
+        if (_appUpdateScanIntervalMinutes is < InstanceSettings.MinAppUpdateScanIntervalMinutes or > InstanceSettings.MaxAppUpdateScanIntervalMinutes)
+        {
+            _appUpdateValidationError = _appUpdateLabels.InvalidIntervalError;
+            _errorMessage = _appUpdateLabels.InvalidIntervalError;
+            return;
+        }
+
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.AppUpdateAutoScanEnabled = _appUpdateAutoScanEnabled;
+        settings.AppUpdateScanIntervalMinutes = _appUpdateScanIntervalMinutes;
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _appUpdateAutoScanEnabled = settings.AppUpdateAutoScanEnabled;
+        _appUpdateScanIntervalMinutes = settings.AppUpdateScanIntervalMinutes;
+        _statusMessage = _appUpdateLabels.SavedStatus;
+    }
+
+    /// <summary>
+    /// Loads localized labels for the application update checks section with English fallbacks.
+    /// </summary>
+    /// <param name="localizer">Optional StreamActions localizer.</param>
+    /// <returns>The resolved <see cref="AppUpdateSectionLabels"/> instance.</returns>
+    private static async Task<AppUpdateSectionLabels> LoadAppUpdateLabelsAsync(IStreamActionsLocalizer? localizer)
+    {
+        AppUpdateSectionLabels defaults = AppUpdateSectionLabels.Default;
+        if (localizer is null)
+        {
+            return defaults;
+        }
+
+        string sectionTitle = await ResolveUiStringAsync(localizer, "ui.adminSettings.appUpdates.sectionTitle", defaults.SectionTitle);
+        string sectionDescription = await ResolveUiStringAsync(localizer, "ui.adminSettings.appUpdates.sectionDescription", defaults.SectionDescription);
+        string autoScanEnabledLabel = await ResolveUiStringAsync(localizer, "ui.adminSettings.appUpdates.autoScanEnabledLabel", defaults.AutoScanEnabledLabel);
+        string scanIntervalLabel = await ResolveUiStringAsync(localizer, "ui.adminSettings.appUpdates.scanIntervalLabel", defaults.ScanIntervalLabel);
+        string saveButton = await ResolveUiStringAsync(localizer, "ui.adminSettings.appUpdates.saveButton", defaults.SaveButton);
+        string savedStatus = await ResolveUiStringAsync(localizer, "ui.adminSettings.appUpdates.savedStatus", defaults.SavedStatus);
+        string invalidIntervalError = await ResolveUiStringAsync(localizer, "ui.adminSettings.appUpdates.invalidIntervalError", defaults.InvalidIntervalError);
+
+        return new AppUpdateSectionLabels(
+            sectionTitle,
+            sectionDescription,
+            autoScanEnabledLabel,
+            scanIntervalLabel,
+            saveButton,
+            savedStatus,
+            invalidIntervalError);
     }
 
     /// <summary>
@@ -2070,5 +2199,30 @@
             "Public Webhook Base URL must be blank or a valid absolute https:// URL without credentials, query parameters, or fragments.",
             "Platform Sharding Workspace Threshold must be an integer between 1 and 1,000.",
             "Twitch EventSub Transport Override must be Auto, WebSocket, Webhook, ConduitWebSocket, or ConduitWebhook.");
+    }
+
+    /// <summary>
+    /// Holds localized display strings and validation errors for the application update checks section.
+    /// </summary>
+    private sealed record AppUpdateSectionLabels(
+        string SectionTitle,
+        string SectionDescription,
+        string AutoScanEnabledLabel,
+        string ScanIntervalLabel,
+        string SaveButton,
+        string SavedStatus,
+        string InvalidIntervalError)
+    {
+        /// <summary>
+        /// Gets the default English label set used when no localizer is registered.
+        /// </summary>
+        public static AppUpdateSectionLabels Default { get; } = new(
+            "Application Update Checks",
+            "Automatically check GitHub Releases for newer stable StreamActions versions. Disable for air-gapped or externally managed deployments.",
+            "Enable automatic application update checks",
+            "Check interval (minutes, 15–10080)",
+            "Save Update Check Settings",
+            "Saved application update check settings.",
+            "Check interval must be an integer between 15 and 10,080 minutes.");
     }
 }

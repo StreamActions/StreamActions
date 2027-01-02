@@ -23,9 +23,9 @@ endpoints, JSON:API resources, and webhook trigger events.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -121,7 +121,9 @@ class PatreonParser(BaseParser):
             else:
                 category = current_h2 or current_h1
 
-            triggers = self._extractTriggerEvents(title, category, tables, code_blocks, raw_text)
+            triggers = self._extractTriggerEvents(
+                title, category, tables, code_blocks, raw_text
+            )
             for trigger in triggers:
                 discovered_triggers.setdefault(trigger, category)
 
@@ -340,13 +342,16 @@ class PatreonParser(BaseParser):
         """
         combined = f"{category} {title}".lower()
         path_lower = route[1].lower() if route else ""
-        if "oauth" in combined or "/oauth2/token" in path_lower or "/oauth2/authorize" in path_lower:
+        if (
+            "oauth" in combined
+            or "/oauth2/token" in path_lower
+            or "/oauth2/authorize" in path_lower
+        ):
             return "oauth"
         if triggers or "webhook" in combined or "/webhooks" in path_lower:
             return "webhook"
-        if jsonapi_type or "resource" in combined:
-            if not route:
-                return "resource"
+        if (jsonapi_type or "resource" in combined) and not route:
+            return "resource"
         if route:
             return "rest"
         if any(

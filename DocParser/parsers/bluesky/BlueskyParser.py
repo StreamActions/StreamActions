@@ -23,10 +23,10 @@ HTML/Markdown, ATProto Lexicon JSON schemas, and OpenAPI JSON documents.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
-from typing import Any
+from pathlib import Path
+from typing import Any, ClassVar
 
 from bs4 import BeautifulSoup, Tag
 
@@ -46,7 +46,16 @@ class BlueskyParser(BaseParser):
     limits.
     """
 
-    _HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+    _HTTP_METHODS = (
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "options",
+        "trace",
+    )
     _LIMIT_KEYS = (
         "maxLength",
         "maxGraphemes",
@@ -70,7 +79,7 @@ class BlueskyParser(BaseParser):
     _NSID_RE = re.compile(
         r"\b((?:com\.atproto|app\.bsky|chat\.bsky|tools\.ozone)\.[A-Za-z0-9._-]+)"
     )
-    _OAUTH_FEATURE_PATTERNS = {
+    _OAUTH_FEATURE_PATTERNS: ClassVar[dict[str, re.Pattern[str]]] = {
         "oauth2.1": re.compile(r"\boauth\s*2\.1\b", re.IGNORECASE),
         "par": re.compile(r"\bpar\b|pushed authorization request", re.IGNORECASE),
         "pkce": re.compile(r"\bpkce\b|code_challenge|s256", re.IGNORECASE),
@@ -153,7 +162,9 @@ class BlueskyParser(BaseParser):
             path_item = paths[path_str]
             if not isinstance(path_item, dict):
                 continue
-            methods = [m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)]
+            methods = [
+                m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)
+            ]
             shared_params = path_item.get("parameters") or []
             matched_nsids = sorted(
                 {m.group(1).rstrip(".") for m in self._NSID_RE.finditer(path_str)}
@@ -303,7 +314,11 @@ class BlueskyParser(BaseParser):
             return None
         if not isinstance(loaded, dict):
             return None
-        if "lexicon" in loaded and isinstance(loaded.get("id"), str) and isinstance(loaded.get("defs"), dict):
+        if (
+            "lexicon" in loaded
+            and isinstance(loaded.get("id"), str)
+            and isinstance(loaded.get("defs"), dict)
+        ):
             return loaded
         return None
 
@@ -424,7 +439,11 @@ class BlueskyParser(BaseParser):
             section = def_obj.get(section_key)
             if not isinstance(section, dict):
                 continue
-            target = section.get("schema") if isinstance(section.get("schema"), dict) else section
+            target = (
+                section.get("schema")
+                if isinstance(section.get("schema"), dict)
+                else section
+            )
             props = target.get("properties")
             if isinstance(props, dict):
                 names.update(str(k) for k in props)
@@ -445,7 +464,9 @@ class BlueskyParser(BaseParser):
             dict[str, Any]: Parsed ``toc`` and ``endpoints`` dictionary.
         """
         soup = BeautifulSoup(html, "html5lib")
-        for tag in soup.find_all(["script", "style", "noscript", "nav", "footer", "svg"]):
+        for tag in soup.find_all(
+            ["script", "style", "noscript", "nav", "footer", "svg"]
+        ):
             tag.decompose()
         for hash_link in soup.find_all("a", class_="hash-link"):
             hash_link.decompose()
@@ -469,7 +490,11 @@ class BlueskyParser(BaseParser):
 
         for heading in headings:
             level = int(heading.name[1])
-            title = self._cleanText(heading.get_text(" ", strip=True)).rstrip("#​ ").strip()
+            title = (
+                self._cleanText(heading.get_text(" ", strip=True))
+                .rstrip("#\u200b ")
+                .strip()
+            )
             if not title:
                 continue
             if level == 1:
@@ -750,10 +775,8 @@ class BlueskyParser(BaseParser):
             list[str]: Cleaned cell values.
         """
         stripped = row.strip()
-        if stripped.startswith("|"):
-            stripped = stripped[1:]
-        if stripped.endswith("|"):
-            stripped = stripped[:-1]
+        stripped = stripped.removeprefix("|")
+        stripped = stripped.removesuffix("|")
         return [self._cleanText(cell.strip("` ")) for cell in stripped.split("|")]
 
     def _extractMarkdownDescription(self, lines: list[str]) -> str:

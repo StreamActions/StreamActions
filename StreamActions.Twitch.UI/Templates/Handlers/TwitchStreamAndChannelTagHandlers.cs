@@ -139,6 +139,11 @@ internal static class TwitchChannelTagSupport
 /// <summary>
 /// Handles the Twitch <c>{game [channel]}</c> tag with per-message memoization over <see cref="TwitchStream.GetStreams"/> and <see cref="Channel.GetChannelInformation"/> fallback.
 /// </summary>
+/// <example>
+/// <code>{game}</code>
+/// <code>{game "twitchdev"}</code>
+/// <code>{game {1}}</code>
+/// </example>
 public sealed class TwitchGameTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -207,6 +212,11 @@ public sealed class TwitchGameTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{title [channel]}</c> tag with per-message memoization over <see cref="TwitchStream.GetStreams"/> and <see cref="Channel.GetChannelInformation"/> fallback.
 /// </summary>
+/// <example>
+/// <code>{title}</code>
+/// <code>{title "twitchdev"}</code>
+/// <code>{title {1}}</code>
+/// </example>
 public sealed class TwitchTitleTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -275,6 +285,11 @@ public sealed class TwitchTitleTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{uptime [channel]}</c> tag using memoized <see cref="TwitchStream.GetStreams"/> and <see cref="ITagEvaluationContext.TimeProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{uptime}</code>
+/// <code>{uptime "twitchdev"}</code>
+/// <code>{uptime {1}}</code>
+/// </example>
 public sealed class TwitchUptimeTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -338,6 +353,11 @@ public sealed class TwitchUptimeTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{downtime [channel]}</c> tag using memoized <see cref="TwitchStream.GetStreams"/> and <see cref="ITwitchStreamHistoryProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{downtime}</code>
+/// <code>{downtime "twitchdev"}</code>
+/// <code>{downtime {1}}</code>
+/// </example>
 public sealed class TwitchDowntimeTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -407,6 +427,9 @@ public sealed class TwitchDowntimeTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{playtime}</c> tag using <see cref="ITwitchStreamHistoryProvider"/> and <see cref="ITagEvaluationContext.TimeProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{playtime}</code>
+/// </example>
 public sealed class TwitchPlaytimeTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -455,6 +478,9 @@ public sealed class TwitchPlaytimeTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{games_played}</c> tag using <see cref="ITwitchStreamHistoryProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{games_played}</code>
+/// </example>
 public sealed class TwitchGamesPlayedTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -513,6 +539,11 @@ public sealed class TwitchGamesPlayedTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{viewers [channel]}</c> tag with memoized <see cref="TwitchStream.GetStreams"/> lookup.
 /// </summary>
+/// <example>
+/// <code>{viewers}</code>
+/// <code>{viewers "twitchdev"}</code>
+/// <code>{viewers {1}}</code>
+/// </example>
 public sealed class TwitchViewersTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -580,6 +611,11 @@ public sealed class TwitchViewersTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{followers [channel]}</c> tag with memoized <see cref="ChannelFollower.GetChannelFollowers"/> lookup.
 /// </summary>
+/// <example>
+/// <code>{followers}</code>
+/// <code>{followers "twitchdev"}</code>
+/// <code>{followers {1}}</code>
+/// </example>
 public sealed class TwitchFollowersTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -642,6 +678,9 @@ public sealed class TwitchFollowersTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{subscribers}</c> tag with memoized <see cref="Subscription.GetBroadcasterSubscriptions"/> lookup.
 /// </summary>
+/// <example>
+/// <code>{subscribers}</code>
+/// </example>
 public sealed class TwitchSubscribersTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -689,6 +728,11 @@ public sealed class TwitchSubscribersTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{followage [user] [channel]}</c> tag using memoized <see cref="User.GetUsers"/> and <see cref="ChannelFollower.GetChannelFollowers"/> lookups.
 /// </summary>
+/// <example>
+/// <code>{followage}</code>
+/// <code>{followage "@alice"}</code>
+/// <code>{followage "alice" "twitchdev"}</code>
+/// </example>
 public sealed class TwitchFollowageTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -731,6 +775,11 @@ public sealed class TwitchFollowageTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{followdate [user] [channel]}</c> tag using memoized <see cref="User.GetUsers"/> and <see cref="ChannelFollower.GetChannelFollowers"/> lookups.
 /// </summary>
+/// <example>
+/// <code>{followdate}</code>
+/// <code>{followdate "@alice"}</code>
+/// <code>{followdate "alice" "twitchdev"}</code>
+/// </example>
 public sealed class TwitchFollowdateTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -772,6 +821,11 @@ public sealed class TwitchFollowdateTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{hours [user] [decimals]}</c> tag using <see cref="IViewerLoyaltyStore"/> watch time formatted with <see cref="CultureInfo.InvariantCulture"/>.
 /// </summary>
+/// <example>
+/// <code>{hours}</code>
+/// <code>{hours "@alice"}</code>
+/// <code>{hours "alice" 1}</code>
+/// </example>
 public sealed class TwitchHoursTagHandler : ICommandTagHandler
 {
     #region Public Constants
@@ -920,6 +974,11 @@ public sealed class TwitchHoursTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{account_age [user]}</c> tag override using memoized <see cref="User.GetUsers"/> and <see cref="ITagEvaluationContext.TimeProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{account_age}</code>
+/// <code>{account_age "@alice"}</code>
+/// <code>{account_age {1}}</code>
+/// </example>
 public sealed class TwitchAccountAgeTagHandler : ICommandTagHandler
 {
     #region Public Properties

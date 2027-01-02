@@ -21,8 +21,8 @@
 Generic Markdown section parser for Google Identity OAuth 2.0 and OpenID Connect pages.
 """
 
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 _YOUTUBE_DIR = str(Path(__file__).resolve().parent)
@@ -56,7 +56,9 @@ class YouTubeGenericDocumentationParser(YouTubeMarkdownBaseParser):
         }
 
         current_h2: str | None = None
-        for section in self.splitSectionsMulti(data, levels=(2, 3), stop_at_higher=False):
+        for section in self.splitSectionsMulti(
+            data, levels=(2, 3), stop_at_higher=False
+        ):
             level: int = section["level"]
             title: str = section["title"]
             slug: str = section["slug"]

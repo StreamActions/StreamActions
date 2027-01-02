@@ -25,6 +25,11 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{api ...}</c> tag backed by <see cref="ISafeExternalHttpClient"/>, supporting HTTP methods, headers, request bodies, JSON path extraction, status mappings, and per-message GET memoization.
 /// </summary>
+/// <example>
+/// <code>{api "https://api.example.com/status" json=data.state}</code>
+/// <code>{api "https://api.example.com/user" json=name json=role -&gt; "{0} ({1})" 404-&gt; "Not found" !-&gt; "Error"}</code>
+/// <code>{api POST "https://api.example.com/hook" "header=X-Api-Key: secret" body="hello" into=reply}</code>
+/// </example>
 public sealed class ApiTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

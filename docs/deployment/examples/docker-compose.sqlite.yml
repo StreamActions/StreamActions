@@ -1,0 +1,45 @@
+#
+# This file is part of StreamActions.
+# Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+#
+# StreamActions is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# StreamActions is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+#
+
+services:
+  streamactions:
+    image: ghcr.io/streamactions/streamactions:latest
+    container_name: streamactions
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ASPNETCORE_URLS: "http://+:8080"
+      Bootstrap__Database__Provider: "Sqlite"
+      Bootstrap__Database__ConnectionString: "Data Source=/var/lib/streamactions/streamactions.db"
+      Bootstrap__DataProtection__RootKeyPath: "/etc/streamactions/root.key"
+    volumes:
+      - streamactions_config:/etc/streamactions
+      - streamactions_data:/var/lib/streamactions
+      - streamactions_logs:/var/log/streamactions
+    healthcheck:
+      test: ["CMD", "dotnet", "StreamActions.Daemon.dll", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  streamactions_config:
+  streamactions_data:
+  streamactions_logs:

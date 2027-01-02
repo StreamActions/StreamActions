@@ -1,0 +1,231 @@
+name: Update TLD Regex
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Update IANA TLD Regex
+    if: ${{ github.repository == 'StreamActions/StreamActions' && github.ref_name == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check GitHub App Configuration
+        id: check_app
+        env:
+          APP_ID: ${{ vars.DEPENDENCY_UPDATER_APP_ID || secrets.DEPENDENCY_UPDATER_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DEPENDENCY_UPDATER_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub App Token
+        id: app_token
+        if: ${{ steps.check_app.outputs.enabled == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.DEPENDENCY_UPDATER_APP_ID || secrets.DEPENDENCY_UPDATER_APP_ID }}
+          private-key: ${{ secrets.DEPENDENCY_UPDATER_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET (Cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Sync TldRegexUpdater
+        run: uv sync --locked --project ./TldRegexUpdater
+
+      - name: Regenerate TLD Regex and Manage Pull Request
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          APP_SLUG: ${{ steps.app_token.outputs.app-slug || '' }}
+        with:
+          github-token: ${{ steps.app_token.outputs.token || secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            const targetFile = 'StreamActions.Core/Moderation/GeneratedTldRegex.g.cs';
+            const branchName = 'chore/update-tld-regex';
+            const prTitle = 'chore(moderation): update IANA TLD regex list';
+            const pushToken = process.env['INPUT_GITHUB-TOKEN'] || '';
+
+            const sanitizedEnv = { ...process.env };
+            delete sanitizedEnv['INPUT_GITHUB-TOKEN'];
+            delete sanitizedEnv.GITHUB_TOKEN;
+            delete sanitizedEnv.GH_TOKEN;
+            delete sanitizedEnv.ACTIONS_RUNTIME_TOKEN;
+            delete sanitizedEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+
+            await exec.exec(
+              'uv',
+              [
+                'run',
+                '--project', './TldRegexUpdater',
+                './TldRegexUpdater/TldRegexUpdater.py',
+                '--out', `./${targetFile}`
+              ],
+              { env: sanitizedEnv }
+            );
+
+            const diffOut = await exec.getExecOutput('git', ['status', '--porcelain', '--', targetFile]);
+            const hasChanges = diffOut.stdout.trim().length > 0;
+            const baseBranch = context.ref.replace('refs/heads/', '');
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const remoteUrl = `https://x-access-token@github.com/${context.repo.owner}/${context.repo.repo}.git`;
+            const askpassPath = path.join(process.env.RUNNER_TEMP || '/tmp', 'sa-tld-git-askpass.sh');
+
+            if (hasChanges) {
+              await exec.exec(
+                'dotnet',
+                [
+                  'test',
+                  'StreamActions.Core.Tests/StreamActions.Core.Tests.csproj',
+                  '-c', 'Release',
+                  '--filter', 'FullyQualifiedName~LinkFilter'
+                ],
+                { env: sanitizedEnv }
+              );
+
+              const appSlug = process.env.APP_SLUG || '';
+              let gitUserName = 'github-actions[bot]';
+              let gitUserEmail = '41898282+github-actions[bot]@users.noreply.github.com';
+              if (appSlug) {
+                const botLogin = `${appSlug}[bot]`;
+                const { data: botUser } = await github.rest.users.getByUsername({ username: botLogin });
+                gitUserName = botLogin;
+                gitUserEmail = `${botUser.id}+${botLogin}@users.noreply.github.com`;
+              }
+
+              await exec.exec('git', ['config', 'user.name', gitUserName]);
+              await exec.exec('git', ['config', 'user.email', gitUserEmail]);
+              await exec.exec('git', ['checkout', '-B', branchName]);
+              await exec.exec('git', ['add', '--', targetFile]);
+              await exec.exec('git', ['commit', '-m', prTitle]);
+
+              fs.writeFileSync(askpassPath, '#!/bin/sh\nprintf \'%s\\n\' "$GIT_PUSH_TOKEN"\n', { mode: 0o700 });
+              try {
+                const pushRes = await exec.getExecOutput(
+                  'git',
+                  ['push', '--force', remoteUrl, branchName],
+                  {
+                    env: {
+                      ...process.env,
+                      GIT_TERMINAL_PROMPT: '0',
+                      GIT_ASKPASS: askpassPath,
+                      GIT_PUSH_TOKEN: pushToken
+                    },
+                    ignoreReturnCode: true
+                  }
+                );
+                if (pushRes.exitCode !== 0) {
+                  throw new Error(`git push failed: ${pushRes.stderr || pushRes.stdout}`);
+                }
+              } finally {
+                fs.rmSync(askpassPath, { force: true });
+              }
+
+              const body = [
+                '## IANA TLD Regex Update',
+                '',
+                `Automatically regenerated \`${targetFile}\` from the IANA root zone TLD list and verified \`LinkFilter\` tests in \`StreamActions.Core.Tests\`.`,
+                '',
+                `- Workflow run: ${runUrl}`
+              ].join('\n');
+
+              const { data: existingPrs } = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                head: `${context.repo.owner}:${branchName}`,
+                base: baseBranch,
+                state: 'open'
+              });
+
+              if (existingPrs.length > 0) {
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: existingPrs[0].number,
+                  title: prTitle,
+                  body
+                });
+                core.info(`Updated existing PR #${existingPrs[0].number} for ${branchName}`);
+              } else {
+                const { data: createdPr } = await github.rest.pulls.create({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  title: prTitle,
+                  head: branchName,
+                  base: baseBranch,
+                  body
+                });
+                core.info(`Opened new PR #${createdPr.number} for ${branchName}`);
+              }
+            } else {
+              core.info(`No changes detected in ${targetFile}.`);
+              const { data: stalePrs } = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                head: `${context.repo.owner}:${branchName}`,
+                base: baseBranch,
+                state: 'open'
+              });
+
+              for (const pr of stalePrs) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  body: 'The IANA TLD regex list is now up to date on `main`. Closing.'
+                });
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  state: 'closed'
+                });
+                fs.writeFileSync(askpassPath, '#!/bin/sh\nprintf \'%s\\n\' "$GIT_PUSH_TOKEN"\n', { mode: 0o700 });
+                try {
+                  await exec.getExecOutput(
+                    'git',
+                    ['push', remoteUrl, '--delete', branchName],
+                    {
+                      env: {
+                        ...process.env,
+                        GIT_TERMINAL_PROMPT: '0',
+                        GIT_ASKPASS: askpassPath,
+                        GIT_PUSH_TOKEN: pushToken
+                      },
+                      ignoreReturnCode: true
+                    }
+                  );
+                } finally {
+                  fs.rmSync(askpassPath, { force: true });
+                }
+              }
+            }

@@ -23,9 +23,9 @@ documentation pages, including WebSocket message frames.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -56,7 +56,15 @@ class StreamElementsParser(BaseParser):
         r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+((?:/|https?://)[^\s`\"',;)]+)"
     )
     _TOPIC_RE = re.compile(r"\bchannel\.[a-z][a-z0-9_.-]*\b")
-    _FRAME_NAMES = ("welcome", "subscribe", "unsubscribe", "message", "error", "ping", "pong")
+    _FRAME_NAMES = (
+        "welcome",
+        "subscribe",
+        "unsubscribe",
+        "message",
+        "error",
+        "ping",
+        "pong",
+    )
     _NON_SLUG_RE = re.compile(r"[^a-z0-9\s_-]+")
     _WS_OR_DASH_RE = re.compile(r"[\s-]+")
 
@@ -87,11 +95,11 @@ class StreamElementsParser(BaseParser):
             bool: ``True`` when the text appears to be an HTML document or fragment.
         """
         stripped = data.lstrip()
-        if stripped.startswith("<!DOCTYPE") or stripped.startswith("<html"):
+        if stripped.startswith(("<!DOCTYPE", "<html")):
             return True
-        if re.search(r"<(?:main|article|body|h[1-6]|div)\b", data, re.IGNORECASE):
-            return True
-        return False
+        return bool(
+            re.search(r"<(?:main|article|body|h[1-6]|div)\b", data, re.IGNORECASE)
+        )
 
     def _parseStarlightHtml(self, html: str) -> dict[str, Any]:
         """
@@ -152,9 +160,7 @@ class StreamElementsParser(BaseParser):
             tables = self._extractHtmlTables(siblings)
             description = self._extractHtmlDescription(siblings)
             route = self._extractRoute(f"{title} {text_body}")
-            frames, topics = self._extractWsFrames(
-                title, text_body, code_blocks
-            )
+            frames, topics = self._extractWsFrames(title, text_body, code_blocks)
 
             if level == 1:
                 default_category = title
@@ -220,7 +226,9 @@ class StreamElementsParser(BaseParser):
         """
         start: Tag = heading
         parent = heading.parent
-        if isinstance(parent, Tag) and "sl-heading-wrapper" in (parent.get("class") or []):
+        if isinstance(parent, Tag) and "sl-heading-wrapper" in (
+            parent.get("class") or []
+        ):
             start = parent
 
         siblings: list[Tag] = []
@@ -521,10 +529,8 @@ class StreamElementsParser(BaseParser):
             list[str]: Cleaned cell strings.
         """
         trimmed = line.strip()
-        if trimmed.startswith("|"):
-            trimmed = trimmed[1:]
-        if trimmed.endswith("|"):
-            trimmed = trimmed[:-1]
+        trimmed = trimmed.removeprefix("|")
+        trimmed = trimmed.removesuffix("|")
         return [
             self._cleanText(cell.replace(r"\|", "|"))
             for cell in self._UNESCAPED_PIPE_RE.split(trimmed)
@@ -556,7 +562,7 @@ class StreamElementsParser(BaseParser):
                 if paragraph:
                     break
                 continue
-            if stripped.startswith("|") or stripped.startswith("#"):
+            if stripped.startswith(("|", "#")):
                 if paragraph:
                     break
                 continue
@@ -601,14 +607,13 @@ class StreamElementsParser(BaseParser):
 
         title_lower = title.lower()
         for frame in self._FRAME_NAMES:
-            if re.search(rf"\b{re.escape(frame)}\b", title_lower):
-                if (
-                    "frame" in combined.lower()
-                    or "websocket" in combined.lower()
-                    or "type" in combined.lower()
-                    or topics
-                ):
-                    frames.add(frame)
+            if re.search(rf"\b{re.escape(frame)}\b", title_lower) and (
+                "frame" in combined.lower()
+                or "websocket" in combined.lower()
+                or "type" in combined.lower()
+                or topics
+            ):
+                frames.add(frame)
 
         for block in code_blocks:
             stripped = block.strip()

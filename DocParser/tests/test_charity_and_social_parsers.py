@@ -23,10 +23,10 @@ implementations.
 """
 
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 _PARSERS_ROOT = Path(__file__).resolve().parent.parent / "parsers"
@@ -48,7 +48,6 @@ from JustGivingParser import JustGivingParser
 from MastodonParser import MastodonParser
 from ThreadsParser import ThreadsParser
 from TiltifyParser import TiltifyParser
-
 
 SAMPLE_TILTIFY_OPENAPI = json.dumps(
     {
@@ -642,10 +641,16 @@ class CharityAndSocialParsersTests(unittest.TestCase):
         parser = TiltifyParser()
         openapi = parser.parse(SAMPLE_TILTIFY_OPENAPI)
         self._assertValidSchema(openapi)
-        self.assertEqual(openapi["endpoints"]["List Donations"]["resource_group"], "donations")
+        self.assertEqual(
+            openapi["endpoints"]["List Donations"]["resource_group"], "donations"
+        )
         self.assertEqual(openapi["endpoints"]["List Facts"]["resource_group"], "facts")
-        self.assertEqual(openapi["endpoints"]["List Rewards"]["resource_group"], "rewards")
-        self.assertEqual(openapi["endpoints"]["List Milestones"]["resource_group"], "milestones")
+        self.assertEqual(
+            openapi["endpoints"]["List Rewards"]["resource_group"], "rewards"
+        )
+        self.assertEqual(
+            openapi["endpoints"]["List Milestones"]["resource_group"], "milestones"
+        )
         self.assertIn("List Polls", openapi["endpoints"])
         self.assertIn("Polls - List Polls", openapi["endpoints"])
         webhook = openapi["endpoints"]["Donation Updated Webhook"]
@@ -875,9 +880,7 @@ class CharityAndSocialParsersTests(unittest.TestCase):
         self._assertValidSchema(record_lex)
         post_ep = record_lex["endpoints"]["app.bsky.feed.post"]
         self.assertEqual(post_ep["kind"], "record")
-        self.assertEqual(
-            post_ep["limits"]["main.record.text"]["maxGraphemes"], 300
-        )
+        self.assertEqual(post_ep["limits"]["main.record.text"]["maxGraphemes"], 300)
         self.assertEqual(post_ep["limits"]["main.record.text"]["maxLength"], 3000)
         self.assertIn("app.bsky.feed.post#replyRef", record_lex["endpoints"])
 
@@ -930,9 +933,7 @@ class CharityAndSocialParsersTests(unittest.TestCase):
             self.assertIn(scope, scope_ep["oauth_scopes"])
         exch_ep = result["endpoints"]["Exchange Token"]
         self.assertIn("th_exchange_token", exch_ep["grant_types"])
-        self.assertTrue(
-            any("90 days" in note for note in exch_ep["token_grant_notes"])
-        )
+        self.assertTrue(any("90 days" in note for note in exch_ep["token_grant_notes"]))
         self.assertIn(
             "th_refresh_token", result["endpoints"]["Refresh Token"]["grant_types"]
         )
@@ -943,12 +944,8 @@ class CharityAndSocialParsersTests(unittest.TestCase):
         self.assertEqual(pub_ep["publish_step"], "container_publish")
         self.assertEqual(pub_ep["path"], "/{user-id}/threads_publish")
         self.assertNotIn("threads_publish", pub_ep.get("oauth_scopes", []))
-        self.assertTrue(
-            any("250 posts" in note for note in pub_ep["rate_limit_notes"])
-        )
-        self.assertEqual(
-            result["endpoints"]["List User Threads"]["method"], "GET"
-        )
+        self.assertTrue(any("250 posts" in note for note in pub_ep["rate_limit_notes"]))
+        self.assertEqual(result["endpoints"]["List User Threads"]["method"], "GET")
         self.assertEqual(
             result["endpoints"]["List User Threads"]["path"], "/{user-id}/threads"
         )
@@ -973,7 +970,9 @@ class CharityAndSocialParsersTests(unittest.TestCase):
                 "tiltify",
                 TiltifyParser(),
                 SAMPLE_TILTIFY_OPENAPI,
-                SAMPLE_TILTIFY_OPENAPI.replace("paginated donations", "recent donations"),
+                SAMPLE_TILTIFY_OPENAPI.replace(
+                    "paginated donations", "recent donations"
+                ),
                 "List Donations",
             ),
             (
@@ -994,7 +993,9 @@ class CharityAndSocialParsersTests(unittest.TestCase):
                 "mastodon",
                 MastodonParser(),
                 SAMPLE_MASTODON_HTML,
-                SAMPLE_MASTODON_HTML.replace("Visibility level", "Post visibility level"),
+                SAMPLE_MASTODON_HTML.replace(
+                    "Visibility level", "Post visibility level"
+                ),
                 "Post a new status",
             ),
             (
@@ -1075,12 +1076,16 @@ class CharityAndSocialParsersTests(unittest.TestCase):
                     mock_resp.status_code = 503
                     mock_resp.headers = {"Content-Type": "text/plain"}
                     mock_resp.text = "Service Unavailable"
-                    with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
-                        with self.assertRaises(SystemExit) as ctx:
-                            parser.parseFromUrl(
-                                f"https://example.invalid/{label}",
-                                str(out_path),
-                            )
+                    with (
+                        patch(
+                            "BaseParser.requests.get", return_value=mock_resp
+                        ) as mock_get,
+                        self.assertRaises(SystemExit) as ctx,
+                    ):
+                        parser.parseFromUrl(
+                            f"https://example.invalid/{label}",
+                            str(out_path),
+                        )
                     self.assertEqual(ctx.exception.code, 1)
                     mock_get.assert_called_once_with(
                         f"https://example.invalid/{label}",
@@ -1113,7 +1118,9 @@ class CharityAndSocialParsersTests(unittest.TestCase):
                 mock_resp = MagicMock()
                 mock_resp.status_code = 200
                 mock_resp.text = f"{SAMPLE_JUSTGIVING_OPENAPI}\x0b\x0c"
-                with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
+                with patch(
+                    "BaseParser.requests.get", return_value=mock_resp
+                ) as mock_get:
                     body = parser.fetchUrl(export_url)
                 mock_get.assert_called_once_with(export_url, headers=expected_headers)
                 self.assertNotIn("\x0b", body)
@@ -1127,9 +1134,13 @@ class CharityAndSocialParsersTests(unittest.TestCase):
                 mock_resp.status_code = 500
                 mock_resp.headers = {"Content-Type": "text/plain"}
                 mock_resp.text = "Internal Server Error"
-                with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
-                    with self.assertRaises(SystemExit) as ctx:
-                        parser.parseFromUrl(export_url, str(out_path))
+                with (
+                    patch(
+                        "BaseParser.requests.get", return_value=mock_resp
+                    ) as mock_get,
+                    self.assertRaises(SystemExit) as ctx,
+                ):
+                    parser.parseFromUrl(export_url, str(out_path))
                 self.assertEqual(ctx.exception.code, 1)
                 mock_get.assert_called_once_with(export_url, headers=expected_headers)
                 self.assertTrue(err_path.exists())
@@ -1155,7 +1166,9 @@ class CharityAndSocialParsersTests(unittest.TestCase):
                     mock_resp = MagicMock()
                     mock_resp.status_code = 200
                     mock_resp.text = "<html><body><h1>Docs</h1></body></html>"
-                    with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
+                    with patch(
+                        "BaseParser.requests.get", return_value=mock_resp
+                    ) as mock_get:
                         parser.fetchUrl(other_url)
                     mock_get.assert_called_once_with(other_url, headers=default_headers)
 
@@ -1187,7 +1200,9 @@ class CharityAndSocialParsersTests(unittest.TestCase):
         self.assertEqual(author_feed["responses"]["200"], "OK")
         self.assertEqual(author_feed["source_type"], "openapi")
 
-        self.assertEqual(result["endpoints"]["Get Profile"]["category"], "app.bsky.actor")
+        self.assertEqual(
+            result["endpoints"]["Get Profile"]["category"], "app.bsky.actor"
+        )
         self.assertIn("com.atproto.sync.getBlob", result["endpoints"])
         self.assertEqual(
             result["endpoints"]["custom.example.ping"]["slug"],

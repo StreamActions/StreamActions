@@ -1761,6 +1761,7 @@ StreamActions.Abstractions.Plugins.IPluginContext.LoggerFactory.get -> Microsoft
 StreamActions.Abstractions.Plugins.IPluginContext.Services.get -> System.IServiceProvider!
 StreamActions.Abstractions.Plugins.IPluginDbContextConfigurator
 StreamActions.Abstractions.Plugins.IPluginDbContextConfigurator.ConfigureAndMigrateAsync(string! databaseProvider, string! connectionString, System.IServiceProvider! services, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+StreamActions.Abstractions.Plugins.IPluginDbContextConfigurator.GetPendingMigrationsAsync(string! provider, string! connectionString, System.IServiceProvider! serviceProvider, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
 StreamActions.Abstractions.Plugins.IPluginDbContextConfigurator.PluginId.get -> string!
 StreamActions.Abstractions.Plugins.IPluginHostEnvironment
 StreamActions.Abstractions.Plugins.IPluginHostEnvironment.HostApiVersion.get -> System.Version!

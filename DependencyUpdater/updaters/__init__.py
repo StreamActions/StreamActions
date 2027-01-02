@@ -58,4 +58,3 @@ __all__ = [
     "format_markdown_report",
     "results_to_dict",
 ]
-

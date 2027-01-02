@@ -23,9 +23,9 @@ scopes, token exchange/refresh grants, two-step container publishing, reads,
 replies/mentions, and rate-limit/90-day-grant notes.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -81,7 +81,9 @@ class ThreadsParser(BaseParser):
             ``endpoints``.
         """
         soup = BeautifulSoup(data, "html5lib")
-        for tag in soup.find_all(["script", "style", "noscript", "nav", "footer", "svg"]):
+        for tag in soup.find_all(
+            ["script", "style", "noscript", "nav", "footer", "svg"]
+        ):
             tag.decompose()
 
         root = (
@@ -195,14 +197,12 @@ class ThreadsParser(BaseParser):
         Returns:
             str: Normalized relative path starting with ``/``.
         """
-        if raw_path.startswith("http://") or raw_path.startswith("https://"):
+        if raw_path.startswith(("http://", "https://")):
             parsed = urlparse(raw_path)
             return parsed.path or "/"
         return raw_path
 
-    def _classifyKind(
-        self, method: str, path: str, grant_types: list[str]
-    ) -> str:
+    def _classifyKind(self, method: str, path: str, grant_types: list[str]) -> str:
         """
         Classify a Threads endpoint by its route semantics.
 
@@ -217,15 +217,17 @@ class ThreadsParser(BaseParser):
         lowered = path.lower()
         if grant_types or "access_token" in lowered or "/oauth/" in lowered:
             return "oauth"
-        if "replies" in lowered or "conversation" in lowered or "manage_reply" in lowered:
+        if (
+            "replies" in lowered
+            or "conversation" in lowered
+            or "manage_reply" in lowered
+        ):
             return "replies"
         if "mentions" in lowered:
             return "mentions"
         if "publishing_limit" in lowered:
             return "rate_limit"
-        if method == "POST" and (
-            lowered.endswith("/threads") or lowered.endswith("/threads_publish")
-        ):
+        if method == "POST" and lowered.endswith(("/threads", "/threads_publish")):
             return "publish"
         return "rest"
 
@@ -249,9 +251,7 @@ class ThreadsParser(BaseParser):
             return "container_create"
         return None
 
-    def _extractScopes(
-        self, text: str, tables: list[dict[str, Any]]
-    ) -> list[str]:
+    def _extractScopes(self, text: str, tables: list[dict[str, Any]]) -> list[str]:
         """
         Extract Threads OAuth2 scopes from scope tables and free text while
         ignoring non-scope endpoint segments.

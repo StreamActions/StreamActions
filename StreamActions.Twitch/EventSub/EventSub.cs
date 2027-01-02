@@ -304,6 +304,25 @@ public sealed class EventSub
     }
 
     /// <summary>
+    /// Processes an EventSub message delivered via webhook from headers and raw body bytes using <see cref="TimeProvider.System"/>.
+    /// </summary>
+    /// <param name="headers">The incoming HTTP headers.</param>
+    /// <param name="bodyBytes">The raw webhook request body bytes.</param>
+    /// <param name="secret">The secret string configured for the EventSub subscription to verify message signatures.</param>
+    /// <returns>An <see cref="EventSubWebhookResult"/> containing the processing results and appropriate HTTP response information.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="headers"/> is <see langword="null"/>; or <paramref name="secret"/> is <see langword="null"/> or whitespace.</exception>
+    /// <remarks>
+    /// <para>
+    /// See <see cref="ProcessWebhook(IReadOnlyDictionary{string, string?}, ReadOnlySpan{byte}, string, TimeProvider?)"/> for possible HTTP status codes returned in the result.
+    /// </para>
+    /// </remarks>
+    public static EventSubWebhookResult ProcessWebhook(
+        IReadOnlyDictionary<string, string?> headers,
+        ReadOnlySpan<byte> bodyBytes,
+        string secret) =>
+        ProcessWebhook(headers, bodyBytes, secret, timeProvider: null);
+
+    /// <summary>
     /// Processes an EventSub message delivered via webhook from headers and raw body bytes.
     /// </summary>
     /// <param name="headers">The incoming HTTP headers.</param>
@@ -333,7 +352,7 @@ public sealed class EventSub
         IReadOnlyDictionary<string, string?> headers,
         ReadOnlySpan<byte> bodyBytes,
         string secret,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider)
     {
         ArgumentNullException.ThrowIfNull(headers);
 

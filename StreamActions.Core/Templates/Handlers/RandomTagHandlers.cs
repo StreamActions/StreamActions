@@ -24,6 +24,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles <c>{random &lt;opt1&gt; ...}</c> and <c>{random_choice &lt;opt1&gt; ...}</c>, lazily evaluating one cryptographically chosen argument.
 /// </summary>
+/// <example>
+/// <code>{random "heads" "tails"}</code>
+/// <code>{random_choice "win" "lose" "draw"}</code>
+/// </example>
 /// <param name="tagName">The tag alias (<c>random</c> or <c>random_choice</c>).</param>
 public sealed class RandomChoiceTagHandler(string tagName = "random") : ICommandTagHandler
 {
@@ -53,6 +57,11 @@ public sealed class RandomChoiceTagHandler(string tagName = "random") : ICommand
 /// <summary>
 /// Handles <c>{random_int [min] [max]}</c>, generating a cryptographically random inclusive integer formatted with <see cref="CultureInfo.InvariantCulture"/>.
 /// </summary>
+/// <example>
+/// <code>{random_int}</code>
+/// <code>{random_int 20}</code>
+/// <code>{random_int 1 6}</code>
+/// </example>
 public sealed class RandomIntTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -115,6 +124,9 @@ public sealed class RandomIntTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles <c>{random_code &lt;len&gt;}</c>, generating a cryptographically random alphanumeric code of the requested length.
 /// </summary>
+/// <example>
+/// <code>{random_code 8}</code>
+/// </example>
 public sealed class RandomCodeTagHandler : ICommandTagHandler
 {
     /// <summary>

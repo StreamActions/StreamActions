@@ -21,6 +21,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{json_get &lt;jsonOrVarName&gt; &lt;path&gt; [defaultValue]}</c> tag for extracting values from JSON payloads or routine variables.
 /// </summary>
+/// <example>
+/// <code>{json_get reply "data.items[0].name"}</code>
+/// <code>{json_get "{\"score\":42}" "score" "0"}</code>
+/// </example>
 public sealed class JsonGetTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

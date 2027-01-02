@@ -323,6 +323,13 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
             settings.PluginUpdateScanIntervalMinutes = 360;
         }
 
+        settings.AppUpdateScanIntervalMinutes = settings.AppUpdateScanIntervalMinutes <= 0
+            ? InstanceSettings.DefaultAppUpdateScanIntervalMinutes
+            : Math.Clamp(
+                settings.AppUpdateScanIntervalMinutes,
+                InstanceSettings.MinAppUpdateScanIntervalMinutes,
+                InstanceSettings.MaxAppUpdateScanIntervalMinutes);
+
         string? trimmedWebhookUrl = settings.PublicWebhookBaseUrl?.Trim().TrimEnd('/');
         settings.PublicWebhookBaseUrl = string.IsNullOrWhiteSpace(trimmedWebhookUrl)
             ? null

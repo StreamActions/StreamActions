@@ -23,6 +23,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{or &lt;expr1&gt; &lt;expr2&gt; ...}</c> tag with lazy left-to-right short-circuiting, returning the first complete non-empty result.
 /// </summary>
+/// <example>
+/// <code>{or {1} "Guest"}</code>
+/// <code>{or {1} {2} {sender}}</code>
+/// </example>
 public sealed class OrTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -62,8 +66,13 @@ public sealed class OrTagHandler : ICommandTagHandler
 }
 
 /// <summary>
-/// Handles the <c>{if &lt;cond&gt; &lt;then&gt; [else]}</c> tag with lazy branching, supporting both truthy conditions and binary <c>eq</c>/<c>ne</c>/<c>gt</c>/<c>lt</c>/<c>contains</c> expressions.
+/// Handles the <c>{if &lt;cond&gt; &lt;then&gt; [else]}</c> tag with lazy branching, supporting truthy conditions as well as binary <c>eq</c>/<c>==</c>, <c>ne</c>/<c>!=</c>, <c>gt</c>/<c>&gt;</c>, <c>lt</c>/<c>&lt;</c>, <c>gte</c>/<c>&gt;=</c>, <c>lte</c>/<c>&lt;=</c>, and <c>contains</c> expressions in prefix or infix form.
 /// </summary>
+/// <example>
+/// <code>{if {1} "Arg given" "No arg"}</code>
+/// <code>{if {points} &gt;= 100 "VIP" "Member"}</code>
+/// <code>{if gte {points} 100 "VIP" "Member"}</code>
+/// </example>
 public sealed class IfTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -122,12 +131,9 @@ public sealed class IfTagHandler : ICommandTagHandler
             elseNode = unevaluatedArgs.Count > 2 ? unevaluatedArgs[2] : null;
         }
 
-        if (context.IsCanceled)
-        {
-            return TagResult.Incomplete;
-        }
-
-        return conditionMatched
+        return context.IsCanceled
+            ? TagResult.Incomplete
+            : conditionMatched
             ? await thenNode.EvaluateAsync(context, cancellationToken).ConfigureAwait(false)
             : elseNode is not null
             ? await elseNode.EvaluateAsync(context, cancellationToken).ConfigureAwait(false)
@@ -181,8 +187,13 @@ public sealed class IfTagHandler : ICommandTagHandler
 }
 
 /// <summary>
-/// Handles standalone binary comparison tags (<c>{eq}</c>, <c>{ne}</c>, <c>{gt}</c>, <c>{lt}</c>, <c>{contains}</c>), returning <c>"true"</c> or <c>"false"</c>.
+/// Handles standalone binary comparison tags (<c>{eq}</c>, <c>{==}</c>, <c>{ne}</c>, <c>{!=}</c>, <c>{gt}</c>, <c>{&gt;}</c>, <c>{lt}</c>, <c>{&lt;}</c>, <c>{gte}</c>, <c>{&gt;=}</c>, <c>{lte}</c>, <c>{&lt;=}</c>, and <c>{contains}</c>), returning <c>"true"</c> or <c>"false"</c>.
 /// </summary>
+/// <example>
+/// <code>{eq {1} "hello"}</code>
+/// <code>{&gt;= {points} 100}</code>
+/// <code>{&lt;= {count} 5}</code>
+/// </example>
 /// <param name="tagName">The comparison operator tag name.</param>
 public sealed class ComparisonTagHandler(string tagName) : ICommandTagHandler
 {
@@ -222,9 +233,17 @@ public sealed class ComparisonTagHandler(string tagName) : ICommandTagHandler
     /// <returns><see langword="true"/> if supported; otherwise, <see langword="false"/>.</returns>
     internal static bool IsOperator(string token) =>
         string.Equals(token, "eq", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(token, "==", StringComparison.Ordinal)
         || string.Equals(token, "ne", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(token, "!=", StringComparison.Ordinal)
         || string.Equals(token, "gt", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(token, ">", StringComparison.Ordinal)
         || string.Equals(token, "lt", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(token, "<", StringComparison.Ordinal)
+        || string.Equals(token, "gte", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(token, ">=", StringComparison.Ordinal)
+        || string.Equals(token, "lte", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(token, "<=", StringComparison.Ordinal)
         || string.Equals(token, "contains", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -236,12 +255,14 @@ public sealed class ComparisonTagHandler(string tagName) : ICommandTagHandler
     /// <returns><see langword="true"/> if the condition holds; otherwise, <see langword="false"/>.</returns>
     internal static bool EvaluateComparison(string op, string left, string right)
     {
-        if (string.Equals(op, "eq", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(op, "eq", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(op, "==", StringComparison.Ordinal))
         {
             return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
         }
 
-        if (string.Equals(op, "ne", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(op, "ne", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(op, "!=", StringComparison.Ordinal))
         {
             return !string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
         }
@@ -253,13 +274,27 @@ public sealed class ComparisonTagHandler(string tagName) : ICommandTagHandler
 
         bool isLeftNumber = double.TryParse(left.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double leftNumber);
         bool isRightNumber = double.TryParse(right.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double rightNumber);
+        bool bothNumbers = isLeftNumber && isRightNumber;
 
         return string.Equals(op, "gt", StringComparison.OrdinalIgnoreCase)
-            ? isLeftNumber && isRightNumber
+            || string.Equals(op, ">", StringComparison.Ordinal)
+            ? bothNumbers
                 ? leftNumber > rightNumber
                 : StringComparer.OrdinalIgnoreCase.Compare(left, right) > 0
-            : string.Equals(op, "lt", StringComparison.OrdinalIgnoreCase) && (isLeftNumber && isRightNumber
+            : string.Equals(op, "lt", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(op, "<", StringComparison.Ordinal)
+            ? bothNumbers
                 ? leftNumber < rightNumber
-                : StringComparer.OrdinalIgnoreCase.Compare(left, right) < 0);
+                : StringComparer.OrdinalIgnoreCase.Compare(left, right) < 0
+            : string.Equals(op, "gte", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(op, ">=", StringComparison.Ordinal)
+            ? bothNumbers
+                ? leftNumber >= rightNumber
+                : StringComparer.OrdinalIgnoreCase.Compare(left, right) >= 0
+            : (string.Equals(op, "lte", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(op, "<=", StringComparison.Ordinal))
+            && (bothNumbers
+                ? leftNumber <= rightNumber
+                : StringComparer.OrdinalIgnoreCase.Compare(left, right) <= 0);
     }
 }

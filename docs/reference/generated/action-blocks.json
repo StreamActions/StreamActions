@@ -1,0 +1,4681 @@
+{
+  "schemaVersion": 1,
+  "actions": [
+    {
+      "actionId": "bluesky.post",
+      "platformId": "bluesky",
+      "displayName": "Create Post",
+      "categoryPath": [
+        "Integrations",
+        "Social",
+        "Bluesky"
+      ],
+      "requiredPermissionKey": "action.integrations.social.post",
+      "defaultOutputVariableName": "blueskyPostUrl",
+      "parameters": [
+        {
+          "key": "text",
+          "label": "Post Text",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "link_uri",
+          "label": "Link Card URL",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "link_title",
+          "label": "Link Card Title",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "link_description",
+          "label": "Link Card Description",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "media_url",
+          "label": "Media URL",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "alt_text",
+          "label": "Media Alt Text",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "langs",
+          "label": "Language Tags (comma-separated)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "core.counter.increment",
+      "platformId": "core",
+      "displayName": "Increment Workspace Counter",
+      "categoryPath": [
+        "Core",
+        "Counters"
+      ],
+      "requiredPermissionKey": "action.manage_counters",
+      "defaultOutputVariableName": "counterValue",
+      "parameters": [
+        {
+          "key": "name",
+          "label": "Counter Name",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "delta",
+          "label": "Delta",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": "1",
+          "allowedValues": null
+        },
+        {
+          "key": "gameCategory",
+          "label": "Game / Category (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "core.http.request",
+      "platformId": "core",
+      "displayName": "Safe External HTTP Request",
+      "categoryPath": [
+        "Core",
+        "HTTP"
+      ],
+      "requiredPermissionKey": "action.run_command",
+      "defaultOutputVariableName": "httpResponse",
+      "parameters": [
+        {
+          "key": "url",
+          "label": "Target URL",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "method",
+          "label": "HTTP Method",
+          "kind": "SelectList",
+          "isRequired": true,
+          "defaultValue": "GET",
+          "allowedValues": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        {
+          "key": "body",
+          "label": "Request Body",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "contentType",
+          "label": "Content-Type",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": "application/json",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "core.kv.increment",
+      "platformId": "core",
+      "displayName": "Increment Key-Value Entry",
+      "categoryPath": [
+        "Core",
+        "Storage",
+        "Key-Value"
+      ],
+      "requiredPermissionKey": "action.run_command",
+      "defaultOutputVariableName": "kvValue",
+      "parameters": [
+        {
+          "key": "table",
+          "label": "Table",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": "action_blocks",
+          "allowedValues": null
+        },
+        {
+          "key": "section",
+          "label": "Section",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": "default",
+          "allowedValues": null
+        },
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "delta",
+          "label": "Delta",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": "1",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "core.kv.set",
+      "platformId": "core",
+      "displayName": "Set Key-Value Entry",
+      "categoryPath": [
+        "Core",
+        "Storage",
+        "Key-Value"
+      ],
+      "requiredPermissionKey": "action.run_command",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "table",
+          "label": "Table",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": "action_blocks",
+          "allowedValues": null
+        },
+        {
+          "key": "section",
+          "label": "Section",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": "default",
+          "allowedValues": null
+        },
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "value",
+          "label": "Value",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.add_role",
+      "platformId": "discord",
+      "displayName": "Add Discord Role",
+      "categoryPath": [
+        "Discord",
+        "Roles"
+      ],
+      "requiredPermissionKey": "action.discord.add_role",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "roleId",
+          "label": "Role ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.ban_member",
+      "platformId": "discord",
+      "displayName": "Ban Discord Member",
+      "categoryPath": [
+        "Discord",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.discord.ban",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "deleteMessageSeconds",
+          "label": "Delete Message Seconds (0-604800)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": "0",
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.kick_member",
+      "platformId": "discord",
+      "displayName": "Kick Discord Member",
+      "categoryPath": [
+        "Discord",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.discord.kick",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.manage_channel",
+      "platformId": "discord",
+      "displayName": "Manage Discord Channel",
+      "categoryPath": [
+        "Discord",
+        "Channels"
+      ],
+      "requiredPermissionKey": "action.discord.manage_channel",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "channelId",
+          "label": "Channel ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "name",
+          "label": "Channel Name",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "topic",
+          "label": "Channel Topic",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "rateLimitPerUser",
+          "label": "Slowmode Seconds",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "nsfw",
+          "label": "NSFW",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.purge_messages",
+      "platformId": "discord",
+      "displayName": "Purge Discord Messages",
+      "categoryPath": [
+        "Discord",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.discord.purge",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "channelId",
+          "label": "Channel ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "messageIds",
+          "label": "Comma-Separated Message IDs (2-100)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.remove_role",
+      "platformId": "discord",
+      "displayName": "Remove Discord Role",
+      "categoryPath": [
+        "Discord",
+        "Roles"
+      ],
+      "requiredPermissionKey": "action.discord.remove_role",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "roleId",
+          "label": "Role ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.reply_interaction",
+      "platformId": "discord",
+      "displayName": "Reply to Discord Interaction",
+      "categoryPath": [
+        "Discord",
+        "Interactions"
+      ],
+      "requiredPermissionKey": "action.discord.reply_interaction",
+      "defaultOutputVariableName": "discordInteractionMessageId",
+      "parameters": [
+        {
+          "key": "interactionToken",
+          "label": "Interaction Token",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "content",
+          "label": "Reply Content",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "ephemeral",
+          "label": "Ephemeral",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": "false",
+          "allowedValues": null
+        },
+        {
+          "key": "mode",
+          "label": "Reply Mode",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "edit_original",
+          "allowedValues": [
+            "edit_original",
+            "followup"
+          ]
+        }
+      ]
+    },
+    {
+      "actionId": "discord.send_embed",
+      "platformId": "discord",
+      "displayName": "Send Discord Embed",
+      "categoryPath": [
+        "Discord",
+        "Messaging"
+      ],
+      "requiredPermissionKey": "action.discord.send_embed",
+      "defaultOutputVariableName": "discordMessageId",
+      "parameters": [
+        {
+          "key": "channelId",
+          "label": "Channel ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "title",
+          "label": "Embed Title",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "description",
+          "label": "Embed Description",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "color",
+          "label": "Hex Color (e.g. #5865F2)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "content",
+          "label": "Message Content",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "footer",
+          "label": "Footer Text",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.send_webhook",
+      "platformId": "discord",
+      "displayName": "Send Guild-Scoped Discord Webhook",
+      "categoryPath": [
+        "Discord",
+        "Webhooks"
+      ],
+      "requiredPermissionKey": "action.discord.webhook_send",
+      "defaultOutputVariableName": "discordWebhookMessageId",
+      "parameters": [
+        {
+          "key": "webhookId",
+          "label": "Webhook ID",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "webhookToken",
+          "label": "Webhook Token",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "webhookUrl",
+          "label": "Webhook URL",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "content",
+          "label": "Message Content",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "username",
+          "label": "Override Username",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "avatarUrl",
+          "label": "Override Avatar URL",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.set_slowmode",
+      "platformId": "discord",
+      "displayName": "Set Discord Channel Slowmode",
+      "categoryPath": [
+        "Discord",
+        "Channels"
+      ],
+      "requiredPermissionKey": "action.discord.slowmode",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "channelId",
+          "label": "Channel ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "seconds",
+          "label": "Slowmode Seconds (0-21600)",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.temp_role",
+      "platformId": "discord",
+      "displayName": "Grant Temporary Discord Role",
+      "categoryPath": [
+        "Discord",
+        "Roles"
+      ],
+      "requiredPermissionKey": "action.discord.temp_role",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "roleId",
+          "label": "Role ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "durationSeconds",
+          "label": "Duration (seconds)",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": "3600",
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.timeout_member",
+      "platformId": "discord",
+      "displayName": "Timeout Discord Member",
+      "categoryPath": [
+        "Discord",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.discord.timeout",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "durationSeconds",
+          "label": "Duration (seconds)",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": "300",
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "discord.unban_member",
+      "platformId": "discord",
+      "displayName": "Unban Discord Member",
+      "categoryPath": [
+        "Discord",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.discord.unban",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "mastodon.post_status",
+      "platformId": "mastodon",
+      "displayName": "Post Status",
+      "categoryPath": [
+        "Integrations",
+        "Social",
+        "Mastodon"
+      ],
+      "requiredPermissionKey": "action.integrations.social.post",
+      "defaultOutputVariableName": "mastodonPostUrl",
+      "parameters": [
+        {
+          "key": "text",
+          "label": "Status Text",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "visibility",
+          "label": "Visibility",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "public",
+          "allowedValues": [
+            "public",
+            "unlisted",
+            "private",
+            "direct"
+          ]
+        },
+        {
+          "key": "spoiler_text",
+          "label": "Content Warning",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "sensitive",
+          "label": "Sensitive Media",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": "false",
+          "allowedValues": null
+        },
+        {
+          "key": "media_url",
+          "label": "Media URL",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "media_asset_id",
+          "label": "Media Asset ID",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "alt_text",
+          "label": "Media Alt Text",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "obs.set_text_gdi",
+      "platformId": "obs",
+      "displayName": "Set OBS Text Source",
+      "categoryPath": [
+        "OBS",
+        "Sources"
+      ],
+      "requiredPermissionKey": "action.obs.set_text_gdi",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "inputName",
+          "label": "Input Name",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "text",
+          "label": "Text",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "obs.switch_scene",
+      "platformId": "obs",
+      "displayName": "Switch OBS Scene",
+      "categoryPath": [
+        "OBS",
+        "Scenes"
+      ],
+      "requiredPermissionKey": "action.obs.switch_scene",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sceneName",
+          "label": "Scene Name",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "obs.toggle_source",
+      "platformId": "obs",
+      "displayName": "Toggle OBS Source Visibility",
+      "categoryPath": [
+        "OBS",
+        "Sources"
+      ],
+      "requiredPermissionKey": "action.obs.toggle_source",
+      "defaultOutputVariableName": "obsSourceEnabled",
+      "parameters": [
+        {
+          "key": "sceneName",
+          "label": "Scene Name",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "sourceName",
+          "label": "Source Name",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "enabled",
+          "label": "Visibility State",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "toggle",
+          "allowedValues": [
+            "toggle",
+            "true",
+            "false"
+          ]
+        }
+      ]
+    },
+    {
+      "actionId": "obs.trigger_hotkey",
+      "platformId": "obs",
+      "displayName": "Trigger OBS Hotkey",
+      "categoryPath": [
+        "OBS",
+        "Hotkeys"
+      ],
+      "requiredPermissionKey": "action.obs.trigger_hotkey",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "hotkeyName",
+          "label": "Hotkey Name",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.clear_queue",
+      "platformId": "core",
+      "displayName": "Clear Overlay Alert Queue",
+      "categoryPath": [
+        "Overlays",
+        "Alert Queue"
+      ],
+      "requiredPermissionKey": "action.overlay.clear_queue",
+      "defaultOutputVariableName": null,
+      "parameters": []
+    },
+    {
+      "actionId": "overlay.cup_clear",
+      "platformId": "core",
+      "displayName": "Clear Overlay Cup",
+      "categoryPath": [
+        "Overlays",
+        "Bits Cup"
+      ],
+      "requiredPermissionKey": "action.overlay.cup_clear",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "cup_slug",
+          "label": "Cup Slug or ID",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": "default",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.cup_drop",
+      "platformId": "core",
+      "displayName": "Drop Tokens into Overlay Cup",
+      "categoryPath": [
+        "Overlays",
+        "Bits Cup"
+      ],
+      "requiredPermissionKey": "action.overlay.cup_drop",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "cup_slug",
+          "label": "Cup Slug or ID",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": "default",
+          "allowedValues": null
+        },
+        {
+          "key": "provider_icon_key",
+          "label": "Provider Icon Key (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": "builtin:coin",
+          "allowedValues": null
+        },
+        {
+          "key": "media_asset_id",
+          "label": "Media Asset ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "count",
+          "label": "Token Count",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": "1",
+          "allowedValues": null
+        },
+        {
+          "key": "amount",
+          "label": "Amount (optional)",
+          "kind": "Decimal",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "actor_display_name",
+          "label": "Actor Display Name (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "label",
+          "label": "Token Label (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "size_px",
+          "label": "Token Size px (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "tint_color",
+          "label": "Tint Color (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "is_test",
+          "label": "Test Dispatch Only (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": "false",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.hide_layer",
+      "platformId": "core",
+      "displayName": "Hide Overlay Layer",
+      "categoryPath": [
+        "Overlays",
+        "Layers"
+      ],
+      "requiredPermissionKey": "action.overlay.hide_layer",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "overlay_id",
+          "label": "Overlay ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "layer_id",
+          "label": "Layer ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.pause_queue",
+      "platformId": "core",
+      "displayName": "Pause Overlay Alert Queue",
+      "categoryPath": [
+        "Overlays",
+        "Alert Queue"
+      ],
+      "requiredPermissionKey": "action.overlay.pause_queue",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "reason",
+          "label": "Pause Reason",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "SceneRule",
+          "allowedValues": [
+            "SceneRule",
+            "Manual",
+            "BurstShield",
+            "NoVisibleRenderer"
+          ]
+        },
+        {
+          "key": "channel",
+          "label": "Channel (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "duration",
+          "label": "Duration (optional, e.g. 5m)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.play_next_queued",
+      "platformId": "core",
+      "displayName": "Play Next Queued Overlay Alert",
+      "categoryPath": [
+        "Overlays",
+        "Alert Queue"
+      ],
+      "requiredPermissionKey": "action.overlay.play_next_queued",
+      "defaultOutputVariableName": null,
+      "parameters": []
+    },
+    {
+      "actionId": "overlay.resume_queue",
+      "platformId": "core",
+      "displayName": "Resume Overlay Alert Queue",
+      "categoryPath": [
+        "Overlays",
+        "Alert Queue"
+      ],
+      "requiredPermissionKey": "action.overlay.resume_queue",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "reason",
+          "label": "Pause Reason",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "SceneRule",
+          "allowedValues": [
+            "SceneRule",
+            "Manual",
+            "BurstShield",
+            "NoVisibleRenderer"
+          ]
+        },
+        {
+          "key": "channel",
+          "label": "Channel (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.show_layer",
+      "platformId": "core",
+      "displayName": "Show Overlay Layer",
+      "categoryPath": [
+        "Overlays",
+        "Layers"
+      ],
+      "requiredPermissionKey": "action.overlay.show_layer",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "overlay_id",
+          "label": "Overlay ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "layer_id",
+          "label": "Layer ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.skip_alert",
+      "platformId": "core",
+      "displayName": "Skip Active Overlay Alert",
+      "categoryPath": [
+        "Overlays",
+        "Alert Queue"
+      ],
+      "requiredPermissionKey": "action.overlay.skip_alert",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "overlay_id",
+          "label": "Target Overlay ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.toggle_component",
+      "platformId": "core",
+      "displayName": "Toggle Overlay Component",
+      "categoryPath": [
+        "Overlays",
+        "Components"
+      ],
+      "requiredPermissionKey": "action.overlay.toggle_component",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "overlay_id",
+          "label": "Overlay ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "component_id",
+          "label": "Component ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "visible",
+          "label": "Visible (optional)",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "toggle",
+          "allowedValues": [
+            "toggle",
+            "true",
+            "false"
+          ]
+        }
+      ]
+    },
+    {
+      "actionId": "overlay.trigger_custom_alert",
+      "platformId": "core",
+      "displayName": "Trigger Custom Overlay Alert",
+      "categoryPath": [
+        "Overlays",
+        "Alert Queue"
+      ],
+      "requiredPermissionKey": "action.overlay.trigger_custom_alert",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "message",
+          "label": "Alert Message",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "media_file",
+          "label": "Media File Key (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "duration_seconds",
+          "label": "Duration Seconds (optional)",
+          "kind": "Decimal",
+          "isRequired": false,
+          "defaultValue": "5",
+          "allowedValues": null
+        },
+        {
+          "key": "volume",
+          "label": "Volume (0-1, optional)",
+          "kind": "Decimal",
+          "isRequired": false,
+          "defaultValue": "1",
+          "allowedValues": null
+        },
+        {
+          "key": "channel_name",
+          "label": "Channel Name (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "overlay_id",
+          "label": "Target Overlay ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "is_test",
+          "label": "Test Dispatch Only (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": "false",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "threads.post",
+      "platformId": "threads",
+      "displayName": "Create Post",
+      "categoryPath": [
+        "Integrations",
+        "Social",
+        "Threads"
+      ],
+      "requiredPermissionKey": "action.integrations.social.post",
+      "defaultOutputVariableName": "threadsPostUrl",
+      "parameters": [
+        {
+          "key": "text",
+          "label": "Post Text",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "link_attachment",
+          "label": "Link Attachment URL",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "topic_tag",
+          "label": "Topic Tag",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "media_url",
+          "label": "Media URL",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.ads.snooze_next",
+      "platformId": "twitch",
+      "displayName": "Snooze Next Ad",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Ads"
+      ],
+      "requiredPermissionKey": "action.twitch.ads.snooze_next",
+      "defaultOutputVariableName": "nextAdAt",
+      "parameters": []
+    },
+    {
+      "actionId": "twitch.api.ads.start_commercial",
+      "platformId": "twitch",
+      "displayName": "Start Commercial",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Ads"
+      ],
+      "requiredPermissionKey": "action.twitch.ads.start_commercial",
+      "defaultOutputVariableName": "retryAfterSeconds",
+      "parameters": [
+        {
+          "key": "length",
+          "label": "Commercial Length Seconds (1-180)",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": "30",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.channel_points.create_reward",
+      "platformId": "twitch",
+      "displayName": "Create Custom Reward",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channel Points"
+      ],
+      "requiredPermissionKey": "action.twitch.channel_points.create_reward",
+      "defaultOutputVariableName": "rewardId",
+      "parameters": [
+        {
+          "key": "title",
+          "label": "Reward Title (max 45 chars)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "cost",
+          "label": "Reward Cost",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "prompt",
+          "label": "Prompt (optional, max 200 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isEnabled",
+          "label": "Enabled",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": "true",
+          "allowedValues": null
+        },
+        {
+          "key": "backgroundColor",
+          "label": "Background Color (#RRGGBB, optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isUserInputRequired",
+          "label": "Require User Input",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "maxPerStream",
+          "label": "Max Per Stream (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "maxPerUserPerStream",
+          "label": "Max Per User Per Stream (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "globalCooldownSeconds",
+          "label": "Global Cooldown Seconds (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "shouldRedemptionsSkipRequestQueue",
+          "label": "Skip Request Queue",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.channel_points.delete_reward",
+      "platformId": "twitch",
+      "displayName": "Delete Custom Reward",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channel Points"
+      ],
+      "requiredPermissionKey": "action.twitch.channel_points.delete_reward",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "rewardId",
+          "label": "Reward ID (GUID)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.channel_points.update_redemption",
+      "platformId": "twitch",
+      "displayName": "Update Redemption Status",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channel Points"
+      ],
+      "requiredPermissionKey": "action.twitch.channel_points.update_redemption",
+      "defaultOutputVariableName": "redemptionStatus",
+      "parameters": [
+        {
+          "key": "rewardId",
+          "label": "Reward ID (GUID)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "redemptionIds",
+          "label": "Redemption IDs (comma/semicolon GUIDs, max 50)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "status",
+          "label": "Target Status",
+          "kind": "SelectList",
+          "isRequired": true,
+          "defaultValue": "Fulfilled",
+          "allowedValues": [
+            "Fulfilled",
+            "Canceled"
+          ]
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.channel_points.update_reward",
+      "platformId": "twitch",
+      "displayName": "Update Custom Reward",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channel Points"
+      ],
+      "requiredPermissionKey": "action.twitch.channel_points.update_reward",
+      "defaultOutputVariableName": "rewardId",
+      "parameters": [
+        {
+          "key": "rewardId",
+          "label": "Reward ID (GUID)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "title",
+          "label": "Reward Title (optional, max 45 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "cost",
+          "label": "Reward Cost (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "prompt",
+          "label": "Prompt (optional, max 200 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isEnabled",
+          "label": "Enabled (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isPaused",
+          "label": "Paused (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "backgroundColor",
+          "label": "Background Color (#RRGGBB, optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isUserInputRequired",
+          "label": "Require User Input (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "maxPerStream",
+          "label": "Max Per Stream (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "maxPerUserPerStream",
+          "label": "Max Per User Per Stream (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "globalCooldownSeconds",
+          "label": "Global Cooldown Seconds (optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "shouldRedemptionsSkipRequestQueue",
+          "label": "Skip Request Queue (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.channels.add_vip",
+      "platformId": "twitch",
+      "displayName": "Add Channel VIP",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channels"
+      ],
+      "requiredPermissionKey": "action.twitch.channels.add_vip",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "user",
+          "label": "Target User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.channels.modify",
+      "platformId": "twitch",
+      "displayName": "Modify Channel Information",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channels"
+      ],
+      "requiredPermissionKey": "action.twitch.channels.modify",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "title",
+          "label": "Stream Title (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "gameId",
+          "label": "Game ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "broadcasterLanguage",
+          "label": "Broadcaster Language (ISO 639-1, optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "delay",
+          "label": "Broadcast Delay Seconds (0-900, optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "tags",
+          "label": "Channel Tags (comma/semicolon list, max 10 tags, each <=25 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "contentClassificationLabels",
+          "label": "Content Classification Labels (comma/semicolon LabelId or LabelId=true|false)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isBrandedContent",
+          "label": "Is Branded Content (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.channels.remove_vip",
+      "platformId": "twitch",
+      "displayName": "Remove Channel VIP",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channels"
+      ],
+      "requiredPermissionKey": "action.twitch.channels.remove_vip",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "user",
+          "label": "Target User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.chat.announce",
+      "platformId": "twitch",
+      "displayName": "Send Chat Announcement",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Chat"
+      ],
+      "requiredPermissionKey": "action.twitch.chat.announce",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "message",
+          "label": "Announcement Message",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "color",
+          "label": "Highlight Color",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "Primary",
+          "allowedValues": [
+            "Primary",
+            "Blue",
+            "Green",
+            "Orange",
+            "Purple"
+          ]
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.chat.pin_message",
+      "platformId": "twitch",
+      "displayName": "Pin Chat Message",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Chat"
+      ],
+      "requiredPermissionKey": "action.twitch.chat.pin_message",
+      "defaultOutputVariableName": "pinnedMessageId",
+      "parameters": [
+        {
+          "key": "messageId",
+          "label": "Message ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "durationSeconds",
+          "label": "Duration Seconds (30-1800)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": "30",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.chat.send_shoutout",
+      "platformId": "twitch",
+      "displayName": "Send Shoutout",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Chat"
+      ],
+      "requiredPermissionKey": "action.twitch.chat.send_shoutout",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "toBroadcaster",
+          "label": "Target Broadcaster ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.chat.unpin_message",
+      "platformId": "twitch",
+      "displayName": "Unpin Chat Message",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Chat"
+      ],
+      "requiredPermissionKey": "action.twitch.chat.unpin_message",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "messageId",
+          "label": "Message ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.chat.update_pinned_message",
+      "platformId": "twitch",
+      "displayName": "Update Pinned Chat Message",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Chat"
+      ],
+      "requiredPermissionKey": "action.twitch.chat.update_pinned_message",
+      "defaultOutputVariableName": "pinnedMessageId",
+      "parameters": [
+        {
+          "key": "messageId",
+          "label": "Message ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "durationSeconds",
+          "label": "Duration Seconds (30-1800)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": "30",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.chat.update_settings",
+      "platformId": "twitch",
+      "displayName": "Update Chat Settings",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Chat"
+      ],
+      "requiredPermissionKey": "action.twitch.chat.update_settings",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "emoteMode",
+          "label": "Emote-Only Mode",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "followerMode",
+          "label": "Follower-Only Mode",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "followerModeDuration",
+          "label": "Follower Duration Minutes",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "subscriberMode",
+          "label": "Subscriber-Only Mode",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "slowMode",
+          "label": "Slow Mode",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "slowModeWaitTime",
+          "label": "Slow Mode Wait Seconds",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "uniqueChatMode",
+          "label": "Unique Chat Mode",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "nonModeratorChatDelay",
+          "label": "Non-Moderator Chat Delay",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "nonModeratorChatDelayDuration",
+          "label": "Non-Moderator Chat Delay Seconds",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.clips.create",
+      "platformId": "twitch",
+      "displayName": "Create Clip",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Clips"
+      ],
+      "requiredPermissionKey": "action.twitch.clips.create",
+      "defaultOutputVariableName": "clipUrl",
+      "parameters": [
+        {
+          "key": "title",
+          "label": "Clip Title (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "duration",
+          "label": "Duration Seconds (5-60)",
+          "kind": "Decimal",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.assign_slot",
+      "platformId": "twitch",
+      "displayName": "Assign Guest Star Slot",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.assign_slot",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sessionId",
+          "label": "Guest Star Session ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "guest",
+          "label": "Guest User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "slotId",
+          "label": "Slot ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.create_session",
+      "platformId": "twitch",
+      "displayName": "Create Guest Star Session",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.create_session",
+      "defaultOutputVariableName": "sessionId",
+      "parameters": []
+    },
+    {
+      "actionId": "twitch.api.guest_star.delete_invite",
+      "platformId": "twitch",
+      "displayName": "Delete Guest Star Invite",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.delete_invite",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sessionId",
+          "label": "Guest Star Session ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "guest",
+          "label": "Guest User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.delete_slot",
+      "platformId": "twitch",
+      "displayName": "Delete Guest Star Slot",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.delete_slot",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sessionId",
+          "label": "Guest Star Session ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "guest",
+          "label": "Guest User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "slotId",
+          "label": "Slot ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "shouldReinviteGuest",
+          "label": "Reinvite Guest to Queue (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.end_session",
+      "platformId": "twitch",
+      "displayName": "End Guest Star Session",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.end_session",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sessionId",
+          "label": "Guest Star Session ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.send_invite",
+      "platformId": "twitch",
+      "displayName": "Send Guest Star Invite",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.send_invite",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sessionId",
+          "label": "Guest Star Session ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "guest",
+          "label": "Guest User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.update_settings",
+      "platformId": "twitch",
+      "displayName": "Update Guest Star Settings",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.update_settings",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "isModeratorSendLiveEnabled",
+          "label": "Allow Moderators to Send Guests Live",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "slotCount",
+          "label": "Slot Count (1-6)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isBrowserSourceAudioEnabled",
+          "label": "Enable Browser Source Audio",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "groupLayout",
+          "label": "Group Layout",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": [
+            "Tiled",
+            "Screenshare"
+          ]
+        },
+        {
+          "key": "regenerateBrowserSources",
+          "label": "Regenerate Browser Source Token",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.update_slot",
+      "platformId": "twitch",
+      "displayName": "Update Guest Star Slot",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.update_slot",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sessionId",
+          "label": "Guest Star Session ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "sourceSlotId",
+          "label": "Source Slot ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "destinationSlotId",
+          "label": "Destination Slot ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.guest_star.update_slot_settings",
+      "platformId": "twitch",
+      "displayName": "Update Guest Star Slot Settings",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Guest Star"
+      ],
+      "requiredPermissionKey": "action.twitch.guest_star.update_slot_settings",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "sessionId",
+          "label": "Guest Star Session ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "slotId",
+          "label": "Slot ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isAudioEnabled",
+          "label": "Audio Enabled (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isVideoEnabled",
+          "label": "Video Enabled (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isLive",
+          "label": "Is Live (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "volume",
+          "label": "Audio Volume (0-100, optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.add_blocked_term",
+      "platformId": "twitch",
+      "displayName": "Add Blocked Term",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.add_blocked_term",
+      "defaultOutputVariableName": "blockedTermId",
+      "parameters": [
+        {
+          "key": "text",
+          "label": "Blocked Term (2-500 chars)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.add_moderator",
+      "platformId": "twitch",
+      "displayName": "Add Channel Moderator",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.add_moderator",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "user",
+          "label": "Target User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.ban_user",
+      "platformId": "twitch",
+      "displayName": "Ban or Timeout User",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.ban_user",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "user",
+          "label": "Target User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "durationSeconds",
+          "label": "Duration Seconds (1-1209600, omit for permanent)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Reason (optional, max 500 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.delete_messages",
+      "platformId": "twitch",
+      "displayName": "Delete Chat Messages",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.delete_messages",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "messageId",
+          "label": "Message ID (optional, omit to clear chat)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.remove_blocked_term",
+      "platformId": "twitch",
+      "displayName": "Remove Blocked Term",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.remove_blocked_term",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "termId",
+          "label": "Blocked Term ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.remove_moderator",
+      "platformId": "twitch",
+      "displayName": "Remove Channel Moderator",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.remove_moderator",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "user",
+          "label": "Target User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.unban_user",
+      "platformId": "twitch",
+      "displayName": "Unban User",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.unban_user",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "user",
+          "label": "Target User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.update_shield_mode",
+      "platformId": "twitch",
+      "displayName": "Update Shield Mode Status",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.update_shield_mode",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "isActive",
+          "label": "Shield Mode Active",
+          "kind": "Boolean",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.moderation.warn_user",
+      "platformId": "twitch",
+      "displayName": "Warn Chat User",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.twitch.moderation.warn_user",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "user",
+          "label": "Target User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "reason",
+          "label": "Warning Reason (max 500 chars)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.polls.create",
+      "platformId": "twitch",
+      "displayName": "Create Poll",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Polls"
+      ],
+      "requiredPermissionKey": "action.twitch.polls.create",
+      "defaultOutputVariableName": "pollId",
+      "parameters": [
+        {
+          "key": "title",
+          "label": "Poll Title (max 60 chars)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "choices",
+          "label": "Choices (2-5 items separated by comma, semicolon, or newline)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "duration",
+          "label": "Duration Seconds (15-1800)",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "channelPointsVotingEnabled",
+          "label": "Allow Channel Points Extra Votes",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "channelPointsPerVote",
+          "label": "Channel Points Per Extra Vote (1-1000000)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.polls.end",
+      "platformId": "twitch",
+      "displayName": "End Poll",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Polls"
+      ],
+      "requiredPermissionKey": "action.twitch.polls.end",
+      "defaultOutputVariableName": "pollId",
+      "parameters": [
+        {
+          "key": "pollId",
+          "label": "Poll ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "status",
+          "label": "End Status",
+          "kind": "SelectList",
+          "isRequired": true,
+          "defaultValue": "TERMINATED",
+          "allowedValues": [
+            "TERMINATED",
+            "ARCHIVED"
+          ]
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.predictions.create",
+      "platformId": "twitch",
+      "displayName": "Create Prediction",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Predictions"
+      ],
+      "requiredPermissionKey": "action.twitch.predictions.create",
+      "defaultOutputVariableName": "predictionId",
+      "parameters": [
+        {
+          "key": "title",
+          "label": "Prediction Title (max 45 chars)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "outcomes",
+          "label": "Outcomes (2-10 items separated by comma, semicolon, or newline)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "predictionWindowSeconds",
+          "label": "Prediction Window Seconds (30-1800)",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.predictions.end",
+      "platformId": "twitch",
+      "displayName": "End Prediction",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Predictions"
+      ],
+      "requiredPermissionKey": "action.twitch.predictions.end",
+      "defaultOutputVariableName": "predictionId",
+      "parameters": [
+        {
+          "key": "predictionId",
+          "label": "Prediction ID (GUID)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "status",
+          "label": "Target Status",
+          "kind": "SelectList",
+          "isRequired": true,
+          "defaultValue": "RESOLVED",
+          "allowedValues": [
+            "RESOLVED",
+            "CANCELED",
+            "LOCKED"
+          ]
+        },
+        {
+          "key": "winningOutcomeId",
+          "label": "Winning Outcome ID (GUID, required when RESOLVED)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.raids.cancel",
+      "platformId": "twitch",
+      "displayName": "Cancel Raid",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Raids"
+      ],
+      "requiredPermissionKey": "action.twitch.raids.cancel",
+      "defaultOutputVariableName": null,
+      "parameters": []
+    },
+    {
+      "actionId": "twitch.api.raids.start",
+      "platformId": "twitch",
+      "displayName": "Start Raid",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Raids"
+      ],
+      "requiredPermissionKey": "action.twitch.raids.start",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "toBroadcaster",
+          "label": "Target Broadcaster ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.schedule.create_segment",
+      "platformId": "twitch",
+      "displayName": "Create Schedule Segment",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Schedule"
+      ],
+      "requiredPermissionKey": "action.twitch.schedule.create_segment",
+      "defaultOutputVariableName": "segmentId",
+      "parameters": [
+        {
+          "key": "startTime",
+          "label": "Start Time (UTC ISO-8601)",
+          "kind": "DateTime",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "timezone",
+          "label": "IANA Timezone (for example, America/New_York)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "duration",
+          "label": "Duration Minutes (30-1380)",
+          "kind": "Integer",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isRecurring",
+          "label": "Recurring Weekly",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": "false",
+          "allowedValues": null
+        },
+        {
+          "key": "categoryId",
+          "label": "Category / Game ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "title",
+          "label": "Segment Title (optional, max 140 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.schedule.delete_segment",
+      "platformId": "twitch",
+      "displayName": "Delete Schedule Segment",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Schedule"
+      ],
+      "requiredPermissionKey": "action.twitch.schedule.delete_segment",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "segmentId",
+          "label": "Schedule Segment ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.schedule.update_segment",
+      "platformId": "twitch",
+      "displayName": "Update Schedule Segment",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Schedule"
+      ],
+      "requiredPermissionKey": "action.twitch.schedule.update_segment",
+      "defaultOutputVariableName": "segmentId",
+      "parameters": [
+        {
+          "key": "segmentId",
+          "label": "Schedule Segment ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "startTime",
+          "label": "Start Time (UTC ISO-8601, optional)",
+          "kind": "DateTime",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "duration",
+          "label": "Duration Minutes (30-1380, optional)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "categoryId",
+          "label": "Category / Game ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "title",
+          "label": "Segment Title (optional, max 140 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "isCanceled",
+          "label": "Cancel Segment (optional)",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "timezone",
+          "label": "IANA Timezone (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.streams.create_marker",
+      "platformId": "twitch",
+      "displayName": "Create Stream Marker",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Streams"
+      ],
+      "requiredPermissionKey": "action.twitch.streams.create_marker",
+      "defaultOutputVariableName": "markerId",
+      "parameters": [
+        {
+          "key": "description",
+          "label": "Marker Description (max 140 chars)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.api.whispers.send",
+      "platformId": "twitch",
+      "displayName": "Send Whisper",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Whispers"
+      ],
+      "requiredPermissionKey": "action.twitch.whispers.send",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "toUser",
+          "label": "Recipient User ID or Login",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "message",
+          "label": "Whisper Message",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.channel_points.set_enabled",
+      "platformId": "twitch",
+      "displayName": "Set Custom Reward Enabled",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channel Points"
+      ],
+      "requiredPermissionKey": "action.twitch.channel_points.set_enabled",
+      "defaultOutputVariableName": "rewardId",
+      "parameters": [
+        {
+          "key": "rewardId",
+          "label": "Reward ID (GUID)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "enabled",
+          "label": "Enabled",
+          "kind": "Boolean",
+          "isRequired": true,
+          "defaultValue": "true",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "twitch.channel_points.set_paused",
+      "platformId": "twitch",
+      "displayName": "Set Custom Reward Paused",
+      "categoryPath": [
+        "Twitch",
+        "Api",
+        "Channel Points"
+      ],
+      "requiredPermissionKey": "action.twitch.channel_points.set_paused",
+      "defaultOutputVariableName": "rewardId",
+      "parameters": [
+        {
+          "key": "rewardId",
+          "label": "Reward ID (GUID)",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "paused",
+          "label": "Paused",
+          "kind": "Boolean",
+          "isRequired": true,
+          "defaultValue": "true",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.api.broadcast.insert_cuepoint",
+      "platformId": "youtube",
+      "displayName": "Insert Broadcast Ad Cuepoint",
+      "categoryPath": [
+        "YouTube",
+        "Broadcast"
+      ],
+      "requiredPermissionKey": "action.youtube.broadcast.cuepoint",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "broadcastId",
+          "label": "Broadcast ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "durationSeconds",
+          "label": "Ad Duration (Seconds)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": "30",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.api.broadcast.update_metadata",
+      "platformId": "youtube",
+      "displayName": "Update Broadcast Metadata",
+      "categoryPath": [
+        "YouTube",
+        "Broadcast"
+      ],
+      "requiredPermissionKey": "action.youtube.broadcast.update",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "broadcastId",
+          "label": "Broadcast ID (optional)",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "title",
+          "label": "Broadcast Title",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "description",
+          "label": "Broadcast Description",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.api.chat.delete_message",
+      "platformId": "youtube",
+      "displayName": "Delete Live Chat Message",
+      "categoryPath": [
+        "YouTube",
+        "Chat"
+      ],
+      "requiredPermissionKey": "action.youtube.chat.delete",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "messageId",
+          "label": "Live Chat Message ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.api.moderation.ban_user",
+      "platformId": "youtube",
+      "displayName": "Ban Live Chat User",
+      "categoryPath": [
+        "YouTube",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.youtube.moderation.ban",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "channelId",
+          "label": "Target Channel ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.api.moderation.timeout_user",
+      "platformId": "youtube",
+      "displayName": "Timeout Live Chat User",
+      "categoryPath": [
+        "YouTube",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.youtube.moderation.timeout",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "channelId",
+          "label": "Target Channel ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "durationSeconds",
+          "label": "Duration (Seconds)",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": "300",
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.api.moderation.unban_user",
+      "platformId": "youtube",
+      "displayName": "Unban Live Chat User",
+      "categoryPath": [
+        "YouTube",
+        "Moderation"
+      ],
+      "requiredPermissionKey": "action.youtube.moderation.unban",
+      "defaultOutputVariableName": null,
+      "parameters": [
+        {
+          "key": "banId",
+          "label": "Live Chat Ban ID",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.api.videos.get_latest",
+      "platformId": "youtube",
+      "displayName": "Get Latest Videos / Shorts",
+      "categoryPath": [
+        "YouTube",
+        "Videos"
+      ],
+      "requiredPermissionKey": "action.youtube.videos.get_latest",
+      "defaultOutputVariableName": "youtube_latest_videos",
+      "parameters": [
+        {
+          "key": "type",
+          "label": "Content Type",
+          "kind": "SelectList",
+          "isRequired": false,
+          "defaultValue": "all",
+          "allowedValues": [
+            "all",
+            "video",
+            "short"
+          ]
+        },
+        {
+          "key": "maxResults",
+          "label": "Max Results",
+          "kind": "Integer",
+          "isRequired": false,
+          "defaultValue": "5",
+          "allowedValues": null
+        },
+        {
+          "key": "excludeLive",
+          "label": "Exclude Active Live Streams",
+          "kind": "Boolean",
+          "isRequired": false,
+          "defaultValue": "true",
+          "allowedValues": null
+        },
+        {
+          "key": "titleQuery",
+          "label": "Title Filter",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "tag",
+          "label": "Tag Filter",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        },
+        {
+          "key": "channelId",
+          "label": "Channel ID Override",
+          "kind": "TemplateString",
+          "isRequired": false,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    },
+    {
+      "actionId": "youtube.create_chapter_marker",
+      "platformId": "youtube",
+      "displayName": "Create VOD Chapter Marker",
+      "categoryPath": [
+        "YouTube",
+        "Chapters"
+      ],
+      "requiredPermissionKey": "action.youtube.chapters.create",
+      "defaultOutputVariableName": "youtube_chapter_timestamp",
+      "parameters": [
+        {
+          "key": "label",
+          "label": "Chapter Marker Label",
+          "kind": "TemplateString",
+          "isRequired": true,
+          "defaultValue": null,
+          "allowedValues": null
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "triggerId": "core.chat.message",
+      "platformId": "core",
+      "displayName": "On Chat Message",
+      "description": "Fires whenever a chat message is received in the workspace.",
+      "categoryPath": [
+        "Chat"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "senderLogin",
+          "label": "Sender Login",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "senderDisplayName",
+          "label": "Sender Display Name",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "message",
+          "label": "Message Text",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "platformId",
+          "label": "Platform ID",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.automod.executed",
+      "platformId": "discord",
+      "displayName": "On Discord AutoMod Executed",
+      "description": "Fires when Discord native Auto Moderation executes an action on a message.",
+      "categoryPath": [
+        "Discord",
+        "Moderation"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "rule_id",
+          "label": "Rule ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "matched_keyword",
+          "label": "Matched Keyword",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "content",
+          "label": "Message Content",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.member.joined",
+      "platformId": "discord",
+      "displayName": "On Discord Member Joined",
+      "description": "Fires when a user joins the bound Discord guild.",
+      "categoryPath": [
+        "Discord",
+        "Members"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "username",
+          "label": "Username",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.member.left",
+      "platformId": "discord",
+      "displayName": "On Discord Member Left",
+      "description": "Fires when a member leaves or is removed from the bound Discord guild.",
+      "categoryPath": [
+        "Discord",
+        "Members"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "username",
+          "label": "Username",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.member.role_changed",
+      "platformId": "discord",
+      "displayName": "On Discord Member Roles Changed",
+      "description": "Fires when a guild member's assigned Discord role list is updated.",
+      "categoryPath": [
+        "Discord",
+        "Members"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "username",
+          "label": "Username",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "role_ids",
+          "label": "Role IDs",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.message.bulk_deleted",
+      "platformId": "discord",
+      "displayName": "On Discord Messages Bulk Deleted",
+      "description": "Fires when multiple messages are bulk-deleted in a Discord channel.",
+      "categoryPath": [
+        "Discord",
+        "Messages"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "deleted_count",
+          "label": "Deleted Count",
+          "kind": "Integer"
+        },
+        {
+          "name": "message_ids",
+          "label": "Message IDs",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.message.deleted",
+      "platformId": "discord",
+      "displayName": "On Discord Message Deleted",
+      "description": "Fires when a single message in the bound Discord guild is deleted.",
+      "categoryPath": [
+        "Discord",
+        "Messages"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "message_id",
+          "label": "Message ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "Author User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "cached_content",
+          "label": "Cached Content",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.message.edited",
+      "platformId": "discord",
+      "displayName": "On Discord Message Edited",
+      "description": "Fires when a message in the bound Discord guild is edited.",
+      "categoryPath": [
+        "Discord",
+        "Messages"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "message_id",
+          "label": "Message ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "Author User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "previous_content",
+          "label": "Previous Content",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "content",
+          "label": "New Content",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.reaction.added",
+      "platformId": "discord",
+      "displayName": "On Discord Reaction Added",
+      "description": "Fires when a user adds a reaction emoji to a message.",
+      "categoryPath": [
+        "Discord",
+        "Reactions"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "message_id",
+          "label": "Message ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "emoji",
+          "label": "Emoji",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.reaction.removed",
+      "platformId": "discord",
+      "displayName": "On Discord Reaction Removed",
+      "description": "Fires when a user removes a reaction emoji from a message.",
+      "categoryPath": [
+        "Discord",
+        "Reactions"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "message_id",
+          "label": "Message ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "emoji",
+          "label": "Emoji",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.thread.created",
+      "platformId": "discord",
+      "displayName": "On Discord Thread Created",
+      "description": "Fires when a new thread is created in the bound Discord guild.",
+      "categoryPath": [
+        "Discord",
+        "Channels"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Thread Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "parent_id",
+          "label": "Parent Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "thread_name",
+          "label": "Thread Name",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "owner_id",
+          "label": "Owner ID",
+          "kind": "TemplateString"
+        }
+      ]
+    },
+    {
+      "triggerId": "discord.voice.state_updated",
+      "platformId": "discord",
+      "displayName": "On Discord Voice State Updated",
+      "description": "Fires when a member joins, leaves, mutes, or moves in a Discord voice channel.",
+      "categoryPath": [
+        "Discord",
+        "Voice"
+      ],
+      "supportsSchedule": false,
+      "outputParameters": [
+        {
+          "name": "guild_id",
+          "label": "Guild ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "channel_id",
+          "label": "Voice Channel ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "user_id",
+          "label": "User ID",
+          "kind": "TemplateString"
+        },
+        {
+          "name": "self_mute",
+          "label": "Self Mute",
+          "kind": "Boolean"
+        },
+        {
+          "name": "self_deaf",
+          "label": "Self Deaf",
+          "kind": "Boolean"
+        }
+      ]
+    }
+  ],
+  "predicates": [
+    {
+      "key": "Stream.Game",
+      "label": "Stream Game / Category",
+      "categoryPath": [
+        "Core",
+        "Stream"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Current game or category configured for the workspace stream.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Stream.IsOnline",
+      "label": "Stream Is Online",
+      "categoryPath": [
+        "Core",
+        "Stream"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the workspace stream is currently live on the active platform.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Ads.NextAdAt",
+      "label": "Next Scheduled Ad (UTC)",
+      "categoryPath": [
+        "Twitch",
+        "Ads"
+      ],
+      "valueKind": "DateTime",
+      "description": "ISO-8601 UTC timestamp of the next scheduled ad break.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Ads.PrerollFreeTimeSeconds",
+      "label": "Ad Pre-Roll Free Seconds",
+      "categoryPath": [
+        "Twitch",
+        "Ads"
+      ],
+      "valueKind": "Integer",
+      "description": "Remaining pre-roll-free time in seconds.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Ads.SnoozeCount",
+      "label": "Ad Snooze Count",
+      "categoryPath": [
+        "Twitch",
+        "Ads"
+      ],
+      "valueKind": "Integer",
+      "description": "Number of ad snoozes remaining for the channel.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.Delay",
+      "label": "Channel Delay (Seconds)",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "Integer",
+      "description": "Configured stream delay in seconds.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.FollowerCount",
+      "label": "Channel Follower Count",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "Integer",
+      "description": "Total number of followers on the Twitch channel.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.Game",
+      "label": "Channel Game",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Configured channel game or category name.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.GameId",
+      "label": "Channel Game ID",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Configured channel game or category ID.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.IsBrandedContent",
+      "label": "Channel Is Branded Content",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the channel is marked as branded content.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.Language",
+      "label": "Channel Language",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Configured channel broadcast language.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.SubscriberCount",
+      "label": "Channel Subscriber Count",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "Integer",
+      "description": "Total number of subscribers on the Twitch channel.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.Tags",
+      "label": "Channel Tags",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Comma-separated tags configured on the channel.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Channel.Title",
+      "label": "Channel Title",
+      "categoryPath": [
+        "Twitch",
+        "Channel"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Configured channel stream title.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.ChannelPoints.RewardCost",
+      "label": "Reward Cost",
+      "categoryPath": [
+        "Twitch",
+        "Channel Points"
+      ],
+      "valueKind": "Integer",
+      "description": "Cost in Channel Points for the specified custom reward.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "rewardId",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.ChannelPoints.RewardIsEnabled",
+      "label": "Reward Is Enabled",
+      "categoryPath": [
+        "Twitch",
+        "Channel Points"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the specified Channel Points custom reward is enabled.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "rewardId",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.ChannelPoints.RewardIsInStock",
+      "label": "Reward Is In Stock",
+      "categoryPath": [
+        "Twitch",
+        "Channel Points"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the specified Channel Points custom reward is currently in stock.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "rewardId",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.ChannelPoints.RewardIsPaused",
+      "label": "Reward Is Paused",
+      "categoryPath": [
+        "Twitch",
+        "Channel Points"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the specified Channel Points custom reward is paused.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "rewardId",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Charity.HasActiveCampaign",
+      "label": "Has Active Charity Campaign",
+      "categoryPath": [
+        "Twitch",
+        "Engagement"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the broadcaster currently has an active charity campaign.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.EmoteMode",
+      "label": "Chat Emote-Only Mode",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether emote-only chat mode is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.FollowerMode",
+      "label": "Chat Follower-Only Mode",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether follower-only chat mode is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.FollowerModeDuration",
+      "label": "Chat Follower-Only Duration (Minutes)",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Integer",
+      "description": "Required follow duration in minutes when follower-only mode is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.HasPinnedMessage",
+      "label": "Chat Has Pinned Message",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the chat room currently has at least one pinned message.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.NonModeratorChatDelay",
+      "label": "Chat Non-Moderator Delay",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether non-moderator chat delay is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.NonModeratorChatDelayDuration",
+      "label": "Chat Non-Moderator Delay (Seconds)",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Integer",
+      "description": "Chat delay duration in seconds for non-moderators.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.PinnedMessageCount",
+      "label": "Chat Pinned Message Count",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Integer",
+      "description": "Number of currently pinned messages in the chat room.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.SharedChatActive",
+      "label": "Shared Chat Active",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the channel is participating in an active shared chat session.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.SlowMode",
+      "label": "Chat Slow Mode",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether chat slow mode is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.SlowModeWaitTime",
+      "label": "Chat Slow Mode Wait Time (Seconds)",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Integer",
+      "description": "Minimum seconds between chat messages when slow mode is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.SubscriberMode",
+      "label": "Chat Subscriber-Only Mode",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether subscriber-only chat mode is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Chat.UniqueChatMode",
+      "label": "Chat Unique-Message Mode",
+      "categoryPath": [
+        "Twitch",
+        "Chat"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether unique-message (R9K) chat mode is enabled.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Goals.HasActiveGoal",
+      "label": "Has Active Creator Goal",
+      "categoryPath": [
+        "Twitch",
+        "Engagement"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the broadcaster currently has at least one active creator goal.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.GuestStar.IsSessionActive",
+      "label": "Guest Star Session Active",
+      "categoryPath": [
+        "Twitch",
+        "Guest Star"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether a Guest Star session is currently active on the channel.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.HypeTrain.IsActive",
+      "label": "Hype Train Is Active",
+      "categoryPath": [
+        "Twitch",
+        "Engagement"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether a Hype Train is currently active on the channel.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.HypeTrain.Level",
+      "label": "Hype Train Level",
+      "categoryPath": [
+        "Twitch",
+        "Engagement"
+      ],
+      "valueKind": "Integer",
+      "description": "Current level of the active Hype Train.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Moderation.ShieldModeActive",
+      "label": "Shield Mode Active",
+      "categoryPath": [
+        "Twitch",
+        "Moderation"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether Twitch Shield Mode is currently active.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Poll.IsActive",
+      "label": "Poll Is Active",
+      "categoryPath": [
+        "Twitch",
+        "Polls"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether a Twitch poll is currently active.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Poll.Title",
+      "label": "Latest Poll Title",
+      "categoryPath": [
+        "Twitch",
+        "Polls"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Title of the most recent Twitch poll.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Prediction.IsActive",
+      "label": "Prediction Is Active",
+      "categoryPath": [
+        "Twitch",
+        "Predictions"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether a Twitch prediction is currently active.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Prediction.Status",
+      "label": "Latest Prediction Status",
+      "categoryPath": [
+        "Twitch",
+        "Predictions"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Status of the most recent Twitch prediction.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Prediction.Title",
+      "label": "Latest Prediction Title",
+      "categoryPath": [
+        "Twitch",
+        "Predictions"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Title of the most recent Twitch prediction.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Schedule.IsOnVacation",
+      "label": "Schedule Is On Vacation",
+      "categoryPath": [
+        "Twitch",
+        "Schedule"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the broadcaster's schedule indicates an active vacation window.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.Game",
+      "label": "Stream Game",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Game or category name of the currently live Twitch broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.GameId",
+      "label": "Stream Game ID",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Game or category ID of the currently live Twitch broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.IsLive",
+      "label": "Stream Is Live",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the Twitch channel is currently live.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.IsMature",
+      "label": "Stream Is Mature",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the live Twitch broadcast is flagged for mature audiences.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.Language",
+      "label": "Stream Language",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "TemplateString",
+      "description": "ISO 639-1 language code of the live Twitch broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.Tags",
+      "label": "Stream Tags",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Comma-separated tags applied to the live Twitch broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.Title",
+      "label": "Stream Title",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Title of the currently live Twitch broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.UptimeMinutes",
+      "label": "Stream Uptime (Minutes)",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "Integer",
+      "description": "Elapsed broadcast duration in whole minutes.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.Stream.ViewerCount",
+      "label": "Stream Viewer Count",
+      "categoryPath": [
+        "Twitch",
+        "Stream"
+      ],
+      "valueKind": "Integer",
+      "description": "Current concurrent viewer count on the live Twitch broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.User.IsBanned",
+      "label": "User Is Banned",
+      "categoryPath": [
+        "Twitch",
+        "User"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the target or triggering user is banned or timed out in the channel.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "userId or login",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.User.IsFollower",
+      "label": "User Is Follower",
+      "categoryPath": [
+        "Twitch",
+        "User"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the target or triggering user follows the channel.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "userId or login",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.User.IsGiftSubscription",
+      "label": "User Subscription Is Gift",
+      "categoryPath": [
+        "Twitch",
+        "User"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the target or triggering user's subscription was gifted.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "userId or login",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.User.IsModerator",
+      "label": "User Is Moderator",
+      "categoryPath": [
+        "Twitch",
+        "User"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the target or triggering user is a moderator in the channel.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "userId or login",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.User.IsSubscriber",
+      "label": "User Is Subscriber",
+      "categoryPath": [
+        "Twitch",
+        "User"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the target or triggering user is subscribed to the channel.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "userId or login",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.User.IsVip",
+      "label": "User Is VIP",
+      "categoryPath": [
+        "Twitch",
+        "User"
+      ],
+      "valueKind": "Boolean",
+      "description": "Whether the target or triggering user is a VIP in the channel.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "userId or login",
+      "allowedValues": null
+    },
+    {
+      "key": "Twitch.User.SubscriptionTier",
+      "label": "User Subscription Tier",
+      "categoryPath": [
+        "Twitch",
+        "User"
+      ],
+      "valueKind": "SelectList",
+      "description": "Subscription tier (1000, 2000, or 3000) of the target or triggering user.",
+      "supportsKeyArgument": true,
+      "argumentPlaceholder": "userId or login",
+      "allowedValues": [
+        "1000",
+        "2000",
+        "3000"
+      ]
+    },
+    {
+      "key": "User.Designation",
+      "label": "User Designation",
+      "categoryPath": [
+        "Core",
+        "User"
+      ],
+      "valueKind": "SelectList",
+      "description": "Platform role designations held by the triggering or executing actor.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": [
+        "None",
+        "Broadcaster",
+        "Moderator",
+        "Vip",
+        "Subscriber",
+        "Regular",
+        "Follower",
+        "Everyone"
+      ]
+    },
+    {
+      "key": "User.Username",
+      "label": "User Username",
+      "categoryPath": [
+        "Core",
+        "User"
+      ],
+      "valueKind": "TemplateString",
+      "description": "Username of the triggering or executing actor.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "YouTube.Broadcast.Id",
+      "label": "YouTube Active Broadcast ID",
+      "categoryPath": [
+        "YouTube",
+        "Broadcast"
+      ],
+      "valueKind": "TemplateString",
+      "description": "The identifier of the currently active YouTube Live broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "YouTube.Quota.PercentUsed",
+      "label": "YouTube Daily Quota Used (%)",
+      "categoryPath": [
+        "YouTube",
+        "Quota"
+      ],
+      "valueKind": "Decimal",
+      "description": "Percentage of the daily YouTube Data API v3 quota cap consumed for this client ID.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "YouTube.Stream.IsLive",
+      "label": "YouTube Stream Is Live",
+      "categoryPath": [
+        "YouTube",
+        "Stream"
+      ],
+      "valueKind": "Boolean",
+      "description": "True when the workspace's YouTube Live broadcast is currently live.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "YouTube.Stream.Title",
+      "label": "YouTube Stream Title",
+      "categoryPath": [
+        "YouTube",
+        "Stream"
+      ],
+      "valueKind": "TemplateString",
+      "description": "The title of the active YouTube Live broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    },
+    {
+      "key": "YouTube.Stream.ViewerCount",
+      "label": "YouTube Concurrent Viewers",
+      "categoryPath": [
+        "YouTube",
+        "Stream"
+      ],
+      "valueKind": "Integer",
+      "description": "Current concurrent viewer count on the active YouTube Live broadcast.",
+      "supportsKeyArgument": false,
+      "argumentPlaceholder": null,
+      "allowedValues": null
+    }
+  ]
+}

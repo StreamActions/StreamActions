@@ -1,0 +1,1535 @@
+{
+  "components": {
+    "schemas": {
+      "IBootstrapTokenService": {
+        "description": "Manages single-instance console bootstrap tokens used to authorize initial panel setup.",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "StreamActions.Daemon | v1",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.1",
+  "paths": {
+    "/account/sessions/revoke-others": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/admin/backup/global/import": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    },
+    "/admin/backup/global/jobs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    },
+    "/admin/plugins/restart": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AdminPluginEndpoints"
+        ]
+      }
+    },
+    "/admin/plugins/scan": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AdminPluginEndpoints"
+        ]
+      }
+    },
+    "/admin/rootkey/backup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AdminRootKeyEndpoints"
+        ]
+      }
+    },
+    "/api/v1/root/backups/global/jobs": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "RootBackupApiEndpoints"
+        ]
+      }
+    },
+    "/api/v1/root/backups/jobs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "RootBackupApiEndpoints"
+        ]
+      }
+    },
+    "/api/v1/root/backups/jobs/{jobId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "RootBackupApiEndpoints"
+        ]
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "RootBackupApiEndpoints"
+        ]
+      }
+    },
+    "/api/v1/root/backups/jobs/{jobId}/download": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "RootBackupApiEndpoints"
+        ]
+      }
+    },
+    "/api/v1/root/workspaces": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "RootBackupApiEndpoints"
+        ]
+      }
+    },
+    "/api/v1/root/workspaces/{workspaceId}/backups/jobs": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "RootBackupApiEndpoints"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/overlays/cups/{cupSlugOrId}/drop": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cupSlugOrId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayCupEndpoints"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/timers/{timerSlug}/trigger": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "timerSlug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ExternalTimerTriggerEndpoints"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/triggers/{triggerSlug}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "triggerSlug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ExternalTriggerEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays/cups": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayCupEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays/cups/{cupSlugOrId}/clear": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cupSlugOrId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayCupEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays/import": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays/{overlayId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays/{overlayId}/duplicate": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays/{overlayId}/export": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/overlays/{overlayId}/test": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/vfs/media": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MediaVfsEndpoints"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MediaVfsEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/vfs/media/{assetId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MediaVfsEndpoints"
+        ]
+      }
+    },
+    "/api/workspaces/{workspaceId}/vfs/media/{assetId}/content": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MediaVfsEndpoints"
+        ]
+      }
+    },
+    "/auth/login-hint/clear": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/passkey/create-options": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/passkey/register": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/passkey/request-options": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/passkey/verify": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/recovery/verify": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/totp/enroll/begin": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/totp/enroll/confirm": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/mfa/totp/verify": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "MfaEndpoints"
+        ]
+      }
+    },
+    "/auth/oidc/{slug}/callback": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/oidc/{slug}/login": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/passkey/login": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/passkey/request-options": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/workspace/select": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/{platform}/callback": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/auth/{platform}/login": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "AuthEndpoints"
+        ]
+      }
+    },
+    "/c/{slug}/auth/logout": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ViewerPortalAuthEndpoints"
+        ]
+      }
+    },
+    "/c/{slug}/auth/{platform}/callback": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ViewerPortalAuthEndpoints"
+        ]
+      }
+    },
+    "/c/{slug}/auth/{platform}/login": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ViewerPortalAuthEndpoints"
+        ]
+      }
+    },
+    "/culture/set": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "UiPreferenceEndpoints"
+        ]
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "UiPreferenceEndpoints"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ClusterMetricsEndpointExtensions"
+        ]
+      }
+    },
+    "/overlay/{overlayId}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/overlay/{overlayId}/media/{assetId}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/overlay/{overlayId}/session": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/overlay/{overlayId}/styles.css": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "overlayId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "OverlayEndpoints"
+        ]
+      }
+    },
+    "/setup/request-token": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IBootstrapTokenService"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "SetupEndpoints"
+        ]
+      }
+    },
+    "/setup/verify": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IBootstrapTokenService"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "SetupEndpoints"
+        ]
+      }
+    },
+    "/theme/set": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "UiPreferenceEndpoints"
+        ]
+      }
+    },
+    "/webhooks/integrations/{workspaceId}/{provider}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "IntegrationWebhookEndpointMapper"
+        ]
+      }
+    },
+    "/webhooks/twitch/conduit/{conduitId}/{shardId}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conduitId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "shardId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "TwitchEventSubWebhookEndpointMapper"
+        ]
+      }
+    },
+    "/webhooks/twitch/eventsub/{workspaceId}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "TwitchEventSubWebhookEndpointMapper"
+        ]
+      }
+    },
+    "/workspace/backup/import": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    },
+    "/workspace/backup/jobs": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    },
+    "/workspace/backup/jobs/{jobId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    },
+    "/workspace/backup/jobs/{jobId}/download": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    },
+    "/workspace/datastore/files/{fileName}/download": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fileName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    },
+    "/workspace/localization/export": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "WorkspaceExportEndpoints"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "SetupEndpoints"
+    },
+    {
+      "name": "AuthEndpoints"
+    },
+    {
+      "name": "ViewerPortalAuthEndpoints"
+    },
+    {
+      "name": "MfaEndpoints"
+    },
+    {
+      "name": "UiPreferenceEndpoints"
+    },
+    {
+      "name": "WorkspaceExportEndpoints"
+    },
+    {
+      "name": "RootBackupApiEndpoints"
+    },
+    {
+      "name": "MediaVfsEndpoints"
+    },
+    {
+      "name": "OverlayEndpoints"
+    },
+    {
+      "name": "OverlayCupEndpoints"
+    },
+    {
+      "name": "AdminRootKeyEndpoints"
+    },
+    {
+      "name": "AdminPluginEndpoints"
+    },
+    {
+      "name": "ExternalTimerTriggerEndpoints"
+    },
+    {
+      "name": "ExternalTriggerEndpoints"
+    },
+    {
+      "name": "ClusterMetricsEndpointExtensions"
+    },
+    {
+      "name": "IntegrationWebhookEndpointMapper"
+    },
+    {
+      "name": "TwitchEventSubWebhookEndpointMapper"
+    }
+  ]
+}

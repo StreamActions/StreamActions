@@ -168,6 +168,7 @@ public sealed class PanelUserStore : IPanelUserStore
             MfaResetByAdminNoticePending = user.MfaResetByAdminNoticePending,
             PreferredTheme = user.PreferredTheme,
             PreferredCulture = NormalizeOptionalCulture(user.PreferredCulture),
+            DismissedAppUpdateVersion = NormalizeOptionalVersionTag(user.DismissedAppUpdateVersion),
             CreatedAtUtc = user.CreatedAtUtc == default ? this._timeProvider.GetUtcNow() : user.CreatedAtUtc,
             FailedAuthAttemptCount = Math.Max(0, user.FailedAuthAttemptCount),
             LastFailedAuthAtUtc = user.LastFailedAuthAtUtc,
@@ -230,6 +231,7 @@ public sealed class PanelUserStore : IPanelUserStore
             existing.MfaResetByAdminNoticePending = user.MfaResetByAdminNoticePending;
             existing.PreferredTheme = user.PreferredTheme;
             existing.PreferredCulture = NormalizeOptionalCulture(user.PreferredCulture);
+            existing.DismissedAppUpdateVersion = NormalizeOptionalVersionTag(user.DismissedAppUpdateVersion);
             existing.FailedAuthAttemptCount = Math.Max(0, user.FailedAuthAttemptCount);
             existing.LastFailedAuthAtUtc = user.LastFailedAuthAtUtc;
             existing.LockedOutUntilUtc = user.LockedOutUntilUtc;
@@ -466,4 +468,12 @@ public sealed class PanelUserStore : IPanelUserStore
     /// <returns>The trimmed culture string, or <see langword="null"/>.</returns>
     private static string? NormalizeOptionalCulture(string? culture) =>
         string.IsNullOrWhiteSpace(culture) ? null : culture.Trim();
+
+    /// <summary>
+    /// Trims an optional dismissed application version tag or normalizes blank values to <see langword="null"/>.
+    /// </summary>
+    /// <param name="versionTag">The optional release version tag.</param>
+    /// <returns>The trimmed release tag, or <see langword="null"/>.</returns>
+    private static string? NormalizeOptionalVersionTag(string? versionTag) =>
+        string.IsNullOrWhiteSpace(versionTag) ? null : versionTag.Trim();
 }

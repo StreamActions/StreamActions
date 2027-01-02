@@ -1,0 +1,442 @@
+@*
+ * This file is part of StreamActions.
+ * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ *
+ * StreamActions is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * StreamActions is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
+ *@
+
+@page "/about"
+@attribute [Authorize]
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using StreamActions.Core.Auth
+@using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Updates
+@using StreamActions.Core.Workspaces
+
+@inject IInstanceSettingsService InstanceSettingsService
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>@AuthPolicyParser.FormatPageTitle(_labels.PageTitle, _pageInstanceName)</PageTitle>
+
+<h1>@_labels.Heading</h1>
+
+<section class="sa-card sa-page-section" aria-labelledby="about-project-heading" data-about-project-card="true">
+    <h2 id="about-project-heading">@_labels.ProjectNameValue</h2>
+    <dl class="sa-about-meta-grid">
+        <div class="sa-about-meta-item">
+            <dt>@_labels.ProjectNameLabel</dt>
+            <dd data-about-project-name="true">@_labels.ProjectNameValue</dd>
+        </div>
+        <div class="sa-about-meta-item">
+            <dt>@_labels.RepositoryLabel</dt>
+            <dd>
+                <a href="@_repositoryUrl"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   data-about-repo-link="true">@_repositoryUrl</a>
+            </dd>
+        </div>
+        <div class="sa-about-meta-item">
+            <dt>@_labels.LicenseLabel</dt>
+            <dd data-about-license="true">@_labels.LicenseValue</dd>
+        </div>
+        <div class="sa-about-meta-item">
+            <dt>@_labels.CopyrightLabel</dt>
+            <dd data-about-copyright="true">@_labels.CopyrightValue</dd>
+        </div>
+    </dl>
+</section>
+
+@if (_isRootOrGlobalAdmin)
+{
+    Uri? validatedReleaseUrl = AppUpdateScanner.ValidateReleaseUrl(_snapshot?.ReleaseUrl);
+
+    <section class="sa-card sa-page-section" aria-labelledby="about-updates-heading" data-about-admin-updates="true">
+        <div class="sa-about-section-header">
+            <h2 id="about-updates-heading">@_labels.UpdatesHeading</h2>
+            @if (_snapshot is { IsUpdateAvailable: true } && !string.IsNullOrWhiteSpace(_snapshot.LatestVersionTag))
+            {
+                <span class="sa-badge sa-badge-warning sa-update-pill" data-about-update-pill="true">
+                    <svg class="sa-update-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 9v4"></path>
+                        <path d="M12 17h.01"></path>
+                        <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path>
+                    </svg>
+                    <span>@_labels.UpdateAvailablePill</span>
+                </span>
+            }
+            else if (_snapshot is { LastCheckedAtUtc: not null, LastError: null })
+            {
+                <span class="sa-badge sa-badge-success" data-about-up-to-date-pill="true">@_labels.UpToDatePill</span>
+            }
+        </div>
+
+        @if (_snapshot is { IsUpdateAvailable: true } && !string.IsNullOrWhiteSpace(_snapshot.LatestVersionTag))
+        {
+            <div class="sa-update-callout sa-page-section" role="status" data-about-update-callout="true">
+                <div class="sa-update-callout-header">
+                    <svg class="sa-update-callout-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 9v4"></path>
+                        <path d="M12 17h.01"></path>
+                        <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path>
+                    </svg>
+                    <strong class="sa-update-callout-title">@_labels.UpdateAvailableHeading</strong>
+                    <span class="sa-badge sa-update-pill" data-about-callout-pill="true">@_labels.UpdateAvailablePill</span>
+                </div>
+                <p class="sa-update-callout-body">
+                    <strong>@string.Format(CultureInfo.CurrentCulture, _labels.UpdateAvailableBodyFormat, _snapshot.LatestVersionTag, _snapshot.CurrentVersion)</strong>
+                </p>
+                @if (validatedReleaseUrl is not null)
+                {
+                    <div class="sa-update-callout-actions">
+                        <a class="sa-btn sa-btn-warning sa-touch-target"
+                           href="@validatedReleaseUrl.AbsoluteUri"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           data-about-release-link="true">@_labels.ViewReleaseLink</a>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (_snapshot?.NextAllowedCheckAtUtc is DateTimeOffset nextCheck && nextCheck > _nowUtc)
+        {
+            <p class="sa-banner sa-banner-warning sa-page-section" role="status" data-about-backoff-notice="true">
+                @string.Format(CultureInfo.CurrentCulture, _labels.BackoffNoticeFormat, FormatUtcTimestamp(nextCheck))
+            </p>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_snapshot?.LastError))
+        {
+            <p class="sa-banner sa-banner-danger sa-page-section" role="alert" data-about-update-error="true">
+                @string.Format(CultureInfo.CurrentCulture, _labels.CheckErrorNoticeFormat, _snapshot.LastError)
+            </p>
+        }
+
+        <dl class="sa-about-meta-grid">
+            <div class="sa-about-meta-item">
+                <dt>@_labels.InstalledVersionLabel</dt>
+                <dd data-about-installed-version="true">@(_snapshot?.CurrentVersion ?? _labels.UnknownVersion)</dd>
+            </div>
+            <div class="sa-about-meta-item">
+                <dt>@_labels.LatestVersionLabel</dt>
+                <dd data-about-latest-version="true">
+                    @if (!string.IsNullOrWhiteSpace(_snapshot?.LatestVersionTag))
+                    {
+                        if (validatedReleaseUrl is not null)
+                        {
+                            <a href="@validatedReleaseUrl.AbsoluteUri"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               data-about-latest-release-link="true">@_snapshot.LatestVersionTag</a>
+                        }
+                        else
+                        {
+                            @_snapshot.LatestVersionTag
+                        }
+                    }
+                    else
+                    {
+                        @_labels.UnknownVersion
+                    }
+                </dd>
+            </div>
+            <div class="sa-about-meta-item">
+                <dt>@_labels.LastCheckedLabel</dt>
+                <dd data-about-last-checked="true">
+                    @(_snapshot?.LastCheckedAtUtc is DateTimeOffset checkedAt ? FormatUtcTimestamp(checkedAt) : _labels.NeverChecked)
+                </dd>
+            </div>
+        </dl>
+
+        @if (_hasUpdateScanner)
+        {
+            <div class="sa-form-actions sa-page-section">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        disabled="@_isChecking"
+                        data-about-check-updates="true"
+                        @onclick="CheckForUpdatesNowAsync">
+                    @(_isChecking ? _labels.CheckingButton : _labels.CheckNowButton)
+                </button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// Canonical StreamActions GitHub repository URL.
+    /// </summary>
+    private const string _repositoryUrl = "https://github.com/StreamActions/StreamActions";
+
+    /// <summary>
+    /// Instance display name rendered in the page title.
+    /// </summary>
+    private string _pageInstanceName = AuthPolicyParser.DefaultInstanceName;
+
+    /// <summary>
+    /// Whether the signed-in principal holds Root or GlobalAdmin privileges.
+    /// </summary>
+    private bool _isRootOrGlobalAdmin;
+
+    /// <summary>
+    /// Whether an <see cref="IAppUpdateScanner"/> service is registered.
+    /// </summary>
+    private bool _hasUpdateScanner;
+
+    /// <summary>
+    /// Whether a manual update check is currently executing.
+    /// </summary>
+    private bool _isChecking;
+
+    /// <summary>
+    /// Cached UTC timestamp sampled during initialization or after manual checks for backoff display.
+    /// </summary>
+    private DateTimeOffset _nowUtc = DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// Latest application update snapshot visible to administrators.
+    /// </summary>
+    private AppUpdateAvailabilitySnapshot? _snapshot;
+
+    /// <summary>
+    /// Localized page labels with English fallbacks.
+    /// </summary>
+    private AboutLabels _labels = AboutLabels.Default;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        string pageInstanceName = AuthPolicyParser.ResolveInstanceName(settings);
+
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+        AboutLabels labels = await LoadLabelsAsync(localizer);
+
+        bool isRootOrGlobalAdmin = false;
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        if (authStateProvider is not null)
+        {
+            AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+            ClaimsPrincipal principal = authState.User;
+            bool isAuthenticated = principal.Identity?.IsAuthenticated == true
+                && !AuthClaims.HasTrueClaim(principal, AuthClaims.MfaPendingClaimType);
+            isRootOrGlobalAdmin = isAuthenticated
+                && (AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType)
+                    || AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType));
+        }
+
+        IAppUpdateScanner? updateScanner = isRootOrGlobalAdmin
+            ? ServiceProvider.GetService<IAppUpdateScanner>()
+            : null;
+        AppUpdateAvailabilitySnapshot? snapshot = updateScanner is not null
+            ? await updateScanner.GetLatestSnapshotAsync()
+            : null;
+        TimeProvider? timeProvider = ServiceProvider.GetService<TimeProvider>();
+
+        _pageInstanceName = pageInstanceName;
+        _labels = labels;
+        _isRootOrGlobalAdmin = isRootOrGlobalAdmin;
+        _hasUpdateScanner = updateScanner is not null;
+        _snapshot = snapshot;
+        _nowUtc = timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Runs an on-demand application update check via <see cref="IAppUpdateScanner"/>.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous update check operation.</returns>
+    private async Task CheckForUpdatesNowAsync()
+    {
+        if (!_isRootOrGlobalAdmin || _isChecking)
+        {
+            return;
+        }
+
+        IAppUpdateScanner? updateScanner = ServiceProvider.GetService<IAppUpdateScanner>();
+        if (updateScanner is null)
+        {
+            return;
+        }
+
+        _isChecking = true;
+        try
+        {
+            AppUpdateAvailabilitySnapshot refreshed = await updateScanner.ScanNowAsync();
+            TimeProvider? timeProvider = ServiceProvider.GetService<TimeProvider>();
+            _snapshot = refreshed;
+            _nowUtc = timeProvider?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        }
+        finally
+        {
+            _isChecking = false;
+        }
+    }
+
+    /// <summary>
+    /// Formats a UTC timestamp consistently across server timezones.
+    /// </summary>
+    /// <param name="value">The timestamp to format.</param>
+    /// <returns>An invariant UTC date-time string.</returns>
+    private static string FormatUtcTimestamp(DateTimeOffset value) =>
+        value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Loads localized labels from the <c>core</c> catalog with English fallbacks.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <returns>The resolved <see cref="AboutLabels"/> record.</returns>
+    private static async Task<AboutLabels> LoadLabelsAsync(IStreamActionsLocalizer? localizer)
+    {
+        AboutLabels defaults = AboutLabels.Default;
+        if (localizer is null)
+        {
+            return defaults;
+        }
+
+        string pageTitle = await ResolveUiStringAsync(localizer, "ui.about.pageTitle", defaults.PageTitle);
+        string heading = await ResolveUiStringAsync(localizer, "ui.about.heading", defaults.Heading);
+        string projectNameLabel = await ResolveUiStringAsync(localizer, "ui.about.projectNameLabel", defaults.ProjectNameLabel);
+        string projectNameValue = await ResolveUiStringAsync(localizer, "ui.about.projectNameValue", defaults.ProjectNameValue);
+        string repositoryLabel = await ResolveUiStringAsync(localizer, "ui.about.repositoryLabel", defaults.RepositoryLabel);
+        string licenseLabel = await ResolveUiStringAsync(localizer, "ui.about.licenseLabel", defaults.LicenseLabel);
+        string licenseValue = await ResolveUiStringAsync(localizer, "ui.about.licenseValue", defaults.LicenseValue);
+        string copyrightLabel = await ResolveUiStringAsync(localizer, "ui.about.copyrightLabel", defaults.CopyrightLabel);
+        string copyrightValue = await ResolveUiStringAsync(localizer, "ui.about.copyrightValue", defaults.CopyrightValue);
+        string updatesHeading = await ResolveUiStringAsync(localizer, "ui.about.updatesHeading", defaults.UpdatesHeading);
+        string installedVersionLabel = await ResolveUiStringAsync(localizer, "ui.about.installedVersionLabel", defaults.InstalledVersionLabel);
+        string latestVersionLabel = await ResolveUiStringAsync(localizer, "ui.about.latestVersionLabel", defaults.LatestVersionLabel);
+        string lastCheckedLabel = await ResolveUiStringAsync(localizer, "ui.about.lastCheckedLabel", defaults.LastCheckedLabel);
+        string neverChecked = await ResolveUiStringAsync(localizer, "ui.about.neverChecked", defaults.NeverChecked);
+        string unknownVersion = await ResolveUiStringAsync(localizer, "ui.about.unknownVersion", defaults.UnknownVersion);
+        string checkNowButton = await ResolveUiStringAsync(localizer, "ui.about.checkNowButton", defaults.CheckNowButton);
+        string checkingButton = await ResolveUiStringAsync(localizer, "ui.about.checkingButton", defaults.CheckingButton);
+        string updateAvailablePill = await ResolveUiStringAsync(localizer, "ui.about.updateAvailablePill", defaults.UpdateAvailablePill);
+        string updateAvailableHeading = await ResolveUiStringAsync(localizer, "ui.about.updateAvailableHeading", defaults.UpdateAvailableHeading);
+        string updateAvailableBodyFormat = await ResolveUiStringAsync(localizer, "ui.about.updateAvailableBody", defaults.UpdateAvailableBodyFormat);
+        string upToDatePill = await ResolveUiStringAsync(localizer, "ui.about.upToDatePill", defaults.UpToDatePill);
+        string viewReleaseLink = await ResolveUiStringAsync(localizer, "ui.about.viewReleaseLink", defaults.ViewReleaseLink);
+        string backoffNoticeFormat = await ResolveUiStringAsync(localizer, "ui.about.backoffNotice", defaults.BackoffNoticeFormat);
+        string checkErrorNoticeFormat = await ResolveUiStringAsync(localizer, "ui.about.checkErrorNotice", defaults.CheckErrorNoticeFormat);
+
+        return new AboutLabels(
+            pageTitle,
+            heading,
+            projectNameLabel,
+            projectNameValue,
+            repositoryLabel,
+            licenseLabel,
+            licenseValue,
+            copyrightLabel,
+            copyrightValue,
+            updatesHeading,
+            installedVersionLabel,
+            latestVersionLabel,
+            lastCheckedLabel,
+            neverChecked,
+            unknownVersion,
+            checkNowButton,
+            checkingButton,
+            updateAvailablePill,
+            updateAvailableHeading,
+            updateAvailableBodyFormat,
+            upToDatePill,
+            viewReleaseLink,
+            backoffNoticeFormat,
+            checkErrorNoticeFormat);
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string from the <c>core</c> catalog with fallback.
+    /// </summary>
+    /// <param name="localizer">The localizer service.</param>
+    /// <param name="key">The dotted localization key.</param>
+    /// <param name="fallback">The English fallback string.</param>
+    /// <returns>The localized or fallback string.</returns>
+    private static async Task<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer localizer,
+        string key,
+        string fallback)
+    {
+        string resolved = await localizer.GetUiStringAsync(null, "core", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Holds localized display strings rendered on the About page.
+    /// </summary>
+    private sealed record AboutLabels(
+        string PageTitle,
+        string Heading,
+        string ProjectNameLabel,
+        string ProjectNameValue,
+        string RepositoryLabel,
+        string LicenseLabel,
+        string LicenseValue,
+        string CopyrightLabel,
+        string CopyrightValue,
+        string UpdatesHeading,
+        string InstalledVersionLabel,
+        string LatestVersionLabel,
+        string LastCheckedLabel,
+        string NeverChecked,
+        string UnknownVersion,
+        string CheckNowButton,
+        string CheckingButton,
+        string UpdateAvailablePill,
+        string UpdateAvailableHeading,
+        string UpdateAvailableBodyFormat,
+        string UpToDatePill,
+        string ViewReleaseLink,
+        string BackoffNoticeFormat,
+        string CheckErrorNoticeFormat)
+    {
+        /// <summary>
+        /// Gets the default English label set.
+        /// </summary>
+        public static AboutLabels Default { get; } = new(
+            "About",
+            "About StreamActions",
+            "Project Name",
+            "StreamActions",
+            "GitHub Repository",
+            "License",
+            "AGPL-3.0-or-later",
+            "Copyright",
+            "© 2019–2026 StreamActions Team",
+            "Version & Updates",
+            "Current Installed Version",
+            "Latest Stable Release",
+            "Last Checked",
+            "Not checked yet",
+            "Unavailable",
+            "Check for Updates Now",
+            "Checking…",
+            "Update available",
+            "A newer version of StreamActions is available",
+            "StreamActions {0} is available. You are currently running {1}.",
+            "Up to date",
+            "View Release on GitHub",
+            "Update checks are paused until {0} due to rate limiting.",
+            "Last update check could not complete: {0}");
+    }
+}

@@ -23,9 +23,9 @@ API reference pages.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -44,7 +44,16 @@ class TiltifyParser(BaseParser):
     HTML reference pages covering v5 resources and webhook headers/events.
     """
 
-    _HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+    _HTTP_METHODS = (
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "options",
+        "trace",
+    )
     _HTTP_ROUTE_RE = re.compile(
         r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+((?:/|https?://)[^\s<\"'`),;]+)"
     )
@@ -94,7 +103,14 @@ class TiltifyParser(BaseParser):
             return None
         if any(
             key in loaded
-            for key in ("openapi", "swagger", "paths", "webhooks", "x-webhooks", "components")
+            for key in (
+                "openapi",
+                "swagger",
+                "paths",
+                "webhooks",
+                "x-webhooks",
+                "components",
+            )
         ):
             return loaded
         return None
@@ -119,7 +135,8 @@ class TiltifyParser(BaseParser):
         components = spec.get("components")
         schemas = (
             components["schemas"]
-            if isinstance(components, dict) and isinstance(components.get("schemas"), dict)
+            if isinstance(components, dict)
+            and isinstance(components.get("schemas"), dict)
             else {}
         )
 
@@ -152,7 +169,9 @@ class TiltifyParser(BaseParser):
             path_item = paths[path_str]
             if not isinstance(path_item, dict):
                 continue
-            methods = [m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)]
+            methods = [
+                m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)
+            ]
             shared_params = path_item.get("parameters") or []
             for method in methods:
                 operation = path_item[method]
@@ -160,8 +179,10 @@ class TiltifyParser(BaseParser):
                 resource_group = self._detectResourceGroup(
                     f"{path_str} {' '.join(str(t) for t in tags)}"
                 )
-                category = str(tags[0]).strip() if tags else (
-                    resource_group.capitalize() if resource_group else "Paths"
+                category = (
+                    str(tags[0]).strip()
+                    if tags
+                    else (resource_group.capitalize() if resource_group else "Paths")
                 )
                 raw_name = (
                     operation.get("summary")
@@ -171,7 +192,9 @@ class TiltifyParser(BaseParser):
                 title = self._cleanText(str(raw_name))
                 description = self._cleanText(str(operation.get("description") or ""))
                 slug = path_str if len(methods) == 1 else f"{path_str}#{method}"
-                endpoint_name = self._uniqueEndpointName(title, category, ret["endpoints"])
+                endpoint_name = self._uniqueEndpointName(
+                    title, category, ret["endpoints"]
+                )
                 toc_entry: dict[str, str] = {"endpoint": endpoint_name}
                 if description:
                     toc_entry["description"] = description
@@ -232,7 +255,9 @@ class TiltifyParser(BaseParser):
             hook_item = webhooks[hook_name]
             if not isinstance(hook_item, dict):
                 continue
-            methods = [m for m in self._HTTP_METHODS if isinstance(hook_item.get(m), dict)]
+            methods = [
+                m for m in self._HTTP_METHODS if isinstance(hook_item.get(m), dict)
+            ]
             shared_params = hook_item.get("parameters") or []
             for method in methods:
                 operation = hook_item[method]
@@ -248,7 +273,9 @@ class TiltifyParser(BaseParser):
                 slug = f"#webhook-{self._slugify(hook_name)}"
                 if len(methods) > 1:
                     slug = f"{slug}-{method}"
-                endpoint_name = self._uniqueEndpointName(title, category, ret["endpoints"])
+                endpoint_name = self._uniqueEndpointName(
+                    title, category, ret["endpoints"]
+                )
                 toc_entry: dict[str, str] = {"endpoint": endpoint_name}
                 if description:
                     toc_entry["description"] = description
@@ -367,7 +394,9 @@ class TiltifyParser(BaseParser):
             dict[str, Any]: Parsed ``toc`` and ``endpoints`` dictionary.
         """
         soup = BeautifulSoup(html, "html5lib")
-        for tag in soup.find_all(["script", "style", "noscript", "nav", "footer", "svg"]):
+        for tag in soup.find_all(
+            ["script", "style", "noscript", "nav", "footer", "svg"]
+        ):
             tag.decompose()
 
         root = (
@@ -613,7 +642,9 @@ class TiltifyParser(BaseParser):
             prefix = "#/components/schemas/"
             if ref_val.startswith(prefix):
                 schema_name = ref_val[len(prefix) :]
-                if schema_name not in visited and isinstance(schemas.get(schema_name), dict):
+                if schema_name not in visited and isinstance(
+                    schemas.get(schema_name), dict
+                ):
                     visited.add(schema_name)
                     self._collectSchemaRefsAndEvents(
                         schemas[schema_name], schemas, refs, events, visited
@@ -673,7 +704,9 @@ class TiltifyParser(BaseParser):
         Returns:
             list[str]: Sorted unique header names preserving original casing.
         """
-        return sorted({match.group(1) for match in self._WEBHOOK_HEADER_RE.finditer(text)})
+        return sorted(
+            {match.group(1) for match in self._WEBHOOK_HEADER_RE.finditer(text)}
+        )
 
     def _extractEventNames(self, text: str) -> list[str]:
         """
@@ -689,8 +722,12 @@ class TiltifyParser(BaseParser):
             {
                 match.group(1)
                 for match in self._EVENT_NAME_RE.finditer(text)
-                if not match.group(1).startswith(("v5api.", "api.", "www.", "developers."))
-                and not match.group(1).endswith((".com", ".json", ".html", ".org", ".io"))
+                if not match.group(1).startswith(
+                    ("v5api.", "api.", "www.", "developers.")
+                )
+                and not match.group(1).endswith(
+                    (".com", ".json", ".html", ".org", ".io")
+                )
             }
         )
 

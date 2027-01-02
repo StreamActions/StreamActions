@@ -24,6 +24,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// Handles the <c>{timer "&lt;nameOrSlug&gt;"}</c> AST tag by resolving the named workspace countdown timer
 /// from <see cref="ICountdownTimerService"/> and returning its formatted live display text.
 /// </summary>
+/// <example>
+/// <code>{timer "launch"}</code>
+/// <code>{timer "subathon-goal"}</code>
+/// </example>
 public sealed class TimerTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

@@ -70,13 +70,21 @@ public sealed record Validate : JsonApiResponse
     public string? UserId { get; init; }
 
     /// <summary>
+    /// Validates the OAuth token assigned to the specified <see cref="TwitchSession"/> using the default Twitch validation endpoint.
+    /// </summary>
+    /// <param name="session">The <see cref="TwitchSession"/> to validate.</param>
+    /// <returns>A <see cref="Validate"/> with the current token data or a Twitch error.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="session"/> is <see langword="null"/>.</exception>
+    public static Task<Validate?> ValidateOAuth(TwitchSession session) => ValidateOAuth(session, false, "https://id.twitch.tv/oauth2/validate");
+
+    /// <summary>
     /// Validates the OAuth token assigned to the specified <see cref="TwitchSession"/>.
     /// </summary>
     /// <param name="session">The <see cref="TwitchSession"/> to validate.</param>
     /// <param name="baseAddress">The uri to the Validate endpoint.</param>
     /// <returns>A <see cref="Validate"/> with the current token data or a Twitch error.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="session"/> is <see langword="null"/>.</exception>
-    public static Task<Validate?> ValidateOAuth(TwitchSession session, string baseAddress = "https://id.twitch.tv/oauth2/validate") => ValidateOAuth(session, false, baseAddress);
+    public static Task<Validate?> ValidateOAuth(TwitchSession session, string baseAddress) => ValidateOAuth(session, false, baseAddress);
 
     /// <summary>
     /// Validates the OAuth token assigned to the specified <see cref="TwitchSession"/>, optionally skipping automatic token refresh on 401 responses.

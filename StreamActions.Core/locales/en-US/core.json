@@ -66,7 +66,8 @@
       "globalPermissions": "Global Permissions",
       "authSettings": "Auth Settings",
       "users": "Users",
-      "plugins": "Plugins"
+      "plugins": "Plugins",
+      "about": "About"
     },
     "topBar": {
       "workspaceStatus": "Workspace Status",
@@ -141,7 +142,12 @@
       "dpapiRootKeyTitle": "Windows DPAPI Root Key Backup Recommended",
       "dpapiRootKeyMessage": "Your Data Protection root key is bound to this Windows user account via DPAPI. Back up your .sarootkey recovery file so encrypted tokens, secrets, and sessions can be recovered if this machine or user profile is lost.",
       "dpapiRootKeyAction": "Back Up Root Key",
-      "dpapiRootKeyDismiss": "Dismiss"
+      "dpapiRootKeyDismiss": "Dismiss",
+      "appUpdateAvailableTitle": "Application Update Available",
+      "appUpdateAvailableMessage": "StreamActions {0} is available (currently running {1}).",
+      "appUpdateViewDetails": "View Details",
+      "appUpdateViewRelease": "Release Notes",
+      "appUpdateDismiss": "Dismiss"
     },
     "grid": {
       "searchPlaceholder": "Filter rows...",
@@ -167,6 +173,24 @@
       "offlineNotice": "Offline built-in documentation",
       "close": "Close",
       "routePrefix": "Active route:",
+      "searchLabel": "Search documentation catalog",
+      "searchPlaceholder": "Filter tags, actions, triggers, permissions...",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copy failed",
+      "examplesLabel": "Examples",
+      "noMatches": "No catalog entries match your search.",
+      "catalogTabs": "Documentation catalogs",
+      "tagsTab": "Tags",
+      "actionBlocksTab": "Action Blocks",
+      "permissionsTab": "Permissions",
+      "actionsHeading": "Actions",
+      "triggersHeading": "Triggers",
+      "predicatesHeading": "Predicates",
+      "globallyGated": "Global Gate",
+      "dangerousGlobal": "Restricted Global",
+      "showingCount": "Showing {0} of {1}",
+      "catalogEmpty": "Offline reference catalog is not bundled yet.",
       "topics": {
         "generalTitle": "StreamActions Panel Guide",
         "generalSummary": "Use the navigation sidebar or Ctrl+K quick search to jump between workspace tools, moderation shields, and administration settings.",
@@ -393,7 +417,42 @@
         "invalidWebhookUrlError": "Public Webhook Base URL must be blank or a valid absolute https:// URL without credentials, query parameters, or fragments.",
         "invalidThresholdError": "Platform Sharding Workspace Threshold must be an integer between 1 and 1,000.",
         "invalidTransportError": "Twitch EventSub Transport Override must be Auto, WebSocket, Webhook, ConduitWebSocket, or ConduitWebhook."
+      },
+      "appUpdates": {
+        "sectionTitle": "Application Update Checks",
+        "sectionDescription": "Automatically check GitHub Releases for newer stable StreamActions versions. Disable for air-gapped or externally managed deployments.",
+        "autoScanEnabledLabel": "Enable automatic application update checks",
+        "scanIntervalLabel": "Check interval (minutes, 15–10080)",
+        "saveButton": "Save Update Check Settings",
+        "savedStatus": "Saved application update check settings.",
+        "invalidIntervalError": "Check interval must be an integer between 15 and 10,080 minutes."
       }
+    },
+    "about": {
+      "pageTitle": "About",
+      "heading": "About StreamActions",
+      "projectNameLabel": "Project Name",
+      "projectNameValue": "StreamActions",
+      "repositoryLabel": "GitHub Repository",
+      "licenseLabel": "License",
+      "licenseValue": "AGPL-3.0-or-later",
+      "copyrightLabel": "Copyright",
+      "copyrightValue": "© 2019–2026 StreamActions Team",
+      "updatesHeading": "Version & Updates",
+      "installedVersionLabel": "Current Installed Version",
+      "latestVersionLabel": "Latest Stable Release",
+      "lastCheckedLabel": "Last Checked",
+      "neverChecked": "Not checked yet",
+      "unknownVersion": "Unavailable",
+      "checkNowButton": "Check for Updates Now",
+      "checkingButton": "Checking…",
+      "updateAvailablePill": "Update available",
+      "updateAvailableHeading": "A newer version of StreamActions is available",
+      "updateAvailableBody": "StreamActions {0} is available. You are currently running {1}.",
+      "upToDatePill": "Up to date",
+      "viewReleaseLink": "View Release on GitHub",
+      "backoffNotice": "Update checks are paused until {0} due to rate limiting.",
+      "checkErrorNotice": "Last update check could not complete: {0}"
     }
   },
   "responses": {

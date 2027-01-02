@@ -113,6 +113,11 @@ public static class YouTubeCommandTagHandlers
 /// <summary>
 /// Handles the <c>{yt_latest_video}</c> YouTube template tag.
 /// </summary>
+/// <example>
+/// <code>{yt_latest_video}</code>
+/// <code>{yt_latest_video "URL"}</code>
+/// <code>{yt_latest_video "TITLE"}</code>
+/// </example>
 public sealed class YouTubeLatestVideoTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -142,6 +147,11 @@ public sealed class YouTubeLatestVideoTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{yt_latest_short}</c> YouTube template tag.
 /// </summary>
+/// <example>
+/// <code>{yt_latest_short}</code>
+/// <code>{yt_latest_short "URL"}</code>
+/// <code>{yt_latest_short "TITLE"}</code>
+/// </example>
 public sealed class YouTubeLatestShortTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -171,6 +181,9 @@ public sealed class YouTubeLatestShortTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{yt_chapters}</c> YouTube template tag, returning the formatted <c>HH:mm:ss</c> VOD chapter block.
 /// </summary>
+/// <example>
+/// <code>{yt_chapters}</code>
+/// </example>
 public sealed class YouTubeChaptersTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>

@@ -22,9 +22,9 @@ GitHub Markdown parser for DonorDrive API documentation covering ``/api/...``
 resource endpoints, field tables, and ``ETag``/polling guidance.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 _PARSERS_DIR = str(Path(__file__).resolve().parent.parent)
@@ -58,7 +58,9 @@ class DonorDriveParser(BaseParser):
         r"\b(etag|if-none-match|304|poll(?:ing|ed)?|15\s*(?:s|sec(?:ond)?s?)|rate\s*limit|cache-control)\b",
         re.IGNORECASE,
     )
-    _POLL_INTERVAL_RE = re.compile(r"\b(\d+\s*(?:s|sec(?:ond)?s?|min(?:ute)?s?))\b", re.IGNORECASE)
+    _POLL_INTERVAL_RE = re.compile(
+        r"\b(\d+\s*(?:s|sec(?:ond)?s?|min(?:ute)?s?))\b", re.IGNORECASE
+    )
     _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$")
     _NON_SLUG_RE = re.compile(r"[^a-z0-9\s_-]+")
     _WS_OR_DASH_RE = re.compile(r"[\s-]+")
@@ -145,7 +147,9 @@ class DonorDriveParser(BaseParser):
             if polling_notes:
                 entry["polling_notes"] = polling_notes
                 joined_notes = " ".join(polling_notes)
-                if re.search(r"\betag\b|\bif-none-match\b", joined_notes, re.IGNORECASE):
+                if re.search(
+                    r"\betag\b|\bif-none-match\b", joined_notes, re.IGNORECASE
+                ):
                     entry["supports_etag"] = True
                 interval_match = self._POLL_INTERVAL_RE.search(joined_notes)
                 if interval_match:
@@ -258,10 +262,8 @@ class DonorDriveParser(BaseParser):
             list[str]: Cleaned cell values.
         """
         stripped = row.strip()
-        if stripped.startswith("|"):
-            stripped = stripped[1:]
-        if stripped.endswith("|"):
-            stripped = stripped[:-1]
+        stripped = stripped.removeprefix("|")
+        stripped = stripped.removesuffix("|")
         return [self._cleanText(cell.strip("` ")) for cell in stripped.split("|")]
 
     def _extractFieldsFromTables(
@@ -283,7 +285,14 @@ class DonorDriveParser(BaseParser):
                 continue
             if not any(
                 key in headers[0]
-                for key in ("field", "property", "parameter", "attribute", "name", "key")
+                for key in (
+                    "field",
+                    "property",
+                    "parameter",
+                    "attribute",
+                    "name",
+                    "key",
+                )
             ):
                 continue
             for row in table["rows"]:

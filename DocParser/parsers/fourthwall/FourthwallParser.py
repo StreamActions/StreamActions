@@ -23,9 +23,9 @@ developer documentation pages.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -196,14 +196,20 @@ class FourthwallParser(BaseParser):
             if description:
                 entry["description"] = description
             route_match = self._HTTP_ROUTE_RE.search(f"{raw_title} {description}")
-            events = sorted(set(self._UPPER_EVENT_RE.findall(f"{raw_title} {description}")))
+            events = sorted(
+                set(self._UPPER_EVENT_RE.findall(f"{raw_title} {description}"))
+            )
             if route_match:
                 entry["method"] = route_match.group(1).upper()
                 entry["path"] = route_match.group(2)
                 entry["kind"] = "openapi"
             elif events or "webhook" in category.lower() or "webhook" in href.lower():
                 entry["kind"] = "webhook"
-            elif "open-api" in href.lower() or "openapi" in category.lower() or "api" in category.lower():
+            elif (
+                "open-api" in href.lower()
+                or "openapi" in category.lower()
+                or "api" in category.lower()
+            ):
                 entry["kind"] = "openapi"
             else:
                 entry["kind"] = "doc"
@@ -234,7 +240,9 @@ class FourthwallParser(BaseParser):
 
         if not sections:
             endpoint_name = default_category
-            slug = fm_route.group(2) if fm_route else f"#{self._slugify(default_category)}"
+            slug = (
+                fm_route.group(2) if fm_route else f"#{self._slugify(default_category)}"
+            )
             description = frontmatter.get("description", "")
             toc_entry: dict[str, str] = {"endpoint": endpoint_name}
             if description:
@@ -316,7 +324,8 @@ class FourthwallParser(BaseParser):
             e.get("path") == fm_route.group(2) for e in ret["endpoints"].values()
         ):
             endpoint_name = self._uniqueEndpointName(
-                frontmatter.get("title") or f"{fm_route.group(1).upper()} {fm_route.group(2)}",
+                frontmatter.get("title")
+                or f"{fm_route.group(1).upper()} {fm_route.group(2)}",
                 "Open API",
                 ret["endpoints"],
             )
@@ -365,7 +374,9 @@ class FourthwallParser(BaseParser):
                 line, fence_char, fence_len
             )
             if not toggled and not fence_char:
-                if self._MDX_IMPORT_EXPORT_RE.match(line) or self._JSX_TAG_RE.match(line):
+                if self._MDX_IMPORT_EXPORT_RE.match(line) or self._JSX_TAG_RE.match(
+                    line
+                ):
                     continue
                 heading = self._HEADING_RE.match(line)
                 if heading:
@@ -442,7 +453,9 @@ class FourthwallParser(BaseParser):
             list[str]: Sorted unique webhook event type names.
         """
         found: set[str] = set()
-        is_webhook_ctx = "webhook" in f"{title} {category}".lower() or "event" in title.lower()
+        is_webhook_ctx = (
+            "webhook" in f"{title} {category}".lower() or "event" in title.lower()
+        )
 
         for table in tables:
             headers_lower = [h.lower() for h in table["headers"]]
@@ -567,10 +580,8 @@ class FourthwallParser(BaseParser):
             list[str]: Cleaned cell strings.
         """
         trimmed = line.strip()
-        if trimmed.startswith("|"):
-            trimmed = trimmed[1:]
-        if trimmed.endswith("|"):
-            trimmed = trimmed[:-1]
+        trimmed = trimmed.removeprefix("|")
+        trimmed = trimmed.removesuffix("|")
         return [
             self._cleanText(cell.replace(r"\|", "|"))
             for cell in self._UNESCAPED_PIPE_RE.split(trimmed)
@@ -602,10 +613,8 @@ class FourthwallParser(BaseParser):
                 if paragraph:
                     break
                 continue
-            if (
-                stripped.startswith("|")
-                or stripped.startswith("#")
-                or self._STANDALONE_ROUTE_RE.match(stripped)
+            if stripped.startswith(("|", "#")) or self._STANDALONE_ROUTE_RE.match(
+                stripped
             ):
                 if paragraph:
                     break

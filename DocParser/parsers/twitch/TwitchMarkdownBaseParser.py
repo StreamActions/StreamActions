@@ -17,9 +17,9 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 _PARSERS_DIR = str(Path(__file__).resolve().parent.parent)
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
@@ -41,9 +41,7 @@ class TwitchMarkdownBaseParser(BaseParser):
     _FIELD_BULLET_RE = re.compile(
         r"^(\s*)-\s+`([^`]+)`\s*(?:(?:—|–|-)\s*)?([^.\n]+?)(?:\.\s*(.*))?$"
     )
-    _CODE_BULLET_RE = re.compile(
-        r"^-\s+\*\*([^*]+)\*\*(?:\s*(?:(?:—|–|-)\s*)?(.*))?$"
-    )
+    _CODE_BULLET_RE = re.compile(r"^-\s+\*\*([^*]+)\*\*(?:\s*(?:(?:—|–|-)\s*)?(.*))?$")
 
     @staticmethod
     def toMarkdownUrl(url: str) -> str:
@@ -57,7 +55,7 @@ class TwitchMarkdownBaseParser(BaseParser):
             base += ".md"
         return f"{base}{sep}{frag}" if sep else base
 
-    def parseFromUrl(self, url: str, out: str = None) -> dict:
+    def parseFromUrl(self, url: str, out: str | None = None) -> dict:
         """
         Resolve the Twitch HTML documentation URL to its .md equivalent and parse it.
         """
@@ -210,12 +208,16 @@ class TwitchMarkdownBaseParser(BaseParser):
 
             if not in_code and line.lstrip().startswith("|") and i + 1 < len(lines):
                 sep_line = lines[i + 1].strip()
-                if sep_line.startswith("|") and re.match(r"^\|[\s:|-]+\|?\s*$", sep_line):
+                if sep_line.startswith("|") and re.match(
+                    r"^\|[\s:|-]+\|?\s*$", sep_line
+                ):
                     headers = [cls.stripMarkdown(c) for c in cls._splitTableRow(line)]
                     rows: list[dict[str, str]] = []
                     i += 2
                     while i < len(lines) and lines[i].lstrip().startswith("|"):
-                        cells = [cls.stripMarkdown(c) for c in cls._splitTableRow(lines[i])]
+                        cells = [
+                            cls.stripMarkdown(c) for c in cls._splitTableRow(lines[i])
+                        ]
                         if cells:
                             row = {}
                             for idx, h in enumerate(headers):
@@ -231,10 +233,8 @@ class TwitchMarkdownBaseParser(BaseParser):
     @staticmethod
     def _splitTableRow(line: str) -> list[str]:
         s = line.strip()
-        if s.startswith("|"):
-            s = s[1:]
-        if s.endswith("|"):
-            s = s[:-1]
+        s = s.removeprefix("|")
+        s = s.removesuffix("|")
         return [cell.strip() for cell in s.split("|")]
 
     @classmethod
@@ -273,7 +273,9 @@ class TwitchMarkdownBaseParser(BaseParser):
                 inline_desc = (m.group(4) or "").strip()
 
                 required_val = "No"
-                if re.search(r"\*\*Required\*\*|\bRequired\b", type_part, re.IGNORECASE):
+                if re.search(
+                    r"\*\*Required\*\*|\bRequired\b", type_part, re.IGNORECASE
+                ):
                     required_val = "Yes"
                     type_part = re.sub(
                         r",?\s*\*\*Required\*\*|,?\s*\bRequired\b",

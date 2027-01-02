@@ -17,8 +17,8 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -44,8 +44,10 @@ class TwitchEventSubWebSocketMessagesParser(TwitchMarkdownBaseParser):
             body = section["body"]
             sub_sections = self.splitSections(body, level=3)
 
-            pre_body = body.split("\n### ", 1)[0].strip() if "\n### " in body else (
-                "" if body.lstrip().startswith("### ") else body.strip()
+            pre_body = (
+                body.split("\n### ", 1)[0].strip()
+                if "\n### " in body
+                else ("" if body.lstrip().startswith("### ") else body.strip())
             )
             description = self.stripMarkdown(pre_body) or None
             message_type = None
@@ -59,18 +61,22 @@ class TwitchEventSubWebSocketMessagesParser(TwitchMarkdownBaseParser):
                 if title_lower == "message type":
                     message_type = self.stripMarkdown(sub_body) or None
                 elif title_lower == "message fields":
-                    fields = self.parseFieldBullets(sub_body, name_key="name", include_required=False)
+                    fields = self.parseFieldBullets(
+                        sub_body, name_key="name", include_required=False
+                    )
                     if not fields:
                         tables = self.parseMarkdownTables(sub_body)
                         if tables:
                             for row in tables[0]:
                                 vals = list(row.values())
                                 if len(vals) >= 3:
-                                    fields.append({
-                                        "name": vals[0],
-                                        "type": vals[1],
-                                        "description": vals[2],
-                                    })
+                                    fields.append(
+                                        {
+                                            "name": vals[0],
+                                            "type": vals[1],
+                                            "description": vals[2],
+                                        }
+                                    )
                 elif title_lower == "message example":
                     blocks = self.extractCodeBlocks(sub_body)
                     if blocks:
@@ -82,11 +88,13 @@ class TwitchEventSubWebSocketMessagesParser(TwitchMarkdownBaseParser):
                     for row in tables[0]:
                         vals = list(row.values())
                         if len(vals) >= 3:
-                            fields.append({
-                                "name": vals[0],
-                                "type": vals[1],
-                                "description": vals[2],
-                            })
+                            fields.append(
+                                {
+                                    "name": vals[0],
+                                    "type": vals[1],
+                                    "description": vals[2],
+                                }
+                            )
 
             if category not in ret["toc"]:
                 ret["toc"][category] = []

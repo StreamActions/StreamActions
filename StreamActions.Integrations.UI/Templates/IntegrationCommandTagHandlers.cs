@@ -156,6 +156,9 @@ public static class IntegrationCommandTagHandlers
 /// <summary>
 /// Handles the <c>{last_charity_donation}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{last_charity_donation}</code>
+/// </example>
 public sealed class LastCharityDonationTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -197,6 +200,9 @@ public sealed class LastCharityDonationTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{charity_total}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{charity_total}</code>
+/// </example>
 public sealed class CharityTotalTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -231,6 +237,9 @@ public sealed class CharityTotalTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{charity_goal}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{charity_goal}</code>
+/// </example>
 public sealed class CharityGoalTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -265,6 +274,9 @@ public sealed class CharityGoalTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{last_merch}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{last_merch}</code>
+/// </example>
 public sealed class LastMerchTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -314,6 +326,9 @@ public sealed class LastMerchTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{last_wishlist_gift}</c> template tag, concealing item names for surprise gifts.
 /// </summary>
+/// <example>
+/// <code>{last_wishlist_gift}</code>
+/// </example>
 public sealed class LastWishlistGiftTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -365,6 +380,11 @@ public sealed class LastWishlistGiftTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{social_last_post}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{social_last_post}</code>
+/// <code>{social_last_post "URL"}</code>
+/// <code>{social_last_post "TEXT"}</code>
+/// </example>
 public sealed class SocialLastPostTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -391,6 +411,11 @@ public sealed class SocialLastPostTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{social_last_mention}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{social_last_mention}</code>
+/// <code>{social_last_mention "URL"}</code>
+/// <code>{social_last_mention "TEXT"}</code>
+/// </example>
 public sealed class SocialLastMentionTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -417,6 +442,11 @@ public sealed class SocialLastMentionTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{social_last_repost}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{social_last_repost}</code>
+/// <code>{social_last_repost "URL"}</code>
+/// <code>{social_last_repost "TEXT"}</code>
+/// </example>
 public sealed class SocialLastRepostTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -443,6 +473,11 @@ public sealed class SocialLastRepostTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{mastodon_last_post}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{mastodon_last_post}</code>
+/// <code>{mastodon_last_post "URL"}</code>
+/// <code>{mastodon_last_post "TEXT"}</code>
+/// </example>
 public sealed class MastodonLastPostTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -469,6 +504,11 @@ public sealed class MastodonLastPostTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{bluesky_last_post}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{bluesky_last_post}</code>
+/// <code>{bluesky_last_post "URL"}</code>
+/// <code>{bluesky_last_post "TEXT"}</code>
+/// </example>
 public sealed class BlueskyLastPostTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>
@@ -495,6 +535,11 @@ public sealed class BlueskyLastPostTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{threads_last_post}</c> template tag.
 /// </summary>
+/// <example>
+/// <code>{threads_last_post}</code>
+/// <code>{threads_last_post "URL"}</code>
+/// <code>{threads_last_post "TEXT"}</code>
+/// </example>
 public sealed class ThreadsLastPostTagHandler : ICommandTagHandler
 {
     /// <inheritdoc/>

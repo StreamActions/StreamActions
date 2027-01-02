@@ -23,6 +23,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles 1-based positional command argument tags <c>{1}</c> through <c>{9}</c>, returning <see cref="TagResult.Incomplete"/> when missing or empty.
 /// </summary>
+/// <example>
+/// <code>{1}</code>
+/// <code>Hello, {1}! You picked {2}.</code>
+/// </example>
 public sealed class PositionalArgumentTagHandler : ICommandTagHandler
 {
     /// <summary>
@@ -62,10 +66,29 @@ public sealed class PositionalArgumentTagHandler : ICommandTagHandler
 }
 
 /// <summary>
-/// Handles the <c>{args [startIndex]}</c> tag, returning joined or raw command arguments starting at an optional 1-based index.
+/// Handles the <c>{args [startIndex [stopIndex]]}</c> tag, returning raw command arguments or an inclusive 1-based slice
+/// capped at index <see cref="MaxArgumentIndex"/> (20).
 /// </summary>
+/// <remarks>
+/// <para>
+/// Bare <c>{args}</c> returns all raw arguments without truncation. Passing <c>startIndex</c> slices from that 1-based
+/// index through the end, and passing an inclusive <c>stopIndex</c> returns only the requested range (allowing positional
+/// access beyond <c>{9}</c>, such as <c>{args 10 10}</c>).
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>{args}</code>
+/// <code>{args 2}</code>
+/// <code>{args 2 4}</code>
+/// <code>{args 10 10}</code>
+/// </example>
 public sealed class ArgsTagHandler : ICommandTagHandler
 {
+    /// <summary>
+    /// The maximum 1-based argument index accepted by <c>{args startIndex [stopIndex]}</c>.
+    /// </summary>
+    public const int MaxArgumentIndex = 20;
+
     /// <inheritdoc />
     public string TagName => "args";
 
@@ -80,19 +103,37 @@ public sealed class ArgsTagHandler : ICommandTagHandler
         cancellationToken.ThrowIfCancellationRequested();
 
         int startIndex = 1;
+        int? stopIndex = null;
         if (unevaluatedArgs.Count > 0)
         {
-            TagResult indexResult = await unevaluatedArgs[0].EvaluateAsync(context, cancellationToken).ConfigureAwait(false);
-            if (!indexResult.IsComplete
-                || !int.TryParse(indexResult.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedIndex))
+            TagResult startResult = await unevaluatedArgs[0].EvaluateAsync(context, cancellationToken).ConfigureAwait(false);
+            if (!startResult.IsComplete
+                || !int.TryParse(startResult.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedStart)
+                || parsedStart > MaxArgumentIndex)
             {
                 return TagResult.Incomplete;
             }
 
-            startIndex = Math.Max(1, parsedIndex);
+            startIndex = Math.Max(1, parsedStart);
         }
 
-        if (startIndex == 1 && !string.IsNullOrEmpty(context.RawArguments))
+        if (unevaluatedArgs.Count > 1)
+        {
+            TagResult stopResult = await unevaluatedArgs[1].EvaluateAsync(context, cancellationToken).ConfigureAwait(false);
+            if (!stopResult.IsComplete
+                || !int.TryParse(stopResult.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedStop))
+            {
+                return TagResult.Incomplete;
+            }
+
+            stopIndex = Math.Min(parsedStop, MaxArgumentIndex);
+            if (stopIndex.Value < startIndex)
+            {
+                return TagResult.Incomplete;
+            }
+        }
+
+        if (stopIndex is null && startIndex == 1 && !string.IsNullOrEmpty(context.RawArguments))
         {
             return TagResult.Complete(context.RawArguments);
         }
@@ -103,7 +144,15 @@ public sealed class ArgsTagHandler : ICommandTagHandler
             return TagResult.Incomplete;
         }
 
-        string joined = string.Join(' ', context.Arguments.Skip(zeroBasedStart));
+        IEnumerable<string> slice = context.Arguments.Skip(zeroBasedStart);
+        if (stopIndex.HasValue)
+        {
+            int inclusiveEnd = Math.Min(stopIndex.Value, context.Arguments.Count);
+            int count = inclusiveEnd - startIndex + 1;
+            slice = slice.Take(count);
+        }
+
+        string joined = string.Join(' ', slice);
         return TagResult.FromNonEmpty(joined);
     }
 }

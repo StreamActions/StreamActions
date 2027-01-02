@@ -17,9 +17,9 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -65,7 +65,9 @@ class TwitchReferenceParser(TwitchMarkdownBaseParser):
 
                     if sub_url not in seen_urls:
                         seen_urls.add(sub_url)
-                        cat_slug = sub_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+                        cat_slug = (
+                            sub_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+                        )
                         subpages.append((cat_slug, sub_url))
 
         if subpages:
@@ -88,8 +90,10 @@ class TwitchReferenceParser(TwitchMarkdownBaseParser):
             sub_sections = self.splitSections(body, level=3)
 
             # Text before the first ### heading is the endpoint description (and optional rate limit note)
-            pre_body = body.split("\n### ", 1)[0].strip() if "\n### " in body else (
-                "" if body.lstrip().startswith("### ") else body.strip()
+            pre_body = (
+                body.split("\n### ", 1)[0].strip()
+                if "\n### " in body
+                else ("" if body.lstrip().startswith("### ") else body.strip())
             )
 
             desc_lines: list[str] = []
@@ -120,19 +124,27 @@ class TwitchReferenceParser(TwitchMarkdownBaseParser):
                     url = self.stripMarkdown(sub_body) or None
                 elif title_lower in ("authorization", "authentication"):
                     authorization = self.stripMarkdown(sub_body) or None
-                elif title_lower.startswith("query parameter") or title_lower.startswith("request query"):
-                    req_query = self.parseFieldBullets(sub_body, name_key="parameter", include_required=True)
+                elif title_lower.startswith(("query parameter", "request query")):
+                    req_query = self.parseFieldBullets(
+                        sub_body, name_key="parameter", include_required=True
+                    )
                 elif title_lower.startswith("request body"):
-                    req_body = self.parseFieldBullets(sub_body, name_key="field", include_required=True)
-                elif title_lower.startswith("response body") or title_lower.startswith("return value"):
-                    res_body = self.parseFieldBullets(sub_body, name_key="field", include_required=False)
+                    req_body = self.parseFieldBullets(
+                        sub_body, name_key="field", include_required=True
+                    )
+                elif title_lower.startswith(("response body", "return value")):
+                    res_body = self.parseFieldBullets(
+                        sub_body, name_key="field", include_required=False
+                    )
                 elif title_lower.startswith("response code"):
                     res_codes = self.parseResponseCodes(sub_body)
                 elif title_lower == "request example":
                     blocks = self.extractCodeBlocks(sub_body)
                     if blocks:
                         ex_req_curl = blocks[0][1]
-                    text_outside = re.sub(r"```.*?```", "", sub_body, flags=re.DOTALL).strip()
+                    text_outside = re.sub(
+                        r"```.*?```", "", sub_body, flags=re.DOTALL
+                    ).strip()
                     ex_req_desc = self.stripMarkdown(text_outside) or None
                 elif title_lower == "response example":
                     blocks = self.extractCodeBlocks(sub_body)

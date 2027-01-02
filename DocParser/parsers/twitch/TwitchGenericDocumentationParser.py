@@ -17,8 +17,8 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -38,7 +38,9 @@ class TwitchGenericDocumentationParser(TwitchMarkdownBaseParser):
             "endpoints": {},
         }
 
-        for section in self.splitSectionsMulti(data, levels=(1, 2, 3), stop_at_higher=False):
+        for section in self.splitSectionsMulti(
+            data, levels=(1, 2, 3), stop_at_higher=False
+        ):
             header = section["title"]
             body = self.stripMarkdown(section["body"])
             slug = section["slug"]

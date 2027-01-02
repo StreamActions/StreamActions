@@ -155,6 +155,17 @@ public sealed record Token : JsonApiResponse
     }
 
     /// <summary>
+    /// Attempts to authorize a new User OAuth token using an authorization code and OpenID Connect configuration defaults.
+    /// </summary>
+    /// <param name="code">The authorization code.</param>
+    /// <param name="redirectUri">The redirect Uri that was used.</param>
+    /// <returns>A <see cref="Token"/> with the new token data or a Twitch error.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="code"/> is <see langword="null"/> or whitespace, or <paramref name="redirectUri"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">No client secret is configured on <see cref="TwitchApi"/>.</exception>
+    public static Task<Token?> AuthorizeOAuth(string code, Uri redirectUri) =>
+        AuthorizeOAuth(code, redirectUri, session: null, baseAddress: null, codeVerifier: null);
+
+    /// <summary>
     /// Attempts to authorize a new User OAuth token using an authorization code.
     /// </summary>
     /// <param name="code">The authorization code.</param>
@@ -165,7 +176,7 @@ public sealed record Token : JsonApiResponse
     /// <exception cref="ArgumentNullException"><paramref name="code"/> is <see langword="null"/> or whitespace, or <paramref name="redirectUri"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="codeVerifier"/> is provided but does not conform to RFC 7636 length (43-128) or character (<c>[A-Za-z0-9\-._~]</c>) requirements.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="codeVerifier"/> is <see langword="null"/> and no client secret is configured on <see cref="TwitchApi"/>.</exception>
-    public static Task<Token?> AuthorizeOAuth(string code, Uri redirectUri, string? baseAddress = null, string? codeVerifier = null) =>
+    public static Task<Token?> AuthorizeOAuth(string code, Uri redirectUri, string? baseAddress, string? codeVerifier) =>
         AuthorizeOAuth(code, redirectUri, session: null, baseAddress, codeVerifier);
 
     /// <summary>

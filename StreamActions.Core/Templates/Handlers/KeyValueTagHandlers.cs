@@ -23,6 +23,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{kv_get &lt;table&gt; &lt;section&gt; &lt;key&gt; [default]}</c> tag using <see cref="IWorkspaceKeyValueStore"/>.
 /// </summary>
+/// <example>
+/// <code>{kv_get "settings" "general" "greeting"}</code>
+/// <code>{kv_get "settings" "general" "greeting" "Hello!"}</code>
+/// </example>
 public sealed class KvGetTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -99,6 +103,9 @@ public sealed class KvGetTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{kv_set &lt;table&gt; &lt;section&gt; &lt;key&gt; &lt;val&gt;}</c> tag using <see cref="IWorkspaceKeyValueStore"/>.
 /// </summary>
+/// <example>
+/// <code>{kv_set "settings" "general" "greeting" "Welcome!"}</code>
+/// </example>
 public sealed class KvSetTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -163,6 +170,10 @@ public sealed class KvSetTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{kv_rand &lt;table&gt; [section]}</c> tag, picking a random entry from <see cref="IWorkspaceKeyValueStore"/>.
 /// </summary>
+/// <example>
+/// <code>{kv_rand "quotes"}</code>
+/// <code>{kv_rand "quotes" "funny"}</code>
+/// </example>
 public sealed class KvRandTagHandler : ICommandTagHandler
 {
     /// <summary>
@@ -230,6 +241,9 @@ public sealed class KvRandTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{kv_append &lt;table&gt; &lt;section&gt; &lt;key&gt; &lt;val&gt;}</c> tag, appending a newline-separated value in <see cref="IWorkspaceKeyValueStore"/>.
 /// </summary>
+/// <example>
+/// <code>{kv_append "files" "quotes.txt" "lines" "A new quote"}</code>
+/// </example>
 public sealed class KvAppendTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

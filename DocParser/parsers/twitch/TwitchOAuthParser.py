@@ -21,8 +21,8 @@
 Parser for Twitch OAuth token documentation (Authorization Code, PKCE, and Client Credentials flows).
 """
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -56,7 +56,9 @@ class TwitchOAuthParser(TwitchMarkdownBaseParser):
         }
         targets_by_lower = {k.lower(): v for k, v in targets.items()}
 
-        for section in self.splitSectionsMulti(data, levels=(2, 3), stop_at_higher=False):
+        for section in self.splitSectionsMulti(
+            data, levels=(2, 3), stop_at_higher=False
+        ):
             title = section["title"]
             target_key = targets_by_lower.get(title.lower())
             if target_key is None:
@@ -71,12 +73,14 @@ class TwitchOAuthParser(TwitchMarkdownBaseParser):
                 for row in tables[0]:
                     vals = list(row.values())
                     if len(vals) >= 4:
-                        req_data.append({
-                            "parameter": vals[0],
-                            "required": vals[1],
-                            "type": vals[2],
-                            "description": vals[3],
-                        })
+                        req_data.append(
+                            {
+                                "parameter": vals[0],
+                                "required": vals[1],
+                                "type": vals[2],
+                                "description": vals[3],
+                            }
+                        )
 
             ret["endpoints"][title] = {
                 "slug": slug,

@@ -21,9 +21,9 @@
 Parser for the YouTube Data API quota cost reference Markdown page.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 _YOUTUBE_DIR = str(Path(__file__).resolve().parent)
@@ -61,7 +61,9 @@ class YouTubeQuotaParser(YouTubeMarkdownBaseParser):
             "endpoints": {},
         }
 
-        quota_notes, default_daily_quota, reset_timezone = self._extractQuotaMetadata(data)
+        quota_notes, default_daily_quota, reset_timezone = self._extractQuotaMetadata(
+            data
+        )
         if quota_notes or default_daily_quota is not None:
             ret["toc"]["Quota"] = [
                 {
@@ -127,10 +129,18 @@ class YouTubeQuotaParser(YouTubeMarkdownBaseParser):
         headers_lower = [h.lower() for h in table["headers"]]
         if headers_lower and "quota cost" in headers_lower[0]:
             return True
-        if len(headers_lower) >= 3 and headers_lower[:3] == ["resource", "method", "cost"]:
+        if len(headers_lower) >= 3 and headers_lower[:3] == [
+            "resource",
+            "method",
+            "cost",
+        ]:
             return True
         for row in table["rows"][:2]:
-            if len(row) >= 3 and [c.lower() for c in row[:3]] == ["resource", "method", "cost"]:
+            if len(row) >= 3 and [c.lower() for c in row[:3]] == [
+                "resource",
+                "method",
+                "cost",
+            ]:
                 return True
         return False
 

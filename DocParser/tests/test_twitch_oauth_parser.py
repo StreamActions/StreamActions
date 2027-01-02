@@ -21,9 +21,9 @@
 Offline unit tests for TwitchOAuthParser.
 """
 
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 _TWITCH_PARSERS_DIR = str(Path(__file__).resolve().parent.parent / "parsers" / "twitch")
@@ -31,7 +31,6 @@ if _TWITCH_PARSERS_DIR not in sys.path:
     sys.path.insert(0, _TWITCH_PARSERS_DIR)
 
 from TwitchOAuthParser import TwitchOAuthParser
-
 
 SAMPLE_OAUTH_MARKDOWN = """\
 # Getting OAuth Access Tokens
@@ -122,7 +121,9 @@ class TwitchOAuthParserTests(unittest.TestCase):
         """
         self.parser = TwitchOAuthParser()
 
-    def test_parse_captures_client_credentials_pkce_and_auth_code_sections(self) -> None:
+    def test_parse_captures_client_credentials_pkce_and_auth_code_sections(
+        self,
+    ) -> None:
         """
         Verify Client Credentials Grant Flow, both PKCE sections, and standard Authorization Code sections are parsed.
         """
@@ -142,21 +143,52 @@ class TwitchOAuthParserTests(unittest.TestCase):
         self.assertEqual(list(result["endpoints"].keys()), expected_order)
 
         expected_shapes = [
-            ("Client Credentials Grant Flow", "#client-credentials-grant-flow", "requestBody", ["client_id", "client_secret", "grant_type"]),
+            (
+                "Client Credentials Grant Flow",
+                "#client-credentials-grant-flow",
+                "requestBody",
+                ["client_id", "client_secret", "grant_type"],
+            ),
             (
                 "Get the user to authorize your app (PKCE)",
                 "#get-the-user-to-authorize-your-app-pkce",
                 "requestQuery",
-                ["client_id", "code_challenge", "code_challenge_method", "force_verify", "redirect_uri", "response_type", "scope", "state"],
+                [
+                    "client_id",
+                    "code_challenge",
+                    "code_challenge_method",
+                    "force_verify",
+                    "redirect_uri",
+                    "response_type",
+                    "scope",
+                    "state",
+                ],
             ),
             (
                 "Use the authorization code to get a token (PKCE)",
                 "#use-the-authorization-code-to-get-a-token-pkce",
                 "requestBody",
-                ["client_id", "client_secret", "code", "code_verifier", "grant_type", "redirect_uri"],
+                [
+                    "client_id",
+                    "client_secret",
+                    "code",
+                    "code_verifier",
+                    "grant_type",
+                    "redirect_uri",
+                ],
             ),
-            ("Get the user to authorize your app", "#get-the-user-to-authorize-your-app", "requestQuery", ["client_id", "response_type"]),
-            ("Use the authorization code to get a token", "#use-the-authorization-code-to-get-a-token", "requestBody", ["client_id", "client_secret", "code", "grant_type", "redirect_uri"]),
+            (
+                "Get the user to authorize your app",
+                "#get-the-user-to-authorize-your-app",
+                "requestQuery",
+                ["client_id", "response_type"],
+            ),
+            (
+                "Use the authorization code to get a token",
+                "#use-the-authorization-code-to-get-a-token",
+                "requestBody",
+                ["client_id", "client_secret", "code", "grant_type", "redirect_uri"],
+            ),
         ]
 
         for name, slug, field_key, expected_params in expected_shapes:
@@ -164,13 +196,19 @@ class TwitchOAuthParserTests(unittest.TestCase):
                 endpoint = result["endpoints"][name]
                 self.assertEqual(endpoint["slug"], slug)
                 self.assertIn(field_key, endpoint)
-                self.assertEqual([row["parameter"] for row in endpoint[field_key]], expected_params)
+                self.assertEqual(
+                    [row["parameter"] for row in endpoint[field_key]], expected_params
+                )
 
         pkce_token_params = {
             row["parameter"]: row
-            for row in result["endpoints"]["Use the authorization code to get a token (PKCE)"]["requestBody"]
+            for row in result["endpoints"][
+                "Use the authorization code to get a token (PKCE)"
+            ]["requestBody"]
         }
-        self.assertEqual(pkce_token_params["client_secret"]["required"], "Confidential apps only")
+        self.assertEqual(
+            pkce_token_params["client_secret"]["required"], "Confidential apps only"
+        )
         self.assertEqual(
             pkce_token_params["code_verifier"]["description"],
             "The code verifier you created in the first step.",
@@ -193,7 +231,9 @@ class TwitchOAuthParserTests(unittest.TestCase):
                     "| grant\\_type | Yes | String | Must be set to `client_credentials`. |\n"
                 )
                 result = self.parser.parse(md)
-                self.assertEqual(result["toc"]["Authorize OAuth"], [{"endpoint": heading}])
+                self.assertEqual(
+                    result["toc"]["Authorize OAuth"], [{"endpoint": heading}]
+                )
                 self.assertEqual(result["endpoints"][heading]["slug"], expected_slug)
                 self.assertEqual(
                     result["endpoints"][heading]["requestBody"],
@@ -252,4 +292,6 @@ class TwitchOAuthParserTests(unittest.TestCase):
         )
         self.assertIn("Client Credentials Grant Flow", result["endpoints"])
         self.assertIn("Get the user to authorize your app (PKCE)", result["endpoints"])
-        self.assertIn("Use the authorization code to get a token (PKCE)", result["endpoints"])
+        self.assertIn(
+            "Use the authorization code to get a token (PKCE)", result["endpoints"]
+        )

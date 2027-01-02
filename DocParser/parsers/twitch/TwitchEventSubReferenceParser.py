@@ -17,9 +17,9 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -65,7 +65,9 @@ class TwitchEventSubReferenceParser(TwitchMarkdownBaseParser):
 
                     if sub_url not in seen_urls:
                         seen_urls.add(sub_url)
-                        cat_slug = sub_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+                        cat_slug = (
+                            sub_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+                        )
                         subpages.append((cat_slug, sub_url))
 
         if subpages:
@@ -87,8 +89,10 @@ class TwitchEventSubReferenceParser(TwitchMarkdownBaseParser):
             body = section["body"]
             sub_sections = self.splitSections(body, level=3)
 
-            pre_body = body.split("\n### ", 1)[0].strip() if "\n### " in body else (
-                "" if body.lstrip().startswith("### ") else body.strip()
+            pre_body = (
+                body.split("\n### ", 1)[0].strip()
+                if "\n### " in body
+                else ("" if body.lstrip().startswith("### ") else body.strip())
             )
             description = self.stripMarkdown(pre_body) or None
             subscription = None
@@ -109,9 +113,13 @@ class TwitchEventSubReferenceParser(TwitchMarkdownBaseParser):
                 elif title_lower in ("authorization", "authentication"):
                     authorization = self.stripMarkdown(sub_body) or None
                 elif title_lower == "subscription request body":
-                    request_body = self.parseFieldBullets(sub_body, name_key="name", include_required=True)
+                    request_body = self.parseFieldBullets(
+                        sub_body, name_key="name", include_required=True
+                    )
                 elif title_lower == "event payload":
-                    event_payload = self.parseFieldBullets(sub_body, name_key="name", include_required=False)
+                    event_payload = self.parseFieldBullets(
+                        sub_body, name_key="name", include_required=False
+                    )
                 elif "example" in title_lower:
                     blocks = self.extractCodeBlocks(sub_body)
                     if blocks:

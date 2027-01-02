@@ -23,15 +23,15 @@ OpenAPI JSON specifications.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
 import traceback
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from bs4 import BeautifulSoup, Tag
 import requests
+from bs4 import BeautifulSoup, Tag
 
 _PARSERS_DIR = str(Path(__file__).resolve().parent.parent)
 if _PARSERS_DIR not in sys.path:
@@ -47,7 +47,16 @@ class JustGivingParser(BaseParser):
     PKCE, ``Bb-Api-Subscription-Key`` headers, and quota tiers.
     """
 
-    _HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+    _HTTP_METHODS = (
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "options",
+        "trace",
+    )
     _HTTP_ROUTE_RE = re.compile(
         r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+((?:/|https?://)[^\s<\"'`),;]+)"
     )
@@ -104,14 +113,13 @@ class JustGivingParser(BaseParser):
                 fname = out + ".stderr.txt" if out else "stderr.txt"
                 errorstr = f"Error: HTTP status code {resp.status_code} for URL {url}\n"
                 if resp.headers:
-                    errorstr += (
-                        f"\nResponse headers:\n{json.dumps(dict(resp.headers), indent=4)}\n"
-                    )
+                    errorstr += f"\nResponse headers:\n{json.dumps(dict(resp.headers), indent=4)}\n"
                 if resp.text:
                     errorstr += f"\nResponse body:\n{resp.text}\n"
                 with open(fname, "w", encoding="utf8") as err_file:
                     err_file.write(errorstr)
-            except Exception:
+            # Intentionally broad so error details still print if writing the stderr file fails.
+            except Exception:  # noqa: BLE001
                 print(errorstr)
                 print(
                     "\n\nAdditionally, an exception was encountered while trying to write the error file:\n"
@@ -156,10 +164,7 @@ class JustGivingParser(BaseParser):
             return None
         if not isinstance(loaded, dict):
             return None
-        if any(
-            key in loaded
-            for key in ("openapi", "swagger", "paths", "components")
-        ):
+        if any(key in loaded for key in ("openapi", "swagger", "paths", "components")):
             return loaded
         return None
 
@@ -231,14 +236,22 @@ class JustGivingParser(BaseParser):
             normalized_path = path_str if path_str.startswith("/") else f"/{path_str}"
             full_url = f"{normalized_base}{normalized_path}" if normalized_base else ""
             surface_target = full_url or path_str
-            methods = [m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)]
+            methods = [
+                m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)
+            ]
             shared_params = path_item.get("parameters") or []
             for method in methods:
                 operation = path_item[method]
                 tags = operation.get("tags") or []
                 api_surface = self._detectApiSurface(surface_target)
-                category = str(tags[0]).strip() if tags else (
-                    f"JustGiving {api_surface.capitalize()}" if api_surface else "Paths"
+                category = (
+                    str(tags[0]).strip()
+                    if tags
+                    else (
+                        f"JustGiving {api_surface.capitalize()}"
+                        if api_surface
+                        else "Paths"
+                    )
                 )
                 raw_name = (
                     operation.get("summary")
@@ -247,8 +260,14 @@ class JustGivingParser(BaseParser):
                 )
                 title = self._cleanText(str(raw_name))
                 description = self._cleanText(str(operation.get("description") or ""))
-                slug = normalized_path if len(methods) == 1 else f"{normalized_path}#{method}"
-                endpoint_name = self._uniqueEndpointName(title, category, ret["endpoints"])
+                slug = (
+                    normalized_path
+                    if len(methods) == 1
+                    else f"{normalized_path}#{method}"
+                )
+                endpoint_name = self._uniqueEndpointName(
+                    title, category, ret["endpoints"]
+                )
                 toc_entry: dict[str, str] = {"endpoint": endpoint_name}
                 if description:
                     toc_entry["description"] = description
@@ -264,7 +283,9 @@ class JustGivingParser(BaseParser):
                     ]
                 )
                 auth_info = self._extractAuthRequirements(auth_text)
-                quota_notes = self._extractQuotaLines(description) or list(global_quota_notes)
+                quota_notes = self._extractQuotaLines(description) or list(
+                    global_quota_notes
+                )
                 responses = self._extractResponses(operation.get("responses") or {})
 
                 entry: dict[str, Any] = {
@@ -387,7 +408,9 @@ class JustGivingParser(BaseParser):
             dict[str, Any]: Parsed ``toc`` and ``endpoints`` dictionary.
         """
         soup = BeautifulSoup(html, "html5lib")
-        for tag in soup.find_all(["script", "style", "noscript", "nav", "footer", "svg"]):
+        for tag in soup.find_all(
+            ["script", "style", "noscript", "nav", "footer", "svg"]
+        ):
             tag.decompose()
 
         root = (

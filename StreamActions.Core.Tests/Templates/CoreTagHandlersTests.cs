@@ -18,7 +18,6 @@
 
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
-using StreamActions.Core.Http;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Templates.Handlers;
 using System.Globalization;
@@ -70,6 +69,71 @@ public sealed class CoreTagHandlersTests
         TagEvaluationContext discordCtx = TemplateTestHarness.CreateContext(
             TemplateTestHarness.CreateChatCommand(platformId: "discord", senderUsername: "alice", senderDisplayName: "Alice"));
         _ = (await EvaluateAsync("{@sender}", discordCtx)).Value.Should().Be("<@user-42>");
+    }
+
+    [Theory]
+    [InlineData("{args 1 2}", "arg1 arg2")]
+    [InlineData("{args 2 3}", "arg2 arg3")]
+    [InlineData("{args 10 10}", "arg10")]
+    [InlineData("{args 20 20}", "arg20")]
+    [InlineData("{args 18 25}", "arg18 arg19 arg20")]
+    [Trait("Member", "ArgumentsAndIdentity")]
+    public async Task ArgsTagWithStopIndexOnTwentyFiveArgumentsReturnsExpectedClampedSlice(string template, string expected)
+    {
+        string[] twentyFiveArgs = [.. Enumerable.Range(1, 25).Select(i => string.Create(CultureInfo.InvariantCulture, $"arg{i}"))];
+        string rawWithDoubleSpaces = string.Join("  ", twentyFiveArgs);
+        TagEvaluationContext ctx = TemplateTestHarness.CreateContext(
+            TemplateTestHarness.CreateChatCommand(arguments: twentyFiveArgs, rawArguments: rawWithDoubleSpaces));
+
+        TagResult result = await EvaluateAsync(template, ctx);
+
+        _ = result.IsComplete.Should().BeTrue();
+        _ = result.Value.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("{args 21}")]
+    [InlineData("{args 21 21}")]
+    [InlineData("{args 5 3}")]
+    [InlineData("{args 1 0}")]
+    [InlineData("{args 2 invalid}")]
+    [InlineData("{args 2 {9}}")]
+    [Trait("Member", "ArgumentsAndIdentity")]
+    public async Task ArgsTagWithOutOfRangeInvertedOrInvalidBoundsReturnsIncomplete(string template)
+    {
+        string[] twentyFiveArgs = [.. Enumerable.Range(1, 25).Select(i => string.Create(CultureInfo.InvariantCulture, $"arg{i}"))];
+        TagEvaluationContext ctx = template == "{args 2 {9}}"
+            ? TemplateTestHarness.CreateContext(
+                TemplateTestHarness.CreateChatCommand(arguments: ["one", "two", "three", "four"], rawArguments: "one two three four"))
+            : TemplateTestHarness.CreateContext(
+                TemplateTestHarness.CreateChatCommand(arguments: twentyFiveArgs, rawArguments: string.Join(' ', twentyFiveArgs)));
+
+        TagResult result = await EvaluateAsync(template, ctx);
+
+        _ = result.IsComplete.Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Member", "ArgumentsAndIdentity")]
+    public async Task ArgsTagBareArgsAndShortArgumentListPreserveRawAndClampToCount()
+    {
+        _ = ArgsTagHandler.MaxArgumentIndex.Should().Be(20);
+
+        string[] twentyFiveArgs = [.. Enumerable.Range(1, 25).Select(i => string.Create(CultureInfo.InvariantCulture, $"arg{i}"))];
+        string rawWithDoubleSpaces = string.Join("  ", twentyFiveArgs);
+        TagEvaluationContext twentyFiveCtx = TemplateTestHarness.CreateContext(
+            TemplateTestHarness.CreateChatCommand(arguments: twentyFiveArgs, rawArguments: rawWithDoubleSpaces));
+
+        TagResult bareResult = await EvaluateAsync("{args}", twentyFiveCtx);
+        _ = bareResult.IsComplete.Should().BeTrue();
+        _ = bareResult.Value.Should().Be(rawWithDoubleSpaces);
+
+        TagEvaluationContext fourArgCtx = TemplateTestHarness.CreateContext(
+            TemplateTestHarness.CreateChatCommand(arguments: ["one", "two", "three", "four"], rawArguments: "one  two  three  four"));
+
+        TagResult shortSlice = await EvaluateAsync("{args 2 10}", fourArgCtx);
+        _ = shortSlice.IsComplete.Should().BeTrue();
+        _ = shortSlice.Value.Should().Be("two three four");
     }
 
     #endregion
@@ -173,6 +237,81 @@ public sealed class CoreTagHandlersTests
         _ = timeRes.Value.Should().Be(expectedTime);
         _ = countdownRes.Value.Should().Be("1d 1h 1m 5s");
         _ = countupRes.Value.Should().Be("2h 5m 0s");
+    }
+
+    /// <summary>
+    /// Verifies that <c>{countdown}</c> and <c>{countup}</c> parse Unix timestamps in both seconds and milliseconds.
+    /// </summary>
+    /// <param name="template">The template containing a Unix timestamp argument.</param>
+    /// <param name="expectedOutput">The expected formatted duration string.</param>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Theory]
+    [InlineData("{countdown 1784215865}", "1d 1h 1m 5s")]
+    [InlineData("{countdown 1784215865000}", "1d 1h 1m 5s")]
+    [InlineData("{countdown 1784118300}", "0s")]
+    [InlineData("{countdown 1784118300000}", "0s")]
+    [InlineData("{countup 1784118300}", "2h 5m 0s")]
+    [InlineData("{countup 1784118300000}", "2h 5m 0s")]
+    [InlineData("{countup 1784215865}", "0s")]
+    [InlineData("{countup 1784215865000}", "0s")]
+    [Trait("Member", "RandomAndTime")]
+    public async Task CountdownAndCountupWithUnixTimestampsReturnExpectedDurations(string template, string expectedOutput)
+    {
+        // Reference time: 2026-07-15T14:30:00Z (1784125800s)
+        // Future target:  2026-07-16T15:31:05Z (1784215865s)
+        // Past target:    2026-07-15T12:25:00Z (1784118300s)
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 7, 15, 14, 30, 0, TimeSpan.Zero));
+        TagEvaluationContext ctx = TemplateTestHarness.CreateContext(timeProvider: fakeTime);
+
+        TagResult result = await EvaluateAsync(template, ctx);
+
+        _ = result.IsComplete.Should().BeTrue();
+        _ = result.Value.Should().Be(expectedOutput);
+    }
+
+    /// <summary>
+    /// Verifies that <c>{countup}</c> handles Unix epoch zero and negative pre-1970 timestamps.
+    /// </summary>
+    /// <param name="template">The countup template using epoch zero or a negative Unix timestamp.</param>
+    /// <param name="expectedOutput">The expected formatted duration string.</param>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Theory]
+    [InlineData("{countup 0}", "1d 3h 4m 5s")]
+    [InlineData("{countup -86400}", "2d 3h 4m 5s")]
+    [Trait("Member", "RandomAndTime")]
+    public async Task CountupWithEpochZeroOrNegativeUnixTimestampReturnsExpectedDuration(string template, string expectedOutput)
+    {
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(1970, 1, 2, 3, 4, 5, TimeSpan.Zero));
+        TagEvaluationContext ctx = TemplateTestHarness.CreateContext(timeProvider: fakeTime);
+
+        TagResult result = await EvaluateAsync(template, ctx);
+
+        _ = result.IsComplete.Should().BeTrue();
+        _ = result.Value.Should().Be(expectedOutput);
+    }
+
+    /// <summary>
+    /// Verifies that out-of-range Unix timestamp integers return <see cref="TagResult.Incomplete"/> without throwing.
+    /// </summary>
+    /// <param name="tagName">The tag name (<c>countdown</c> or <c>countup</c>).</param>
+    /// <param name="rawTimestamp">The out-of-range integer timestamp string.</param>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Theory]
+    [InlineData("countdown", "999999999999999999")]
+    [InlineData("countdown", "-999999999999999999")]
+    [InlineData("countdown", "-9223372036854775808")]
+    [InlineData("countup", "999999999999999999")]
+    [InlineData("countup", "-999999999999999999")]
+    [InlineData("countup", "-9223372036854775808")]
+    [Trait("Member", "RandomAndTime")]
+    public async Task CountdownAndCountupWithOutOfRangeUnixTimestampsReturnIncomplete(string tagName, string rawTimestamp)
+    {
+        FakeTimeProvider fakeTime = new(new DateTimeOffset(2026, 7, 15, 14, 30, 0, TimeSpan.Zero));
+        TagEvaluationContext ctx = TemplateTestHarness.CreateContext(timeProvider: fakeTime);
+
+        TagResult result = await EvaluateAsync($"{{{tagName} {rawTimestamp}}}", ctx);
+
+        _ = result.IsComplete.Should().BeFalse();
     }
 
     #endregion

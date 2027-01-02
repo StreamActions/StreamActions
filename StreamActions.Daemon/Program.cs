@@ -20,12 +20,14 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using StreamActions.Common;
 using StreamActions.Core;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Plugins;
 using StreamActions.Core.Security;
 using StreamActions.Daemon.Cli;
+using StreamActions.Daemon.Docs;
 using StreamActions.Daemon.Platforms;
 using StreamActions.Daemon.Plugins;
 using StreamActions.Daemon.Security;
@@ -44,6 +46,8 @@ using StreamActions.Web.Health;
 using StreamActions.Web.Hubs;
 using StreamActions.YouTube.UI.Plugins;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Net;
 using System.Reflection;
 using System.Security.Authentication;
 
@@ -66,6 +70,24 @@ public partial class Program
         ArgumentNullException.ThrowIfNull(args);
 
         DaemonCliOptions cliOptions = DaemonCliParser.Parse(args);
+        if (cliOptions.GenerateDocs)
+        {
+            string outputDir = string.IsNullOrWhiteSpace(cliOptions.GenerateDocsOutputDir)
+                ? Path.Combine("docs", "reference", "generated")
+                : cliOptions.GenerateDocsOutputDir;
+            return await DocsGenerator.RunAsync(
+                outputDir,
+                cliOptions.VerifyNoChanges,
+                Console.Out,
+                Console.Error).ConfigureAwait(false);
+        }
+
+        if (cliOptions.HealthCheck)
+        {
+            Uri healthCheckUri = ResolveHealthCheckUri(cliOptions.RemainingArgs);
+            return await RunHealthCheckAsync(healthCheckUri).ConfigureAwait(false);
+        }
+
         if (cliOptions.IsExecMode)
         {
             string execCommand = ResolveExecCommandWithRootKeyEnvPassphrase(cliOptions.ExecCommand ?? string.Empty);
@@ -264,9 +286,19 @@ public partial class Program
                     configuredTotalShards);
             }
 
-            await InitializeDatabaseAsync(app.Services).ConfigureAwait(false);
+            bool autoMigrate = cliOptions.MigrateOnly || ResolveAutoMigrate(app.Configuration, resolvedBootstrap);
+            await InitializeDatabaseAsync(app.Services, autoMigrate, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
+            if (cliOptions.MigrateOnly)
+            {
+                await ConfigureAndMigratePluginsAsync(app.Services, autoMigrate: true, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
+                ILogger<Program> migrationLogger = app.Services.GetRequiredService<ILogger<Program>>();
+                LogMigrateOnlyCompleted(migrationLogger);
+                await app.DisposeAsync().ConfigureAwait(false);
+                return 0;
+            }
+
             await SyncTrustedKeyMirrorFromDatabaseAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
-            await ConfigureAndMigratePluginsAsync(app.Services, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
+            await ConfigureAndMigratePluginsAsync(app.Services, autoMigrate, app.Lifetime.ApplicationStopping).ConfigureAwait(false);
 
             bool noWeb = cliOptions.NoWeb
                 || app.Configuration.GetValue<bool>("NoWeb")
@@ -336,29 +368,66 @@ public partial class Program
     }
 
     /// <summary>
-    /// Creates or migrates the database schema on startup, taking a pre-migration backup for SQLite when pending migrations exist.
+    /// Resolves whether automatic startup migrations are enabled, honoring <c>Bootstrap:Database:AutoMigrate</c> before the <c>Database:AutoMigrate</c> alias.
+    /// </summary>
+    /// <param name="configuration">The application configuration root.</param>
+    /// <param name="bootstrap">The bound bootstrap options.</param>
+    /// <returns><see langword="true"/> when pending migrations should be applied automatically; otherwise <see langword="false"/>.</returns>
+    internal static bool ResolveAutoMigrate(IConfiguration configuration, BootstrapOptions bootstrap)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(bootstrap);
+
+        if (!string.IsNullOrWhiteSpace(configuration["Bootstrap:Database:AutoMigrate"]))
+        {
+            return bootstrap.Database.AutoMigrate;
+        }
+
+        string? legacyOrFlat = configuration["Database:AutoMigrate"];
+        return bool.TryParse(legacyOrFlat, out bool parsed) ? parsed : bootstrap.Database.AutoMigrate;
+    }
+
+    /// <summary>
+    /// Validates or migrates the database schema on startup, taking a pre-migration backup for SQLite and holding a single open connection across advisory locking and migration execution.
     /// </summary>
     /// <param name="services">The application service provider.</param>
+    /// <param name="autoMigrate">Whether pending migrations should be applied automatically instead of failing fast.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous initialization operation.</returns>
-    private static async Task InitializeDatabaseAsync(IServiceProvider services)
+    internal static async Task InitializeDatabaseAsync(
+        IServiceProvider services,
+        bool autoMigrate = true,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         IDbContextFactory<StreamActionsDbContext> contextFactory = services.GetRequiredService<IDbContextFactory<StreamActionsDbContext>>();
         BootstrapOptions bootstrap = services.GetRequiredService<IOptions<BootstrapOptions>>().Value;
+        ILogger<Program> logger = services.GetRequiredService<ILogger<Program>>();
 
-        StreamActionsDbContext dbContext = await contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+        StreamActionsDbContext dbContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (dbContext.ConfigureAwait(false))
         {
             IEnumerable<string> allMigrations = dbContext.Database.GetMigrations();
             if (!allMigrations.Any())
             {
-                _ = await dbContext.Database.EnsureCreatedAsync().ConfigureAwait(false);
-                return;
+                LogNoMigrationsFound(logger);
+                throw new InvalidOperationException(
+                    "No EF Core database migrations were found for the active database context. Refusing to call EnsureCreated in production.");
             }
 
-            List<string> pendingMigrations = [.. await dbContext.Database.GetPendingMigrationsAsync().ConfigureAwait(false)];
+            List<string> pendingMigrations = [.. await dbContext.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)];
             if (pendingMigrations.Count == 0)
             {
                 return;
+            }
+
+            if (!autoMigrate)
+            {
+                string pendingList = string.Join(", ", pendingMigrations);
+                LogPendingCoreMigrationsWithAutoMigrateDisabled(logger, pendingMigrations.Count, pendingList);
+                throw new InvalidOperationException(
+                    $"Database has {pendingMigrations.Count} pending core migration(s) ({pendingList}), but Database:AutoMigrate is disabled. Run with --migrate-only before starting this node.");
             }
 
             if (bootstrap.Database.Provider == DatabaseProvider.Sqlite)
@@ -366,32 +435,51 @@ public partial class Program
                 _ = await DatabaseMigrationService.CreateSqlitePreMigrationBackupAsync(
                     dbContext,
                     pendingMigrations[^1],
-                    bootstrap.Paths.BackupDir).ConfigureAwait(false);
+                    bootstrap.Paths.BackupDir,
+                    cancellationToken).ConfigureAwait(false);
             }
 
-            await DatabaseMigrationService.AcquireAdvisoryLockAsync(dbContext, bootstrap.Database.Provider).ConfigureAwait(false);
+            await dbContext.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                await dbContext.Database.MigrateAsync().ConfigureAwait(false);
+                await DatabaseMigrationService.AcquireAdvisoryLockAsync(
+                    dbContext,
+                    bootstrap.Database.Provider,
+                    cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await dbContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await DatabaseMigrationService.ReleaseAdvisoryLockAsync(
+                        dbContext,
+                        bootstrap.Database.Provider,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
             }
             finally
             {
-                await DatabaseMigrationService.ReleaseAdvisoryLockAsync(dbContext, bootstrap.Database.Provider).ConfigureAwait(false);
+                await dbContext.Database.CloseConnectionAsync().ConfigureAwait(false);
             }
         }
     }
 
     /// <summary>
-    /// Invokes all registered <see cref="IPluginDbContextConfigurator"/> implementations to configure and migrate plugin schemas.
+    /// Invokes all registered <see cref="IPluginDbContextConfigurator"/> implementations to verify or migrate plugin schemas.
     /// </summary>
     /// <param name="services">The application service provider.</param>
+    /// <param name="autoMigrate">Whether pending plugin migrations should be applied automatically instead of failing fast.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous plugin database migration operation.</returns>
     [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Plugin database configurators expect lowercase provider identifiers such as sqlite or postgres.")]
-    private static async Task ConfigureAndMigratePluginsAsync(
+    internal static async Task ConfigureAndMigratePluginsAsync(
         IServiceProvider services,
-        CancellationToken cancellationToken)
+        bool autoMigrate = true,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         List<IPluginDbContextConfigurator> configurators =
         [
             .. services.GetServices<IPluginDbContextConfigurator>()
@@ -409,6 +497,38 @@ public partial class Program
             && string.IsNullOrWhiteSpace(bootstrap.Database.ConnectionString)
             ? $"Data Source={Path.Combine(bootstrap.Paths.DataDir, "streamactions.db")}"
             : bootstrap.Database.ConnectionString ?? string.Empty;
+
+        if (!autoMigrate)
+        {
+            ILogger<Program> logger = services.GetRequiredService<ILogger<Program>>();
+            List<string> pendingPluginSummaries = [];
+            foreach (IPluginDbContextConfigurator configurator in configurators)
+            {
+                IReadOnlyList<string> pendingMigrations = await configurator.GetPendingMigrationsAsync(
+                    databaseProvider,
+                    connectionString,
+                    services,
+                    cancellationToken).ConfigureAwait(false);
+                if (pendingMigrations.Count > 0)
+                {
+                    string pendingList = string.Join(", ", pendingMigrations);
+                    LogPendingPluginMigrationsWithAutoMigrateDisabled(
+                        logger,
+                        configurator.PluginId,
+                        pendingMigrations.Count,
+                        pendingList);
+                    pendingPluginSummaries.Add($"{configurator.PluginId}: [{pendingList}]");
+                }
+            }
+
+            if (pendingPluginSummaries.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"One or more plugins have pending database migrations ({string.Join("; ", pendingPluginSummaries)}), but Database:AutoMigrate is disabled. Run with --migrate-only before starting this node.");
+            }
+
+            return;
+        }
 
         foreach (IPluginDbContextConfigurator configurator in configurators)
         {
@@ -519,6 +639,169 @@ public partial class Program
         bool isNativePqcReady);
 
     /// <summary>
+    /// Resolves the loopback <c>/healthz</c> probe URI from <c>--urls</c>, <c>ASPNETCORE_URLS</c>, <c>ASPNETCORE_HTTP_PORTS</c>, or default port <c>8080</c>.
+    /// </summary>
+    /// <param name="remainingArgs">Unrecognized CLI arguments preserved for host configuration.</param>
+    /// <param name="getEnvironmentVariable">Optional environment variable lookup delegate used for testing.</param>
+    /// <returns>The resolved loopback HTTP <c>/healthz</c> probe <see cref="Uri"/>.</returns>
+    internal static Uri ResolveHealthCheckUri(
+        IReadOnlyList<string> remainingArgs,
+        Func<string, string?>? getEnvironmentVariable = null)
+    {
+        ArgumentNullException.ThrowIfNull(remainingArgs);
+        Func<string, string?> lookup = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
+
+        int port = 8080;
+        string? cliUrls = TryReadUrlsArgument(remainingArgs);
+        if (TryExtractHttpPortFromUrls(cliUrls, out int cliPort))
+        {
+            port = cliPort;
+        }
+        else if (TryExtractHttpPortFromUrls(lookup("ASPNETCORE_URLS"), out int envUrlPort))
+        {
+            port = envUrlPort;
+        }
+        else if (TryExtractFirstPort(lookup("ASPNETCORE_HTTP_PORTS"), out int envPort))
+        {
+            port = envPort;
+        }
+
+        return Util.BuildUri(new($"http://127.0.0.1:{port}/healthz"));
+    }
+
+    /// <summary>
+    /// Sends an HTTP GET health probe to <paramref name="healthCheckUri"/> without following redirects using a 5-second timeout.
+    /// </summary>
+    /// <param name="healthCheckUri">The target loopback <c>/healthz</c> URI.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><c>0</c> if the endpoint returned <see cref="HttpStatusCode.OK"/>; otherwise <c>1</c>.</returns>
+    internal static async Task<int> RunHealthCheckAsync(
+        Uri healthCheckUri,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(healthCheckUri);
+
+        using SocketsHttpHandler handler = new()
+        {
+            AllowAutoRedirect = false,
+            ConnectTimeout = TimeSpan.FromSeconds(5),
+        };
+        using HttpClient httpClient = new(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(5),
+        };
+
+        try
+        {
+            using HttpResponseMessage response = await httpClient.GetAsync(healthCheckUri, cancellationToken).ConfigureAwait(false);
+            return response.StatusCode == HttpStatusCode.OK ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// Extracts the last <c>--urls</c> option value from <paramref name="args"/> if present.
+    /// </summary>
+    /// <param name="args">The command-line argument list to scan.</param>
+    /// <returns>The raw URLs value, or <see langword="null"/> if not specified.</returns>
+    private static string? TryReadUrlsArgument(IReadOnlyList<string> args)
+    {
+        string? result = null;
+        for (int i = 0; i < args.Count; i++)
+        {
+            string arg = args[i];
+            if (arg.StartsWith("--urls=", StringComparison.OrdinalIgnoreCase))
+            {
+                result = arg["--urls=".Length..];
+            }
+            else if (string.Equals(arg, "--urls", StringComparison.OrdinalIgnoreCase) && (i + 1 < args.Count))
+            {
+                i++;
+                result = args[i];
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Extracts the port from the first <c>http://</c> entry in a semicolon-delimited URLs list.
+    /// </summary>
+    /// <param name="rawUrls">The raw semicolon-delimited URLs string.</param>
+    /// <param name="port">When this method returns <see langword="true"/>, contains the extracted TCP port.</param>
+    /// <returns><see langword="true"/> if a valid HTTP port was found; otherwise <see langword="false"/>.</returns>
+    private static bool TryExtractHttpPortFromUrls(string? rawUrls, out int port)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrls))
+        {
+            port = 0;
+            return false;
+        }
+
+        foreach (string entry in rawUrls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!entry.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string normalized = entry;
+            if (normalized.StartsWith("http://+:", StringComparison.OrdinalIgnoreCase)
+                || normalized.StartsWith("http://+/", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "http://+", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = string.Concat("http://127.0.0.1", normalized.AsSpan("http://+".Length));
+            }
+            else if (normalized.StartsWith("http://*:", StringComparison.OrdinalIgnoreCase)
+                || normalized.StartsWith("http://*/", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "http://*", StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = string.Concat("http://127.0.0.1", normalized.AsSpan("http://*".Length));
+            }
+
+            if (Uri.TryCreate(normalized, UriKind.Absolute, out Uri? uri) && uri.Port is > 0 and <= 65535)
+            {
+                port = uri.Port;
+                return true;
+            }
+        }
+
+        port = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Extracts the first valid TCP port from a semicolon-delimited ports string such as <c>ASPNETCORE_HTTP_PORTS</c>.
+    /// </summary>
+    /// <param name="rawPorts">The raw semicolon-delimited ports string.</param>
+    /// <param name="port">When this method returns <see langword="true"/>, contains the extracted TCP port.</param>
+    /// <returns><see langword="true"/> if a valid TCP port was found; otherwise <see langword="false"/>.</returns>
+    private static bool TryExtractFirstPort(string? rawPorts, out int port)
+    {
+        if (string.IsNullOrWhiteSpace(rawPorts))
+        {
+            port = 0;
+            return false;
+        }
+
+        foreach (string entry in rawPorts.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (int.TryParse(entry, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+                && parsed is > 0 and <= 65535)
+            {
+                port = parsed;
+                return true;
+            }
+        }
+
+        port = 0;
+        return false;
+    }
+
+    /// <summary>
     /// Appends the <c>STREAMACTIONS_ROOTKEY_PASSPHRASE</c> environment variable value to <c>backup-root-key</c>
     /// or <c>restore-root-key</c> <c>exec</c> commands when only the file path argument was supplied.
     /// </summary>
@@ -582,6 +865,54 @@ public partial class Program
         ILogger logger,
         NodeMode mode,
         int totalShards);
+
+    /// <summary>
+    /// Logs a critical startup error when no EF Core migrations are compiled for the active database context.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    [LoggerMessage(
+        Level = LogLevel.Critical,
+        Message = "No EF Core database migrations were found for the active database context. Refusing to call EnsureCreated in production.")]
+    private static partial void LogNoMigrationsFound(ILogger logger);
+
+    /// <summary>
+    /// Logs a critical startup error when core database migrations are pending while <c>Database:AutoMigrate</c> is disabled.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    /// <param name="pendingCount">The number of pending migrations.</param>
+    /// <param name="pendingMigrations">The comma-separated pending migration identifiers.</param>
+    [LoggerMessage(
+        Level = LogLevel.Critical,
+        Message = "Database has {PendingCount} pending core migration(s) ({PendingMigrations}), but Database:AutoMigrate is disabled. Run with --migrate-only before starting this node.")]
+    private static partial void LogPendingCoreMigrationsWithAutoMigrateDisabled(
+        ILogger logger,
+        int pendingCount,
+        string pendingMigrations);
+
+    /// <summary>
+    /// Logs a critical startup error when a plugin has pending database migrations while <c>Database:AutoMigrate</c> is disabled.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    /// <param name="pluginId">The plugin identifier.</param>
+    /// <param name="pendingCount">The number of pending plugin migrations.</param>
+    /// <param name="pendingMigrations">The comma-separated pending plugin migration identifiers.</param>
+    [LoggerMessage(
+        Level = LogLevel.Critical,
+        Message = "Plugin '{PluginId}' has {PendingCount} pending database migration(s) ({PendingMigrations}), but Database:AutoMigrate is disabled. Run with --migrate-only before starting this node.")]
+    private static partial void LogPendingPluginMigrationsWithAutoMigrateDisabled(
+        ILogger logger,
+        string pluginId,
+        int pendingCount,
+        string pendingMigrations);
+
+    /// <summary>
+    /// Logs completion of <c>--migrate-only</c> mode prior to exiting.
+    /// </summary>
+    /// <param name="logger">The host logger.</param>
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Core and plugin database migrations completed successfully (--migrate-only). Exiting.")]
+    private static partial void LogMigrateOnlyCompleted(ILogger logger);
 
     /// <summary>
     /// Logs an external plugin rejected or failed during startup.

@@ -26,6 +26,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{botcmd &lt;name&gt; [args...]}</c> tag, dispatching a nested command through <see cref="ICommandDispatcher"/> while enforcing <see cref="TemplateExecutionLimits.MaxCommandChainDepth"/> and cycle prevention.
 /// </summary>
+/// <example>
+/// <code>{botcmd rules}</code>
+/// <code>{botcmd shoutout {target}}</code>
+/// </example>
 public sealed class BotCmdTagHandler : ICommandTagHandler
 {
     /// <summary>
@@ -188,6 +192,10 @@ public sealed class BotCmdTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{commands_list [prefix]}</c> tag, listing enabled, non-hidden commands from <see cref="ICommandRepository"/>.
 /// </summary>
+/// <example>
+/// <code>{commands_list}</code>
+/// <code>{commands_list "?"}</code>
+/// </example>
 public sealed class CommandsListTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

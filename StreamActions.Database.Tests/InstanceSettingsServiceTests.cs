@@ -346,5 +346,45 @@ public sealed class InstanceSettingsServiceTests
         _ = clamped.AccountLockoutMaxSeconds.Should().Be(1800);
         _ = clamped.AccountLockoutFailureWindowMinutes.Should().Be(15);
     }
+
+    /// <summary>
+    /// Verifies default values, persistence round-trip, and interval clamping for application update check settings.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "UpdateAsync")]
+    public async Task UpdateAsync_PersistsAndClampsAppUpdateScanSettings()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        using InstanceSettingsService service = new(factory, timeProvider);
+
+        InstanceSettings defaults = await service.GetAsync(ct);
+        _ = defaults.AppUpdateAutoScanEnabled.Should().BeTrue();
+        _ = defaults.AppUpdateScanIntervalMinutes.Should().Be(InstanceSettings.DefaultAppUpdateScanIntervalMinutes);
+
+        defaults.AppUpdateAutoScanEnabled = false;
+        defaults.AppUpdateScanIntervalMinutes = 5;
+        await service.UpdateAsync(defaults, ct);
+
+        using InstanceSettingsService reloadedLow = new(factory, timeProvider);
+        InstanceSettings clampedLow = await reloadedLow.GetAsync(ct);
+        _ = clampedLow.AppUpdateAutoScanEnabled.Should().BeFalse();
+        _ = clampedLow.AppUpdateScanIntervalMinutes.Should().Be(InstanceSettings.MinAppUpdateScanIntervalMinutes);
+
+        clampedLow.AppUpdateScanIntervalMinutes = 50_000;
+        await reloadedLow.UpdateAsync(clampedLow, ct);
+
+        using InstanceSettingsService reloadedHigh = new(factory, timeProvider);
+        InstanceSettings clampedHigh = await reloadedHigh.GetAsync(ct);
+        _ = clampedHigh.AppUpdateScanIntervalMinutes.Should().Be(InstanceSettings.MaxAppUpdateScanIntervalMinutes);
+
+        clampedHigh.AppUpdateScanIntervalMinutes = 0;
+        await reloadedHigh.UpdateAsync(clampedHigh, ct);
+
+        using InstanceSettingsService reloadedReset = new(factory, timeProvider);
+        InstanceSettings resetDefault = await reloadedReset.GetAsync(ct);
+        _ = resetDefault.AppUpdateScanIntervalMinutes.Should().Be(InstanceSettings.DefaultAppUpdateScanIntervalMinutes);
+    }
     #endregion
 }

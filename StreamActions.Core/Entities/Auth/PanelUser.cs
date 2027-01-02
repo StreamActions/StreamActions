@@ -61,6 +61,11 @@ public sealed class PanelUser
     public string? PreferredCulture { get; set; }
 
     /// <summary>
+    /// Gets or sets the application update release tag most recently dismissed by this administrator, or <see langword="null"/> if none.
+    /// </summary>
+    public string? DismissedAppUpdateVersion { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when the user was created.
     /// </summary>
     public DateTimeOffset CreatedAtUtc { get; set; }

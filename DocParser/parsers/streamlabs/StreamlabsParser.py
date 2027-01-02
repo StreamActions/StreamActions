@@ -23,9 +23,9 @@ developer documentation pages.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -380,9 +380,7 @@ class StreamlabsParser(BaseParser):
                 return inline.group(1).upper(), inline.group(2)
         return None
 
-    def _extractSocketEvents(
-        self, title: str, category: str, body: str
-    ) -> list[str]:
+    def _extractSocketEvents(self, title: str, category: str, body: str) -> list[str]:
         """
         Extract Streamlabs Socket event names from JSON examples and inline prose.
 
@@ -512,10 +510,8 @@ class StreamlabsParser(BaseParser):
             list[str]: Cleaned cell strings.
         """
         trimmed = line.strip()
-        if trimmed.startswith("|"):
-            trimmed = trimmed[1:]
-        if trimmed.endswith("|"):
-            trimmed = trimmed[:-1]
+        trimmed = trimmed.removeprefix("|")
+        trimmed = trimmed.removesuffix("|")
         return [
             self._cleanText(cell.replace(r"\|", "|"))
             for cell in self._UNESCAPED_PIPE_RE.split(trimmed)
@@ -547,10 +543,8 @@ class StreamlabsParser(BaseParser):
                 if paragraph:
                     break
                 continue
-            if (
-                stripped.startswith("|")
-                or stripped.startswith("#")
-                or self._STANDALONE_ROUTE_RE.match(stripped)
+            if stripped.startswith(("|", "#")) or self._STANDALONE_ROUTE_RE.match(
+                stripped
             ):
                 if paragraph:
                     break

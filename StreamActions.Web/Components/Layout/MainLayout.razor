@@ -34,6 +34,7 @@
 @using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Plugins
 @using StreamActions.Core.Security
+@using StreamActions.Core.Updates
 @using StreamActions.Core.Workspaces
 
 @inject IWorkspaceSessionContext WorkspaceSession
@@ -277,6 +278,41 @@
                     </div>
                 }
 
+                @if (ShouldShowAppUpdateBanner && _appUpdateSnapshot is not null)
+                {
+                    Uri? validatedReleaseUrl = AppUpdateScanner.ValidateReleaseUrl(_appUpdateSnapshot.ReleaseUrl);
+                    <div class="sa-banner sa-banner-warning sa-app-update-banner"
+                         role="status"
+                         data-app-update-banner="true"
+                         data-app-update-version="@_appUpdateSnapshot.LatestVersionTag">
+                        <div class="sa-banner-content">
+                            <svg class="sa-update-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 9v4"></path>
+                                <path d="M12 17h.01"></path>
+                                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path>
+                            </svg>
+                            <strong>@_appUpdateTitle:</strong>
+                            <span>@string.Format(CultureInfo.CurrentCulture, _appUpdateMessageFormat, _appUpdateSnapshot.LatestVersionTag, _appUpdateSnapshot.CurrentVersion)</span>
+                            <a href="/about" data-app-update-details-link="true">@_appUpdateViewDetailsLabel</a>
+                            @if (validatedReleaseUrl is not null)
+                            {
+                                <a href="@validatedReleaseUrl.AbsoluteUri"
+                                   target="_blank"
+                                   rel="noopener noreferrer"
+                                   data-app-update-release-link="true">@_appUpdateViewReleaseLabel</a>
+                            }
+                        </div>
+                        <div class="sa-banner-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                    data-app-update-dismiss="true"
+                                    @onclick="DismissAppUpdateBannerAsync">
+                                @_appUpdateDismissLabel
+                            </button>
+                        </div>
+                    </div>
+                }
+
                 @if (_keyRingMismatchPlatforms.Count > 0)
                 {
                     <div class="sa-banner sa-banner-danger" role="alert" data-keyring-mismatch-banner="true">
@@ -508,6 +544,16 @@
     private bool _pluginUpdatesDismissed;
 
     /// <summary>
+    /// Cached application update availability snapshot reported by <see cref="IAppUpdateScanner"/>.
+    /// </summary>
+    private AppUpdateAvailabilitySnapshot? _appUpdateSnapshot;
+
+    /// <summary>
+    /// Application release version tag most recently dismissed by the signed-in administrator.
+    /// </summary>
+    private string? _dismissedAppUpdateVersion;
+
+    /// <summary>
     /// Platform identifiers in the active workspace whose stored credentials failed decryption due to a key-ring mismatch.
     /// </summary>
     private IReadOnlyList<string> _keyRingMismatchPlatforms = [];
@@ -596,6 +642,31 @@
     /// Localized plugin updates details link label.
     /// </summary>
     private string _updateDetailsLabel = "View Updates";
+
+    /// <summary>
+    /// Localized application update banner heading.
+    /// </summary>
+    private string _appUpdateTitle = "Application Update Available";
+
+    /// <summary>
+    /// Localized application update banner message format string.
+    /// </summary>
+    private string _appUpdateMessageFormat = "StreamActions {0} is available (currently running {1}).";
+
+    /// <summary>
+    /// Localized application update details link label.
+    /// </summary>
+    private string _appUpdateViewDetailsLabel = "View Details";
+
+    /// <summary>
+    /// Localized application update release notes link label.
+    /// </summary>
+    private string _appUpdateViewReleaseLabel = "Release Notes";
+
+    /// <summary>
+    /// Localized application update banner dismiss button label.
+    /// </summary>
+    private string _appUpdateDismissLabel = "Dismiss";
 
     /// <summary>
     /// Localized DPAPI root key backup warning banner heading.
@@ -727,6 +798,15 @@
     }
 
     /// <summary>
+    /// Gets a value indicating whether the per-admin application update banner should be displayed.
+    /// </summary>
+    private bool ShouldShowAppUpdateBanner =>
+        _isRootOrGlobalAdmin
+        && _appUpdateSnapshot is { IsUpdateAvailable: true } snapshot
+        && !string.IsNullOrWhiteSpace(snapshot.LatestVersionTag)
+        && !string.Equals(snapshot.LatestVersionTag, _dismissedAppUpdateVersion, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Gets a value indicating whether any shell banner is currently visible.
     /// </summary>
     private bool HasVisibleBanners =>
@@ -734,6 +814,7 @@
         || (_isRootOrGlobalAdmin && ShouldShowUnsignedPluginsBanner)
         || ShouldShowDpapiRootKeyBackupBanner
         || (_isRootOrGlobalAdmin && _availablePluginUpdates.Count > 0 && !_pluginUpdatesDismissed)
+        || ShouldShowAppUpdateBanner
         || _keyRingMismatchPlatforms.Count > 0
         || _missingScopeReports.Count > 0
         || _showMfaAdminResetNotice
@@ -787,11 +868,13 @@
         IDpapiBackupBannerDismissalStore? dpapiBannerDismissalStore = ServiceProvider.GetService<IDpapiBackupBannerDismissalStore>();
 
         bool showMfaReset = false;
+        string? dismissedAppUpdateVersion = null;
         Guid? panelUserId = AuthClaims.GetPanelUserId(principal);
         if (panelUserId.HasValue && panelUserStore is not null)
         {
             PanelUser? user = await panelUserStore.GetByIdAsync(panelUserId.Value);
             showMfaReset = user?.MfaResetByAdminNoticePending == true;
+            dismissedAppUpdateVersion = user?.DismissedAppUpdateVersion;
         }
 
         UiThemeMode resolvedTheme = await ThemePreferenceResolver.ResolveThemeAsync(
@@ -823,6 +906,7 @@
         string? unsignedFingerprint = ComputeActiveUnsignedPluginFingerprint();
 
         IReadOnlyList<AvailablePluginUpdate> updates = [];
+        AppUpdateAvailabilitySnapshot? appUpdateSnapshot = null;
         if (isRootOrGlobalAdmin)
         {
             IPluginRepositoryUpdateScanner? updateScanner = ServiceProvider.GetService<IPluginRepositoryUpdateScanner>();
@@ -830,6 +914,12 @@
             {
                 PluginUpdateAvailabilitySnapshot snapshot = await updateScanner.GetLatestSnapshotAsync();
                 updates = snapshot.AvailableUpdates;
+            }
+
+            IAppUpdateScanner? appUpdateScanner = ServiceProvider.GetService<IAppUpdateScanner>();
+            if (appUpdateScanner is not null)
+            {
+                appUpdateSnapshot = await appUpdateScanner.GetLatestSnapshotAsync();
             }
         }
 
@@ -851,6 +941,11 @@
         string updateTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateAvailableTitle", "Plugin Updates Available");
         string updateMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateAvailableMessage", "{0} plugin update(s) available.");
         string updateDetails = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.updateDetails", "View Updates");
+        string appUpdateTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.appUpdateAvailableTitle", "Application Update Available");
+        string appUpdateMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.appUpdateAvailableMessage", "StreamActions {0} is available (currently running {1}).");
+        string appUpdateViewDetails = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.appUpdateViewDetails", "View Details");
+        string appUpdateViewRelease = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.appUpdateViewRelease", "Release Notes");
+        string appUpdateDismiss = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.appUpdateDismiss", "Dismiss");
         string dpapiTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyTitle", "Windows DPAPI Root Key Backup Recommended");
         string dpapiMessage = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyMessage", "Your Data Protection root key is bound to this Windows user account via DPAPI. Back up your .sarootkey recovery file so encrypted tokens, secrets, and sessions can be recovered if this machine or user profile is lost.");
         string dpapiAction = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyAction", "Back Up Root Key");
@@ -874,6 +969,8 @@
         _availableCultures = cultures;
         _activeUnsignedPluginFingerprint = unsignedFingerprint;
         _availablePluginUpdates = updates;
+        _appUpdateSnapshot = appUpdateSnapshot;
+        _dismissedAppUpdateVersion = dismissedAppUpdateVersion;
         _keyRingMismatchPlatforms = mismatchPlatforms;
         _missingScopeReports = driftReports;
         _skipToContentLabel = skipLabel;
@@ -891,6 +988,11 @@
         _updateAvailableTitle = updateTitle;
         _updateAvailableMessageFormat = updateMsg;
         _updateDetailsLabel = updateDetails;
+        _appUpdateTitle = appUpdateTitle;
+        _appUpdateMessageFormat = appUpdateMsg;
+        _appUpdateViewDetailsLabel = appUpdateViewDetails;
+        _appUpdateViewReleaseLabel = appUpdateViewRelease;
+        _appUpdateDismissLabel = appUpdateDismiss;
         _dpapiRootKeyBannerTitle = dpapiTitle;
         _dpapiRootKeyBannerMessage = dpapiMessage;
         _dpapiRootKeyBannerActionLabel = dpapiAction;
@@ -1178,6 +1280,32 @@
     /// Dismisses the plugin updates banner locally for the current circuit.
     /// </summary>
     private void DismissPluginUpdatesBanner() => _pluginUpdatesDismissed = true;
+
+    /// <summary>
+    /// Persists dismissal of the currently advertised application release version on the signed-in administrator account.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous persistence operation.</returns>
+    private async Task DismissAppUpdateBannerAsync()
+    {
+        string? versionTag = _appUpdateSnapshot?.LatestVersionTag;
+        if (string.IsNullOrWhiteSpace(versionTag))
+        {
+            return;
+        }
+
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        if (_currentPanelUserId.HasValue && panelUserStore is not null)
+        {
+            PanelUser? user = await panelUserStore.GetByIdAsync(_currentPanelUserId.Value);
+            if (user is not null)
+            {
+                user.DismissedAppUpdateVersion = versionTag;
+                _ = await panelUserStore.UpdateUserAsync(user);
+            }
+        }
+
+        _dismissedAppUpdateVersion = versionTag;
+    }
 
     /// <summary>
     /// Toggles desktop sidebar icon-rail collapse state.

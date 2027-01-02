@@ -41,5 +41,20 @@ public interface IPluginDbContextConfigurator
         string connectionString,
         IServiceProvider services,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the pending migration identifiers for this plugin against the active database.
+    /// </summary>
+    /// <param name="provider">The configured host database provider name (for example, <c>sqlite</c> or <c>postgres</c>).</param>
+    /// <param name="connectionString">The database connection string.</param>
+    /// <param name="serviceProvider">The application service provider.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A task returning the pending migration identifiers in application order.</returns>
+    Task<IReadOnlyList<string>> GetPendingMigrationsAsync(
+        string provider,
+        string connectionString,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
 }
 

@@ -20,4 +20,3 @@
 """
 Unit test suite for the StreamActions DependencyUpdater modules.
 """
-

@@ -59,17 +59,15 @@ COPY StreamActions.Daemon/ StreamActions.Daemon/
 RUN dotnet publish StreamActions.Daemon/StreamActions.Daemon.csproj \
     -c Release \
     -o /app/publish \
-    --no-restore
+    --no-restore \
+    && mkdir -p /staging/etc/streamactions /staging/var/lib/streamactions/plugins /staging/var/lib/streamactions/backups /staging/var/log/streamactions
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra AS runtime
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl libstdc++6 \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /etc/streamactions /var/lib/streamactions/plugins /var/lib/streamactions/backups /var/log/streamactions \
-    && chown -R $APP_UID:$APP_UID /etc/streamactions /var/lib/streamactions /var/log/streamactions
-
+COPY --from=build --chown=$APP_UID:$APP_UID /staging/etc/streamactions /etc/streamactions
+COPY --from=build --chown=$APP_UID:$APP_UID /staging/var/lib/streamactions /var/lib/streamactions
+COPY --from=build --chown=$APP_UID:$APP_UID /staging/var/log/streamactions /var/log/streamactions
 COPY --from=build /app/publish .
 
 ENV ASPNETCORE_URLS=http://+:8080 \
@@ -81,8 +79,8 @@ VOLUME ["/etc/streamactions", "/var/lib/streamactions", "/var/log/streamactions"
 
 USER $APP_UID
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["dotnet", "/app/StreamActions.Daemon.dll", "--healthcheck"]
 
 ENTRYPOINT ["dotnet", "StreamActions.Daemon.dll", "--config-dir=/etc/streamactions", "--data-dir=/var/lib/streamactions", "--log-dir=/var/log/streamactions", "--plugins-dir=/var/lib/streamactions/plugins", "--backup-dir=/var/lib/streamactions/backups"]
 

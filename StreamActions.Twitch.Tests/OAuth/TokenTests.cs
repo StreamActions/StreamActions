@@ -208,7 +208,7 @@ public sealed class TokenTests : IDisposable
             token_type = "bearer"
         });
 
-        Token? token = await Token.AuthorizeOAuth("pkce_code", new Uri("http://localhost:3000/callback"), codeVerifier: verifier).ConfigureAwait(true);
+        Token? token = await Token.AuthorizeOAuth("pkce_code", new Uri("http://localhost:3000/callback"), session: null, codeVerifier: verifier).ConfigureAwait(true);
 
         _ = token.Should().NotBeNull();
         _ = token.AccessToken.Should().Be(expectedBearer);
@@ -272,7 +272,7 @@ public sealed class TokenTests : IDisposable
     [InlineData("bad char space in verifier 0123456789abcdefgh")]
     public async Task AuthorizeOAuth_WhenCodeVerifierInvalid_ThrowsArgumentException(string invalidVerifier)
     {
-        Func<Task> action = async () => await Token.AuthorizeOAuth("code_123", new Uri("http://localhost:3000/callback"), codeVerifier: invalidVerifier).ConfigureAwait(true);
+        Func<Task> action = async () => await Token.AuthorizeOAuth("code_123", new Uri("http://localhost:3000/callback"), session: null, codeVerifier: invalidVerifier).ConfigureAwait(true);
 
         _ = (await action.Should().ThrowAsync<ArgumentException>().ConfigureAwait(true))
             .WithParameterName("codeVerifier");

@@ -23,6 +23,9 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{sender}</c> tag, returning the invoking user's display name (falling back to username).
 /// </summary>
+/// <example>
+/// <code>{sender}</code>
+/// </example>
 public sealed class SenderTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -48,6 +51,9 @@ public sealed class SenderTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{@sender}</c> tag, returning a platform-appropriate mention for the invoking user (<c>&lt;@userId&gt;</c> on Discord or <c>@DisplayName</c> elsewhere).
 /// </summary>
+/// <example>
+/// <code>{@sender}</code>
+/// </example>
 public sealed class AtSenderTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -82,6 +88,9 @@ public sealed class AtSenderTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{bare_sender}</c> tag, returning the invoking user's login username without any leading <c>@</c>.
 /// </summary>
+/// <example>
+/// <code>{bare_sender}</code>
+/// </example>
 public sealed class BareSenderTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -108,6 +117,9 @@ public sealed class BareSenderTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{sender_id}</c> tag, returning the invoking user's platform user identifier.
 /// </summary>
+/// <example>
+/// <code>{sender_id}</code>
+/// </example>
 public sealed class SenderIdTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -129,6 +141,9 @@ public sealed class SenderIdTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{channel}</c> tag, returning the channel name associated with the message.
 /// </summary>
+/// <example>
+/// <code>{channel}</code>
+/// </example>
 public sealed class ChannelTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -150,6 +165,9 @@ public sealed class ChannelTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{target}</c> tag, returning the cleaned first command argument if provided, otherwise falling back to the sender name.
 /// </summary>
+/// <example>
+/// <code>{target}</code>
+/// </example>
 public sealed class TargetTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -184,6 +202,10 @@ public sealed class TargetTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{clean_user &lt;str&gt;}</c> tag, stripping whitespace, leading <c>@</c> characters, and disallowed username characters.
 /// </summary>
+/// <example>
+/// <code>{clean_user {1}}</code>
+/// <code>{clean_user "@Alice!"}</code>
+/// </example>
 public sealed partial class CleanUserTagHandler : ICommandTagHandler
 {
     /// <summary>
@@ -226,6 +248,9 @@ public sealed partial class CleanUserTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{point_to_user}</c> tag, formatting <c>{target} -&gt; </c> for directed replies.
 /// </summary>
+/// <example>
+/// <code>{point_to_user}Thanks for stopping by!</code>
+/// </example>
 public sealed class PointToUserTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

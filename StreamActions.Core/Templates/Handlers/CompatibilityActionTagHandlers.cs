@@ -110,6 +110,10 @@ internal static partial class CompatibilityActionTagHelper
 /// <summary>
 /// Handles the <c>{delaycommand &lt;sec&gt; &lt;name&gt; [args...]}</c> tag, scheduling a delayed command via <see cref="IDelayedCommandScheduler"/> while enforcing chain depth, cycle detection, and the per-evaluation delayed action cap.
 /// </summary>
+/// <example>
+/// <code>{delaycommand 5 rules}</code>
+/// <code>{delaycommand 30 shoutout {target}}</code>
+/// </example>
 public sealed class DelayCommandTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -206,6 +210,10 @@ public sealed class DelayCommandTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{delaysay &lt;sec&gt; &lt;msg&gt;}</c> tag, scheduling a delayed chat message via <see cref="ICrossPlatformMessageDispatcher"/> while enforcing the per-evaluation delayed action cap.
 /// </summary>
+/// <example>
+/// <code>{delaysay 10 "Reminder: hydrate!"}</code>
+/// <code>{delaysay 5 Time is up, {sender}!}</code>
+/// </example>
 public sealed class DelaySayTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -270,6 +278,10 @@ public sealed class DelaySayTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{twitchsay &lt;msg&gt;}</c> tag, sending an immediate message to Twitch via <see cref="ICrossPlatformMessageDispatcher"/>.
 /// </summary>
+/// <example>
+/// <code>{twitchsay "Hello Twitch!"}</code>
+/// <code>{twitchsay Welcome to the stream, {sender}!}</code>
+/// </example>
 public sealed class TwitchSayTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -318,6 +330,10 @@ public sealed class TwitchSayTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{discordsay &lt;chan&gt; &lt;msg&gt;}</c> tag, sending an immediate message to a Discord channel via <see cref="ICrossPlatformMessageDispatcher"/>.
 /// </summary>
+/// <example>
+/// <code>{discordsay "general" "Stream is live!"}</code>
+/// <code>{discordsay "announcements" {args}}</code>
+/// </example>
 public sealed class DiscordSayTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -371,6 +387,11 @@ public sealed class DiscordSayTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{alert &lt;file&gt; [sec [vol [css [msg]]]]}</c> tag, dispatching a sanitized media alert via <see cref="IOverlayAlertDispatcher"/>.
 /// </summary>
+/// <example>
+/// <code>{alert "horn.webm"}</code>
+/// <code>{alert "horn.webm" 4.5 0.8}</code>
+/// <code>{alert "horn.webm" 4.5 0.8 "color: #fff;" "Sub hype!"}</code>
+/// </example>
 public sealed class AlertTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -478,6 +499,10 @@ public sealed class AlertTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{alerttext [-d sec] [-c css] &lt;msg&gt;}</c> tag, dispatching a sanitized text alert via <see cref="IOverlayAlertDispatcher"/>.
 /// </summary>
+/// <example>
+/// <code>{alerttext "Welcome!"}</code>
+/// <code>{alerttext -d 6 -c "font-size: 24px;" "Welcome, {sender}!"}</code>
+/// </example>
 public sealed class AlertTextTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -575,8 +600,13 @@ public sealed class AlertTextTagHandler : ICommandTagHandler
 }
 
 /// <summary>
-/// Handles the <c>{playsound &lt;hook&gt;}</c> tag, triggering a registered soundboard hook via <see cref="IOverlayAlertDispatcher"/>.
+/// Handles the <c>{playsound &lt;hook&gt; [vol]}</c> tag, triggering a registered soundboard hook via <see cref="IOverlayAlertDispatcher"/>.
 /// </summary>
+/// <example>
+/// <code>{playsound "airhorn"}</code>
+/// <code>{playsound "airhorn" 0.5}</code>
+/// <code>{playsound "airhorn|0.5"}</code>
+/// </example>
 public sealed class PlaySoundTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

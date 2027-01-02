@@ -21,9 +21,9 @@
 Unified parser for Discord Mintlify Markdown (.md) developer documentation pages.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 _PARSERS_DIR = str(Path(__file__).resolve().parent.parent)
@@ -55,9 +55,7 @@ class DiscordParser(BaseParser):
     _SINGLE_ROUTE_RE = re.compile(
         r"^`?(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/.*?)`?$"
     )
-    _METHOD_ONLY_RE = re.compile(
-        r"^`?(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)`?$"
-    )
+    _METHOD_ONLY_RE = re.compile(r"^`?(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)`?$")
     _DOC_INDEX_RE = re.compile(
         r"^>\s*##\s+Documentation Index\s*$",
         re.IGNORECASE,
@@ -99,7 +97,7 @@ class DiscordParser(BaseParser):
         """
         return super().fetchUrl(self.toMarkdownUrl(url))
 
-    def parseFromUrl(self, url: str, out: str = None) -> dict:
+    def parseFromUrl(self, url: str, out: str | None = None) -> dict:
         """
         Normalize a Discord documentation URL to canonical ``.md`` and parse it.
 
@@ -136,7 +134,9 @@ class DiscordParser(BaseParser):
         )
 
         if not h2_sections:
-            for sub in self._splitSectionsMulti(cleaned_md, levels=(3,), stop_at_higher=False):
+            for sub in self._splitSectionsMulti(
+                cleaned_md, levels=(3,), stop_at_higher=False
+            ):
                 self._addSectionEntry(
                     ret=ret,
                     category=sub["title"],
@@ -157,7 +157,9 @@ class DiscordParser(BaseParser):
                 self._parseGatewayEventGroup(ret, h2_title, h2_slug, h2_body)
                 continue
 
-            intro_body, h3_sections = self._splitParentIntroAndChildren(h2_body, child_level=3)
+            intro_body, h3_sections = self._splitParentIntroAndChildren(
+                h2_body, child_level=3
+            )
             if not h3_sections or self._hasMeaningfulContent(intro_body):
                 self._addSectionEntry(
                     ret=ret,
@@ -480,7 +482,9 @@ class DiscordParser(BaseParser):
                 fence_len = 0
             intro_lines.append(line)
 
-        children = cls._splitSectionsMulti(body, levels=(child_level,), stop_at_higher=False)
+        children = cls._splitSectionsMulti(
+            body, levels=(child_level,), stop_at_higher=False
+        )
         return ("\n".join(intro_lines).strip(), children)
 
     @classmethod
@@ -543,11 +547,12 @@ class DiscordParser(BaseParser):
             list[str]: Trimmed cell strings.
         """
         s = line.strip()
-        if s.startswith("|"):
-            s = s[1:]
+        s = s.removeprefix("|")
         if s.endswith("|") and not s.endswith("\\|"):
             s = s[:-1]
-        return [cell.replace("\\|", "|").strip() for cell in cls._UNESCAPED_PIPE_RE.split(s)]
+        return [
+            cell.replace("\\|", "|").strip() for cell in cls._UNESCAPED_PIPE_RE.split(s)
+        ]
 
     @classmethod
     def extractRawTables(
@@ -690,7 +695,9 @@ class DiscordParser(BaseParser):
                     candidate = lines[next_idx].strip()
                     if candidate.lstrip("`").startswith("/"):
                         path = cls._unwrapRoutePath(candidate)
-                        if path.startswith("/") and not any(ch.isspace() for ch in path):
+                        if path.startswith("/") and not any(
+                            ch.isspace() for ch in path
+                        ):
                             return (method_only.group(1), path, {idx, next_idx})
 
         return None
@@ -782,7 +789,9 @@ class DiscordParser(BaseParser):
             elif len(headers) == 2 and type_idx != 1:
                 desc_idx = 1
 
-        used_indices = {idx for idx in (name_idx, type_idx, desc_idx) if idx is not None}
+        used_indices = {
+            idx for idx in (name_idx, type_idx, desc_idx) if idx is not None
+        }
         fields: list[dict[str, str]] = []
 
         for row in target_table.get("rows", []):
@@ -904,9 +913,13 @@ class DiscordParser(BaseParser):
             h2_slug (str): Anchor slug of the ``##`` heading.
             h2_body (str): Raw Markdown body under ``## Send Events`` or ``## Receive Events``.
         """
-        intro_body, h3_sections = self._splitParentIntroAndChildren(h2_body, child_level=3)
+        intro_body, h3_sections = self._splitParentIntroAndChildren(
+            h2_body, child_level=3
+        )
         if not h3_sections:
-            direct_events = self._splitSectionsMulti(h2_body, levels=(4,), stop_at_higher=False)
+            direct_events = self._splitSectionsMulti(
+                h2_body, levels=(4,), stop_at_higher=False
+            )
             if direct_events:
                 for event in direct_events:
                     self._addGatewayEventEntry(
@@ -932,7 +945,9 @@ class DiscordParser(BaseParser):
         for h3 in h3_sections:
             h3_title: str = h3["title"]
             h3_body: str = h3["body"]
-            event_sections = self._splitSectionsMulti(h3_body, levels=(4,), stop_at_higher=False)
+            event_sections = self._splitSectionsMulti(
+                h3_body, levels=(4,), stop_at_higher=False
+            )
             if not event_sections:
                 self._addSectionEntry(
                     ret=ret,
@@ -977,7 +992,9 @@ class DiscordParser(BaseParser):
         """
         toc_category = f"{direction} - {category_name}" if category_name else direction
         parent_hint = category_name or direction
-        endpoint_name = self._uniqueEndpointName(event_title, parent_hint, ret["endpoints"])
+        endpoint_name = self._uniqueEndpointName(
+            event_title, parent_hint, ret["endpoints"]
+        )
         tables = self.extractRawTables(event_body, strip_cells=True)
         fields = self._extractFieldsFromTables(tables)
         description = self._extractDescription(event_body)

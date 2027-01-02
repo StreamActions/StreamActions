@@ -21,9 +21,9 @@
 Parser for the YouTube Streaming Live Chat guide and embedded ``stream_list.proto`` specification.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 _YOUTUBE_DIR = str(Path(__file__).resolve().parent)
@@ -105,7 +105,11 @@ class YouTubeStreamingChatParser(YouTubeMarkdownBaseParser):
             }
 
         for lang, code in self.extractCodeBlocks(data):
-            if lang not in ("protobuf", "proto") and "service " not in code and "message " not in code:
+            if (
+                lang not in ("protobuf", "proto")
+                and "service " not in code
+                and "message " not in code
+            ):
                 continue
 
             proto_data = self._parseProtobuf(code)
@@ -321,7 +325,9 @@ class YouTubeStreamingChatParser(YouTubeMarkdownBaseParser):
             if nested_msg_match:
                 nested_name = nested_msg_match.group(1)
                 sub_text, idx = cls._collectBracedBlock(lines, idx)
-                nested_messages[nested_name] = cls._parseMessageBlock(nested_name, sub_text)
+                nested_messages[nested_name] = cls._parseMessageBlock(
+                    nested_name, sub_text
+                )
                 continue
 
             nested_enum_match = cls._ENUM_OPEN_RE.match(stripped)

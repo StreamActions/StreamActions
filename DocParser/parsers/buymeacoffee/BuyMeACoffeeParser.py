@@ -23,9 +23,9 @@ developer portal documentation pages, and Markdown API references.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -44,7 +44,16 @@ class BuyMeACoffeeParser(BaseParser):
     pages, and Markdown API reference documents.
     """
 
-    _HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+    _HTTP_METHODS = (
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "options",
+        "trace",
+    )
     _HTML_TAG_RE = re.compile(
         r"<\s*(?:!doctype|html|head|body|main|article|div|section|h[1-6])\b",
         re.IGNORECASE,
@@ -103,7 +112,14 @@ class BuyMeACoffeeParser(BaseParser):
             return None
         if any(
             key in loaded
-            for key in ("openapi", "swagger", "paths", "webhooks", "x-webhooks", "components")
+            for key in (
+                "openapi",
+                "swagger",
+                "paths",
+                "webhooks",
+                "x-webhooks",
+                "components",
+            )
         ):
             return loaded
         return None
@@ -139,9 +155,7 @@ class BuyMeACoffeeParser(BaseParser):
 
         return ret
 
-    def _parseOpenApiPaths(
-        self, paths: dict[str, Any], ret: dict[str, Any]
-    ) -> None:
+    def _parseOpenApiPaths(self, paths: dict[str, Any], ret: dict[str, Any]) -> None:
         """
         Add OpenAPI ``paths`` operations into ``ret["toc"]`` and ``ret["endpoints"]``.
 
@@ -155,7 +169,9 @@ class BuyMeACoffeeParser(BaseParser):
             path_item = paths[path_str]
             if not isinstance(path_item, dict):
                 continue
-            methods = [m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)]
+            methods = [
+                m for m in self._HTTP_METHODS if isinstance(path_item.get(m), dict)
+            ]
             shared_params = path_item.get("parameters") or []
             for method in methods:
                 operation = path_item[method]
@@ -168,11 +184,7 @@ class BuyMeACoffeeParser(BaseParser):
                 )
                 title = self._cleanText(str(raw_name))
                 description = self._cleanText(str(operation.get("description") or ""))
-                slug = (
-                    path_str
-                    if len(methods) == 1
-                    else f"{path_str}#{method}"
-                )
+                slug = path_str if len(methods) == 1 else f"{path_str}#{method}"
                 endpoint_name = self._uniqueEndpointName(
                     title, category, ret["endpoints"]
                 )
@@ -218,7 +230,9 @@ class BuyMeACoffeeParser(BaseParser):
             hook_item = webhooks[hook_name]
             if not isinstance(hook_item, dict):
                 continue
-            methods = [m for m in self._HTTP_METHODS if isinstance(hook_item.get(m), dict)]
+            methods = [
+                m for m in self._HTTP_METHODS if isinstance(hook_item.get(m), dict)
+            ]
             for method in methods:
                 operation = hook_item[method]
                 tags = operation.get("tags") or []
@@ -453,7 +467,9 @@ class BuyMeACoffeeParser(BaseParser):
             dict[str, Any]: Parsed ``toc`` and ``endpoints`` dictionary.
         """
         soup = BeautifulSoup(html, "html5lib")
-        for tag in soup.find_all(["script", "style", "noscript", "nav", "footer", "svg"]):
+        for tag in soup.find_all(
+            ["script", "style", "noscript", "nav", "footer", "svg"]
+        ):
             tag.decompose()
 
         root = (
@@ -582,7 +598,10 @@ class BuyMeACoffeeParser(BaseParser):
             description = self._extractMarkdownDescription(body_lines)
             routes = self._extractMarkdownRoutes(combined_text)
             v1_paths = sorted(
-                {match.group(1).rstrip(".,;:)") for match in self._V1_PATH_RE.finditer(combined_text)}
+                {
+                    match.group(1).rstrip(".,;:)")
+                    for match in self._V1_PATH_RE.finditer(combined_text)
+                }
             )
             events = sorted(
                 {
@@ -751,10 +770,8 @@ class BuyMeACoffeeParser(BaseParser):
             list[str]: Cleaned cell values.
         """
         stripped = row.strip()
-        if stripped.startswith("|"):
-            stripped = stripped[1:]
-        if stripped.endswith("|"):
-            stripped = stripped[:-1]
+        stripped = stripped.removeprefix("|")
+        stripped = stripped.removesuffix("|")
         return [self._cleanText(cell.strip("` ")) for cell in stripped.split("|")]
 
     def _extractMarkdownDescription(self, lines: list[str]) -> str:

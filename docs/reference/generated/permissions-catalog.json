@@ -1,0 +1,2235 @@
+{
+  "schemaVersion": 1,
+  "permissions": [
+    {
+      "key": "action.discord.add_role",
+      "category": "Actions",
+      "displayName": "Discord: Add Member Role",
+      "description": "Allows assigning guild roles to Discord members.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.ban",
+      "category": "Actions",
+      "displayName": "Discord: Ban Member",
+      "description": "Allows banning members from a Discord guild.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.kick",
+      "category": "Actions",
+      "displayName": "Discord: Kick Member",
+      "description": "Allows kicking members from a Discord guild.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.manage_channel",
+      "category": "Actions",
+      "displayName": "Discord: Manage Channel",
+      "description": "Allows modifying Discord channel name, topic, or slowmode settings.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.purge",
+      "category": "Actions",
+      "displayName": "Discord: Purge Messages",
+      "description": "Allows bulk-deleting messages in a Discord channel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.remove_role",
+      "category": "Actions",
+      "displayName": "Discord: Remove Member Role",
+      "description": "Allows removing guild roles from Discord members.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.reply_interaction",
+      "category": "Actions",
+      "displayName": "Discord: Reply to Interaction",
+      "description": "Allows sending or editing Discord slash command and component interaction responses.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.send_embed",
+      "category": "Actions",
+      "displayName": "Discord: Send Embed",
+      "description": "Allows sending rich embed messages to Discord channels.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.slowmode",
+      "category": "Actions",
+      "displayName": "Discord: Set Channel Slowmode",
+      "description": "Allows configuring slowmode intervals in Discord channels.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.temp_role",
+      "category": "Actions",
+      "displayName": "Discord: Temporary Role",
+      "description": "Allows temporarily assigning guild roles with automatic expiration.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.timeout",
+      "category": "Actions",
+      "displayName": "Discord: Timeout Member",
+      "description": "Allows temporarily timing out Discord guild members.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.unban",
+      "category": "Actions",
+      "displayName": "Discord: Unban Member",
+      "description": "Allows removing bans for users in a Discord guild.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.discord.webhook_send",
+      "category": "Actions",
+      "displayName": "Discord: Send Webhook Message",
+      "description": "Allows posting messages through validated guild-scoped Discord webhooks.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.manage_counters",
+      "category": "Actions",
+      "displayName": "Manage Counters",
+      "description": "Allows incrementing or modifying counters via chat actions.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.manage_quotes",
+      "category": "Actions",
+      "displayName": "Manage Quotes",
+      "description": "Allows adding, editing, or removing quotes via chat actions.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.obs.set_text_gdi",
+      "category": "Actions",
+      "displayName": "OBS Set Text Source",
+      "description": "Allows updating text on OBS Studio text inputs.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.obs.switch_scene",
+      "category": "Actions",
+      "displayName": "OBS Switch Scene",
+      "description": "Allows switching the active OBS Studio program scene.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.obs.toggle_source",
+      "category": "Actions",
+      "displayName": "OBS Toggle Source",
+      "description": "Allows toggling or setting OBS Studio scene source visibility.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.obs.trigger_hotkey",
+      "category": "Actions",
+      "displayName": "OBS Trigger Hotkey",
+      "description": "Allows triggering OBS Studio hotkeys by name.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.clear_queue",
+      "category": "Actions",
+      "displayName": "Overlay Clear Queue",
+      "description": "Allows clearing queued overlay announcements from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.cup_clear",
+      "category": "Actions",
+      "displayName": "Overlay Cup Clear",
+      "description": "Allows clearing items from the overlay physics cup from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.cup_drop",
+      "category": "Actions",
+      "displayName": "Overlay Cup Drop",
+      "description": "Allows dropping items into the overlay physics cup from Action Blocks or triggers.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.hide_layer",
+      "category": "Actions",
+      "displayName": "Overlay Hide Layer",
+      "description": "Allows hiding a specific overlay layer from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.pause_queue",
+      "category": "Actions",
+      "displayName": "Overlay Pause Queue",
+      "description": "Allows pausing the workspace overlay announcement queue.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.play_next_queued",
+      "category": "Actions",
+      "displayName": "Overlay Play Next Queued",
+      "description": "Allows immediately playing the next queued overlay announcement from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.resume_queue",
+      "category": "Actions",
+      "displayName": "Overlay Resume Queue",
+      "description": "Allows resuming the workspace overlay announcement queue.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.show_layer",
+      "category": "Actions",
+      "displayName": "Overlay Show Layer",
+      "description": "Allows showing a specific overlay layer from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.skip_alert",
+      "category": "Actions",
+      "displayName": "Overlay Skip Alert",
+      "description": "Allows skipping the active overlay alert from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.toggle_component",
+      "category": "Actions",
+      "displayName": "Overlay Toggle Component",
+      "description": "Allows toggling visibility of a specific overlay component from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.overlay.trigger_custom_alert",
+      "category": "Actions",
+      "displayName": "Overlay Trigger Custom Alert",
+      "description": "Allows triggering a custom overlay alert from Action Blocks or scripts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.run_command",
+      "category": "Actions",
+      "displayName": "Run Command",
+      "description": "Allows executing custom chat commands.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "action.trigger_alert",
+      "category": "Actions",
+      "displayName": "Trigger Alert",
+      "description": "Allows triggering stream alerts.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.trigger_soundboard",
+      "category": "Actions",
+      "displayName": "Trigger Soundboard",
+      "description": "Allows triggering soundboard clips.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.ads.snooze_next",
+      "category": "Actions",
+      "displayName": "Twitch: Snooze Next Ad",
+      "description": "Allows executing the Twitch Snooze Next Ad Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.ads.start_commercial",
+      "category": "Actions",
+      "displayName": "Twitch: Start Commercial",
+      "description": "Allows executing the Twitch Start Commercial Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channel_points.create_reward",
+      "category": "Actions",
+      "displayName": "Twitch: Create Custom Reward",
+      "description": "Allows executing the Twitch Create Custom Reward Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channel_points.delete_reward",
+      "category": "Actions",
+      "displayName": "Twitch: Delete Custom Reward",
+      "description": "Allows executing the Twitch Delete Custom Reward Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channel_points.set_enabled",
+      "category": "Actions",
+      "displayName": "Twitch: Set Custom Reward Enabled",
+      "description": "Allows executing the Twitch Set Custom Reward Enabled Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channel_points.set_paused",
+      "category": "Actions",
+      "displayName": "Twitch: Set Custom Reward Paused",
+      "description": "Allows executing the Twitch Set Custom Reward Paused Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channel_points.update_redemption",
+      "category": "Actions",
+      "displayName": "Twitch: Update Redemption Status",
+      "description": "Allows executing the Twitch Update Redemption Status Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channel_points.update_reward",
+      "category": "Actions",
+      "displayName": "Twitch: Update Custom Reward",
+      "description": "Allows executing the Twitch Update Custom Reward Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channels.add_vip",
+      "category": "Actions",
+      "displayName": "Twitch: Add Channel VIP",
+      "description": "Allows executing the Twitch Add Channel VIP Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channels.modify",
+      "category": "Actions",
+      "displayName": "Twitch: Modify Channel Information",
+      "description": "Allows executing the Twitch Modify Channel Information Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.channels.remove_vip",
+      "category": "Actions",
+      "displayName": "Twitch: Remove Channel VIP",
+      "description": "Allows executing the Twitch Remove Channel VIP Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.chat.announce",
+      "category": "Actions",
+      "displayName": "Twitch: Send Chat Announcement",
+      "description": "Allows executing the Twitch Send Chat Announcement Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.chat.pin_message",
+      "category": "Actions",
+      "displayName": "Twitch: Pin Chat Message",
+      "description": "Allows executing the Twitch Pin Chat Message Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.chat.send_shoutout",
+      "category": "Actions",
+      "displayName": "Twitch: Send Shoutout",
+      "description": "Allows executing the Twitch Send Shoutout Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.chat.unpin_message",
+      "category": "Actions",
+      "displayName": "Twitch: Unpin Chat Message",
+      "description": "Allows executing the Twitch Unpin Chat Message Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.chat.update_pinned_message",
+      "category": "Actions",
+      "displayName": "Twitch: Update Pinned Chat Message",
+      "description": "Allows executing the Twitch Update Pinned Chat Message Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.chat.update_settings",
+      "category": "Actions",
+      "displayName": "Twitch: Update Chat Settings",
+      "description": "Allows executing the Twitch Update Chat Settings Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.clips.create",
+      "category": "Actions",
+      "displayName": "Twitch: Create Clip",
+      "description": "Allows executing the Twitch Create Clip Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.assign_slot",
+      "category": "Actions",
+      "displayName": "Twitch: Assign Guest Star Slot",
+      "description": "Allows executing the Twitch Assign Guest Star Slot Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.create_session",
+      "category": "Actions",
+      "displayName": "Twitch: Create Guest Star Session",
+      "description": "Allows executing the Twitch Create Guest Star Session Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.delete_invite",
+      "category": "Actions",
+      "displayName": "Twitch: Delete Guest Star Invite",
+      "description": "Allows executing the Twitch Delete Guest Star Invite Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.delete_slot",
+      "category": "Actions",
+      "displayName": "Twitch: Delete Guest Star Slot",
+      "description": "Allows executing the Twitch Delete Guest Star Slot Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.end_session",
+      "category": "Actions",
+      "displayName": "Twitch: End Guest Star Session",
+      "description": "Allows executing the Twitch End Guest Star Session Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.send_invite",
+      "category": "Actions",
+      "displayName": "Twitch: Send Guest Star Invite",
+      "description": "Allows executing the Twitch Send Guest Star Invite Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.update_settings",
+      "category": "Actions",
+      "displayName": "Twitch: Update Guest Star Settings",
+      "description": "Allows executing the Twitch Update Guest Star Settings Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.update_slot",
+      "category": "Actions",
+      "displayName": "Twitch: Update Guest Star Slot",
+      "description": "Allows executing the Twitch Update Guest Star Slot Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.guest_star.update_slot_settings",
+      "category": "Actions",
+      "displayName": "Twitch: Update Guest Star Slot Settings",
+      "description": "Allows executing the Twitch Update Guest Star Slot Settings Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.add_blocked_term",
+      "category": "Actions",
+      "displayName": "Twitch: Add Blocked Term",
+      "description": "Allows executing the Twitch Add Blocked Term Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.add_moderator",
+      "category": "Actions",
+      "displayName": "Twitch: Add Channel Moderator",
+      "description": "Allows executing the Twitch Add Channel Moderator Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.ban_user",
+      "category": "Actions",
+      "displayName": "Twitch: Ban or Timeout User",
+      "description": "Allows executing the Twitch Ban or Timeout User Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.delete_messages",
+      "category": "Actions",
+      "displayName": "Twitch: Delete Chat Messages",
+      "description": "Allows executing the Twitch Delete Chat Messages Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.remove_blocked_term",
+      "category": "Actions",
+      "displayName": "Twitch: Remove Blocked Term",
+      "description": "Allows executing the Twitch Remove Blocked Term Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.remove_moderator",
+      "category": "Actions",
+      "displayName": "Twitch: Remove Channel Moderator",
+      "description": "Allows executing the Twitch Remove Channel Moderator Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.unban_user",
+      "category": "Actions",
+      "displayName": "Twitch: Unban User",
+      "description": "Allows executing the Twitch Unban User Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.update_shield_mode",
+      "category": "Actions",
+      "displayName": "Twitch: Update Shield Mode Status",
+      "description": "Allows executing the Twitch Update Shield Mode Status Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.moderation.warn_user",
+      "category": "Actions",
+      "displayName": "Twitch: Warn Chat User",
+      "description": "Allows executing the Twitch Warn Chat User Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.polls.create",
+      "category": "Actions",
+      "displayName": "Twitch: Create Poll",
+      "description": "Allows executing the Twitch Create Poll Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.polls.end",
+      "category": "Actions",
+      "displayName": "Twitch: End Poll",
+      "description": "Allows executing the Twitch End Poll Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.predictions.create",
+      "category": "Actions",
+      "displayName": "Twitch: Create Prediction",
+      "description": "Allows executing the Twitch Create Prediction Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.predictions.end",
+      "category": "Actions",
+      "displayName": "Twitch: End Prediction",
+      "description": "Allows executing the Twitch End Prediction Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.raids.cancel",
+      "category": "Actions",
+      "displayName": "Twitch: Cancel Raid",
+      "description": "Allows executing the Twitch Cancel Raid Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.raids.start",
+      "category": "Actions",
+      "displayName": "Twitch: Start Raid",
+      "description": "Allows executing the Twitch Start Raid Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.schedule.create_segment",
+      "category": "Actions",
+      "displayName": "Twitch: Create Schedule Segment",
+      "description": "Allows executing the Twitch Create Schedule Segment Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.schedule.delete_segment",
+      "category": "Actions",
+      "displayName": "Twitch: Delete Schedule Segment",
+      "description": "Allows executing the Twitch Delete Schedule Segment Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.schedule.update_segment",
+      "category": "Actions",
+      "displayName": "Twitch: Update Schedule Segment",
+      "description": "Allows executing the Twitch Update Schedule Segment Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.streams.create_marker",
+      "category": "Actions",
+      "displayName": "Twitch: Create Stream Marker",
+      "description": "Allows executing the Twitch Create Stream Marker Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.twitch.whispers.send",
+      "category": "Actions",
+      "displayName": "Twitch: Send Whisper",
+      "description": "Allows executing the Twitch Send Whisper Action Block.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.broadcast.cuepoint",
+      "category": "Actions",
+      "displayName": "YouTube: Insert Broadcast Cuepoint",
+      "description": "Allows inserting ad cuepoints into a YouTube Live broadcast.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.broadcast.update",
+      "category": "Actions",
+      "displayName": "YouTube: Update Broadcast Metadata",
+      "description": "Allows updating YouTube Live broadcast titles and descriptions.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.chapters.create",
+      "category": "Actions",
+      "displayName": "YouTube: Create Chapter Marker",
+      "description": "Allows creating timestamped VOD chapter markers.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.chapters.update_description",
+      "category": "Actions",
+      "displayName": "YouTube: Update Video Description Chapters",
+      "description": "Allows updating YouTube video descriptions with generated VOD chapters.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.chat.delete",
+      "category": "Actions",
+      "displayName": "YouTube: Delete Live Chat Message",
+      "description": "Allows deleting messages in a YouTube Live chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.chat.send",
+      "category": "Actions",
+      "displayName": "YouTube: Send Live Chat Message",
+      "description": "Allows sending messages to a YouTube Live chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.moderation.ban",
+      "category": "Actions",
+      "displayName": "YouTube: Ban Chat User",
+      "description": "Allows permanently banning users in a YouTube Live chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.moderation.timeout",
+      "category": "Actions",
+      "displayName": "YouTube: Timeout Chat User",
+      "description": "Allows temporarily timing out users in a YouTube Live chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.moderation.unban",
+      "category": "Actions",
+      "displayName": "YouTube: Unban Chat User",
+      "description": "Allows removing bans in a YouTube Live chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "action.youtube.videos.get_latest",
+      "category": "Actions",
+      "displayName": "YouTube: Get Latest Videos & Shorts",
+      "description": "Allows querying a channel's latest videos and Shorts in Action Blocks.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "command.user.erase",
+      "category": "Actions",
+      "displayName": "Erase Viewer Data",
+      "description": "Allows permanently erasing all stored workspace data for a viewer.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "command.user.merge",
+      "category": "Actions",
+      "displayName": "Merge Viewer Profiles",
+      "description": "Allows merging cross-platform viewer loyalty profiles and permissions.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.action_blocks.offline_schedule",
+      "category": "Features",
+      "displayName": "Action Blocks Off-Stream Schedules",
+      "description": "Allows Timer and Cron Action Block profiles to execute after the 30-minute post-stream grace period expires.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.addon.discord",
+      "category": "Features",
+      "displayName": "Discord Add-On",
+      "description": "Enables connecting the Discord add-on platform adapter within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.alerts",
+      "category": "Features",
+      "displayName": "Alerts",
+      "description": "Enables stream alert triggers within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.counters",
+      "category": "Features",
+      "displayName": "Counters",
+      "description": "Enables channel counters within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.custom_bot_account",
+      "category": "Features",
+      "displayName": "Custom Bot Account",
+      "description": "Enables connecting and using a custom per-workspace bot chat account.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.custom_commands",
+      "category": "Features",
+      "displayName": "Custom Commands",
+      "description": "Enables custom chat commands within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.custom_oauth_app",
+      "category": "Features",
+      "displayName": "Custom OAuth Application",
+      "description": "Enables configuring and using custom per-workspace platform OAuth application credentials.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.custom_oidc_provider",
+      "category": "Features",
+      "displayName": "Custom OIDC Provider",
+      "description": "Enables configuring and using custom per-workspace external OIDC identity providers.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.discord.message_cache",
+      "category": "Features",
+      "displayName": "Discord Message Cache",
+      "description": "Enables bounded in-memory Discord message caching for moderation and deletion audit logging.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.loyalty",
+      "category": "Features",
+      "displayName": "Loyalty",
+      "description": "Enables viewer loyalty points within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.moderation",
+      "category": "Features",
+      "displayName": "Moderation",
+      "description": "Enables automated chat moderation within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.overlays",
+      "category": "Features",
+      "displayName": "Overlays",
+      "description": "Enables browser source overlays within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.overlays.custom_css",
+      "category": "Features",
+      "displayName": "Overlay Custom CSS",
+      "description": "Enables authoring custom CSS on workspace overlays.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.overlays.external_fonts",
+      "category": "Features",
+      "displayName": "Overlay External Fonts",
+      "description": "Enables loading external font stylesheets within workspace overlays.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.overlays.media_upload",
+      "category": "Features",
+      "displayName": "Overlay Media Upload",
+      "description": "Enables uploading custom media assets to workspace overlays.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.platform.discord.standalone",
+      "category": "Features",
+      "displayName": "Standalone Discord Primary Workspace",
+      "description": "Enables creating and operating a standalone Discord primary workspace without a streaming platform anchor.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.plugins",
+      "category": "Features",
+      "displayName": "Plugins",
+      "description": "Enables third-party plugin execution within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.public.anonymous_access",
+      "category": "Features",
+      "displayName": "Public Portal Anonymous Access",
+      "description": "Enables anonymous viewer access to the public workspace portal.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.public.viewer_actions",
+      "category": "Features",
+      "displayName": "Public Portal Viewer Actions",
+      "description": "Enables interactive viewer actions on the public workspace portal.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.public.viewer_login",
+      "category": "Features",
+      "displayName": "Public Portal Viewer Login",
+      "description": "Enables viewer login on the public workspace portal.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.quotes",
+      "category": "Features",
+      "displayName": "Quotes",
+      "description": "Enables channel quotes within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.scripting.clearscript",
+      "category": "Features",
+      "displayName": "ClearScript V8 Scripting",
+      "description": "Enables user-authored JavaScript execution in the ClearScript V8 sandbox within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.scripting.clearscript.persistent",
+      "category": "Features",
+      "displayName": "Persistent ClearScript Resident Scripts",
+      "description": "Allows workspace ClearScript scripts to remain permanently loaded in memory across stream sessions.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": true,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.soundboard",
+      "category": "Features",
+      "displayName": "Soundboard",
+      "description": "Enables soundboard playback within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "feature.timers",
+      "category": "Features",
+      "displayName": "Timers",
+      "description": "Enables scheduled chat timers within a workspace.",
+      "isGloballyGated": true,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "None",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.ban",
+      "category": "Moderation",
+      "displayName": "Ban Users",
+      "description": "Allows banning users in chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.bypass_caps",
+      "category": "Moderation",
+      "displayName": "Bypass Caps Filter",
+      "description": "Allows bypassing automated caps filters in chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.bypass_links",
+      "category": "Moderation",
+      "displayName": "Bypass Link Filter",
+      "description": "Allows bypassing automated link filters in chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.bypass_spam",
+      "category": "Moderation",
+      "displayName": "Bypass Spam Filter",
+      "description": "Allows bypassing automated spam filters in chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.delete_message",
+      "category": "Moderation",
+      "displayName": "Delete Messages",
+      "description": "Allows deleting individual chat messages.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.manage_filters",
+      "category": "Moderation",
+      "displayName": "Manage Filters",
+      "description": "Allows modifying moderation filters via chat commands.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.timeout",
+      "category": "Moderation",
+      "displayName": "Timeout Users",
+      "description": "Allows timing out users in chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "moderation.unban",
+      "category": "Moderation",
+      "displayName": "Unban Users",
+      "description": "Allows unbanning users in chat.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.action_blocks.manage",
+      "category": "UI",
+      "displayName": "Manage Action Blocks",
+      "description": "Allows creating, editing, testing, and deleting Action Block profiles and tasks in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.action_blocks.view",
+      "category": "UI",
+      "displayName": "View Action Blocks",
+      "description": "Allows viewing Action Block profiles, tasks, and condition rules in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.audit_log.rollback",
+      "category": "UI",
+      "displayName": "Rollback Audit Log",
+      "description": "Allows rolling back eligible configuration changes from the workspace audit log.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.audit_log.view",
+      "category": "UI",
+      "displayName": "View Audit Log",
+      "description": "Allows viewing the workspace audit log in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.betting.manage",
+      "category": "UI",
+      "displayName": "Manage Betting Pools",
+      "description": "Allows opening, locking, resolving, and canceling/refunding workspace betting pools.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.betting.view",
+      "category": "UI",
+      "displayName": "View Betting Pools",
+      "description": "Allows viewing workspace betting pools, options, wagers, and payout ratios in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.actions.discord_guild_manage",
+      "category": "UI",
+      "displayName": "Manage Discord Guild Actions",
+      "description": "Allows creating or editing command actions that modify Discord channels or execute guild-scoped webhooks.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.actions.discord_moderation",
+      "category": "UI",
+      "displayName": "Manage Discord Moderation Actions",
+      "description": "Allows creating or editing command actions that time out, kick, ban, unban, purge, or slowmode Discord members and channels.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.actions.discord_roles",
+      "category": "UI",
+      "displayName": "Manage Discord Role Actions",
+      "description": "Allows creating or editing command actions that assign or remove Discord roles.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.builtin.edit",
+      "category": "UI",
+      "displayName": "Edit Built-In Commands",
+      "description": "Allows editing built-in command settings and overrides in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.create",
+      "category": "UI",
+      "displayName": "Create Commands",
+      "description": "Allows creating custom commands in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.delete",
+      "category": "UI",
+      "displayName": "Delete Commands",
+      "description": "Allows deleting custom commands in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.edit",
+      "category": "UI",
+      "displayName": "Edit Commands",
+      "description": "Allows creating, editing, and deleting custom commands in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.script.edit",
+      "category": "UI",
+      "displayName": "Edit Command Scripts",
+      "description": "Allows editing custom command script routines in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.toggle",
+      "category": "UI",
+      "displayName": "Toggle Commands",
+      "description": "Allows enabling and disabling custom commands in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.commands.view",
+      "category": "UI",
+      "displayName": "View Commands",
+      "description": "Allows viewing custom commands in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.countdown_timers.manage",
+      "category": "UI",
+      "displayName": "Manage Countdown Timers",
+      "description": "Allows creating, editing, controlling, and deleting countdown timers in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.countdown_timers.view",
+      "category": "UI",
+      "displayName": "View Countdown Timers",
+      "description": "Allows viewing countdown timers in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.counters.manage",
+      "category": "UI",
+      "displayName": "Manage Counters",
+      "description": "Allows managing counters in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.dashboard.view",
+      "category": "UI",
+      "displayName": "View Dashboard",
+      "description": "Allows viewing the workspace dashboard in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.datastore.delete",
+      "category": "UI",
+      "displayName": "Delete Datastore Entries",
+      "description": "Allows deleting workspace key-value datastore entries in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.datastore.edit",
+      "category": "UI",
+      "displayName": "Edit Datastore",
+      "description": "Allows creating and updating workspace key-value datastore entries in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.datastore.view",
+      "category": "UI",
+      "displayName": "View Datastore",
+      "description": "Allows viewing workspace key-value datastore entries in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.discord.manage",
+      "category": "UI",
+      "displayName": "Discord: Manage Server & Integration",
+      "description": "Allows configuring Discord guild onboarding, slash commands, role panels, moderation rules, and add-on sync settings in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.discord.view",
+      "category": "UI",
+      "displayName": "Discord: View Server & Integration",
+      "description": "Allows viewing Discord bot status, guild roles, slash commands, moderation rules, and add-on sync configuration in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.giveaways.draw",
+      "category": "UI",
+      "displayName": "Draw Giveaway Winners",
+      "description": "Allows drawing and rerolling giveaway winners in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.giveaways.manage",
+      "category": "UI",
+      "displayName": "Manage Giveaways",
+      "description": "Allows creating, editing, opening, locking, closing, and deleting giveaways in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.giveaways.view",
+      "category": "UI",
+      "displayName": "View Giveaways",
+      "description": "Allows viewing giveaways and entrants in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.integrations.manage",
+      "category": "UI",
+      "displayName": "Integrations: Manage Providers & Settings",
+      "description": "Allows enabling, disabling, and configuring external tipping, commerce, charity, and social media integration providers in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.integrations.test_events",
+      "category": "UI",
+      "displayName": "Integrations: Send Test Events",
+      "description": "Allows emitting synthetic test events from external integration providers without affecting persisted ledgers or totals.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.integrations.view",
+      "category": "UI",
+      "displayName": "Integrations: View Status & Ledgers",
+      "description": "Allows viewing external tips, commerce, charity, and social media integration status, recent activity, and diagnostics in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.localization.edit",
+      "category": "UI",
+      "displayName": "Edit Localization",
+      "description": "Allows editing workspace localization overrides in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.localization.view",
+      "category": "UI",
+      "displayName": "View Localization",
+      "description": "Allows viewing localization strings and workspace overrides in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.loyalty.manage",
+      "category": "UI",
+      "displayName": "Manage Loyalty",
+      "description": "Allows managing viewer loyalty points and settings in the web panel and chat templates.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.loyalty.store.manage",
+      "category": "UI",
+      "displayName": "Manage Loyalty Store",
+      "description": "Allows creating, editing, deleting, and moderating loyalty store items and redemptions.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.loyalty.view",
+      "category": "UI",
+      "displayName": "View Loyalty",
+      "description": "Allows viewing viewer loyalty points, leaderboards, and settings in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.minigames.manage",
+      "category": "UI",
+      "displayName": "Manage Minigames",
+      "description": "Allows configuring workspace chat minigames (!roll, !slot, !roulette, !8ball, !adventure).",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.moderation.manage",
+      "category": "UI",
+      "displayName": "Manage Moderation",
+      "description": "Allows managing moderation settings and filters in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.moderation.view",
+      "category": "UI",
+      "displayName": "View Moderation",
+      "description": "Allows viewing moderation settings, filters, and activity in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.css",
+      "category": "UI",
+      "displayName": "Edit Overlay CSS",
+      "description": "Allows editing custom CSS and font configuration on workspace overlays in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.edit",
+      "category": "UI",
+      "displayName": "Edit Overlays",
+      "description": "Allows creating, editing, and deleting browser source overlays and components in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.media.manage",
+      "category": "UI",
+      "displayName": "Manage Overlay Media",
+      "description": "Allows uploading, browsing, and deleting workspace overlay media assets in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.panic",
+      "category": "UI",
+      "displayName": "Overlay Panic Controls",
+      "description": "Allows triggering emergency overlay pause, TTS mute, and skip controls in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.queue.manage",
+      "category": "UI",
+      "displayName": "Manage Overlay Queue",
+      "description": "Allows managing queued overlay announcements in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.queue.moderate",
+      "category": "UI",
+      "displayName": "Moderate Overlay Queue",
+      "description": "Allows approving or rejecting held overlay announcements in the moderation queue.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.url.view",
+      "category": "UI",
+      "displayName": "View Overlay URLs",
+      "description": "Allows viewing and rotating private browser source overlay URLs in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.overlays.view",
+      "category": "UI",
+      "displayName": "View Overlays",
+      "description": "Allows viewing browser source overlay configuration and live status in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.panel.access",
+      "category": "UI",
+      "displayName": "Panel Access",
+      "description": "Allows accessing the workspace web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.permissions.manage",
+      "category": "UI",
+      "displayName": "Manage Permissions",
+      "description": "Allows managing workspace permission groups and overrides in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.polls.manage",
+      "category": "UI",
+      "displayName": "Manage Polls",
+      "description": "Allows creating, editing, opening, locking, unlocking, closing, resetting, and deleting workspace polls.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.polls.view",
+      "category": "UI",
+      "displayName": "View Polls",
+      "description": "Allows viewing workspace polls and option results in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.public.commands.view",
+      "category": "UI",
+      "displayName": "View Public Commands",
+      "description": "Allows viewing public commands on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.giveaway.view",
+      "category": "UI",
+      "displayName": "View Public Giveaways",
+      "description": "Allows viewing active giveaways and raffles on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.leaderboards.view",
+      "category": "UI",
+      "displayName": "View Public Leaderboards",
+      "description": "Allows viewing loyalty leaderboards on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.points.transfer",
+      "category": "UI",
+      "displayName": "Transfer Points",
+      "description": "Allows transferring loyalty points on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.polls.view",
+      "category": "UI",
+      "displayName": "View Public Polls",
+      "description": "Allows viewing polls on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.polls.vote",
+      "category": "UI",
+      "displayName": "Vote in Public Polls",
+      "description": "Allows voting in active polls on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.profile.link",
+      "category": "UI",
+      "displayName": "Link Public Profile",
+      "description": "Allows linking platform accounts on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.profile.view",
+      "category": "UI",
+      "displayName": "View Public Profile",
+      "description": "Allows viewing viewer profiles on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.queue.view",
+      "category": "UI",
+      "displayName": "View Public Queues",
+      "description": "Allows viewing viewer queues on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.queues.join",
+      "category": "UI",
+      "displayName": "Join Public Queues",
+      "description": "Allows joining viewer queues on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.quotes.view",
+      "category": "UI",
+      "displayName": "View Public Quotes",
+      "description": "Allows viewing channel quotes on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.raffles.enter",
+      "category": "UI",
+      "displayName": "Enter Public Raffles",
+      "description": "Allows entering active raffles on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.songs.view",
+      "category": "UI",
+      "displayName": "View Public Song Queue",
+      "description": "Allows viewing song request queues on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.store.redeem",
+      "category": "UI",
+      "displayName": "Redeem Public Store Items",
+      "description": "Allows redeeming loyalty store items on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.public.store.view",
+      "category": "UI",
+      "displayName": "View Public Store",
+      "description": "Allows viewing loyalty store items on the public workspace portal.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Everyone",
+      "defaultState": "Allow"
+    },
+    {
+      "key": "ui.queues.manage",
+      "category": "UI",
+      "displayName": "Manage Viewer Queues",
+      "description": "Allows creating, opening, locking, unlocking, closing, and clearing viewer queues.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.queues.pick",
+      "category": "UI",
+      "displayName": "Pick Queue Entrants",
+      "description": "Allows picking or advancing entrants from viewer queues in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.queues.view",
+      "category": "UI",
+      "displayName": "View Viewer Queues",
+      "description": "Allows viewing viewer queues and waiting lists in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.quotes.manage",
+      "category": "UI",
+      "displayName": "Manage Quotes",
+      "description": "Allows managing quotes in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.quotes.view",
+      "category": "UI",
+      "displayName": "View Quotes",
+      "description": "Allows viewing channel quotes in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.raffles.manage",
+      "category": "UI",
+      "displayName": "Manage Raffles",
+      "description": "Allows creating, editing, opening, locking, unlocking, drawing, rerolling, canceling, closing, and deleting workspace raffles.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.raffles.view",
+      "category": "UI",
+      "displayName": "View Raffles",
+      "description": "Allows viewing workspace raffles, ticket entrants, and winner feeds in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.scripts.view",
+      "category": "UI",
+      "displayName": "View Scripts",
+      "description": "Allows viewing workspace ClearScript V8 scripts and virtual files in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.secrets.manage",
+      "category": "UI",
+      "displayName": "Manage Secrets",
+      "description": "Allows creating, updating, and deleting workspace secrets in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.secrets.view",
+      "category": "UI",
+      "displayName": "View Secrets",
+      "description": "Allows viewing workspace secrets metadata in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.settings.manage",
+      "category": "UI",
+      "displayName": "Manage Settings",
+      "description": "Allows managing general workspace settings in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.songs.manage",
+      "category": "UI",
+      "displayName": "Manage Song Queue",
+      "description": "Allows promoting, skipping, removing, blocking, and configuring song requests.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.songs.view",
+      "category": "UI",
+      "displayName": "View Song Queue",
+      "description": "Allows viewing the song request queue, backup playlist, and player page.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.task_manager.terminate",
+      "category": "UI",
+      "displayName": "Terminate Tasks & Scripts",
+      "description": "Allows terminating running Action Block flows and unloading ClearScript V8 script instances in the workspace Task Manager.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.task_manager.view",
+      "category": "UI",
+      "displayName": "View Task Manager",
+      "description": "Allows viewing running Action Block flows and loaded ClearScript V8 instances in the workspace Task Manager.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.timers.manage",
+      "category": "UI",
+      "displayName": "Manage Timers",
+      "description": "Allows managing timers in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.timers.view",
+      "category": "UI",
+      "displayName": "View Timers",
+      "description": "Allows viewing scheduled chat timers in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.tokens.manage",
+      "category": "UI",
+      "displayName": "Manage Verifier Tokens",
+      "description": "Allows creating, rotating, revoking, and configuring verifier tokens in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.channel_points.manage",
+      "category": "UI",
+      "displayName": "Twitch: Manage Channel Points Rewards",
+      "description": "Allows creating, editing, enabling, pausing, and deleting custom Channel Points rewards.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.channel_points.view",
+      "category": "UI",
+      "displayName": "Twitch: View Channel Points Rewards",
+      "description": "Allows viewing custom Channel Points rewards in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.eventsub.view",
+      "category": "UI",
+      "displayName": "Twitch: View EventSub Status",
+      "description": "Allows viewing Twitch EventSub WebSocket shards and connection status in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.polls.manage",
+      "category": "UI",
+      "displayName": "Twitch: Manage Native Polls",
+      "description": "Allows creating, terminating, and archiving Twitch native polls in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.polls.view",
+      "category": "UI",
+      "displayName": "Twitch: View Native Polls",
+      "description": "Allows viewing Twitch native polls in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.predictions.manage",
+      "category": "UI",
+      "displayName": "Twitch: Manage Predictions",
+      "description": "Allows creating and locking Twitch Channel Points predictions in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.predictions.resolve",
+      "category": "UI",
+      "displayName": "Twitch: Resolve Predictions",
+      "description": "Allows resolving winners or canceling and refunding Twitch Channel Points predictions.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.predictions.view",
+      "category": "UI",
+      "displayName": "Twitch: View Predictions",
+      "description": "Allows viewing Twitch Channel Points predictions in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.redemptions.manage",
+      "category": "UI",
+      "displayName": "Twitch: Manage Redemptions",
+      "description": "Allows completing and refunding Twitch Channel Points redemptions in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.twitch.redemptions.view",
+      "category": "UI",
+      "displayName": "Twitch: View Redemption Queue",
+      "description": "Allows viewing Twitch Channel Points redemptions in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.workspace.backup",
+      "category": "UI",
+      "displayName": "Manage Workspace Backups",
+      "description": "Allows exporting and importing portable workspace backup archives in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.workspace.migration",
+      "category": "UI",
+      "displayName": "Bot Migration Wizard",
+      "description": "Allows previewing and importing legacy chatbot data into the workspace in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.youtube.manage",
+      "category": "UI",
+      "displayName": "YouTube: Manage Live & Chapters",
+      "description": "Allows adding or clearing VOD chapter markers and toggling chapter auto-append on stream end in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    },
+    {
+      "key": "ui.youtube.view",
+      "category": "UI",
+      "displayName": "YouTube: View Live & Chapters",
+      "description": "Allows viewing YouTube Live broadcast status, quota usage, VOD chapters, and latest videos in the web panel.",
+      "isGloballyGated": false,
+      "isDangerousGlobalFeature": false,
+      "defaultAllowedDesignations": "Broadcaster, Moderator",
+      "defaultState": "Inherit"
+    }
+  ]
+}

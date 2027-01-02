@@ -48,6 +48,8 @@ All commands run with `BypassSandbox: true`. They are auto-approved (see `05-san
 - Skip any project that a subagent already reported as passing, with no files changed since
 - Run the solution-wide `dotnet build StreamActions.sln -v q -nologo` and `dotnet test StreamActions.sln --filter "Category!=E2E" -v q -nologo` only when changes span multiple projects (excluding headless browser E2E tests, matching `.github/workflows/ci.yml`)
 - When changes touch `StreamActions.Web`, `StreamActions.Web.Abstractions`, platform UI RCLs (`StreamActions.*.UI`), `StreamActions.Daemon`, or `StreamActions.Web.E2E.Tests`, also run `dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj --no-build -e PLAYWRIGHT_BROWSER=chromium --filter "Category=E2E" -v q -nologo` separately after the solution build, plus `-e PLAYWRIGHT_BROWSER=firefox` and `-e PLAYWRIGHT_BROWSER=webkit` when `StreamActions.Web.E2E.Tests`, shared shell CSS/JS (`StreamActions.Web/wwwroot/css/*`, `StreamActions.Web/wwwroot/js/*`, `MainLayout.razor`, `NavMenu.razor`), or cross-browser behavior is touched
+- When `{tag}` handlers, Action Blocks, built-in commands, permission keys, ClearScript proxies, or HTTP endpoints change, run `dotnet run --project StreamActions.Daemon/StreamActions.Daemon.csproj --no-build -- --generate-docs ./docs/reference/generated --verify-no-changes`
+- When `StreamActions.Database` entities or `IEntityTypeConfiguration<T>` files change, verify `HasPendingModelChanges()` tests in `StreamActions.Database.Tests` pass (and run `dotnet tool run dotnet-ef migrations has-pending-model-changes` across all 4 contexts when generating migrations)
 - A failure in a file no subagent touched is a new SIG: dispatch `rapid-coder` first
 
 ## Validation

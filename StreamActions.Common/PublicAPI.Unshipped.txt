@@ -1,0 +1,154 @@
+#nullable enable
+abstract StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Text.Json.Utf8JsonReader newReader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options, T obj, string! propertyName, string! jsonPropertyName) -> void
+abstract StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.Write(System.Text.Json.Utf8JsonWriter! writer, T obj, System.Text.Json.JsonSerializerOptions! options, string! propertyName, string! jsonPropertyName, object? value) -> void
+abstract StreamActions.Common.Limiters.BackoffBase.CalcNextDurationTicks() -> long
+override sealed StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> T
+override sealed StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.Write(System.Text.Json.Utf8JsonWriter! writer, T value, System.Text.Json.JsonSerializerOptions! options) -> void
+override StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>.HandleNull.get -> bool
+override StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> T
+override StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>.Write(System.Text.Json.Utf8JsonWriter! writer, T value, System.Text.Json.JsonSerializerOptions! options) -> void
+override StreamActions.Common.Json.Serialization.JsonLowerCaseEnumConverter<T>.HandleNull.get -> bool
+override StreamActions.Common.Json.Serialization.JsonLowerCaseEnumConverter<T>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> T
+override StreamActions.Common.Json.Serialization.JsonLowerCaseEnumConverter<T>.Write(System.Text.Json.Utf8JsonWriter! writer, T value, System.Text.Json.JsonSerializerOptions! options) -> void
+override StreamActions.Common.Json.Serialization.JsonUpperCaseEnumConverter<T>.HandleNull.get -> bool
+override StreamActions.Common.Json.Serialization.JsonUpperCaseEnumConverter<T>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> T
+override StreamActions.Common.Json.Serialization.JsonUpperCaseEnumConverter<T>.Write(System.Text.Json.Utf8JsonWriter! writer, T value, System.Text.Json.JsonSerializerOptions! options) -> void
+override StreamActions.Common.Net.JsonApiResponse.Equals(object? obj) -> bool
+override StreamActions.Common.Net.JsonApiResponse.GetHashCode() -> int
+override StreamActions.Common.Net.JsonApiResponse.ToString() -> string!
+static StreamActions.Common.Extensions.DateTimeExtensions.ToRfc3339(this System.DateTime dt) -> string!
+static StreamActions.Common.Extensions.HttpResponseMessageExtensions.ReadFromJsonAsync<T>(this System.Net.Http.HttpResponseMessage! message, System.Text.Json.JsonSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<T?>!
+static StreamActions.Common.Extensions.JsonEnumExtensions.JsonValue<T>(this T value) -> string?
+static StreamActions.Common.Extensions.NameValueCollectionExtensions.Add(this System.Collections.Specialized.NameValueCollection! collection, string? name, System.Collections.Generic.IEnumerable<string?>! values) -> void
+static StreamActions.Common.Net.JsonApiResponse.operator !=(StreamActions.Common.Net.JsonApiResponse? left, StreamActions.Common.Net.JsonApiResponse? right) -> bool
+static StreamActions.Common.Net.JsonApiResponse.operator ==(StreamActions.Common.Net.JsonApiResponse? left, StreamActions.Common.Net.JsonApiResponse? right) -> bool
+static StreamActions.Common.Util.BuildUri(System.Uri! baseUri, System.Collections.Specialized.NameValueCollection? queryParams = null, System.Collections.Specialized.NameValueCollection? fragmentParams = null) -> System.Uri!
+static StreamActions.Common.Util.DurationStringToTimeSpan(string! duration) -> System.TimeSpan
+static StreamActions.Common.Util.GetDefault<T>(T argument) -> object?
+static StreamActions.Common.Util.HexColorToColor(string! hexColor) -> System.Drawing.Color
+static StreamActions.Common.Util.IsNullOrDefault<T>(T argument) -> bool
+static StreamActions.Common.Util.IsValidHexColor(string? hexColor) -> bool
+StreamActions.Common.Attributes.DocParserAttribute
+StreamActions.Common.Attributes.DocParserAttribute.DocParserAttribute(string! friendlyName, int issueId, string! uri, string! parser) -> void
+StreamActions.Common.Attributes.DocParserAttribute.FriendlyName.get -> string!
+StreamActions.Common.Attributes.DocParserAttribute.FriendlyName.init -> void
+StreamActions.Common.Attributes.DocParserAttribute.IssueId.get -> int
+StreamActions.Common.Attributes.DocParserAttribute.IssueId.init -> void
+StreamActions.Common.Attributes.DocParserAttribute.Parser.get -> string!
+StreamActions.Common.Attributes.DocParserAttribute.Parser.init -> void
+StreamActions.Common.Attributes.DocParserAttribute.Uri.get -> string!
+StreamActions.Common.Attributes.DocParserAttribute.Uri.init -> void
+StreamActions.Common.Exceptions.ScopeMissingException
+StreamActions.Common.Exceptions.ScopeMissingException.Scope.get -> string?
+StreamActions.Common.Exceptions.ScopeMissingException.Scope.init -> void
+StreamActions.Common.Exceptions.ScopeMissingException.ScopeMissingException() -> void
+StreamActions.Common.Exceptions.ScopeMissingException.ScopeMissingException(params string?[]! scopes) -> void
+StreamActions.Common.Exceptions.ScopeMissingException.ScopeMissingException(string? scope) -> void
+StreamActions.Common.Exceptions.ScopeMissingException.ScopeMissingException(string? scope, System.Exception? innerException) -> void
+StreamActions.Common.Exceptions.ScopeMissingException.ScopeMissingException(string?[]! scopes, System.Exception? innerException) -> void
+StreamActions.Common.Exceptions.TokenTypeException
+StreamActions.Common.Exceptions.TokenTypeException.ActualType.get -> string?
+StreamActions.Common.Exceptions.TokenTypeException.ActualType.init -> void
+StreamActions.Common.Exceptions.TokenTypeException.ExpectedType.get -> string?
+StreamActions.Common.Exceptions.TokenTypeException.ExpectedType.init -> void
+StreamActions.Common.Exceptions.TokenTypeException.TokenTypeException() -> void
+StreamActions.Common.Exceptions.TokenTypeException.TokenTypeException(string? exected, string? actual) -> void
+StreamActions.Common.Exceptions.TokenTypeException.TokenTypeException(string? exected, string? actual, System.Exception? innerException) -> void
+StreamActions.Common.Extensions.DateTimeExtensions
+StreamActions.Common.Extensions.HttpResponseMessageExtensions
+StreamActions.Common.Extensions.JsonEnumExtensions
+StreamActions.Common.Extensions.NameValueCollectionExtensions
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.DefaultRead(ref System.Text.Json.Utf8JsonReader reader, T obj, string! propertyName, System.Text.Json.JsonSerializerOptions! options) -> void
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.DefaultWrite(System.Text.Json.Utf8JsonWriter! writer, string! jsonPropertyName, object? memberValue, System.Text.Json.JsonSerializerOptions! options) -> void
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.GetField(T obj, string! fieldName) -> object?
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.GetFieldType(T obj, string! fieldName) -> System.Type?
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.GetMember(T obj, string! memberName) -> object?
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.GetMemberType(T obj, string! memberName) -> System.Type?
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.GetProperty(T obj, string! propertyName) -> object?
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.GetPropertyType(T obj, string! propertyName) -> System.Type?
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.JsonCustomConverter() -> void
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.SetField(T obj, string! fieldName, object? value) -> void
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.SetMember(T obj, string! memberName, object? value) -> void
+StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.SetProperty(T obj, string! propertyName, object? value) -> void
+StreamActions.Common.Json.Serialization.JsonCustomEnumAttribute
+StreamActions.Common.Json.Serialization.JsonCustomEnumAttribute.JsonCustomEnumAttribute(string! value) -> void
+StreamActions.Common.Json.Serialization.JsonCustomEnumAttribute.Value.get -> string!
+StreamActions.Common.Json.Serialization.JsonCustomEnumAttribute.Value.init -> void
+StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>
+StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>.Convert(string! value) -> T
+StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>.Convert(System.ReadOnlySpan<char> value) -> T
+StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>.Convert(T value) -> string?
+StreamActions.Common.Json.Serialization.JsonCustomEnumConverter<T>.JsonCustomEnumConverter() -> void
+StreamActions.Common.Json.Serialization.JsonLowerCaseEnumConverter<T>
+StreamActions.Common.Json.Serialization.JsonLowerCaseEnumConverter<T>.JsonLowerCaseEnumConverter() -> void
+StreamActions.Common.Json.Serialization.JsonUpperCaseEnumConverter<T>
+StreamActions.Common.Json.Serialization.JsonUpperCaseEnumConverter<T>.JsonUpperCaseEnumConverter() -> void
+StreamActions.Common.Limiters.BackoffBase
+StreamActions.Common.Limiters.BackoffBase.BackoffBase(System.TimeSpan initialDuration, System.TimeSpan maxDuration, System.TimeProvider? timeProvider = null) -> void
+StreamActions.Common.Limiters.BackoffBase.InitialDuration.get -> System.TimeSpan
+StreamActions.Common.Limiters.BackoffBase.IsMaxDuration.get -> bool
+StreamActions.Common.Limiters.BackoffBase.IsReset.get -> bool
+StreamActions.Common.Limiters.BackoffBase.Lock.get -> System.Threading.Lock!
+StreamActions.Common.Limiters.BackoffBase.MaxDuration.get -> System.TimeSpan
+StreamActions.Common.Limiters.BackoffBase.NextDuration.get -> System.TimeSpan
+StreamActions.Common.Limiters.BackoffBase.Reset(System.TimeSpan timeout) -> void
+StreamActions.Common.Limiters.BackoffBase.Wait(System.TimeSpan timeout, System.Threading.CancellationToken? cancellationToken = null) -> System.Threading.Tasks.Task!
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter.DualTokenBucketRateLimiter(StreamActions.Common.Limiters.TokenBucketRateLimiter! localBucket, StreamActions.Common.Limiters.TokenBucketRateLimiter! globalBucket) -> void
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter.GlobalBucket.get -> StreamActions.Common.Limiters.TokenBucketRateLimiter!
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter.GlobalBucket.init -> void
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter.IsBothFull.get -> bool
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter.LocalBucket.get -> StreamActions.Common.Limiters.TokenBucketRateLimiter!
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter.LocalBucket.init -> void
+StreamActions.Common.Limiters.DualTokenBucketRateLimiter.WaitForRateLimit(System.TimeSpan timeout, System.Threading.CancellationToken? cancellationToken = null) -> System.Threading.Tasks.Task<bool>!
+StreamActions.Common.Limiters.ExponentialBackoff
+StreamActions.Common.Limiters.ExponentialBackoff.ExponentialBackoff(System.TimeSpan initialDuration, System.TimeSpan maxDuration, System.TimeProvider? timeProvider = null) -> void
+StreamActions.Common.Limiters.LinearBackoff
+StreamActions.Common.Limiters.LinearBackoff.LinearBackoff(System.TimeSpan initialDuration, System.TimeSpan maxDuration, System.TimeSpan stepSize, System.TimeProvider? timeProvider = null) -> void
+StreamActions.Common.Limiters.LinearBackoff.StepSize.get -> System.TimeSpan
+StreamActions.Common.Limiters.TokenBucketRateLimiter
+StreamActions.Common.Limiters.TokenBucketRateLimiter.Dispose() -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType
+StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType.ISO8601 = 0 -> StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType
+StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType.Milliseconds = 2 -> StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType
+StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType.Seconds = 1 -> StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType
+StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType.Ticks = 3 -> StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType
+StreamActions.Common.Limiters.TokenBucketRateLimiter.IsFull.get -> bool
+StreamActions.Common.Limiters.TokenBucketRateLimiter.Limit.get -> int
+StreamActions.Common.Limiters.TokenBucketRateLimiter.NextReset.get -> long
+StreamActions.Common.Limiters.TokenBucketRateLimiter.NextResetDateTime.get -> System.DateTime
+StreamActions.Common.Limiters.TokenBucketRateLimiter.ParseHeaders(System.Net.Http.Headers.HttpResponseHeaders! headers, string! headerLimit = "Ratelimit-Limit", string! headerRemaining = "Ratelimit-Remaining", string! headerReset = "Ratelimit-Reset", StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType headerResetType = StreamActions.Common.Limiters.TokenBucketRateLimiter.HeaderResetType.Seconds) -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.Period.get -> long
+StreamActions.Common.Limiters.TokenBucketRateLimiter.PeriodTimeSpan.get -> System.TimeSpan
+StreamActions.Common.Limiters.TokenBucketRateLimiter.Remaining.get -> int
+StreamActions.Common.Limiters.TokenBucketRateLimiter.TokenBucketRateLimiter(int limit, System.TimeSpan period, System.TimeProvider? timeProvider = null) -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.UpdateLimit(int limit) -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.UpdateNextReset(long nextReset) -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.UpdatePeriod(long period) -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.UpdatePeriod(System.TimeSpan period) -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.UpdateRemaining(int remaining) -> void
+StreamActions.Common.Limiters.TokenBucketRateLimiter.WaitForRateLimit(System.TimeSpan timeout, System.Threading.CancellationToken? cancellationToken = null) -> System.Threading.Tasks.Task!
+StreamActions.Common.Net.JsonApiResponse
+StreamActions.Common.Net.JsonApiResponse.Error.get -> string!
+StreamActions.Common.Net.JsonApiResponse.Error.init -> void
+StreamActions.Common.Net.JsonApiResponse.IsClientErrorStatusCode.get -> bool
+StreamActions.Common.Net.JsonApiResponse.IsServerErrorStatusCode.get -> bool
+StreamActions.Common.Net.JsonApiResponse.IsSuccessStatusCode.get -> bool
+StreamActions.Common.Net.JsonApiResponse.JsonApiResponse() -> void
+StreamActions.Common.Net.JsonApiResponse.JsonApiResponse(StreamActions.Common.Net.JsonApiResponse! original) -> void
+StreamActions.Common.Net.JsonApiResponse.Message.get -> string!
+StreamActions.Common.Net.JsonApiResponse.Message.init -> void
+StreamActions.Common.Net.JsonApiResponse.Status.get -> System.Net.HttpStatusCode
+StreamActions.Common.Net.JsonApiResponse.Status.init -> void
+StreamActions.Common.Util
+virtual StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.CreateInstance() -> T
+virtual StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.GetTypeofT() -> System.Type!
+virtual StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.MapFromJsonPropertyNames() -> System.Collections.Immutable.ImmutableDictionary<string!, string!>!
+virtual StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.MapToJsonPropertyNames() -> System.Collections.Immutable.ImmutableDictionary<string!, string!>!
+virtual StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.ShouldSerializeProperty(string! propertyName, string! jsonPropertyName, object? value) -> bool
+virtual StreamActions.Common.Json.Serialization.JsonCustomConverter<T>.ShouldUseDefaultConversion(string! propertyName, string! jsonPropertyName) -> bool
+virtual StreamActions.Common.Net.JsonApiResponse.<Clone>$() -> StreamActions.Common.Net.JsonApiResponse!
+virtual StreamActions.Common.Net.JsonApiResponse.EqualityContract.get -> System.Type!
+virtual StreamActions.Common.Net.JsonApiResponse.Equals(StreamActions.Common.Net.JsonApiResponse? other) -> bool
+virtual StreamActions.Common.Net.JsonApiResponse.PrintMembers(System.Text.StringBuilder! builder) -> bool

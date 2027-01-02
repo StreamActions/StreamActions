@@ -23,6 +23,11 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{math &lt;op&gt; &lt;n1&gt; [n2...]}</c> tag supporting <c>add</c>, <c>sub</c>, <c>mul</c>, <c>div</c>, <c>mod</c>, <c>pow</c>, <c>abs</c>, <c>ceil</c>, <c>floor</c>, <c>round</c>, <c>min</c>, and <c>max</c> with <see cref="CultureInfo.InvariantCulture"/>.
 /// </summary>
+/// <example>
+/// <code>{math add 2 3 4}</code>
+/// <code>{math round 3.14159 2}</code>
+/// <code>{math abs -5}</code>
+/// </example>
 public sealed class MathTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

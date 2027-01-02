@@ -21,9 +21,9 @@
 Parser for YouTube Data API v3 and Live Streaming API REST reference Markdown pages.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 _YOUTUBE_DIR = str(Path(__file__).resolve().parent)
@@ -106,7 +106,9 @@ class YouTubeReferenceParser(YouTubeMarkdownBaseParser):
             resource_slug = self._resolveResourceSlug(resource, body)
 
             for table in self.extractRawTables(body, strip_cells=False):
-                headers_lower = [self.stripMarkdown(h).lower() for h in table["headers"]]
+                headers_lower = [
+                    self.stripMarkdown(h).lower() for h in table["headers"]
+                ]
                 if not headers_lower or not headers_lower[0].startswith("method"):
                     continue
 
@@ -115,7 +117,9 @@ class YouTubeReferenceParser(YouTubeMarkdownBaseParser):
                         continue
 
                     first_stripped = self.stripMarkdown(raw_cells[0])
-                    if not first_stripped or first_stripped.lower().startswith("uris relative to"):
+                    if not first_stripped or first_stripped.lower().startswith(
+                        "uris relative to"
+                    ):
                         continue
 
                     parsed_row = self._parseMethodRow(raw_cells)
@@ -271,7 +275,9 @@ class YouTubeReferenceParser(YouTubeMarkdownBaseParser):
         scopes: list[str] = []
         seen_scopes: set[str] = set()
 
-        sections = cls.splitSectionsMulti(sub_md, levels=(2, 3, 4), stop_at_higher=False)
+        sections = cls.splitSectionsMulti(
+            sub_md, levels=(2, 3, 4), stop_at_higher=False
+        )
         auth_text = ""
 
         for sec in sections:
@@ -292,8 +298,8 @@ class YouTubeReferenceParser(YouTubeMarkdownBaseParser):
                 first_header = table["headers"][0].lower() if table["headers"] else ""
                 if not parameters and first_header.startswith("parameter"):
                     parameters.extend(cls._parseDetailTable(table))
-                elif not response_fields and (
-                    first_header.startswith("property") or first_header.startswith("field")
+                elif not response_fields and first_header.startswith(
+                    ("property", "field")
                 ):
                     response_fields.extend(cls._parseDetailTable(table))
 

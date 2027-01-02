@@ -211,6 +211,9 @@ internal static class LoyaltyTagHelper
 /// <summary>
 /// Handles the <c>{sender_rank}</c> tag, returning the invoking user's loyalty rank title combined with their display name.
 /// </summary>
+/// <example>
+/// <code>{sender_rank}</code>
+/// </example>
 public sealed class SenderRankTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -261,6 +264,10 @@ public sealed class SenderRankTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{rank [user]}</c> tag, returning only the loyalty rank title for the specified user or sender.
 /// </summary>
+/// <example>
+/// <code>{rank}</code>
+/// <code>{rank "@bob"}</code>
+/// </example>
 public sealed class RankTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -304,6 +311,10 @@ public sealed class RankTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{account_age [user]}</c> tag using <see cref="IPlatformUserLookup"/> and <see cref="ITagEvaluationContext.TimeProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{account_age}</code>
+/// <code>{account_age "@bob"}</code>
+/// </example>
 public sealed class AccountAgeTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -354,6 +365,9 @@ public sealed class AccountAgeTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{random_chatter}</c> tag, selecting a random active chatter from <see cref="IChannelChatterProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{random_chatter}</code>
+/// </example>
 public sealed class RandomChatterTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -429,6 +443,9 @@ public sealed class RandomChatterTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{last_tip}</c> tag using <see cref="ITipProvider"/>.
 /// </summary>
+/// <example>
+/// <code>{last_tip}</code>
+/// </example>
 public sealed class LastTipTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -457,6 +474,10 @@ public sealed class LastTipTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{points [user]}</c> tag, returning the viewer's loyalty point balance formatted with <see cref="CultureInfo.InvariantCulture"/>.
 /// </summary>
+/// <example>
+/// <code>{points}</code>
+/// <code>{points "@bob"}</code>
+/// </example>
 public sealed class PointsTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -510,6 +531,11 @@ public sealed class PointsTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{pointname [amount]}</c> tag, returning the configured singular or plural loyalty currency name.
 /// </summary>
+/// <example>
+/// <code>{pointname}</code>
+/// <code>{pointname {points}}</code>
+/// <code>{pointname 1}</code>
+/// </example>
 public sealed class PointNameTagHandler : ICommandTagHandler
 {
     /// <summary>
@@ -572,6 +598,10 @@ public sealed class PointNameTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{price [cmd]}</c> tag, returning the loyalty point cost configured on a command.
 /// </summary>
+/// <example>
+/// <code>{price}</code>
+/// <code>{price "spin"}</code>
+/// </example>
 public sealed class PriceTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -588,6 +618,10 @@ public sealed class PriceTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{pay [cmd]}</c> tag, returning the loyalty point reward configured on a command.
 /// </summary>
+/// <example>
+/// <code>{pay}</code>
+/// <code>{pay "gift"}</code>
+/// </example>
 public sealed class PayTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -604,6 +638,10 @@ public sealed class PayTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{points_add &lt;amt&gt; [user]}</c> tag, crediting loyalty points to a viewer.
 /// </summary>
+/// <example>
+/// <code>{points_add 100}</code>
+/// <code>{points_add 100 "@bob"}</code>
+/// </example>
 public sealed class PointsAddTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -664,6 +702,10 @@ public sealed class PointsAddTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{points_take &lt;amt&gt; [user]}</c> tag, deducting loyalty points from a viewer.
 /// </summary>
+/// <example>
+/// <code>{points_take 30}</code>
+/// <code>{points_take 30 "@bob"}</code>
+/// </example>
 public sealed class PointsTakeTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -724,6 +766,10 @@ public sealed class PointsTakeTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{points_take_or_cancel &lt;amt&gt; [user]}</c> tag, atomically deducting points or canceling execution if the balance is insufficient.
 /// </summary>
+/// <example>
+/// <code>{points_take_or_cancel 50}</code>
+/// <code>{points_take_or_cancel 50 "@bob"}</code>
+/// </example>
 public sealed class PointsTakeOrCancelTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -790,6 +836,10 @@ public sealed class PointsTakeOrCancelTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{points_transfer &lt;amt&gt; &lt;to&gt; [from]}</c> tag, atomically spending from the source viewer before crediting the recipient.
 /// </summary>
+/// <example>
+/// <code>{points_transfer 25 "@bob"}</code>
+/// <code>{points_transfer 25 "bob" "alice"}</code>
+/// </example>
 public sealed class PointsTransferTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

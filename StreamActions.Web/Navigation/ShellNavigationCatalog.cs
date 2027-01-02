@@ -114,6 +114,7 @@ internal static class ShellNavigationCatalog
             Items:
             [
                 new UiNavItem("Security & MFA", "/account/mfa", Icon: "key", SortOrder: 10, TitleKey: "ui.shell.accountSettings"),
+                new UiNavItem("About", "/about", Icon: "info", SortOrder: 90, TitleKey: "ui.nav.about"),
             ],
             DefaultExpanded: false,
             CategoryNameKey: "ui.shell.accountSettings"),

@@ -21,10 +21,10 @@
 Offline unit tests for the YouTube and Google Identity documentation parsers.
 """
 
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 _YOUTUBE_PARSERS_DIR = str(
@@ -39,7 +39,6 @@ from YouTubeQuotaParser import YouTubeQuotaParser
 from YouTubeReferenceParser import YouTubeReferenceParser
 from YouTubeScopesParser import YouTubeScopesParser
 from YouTubeStreamingChatParser import YouTubeStreamingChatParser
-
 
 SAMPLE_LIVE_REST_MD = """\
 # YouTube Live Streaming API Reference
@@ -419,7 +418,7 @@ class YouTubeMarkdownBaseParserTests(unittest.TestCase):
             "`````protobuf\n"
             "// ```\n"
             "# Fake heading inside fence\n"
-            "syntax = \"proto2\";\n"
+            'syntax = "proto2";\n'
             "```\n"
             "`````\n\n"
             "### After Fence {#custom-id}\n"
@@ -497,6 +496,7 @@ class YouTubeReferenceParserTests(unittest.TestCase):
         Verify parseFromUrl hydrates method subpage details when HTTP 200 and
         gracefully ignores non-200 subpage responses.
         """
+
         def fake_get(url: str, headers: dict[str, str]) -> MagicMock:
             resp = MagicMock()
             if url.endswith("/youtube/data/live/reference/rest.md"):
@@ -532,14 +532,19 @@ class YouTubeReferenceParserTests(unittest.TestCase):
             [f["name"] for f in hydrated["response_fields"]],
             ["kind", "items[]"],
         )
-        self.assertNotIn("parameters", result["endpoints"]["LiveChatMessages.streamList"])
+        self.assertNotIn(
+            "parameters", result["endpoints"]["LiveChatMessages.streamList"]
+        )
 
     def test_diff_detects_added_method(self) -> None:
         """
         Verify BaseParser.diff detects newly added REST methods.
         """
         lhs = self.parser.parse(SAMPLE_DATA_V3_REST_MD)
-        rhs_md = SAMPLE_DATA_V3_REST_MD + "| `delete` | `DELETE /videos` | Deletes a YouTube video. |\n"
+        rhs_md = (
+            SAMPLE_DATA_V3_REST_MD
+            + "| `delete` | `DELETE /videos` | Deletes a YouTube video. |\n"
+        )
         rhs = self.parser.parse(rhs_md)
         diff = self.parser.diff(lhs, rhs)
         self.assertEqual(diff["endpoints"]["Videos.delete"], {"_operation": "add"})
@@ -578,7 +583,9 @@ class YouTubeQuotaParserTests(unittest.TestCase):
         for endpoint_name, expected_cost in expected_costs.items():
             with self.subTest(endpoint=endpoint_name):
                 self.assertIn(endpoint_name, result["endpoints"])
-                self.assertEqual(result["endpoints"][endpoint_name]["cost"], expected_cost)
+                self.assertEqual(
+                    result["endpoints"][endpoint_name]["cost"], expected_cost
+                )
 
         self.assertEqual(
             [e["endpoint"] for e in result["toc"]["liveChatMessages"]],
@@ -595,7 +602,10 @@ class YouTubeQuotaParserTests(unittest.TestCase):
         self.assertEqual(overview["default_daily_quota"], 10000)
         self.assertEqual(overview["reset_timezone"], "Pacific Time")
         self.assertTrue(
-            any("search.list" in note and "videos.insert" in note for note in overview["quota_notes"])
+            any(
+                "search.list" in note and "videos.insert" in note
+                for note in overview["quota_notes"]
+            )
         )
 
     def test_diff_detects_quota_cost_change(self) -> None:
@@ -603,7 +613,9 @@ class YouTubeQuotaParserTests(unittest.TestCase):
         Verify BaseParser.diff detects quota cost changes.
         """
         lhs = self.parser.parse(SAMPLE_QUOTA_MD)
-        rhs = self.parser.parse(SAMPLE_QUOTA_MD.replace("|   | update | 50 |", "|   | update | 100 |"))
+        rhs = self.parser.parse(
+            SAMPLE_QUOTA_MD.replace("|   | update | 50 |", "|   | update | 100 |")
+        )
         diff = self.parser.diff(lhs, rhs)
         self.assertEqual(diff["endpoints"]["videos.update"]["cost"]["rhs"], 100)
 
@@ -647,9 +659,7 @@ class YouTubeStreamingChatParserTests(unittest.TestCase):
         self.assertEqual(rpc["request"], "LiveChatMessageListRequest")
         self.assertEqual(rpc["response"], "LiveChatMessageListResponse")
         self.assertTrue(rpc["server_streaming"])
-        self.assertTrue(
-            any("nextPageToken" in note for note in rpc["reconnect_notes"])
-        )
+        self.assertTrue(any("nextPageToken" in note for note in rpc["reconnect_notes"]))
 
         snippet = result["endpoints"]["LiveChatMessageSnippet"]
         self.assertEqual(
@@ -726,7 +736,9 @@ class YouTubeGenericDocumentationParserTests(unittest.TestCase):
         """
         self.parser = YouTubeGenericDocumentationParser()
 
-    def test_parse_web_server_ignores_python_comments_and_disambiguates_tabs(self) -> None:
+    def test_parse_web_server_ignores_python_comments_and_disambiguates_tabs(
+        self,
+    ) -> None:
         """
         Verify Python comments inside fenced code blocks are ignored and repeated
         subsection headings are disambiguated.
@@ -764,7 +776,9 @@ class YouTubeGenericDocumentationParserTests(unittest.TestCase):
         self.assertNotIn("Validate JWT signature and claims", lhs["endpoints"])
 
         rhs = self.parser.parse(
-            SAMPLE_OPENID_CONNECT_MD.replace("Register your redirect URI", "Register your HTTPS redirect URI")
+            SAMPLE_OPENID_CONNECT_MD.replace(
+                "Register your redirect URI", "Register your HTTPS redirect URI"
+            )
         )
         diff = self.parser.diff(lhs, rhs)
         self.assertIn("Setting up OAuth 2.0", diff["endpoints"])

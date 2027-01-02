@@ -22,10 +22,10 @@ Offline unit tests for the unified Discord Mintlify Markdown documentation parse
 """
 
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 _DISCORD_PARSERS_DIR = str(
@@ -35,7 +35,6 @@ if _DISCORD_PARSERS_DIR not in sys.path:
     sys.path.insert(0, _DISCORD_PARSERS_DIR)
 
 from DiscordParser import DiscordParser
-
 
 SAMPLE_REST_CHANNEL_MD = """\
 ---
@@ -527,10 +526,12 @@ Second example payload.
         added or removed endpoints across parsed outputs.
         """
         lhs = self.parser.parse(SAMPLE_REST_CHANNEL_MD)
-        modified_md = SAMPLE_REST_CHANNEL_MD.replace(
-            "Max number of messages to return (1-100)",
-            "Max number of messages to return (1-200)",
-        ) + """
+        modified_md = (
+            SAMPLE_REST_CHANNEL_MD.replace(
+                "Max number of messages to return (1-100)",
+                "Max number of messages to return (1-200)",
+            )
+            + """
 ## Delete Channel
 
 DELETE
@@ -538,6 +539,7 @@ DELETE
 
 Deletes a channel, or closes a private message.
 """
+        )
         rhs = self.parser.parse(modified_md)
         diff = self.parser.diff(lhs, rhs)
 

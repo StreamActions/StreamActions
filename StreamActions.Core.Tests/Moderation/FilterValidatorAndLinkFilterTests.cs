@@ -376,5 +376,21 @@ public sealed class FilterValidatorAndLinkFilterTests
         _ = obfuscated.IsObfuscated.Should().BeTrue();
     }
 
+    /// <summary>
+    /// Verifies that the generated <see cref="TldLinkFilter.DefaultIanaTldPattern"/> and <see cref="TldLinkFilter.AntiWorkaroundTldPattern"/> constants both compile cleanly under <see cref="RegexOptions.NonBacktracking"/> and stay separated between modes.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "CreateFromTldPattern")]
+    public void CreateFromTldPatternGeneratedPatternsCompileWithNonBacktrackingAndRemainSeparated()
+    {
+        TldLinkFilter ianaOnlyFilter = TldLinkFilter.CreateFromTldPattern(TldLinkFilter.DefaultIanaTldPattern);
+        TldLinkFilter antiWorkaroundOnlyFilter = TldLinkFilter.CreateFromTldPattern(TldLinkFilter.AntiWorkaroundTldPattern);
+
+        _ = ianaOnlyFilter.FindFirstDisallowedLink("visit example.com", mode: LinkFilterMode.Moderate).Should().NotBeNull();
+        _ = ianaOnlyFilter.FindFirstDisallowedLink("visit example.c0m", mode: LinkFilterMode.Moderate).Should().BeNull();
+        _ = antiWorkaroundOnlyFilter.FindFirstDisallowedLink("visit example.c0m", mode: LinkFilterMode.Moderate).Should().NotBeNull();
+        _ = antiWorkaroundOnlyFilter.FindFirstDisallowedLink("visit example.com", mode: LinkFilterMode.Moderate).Should().BeNull();
+    }
+
     #endregion
 }

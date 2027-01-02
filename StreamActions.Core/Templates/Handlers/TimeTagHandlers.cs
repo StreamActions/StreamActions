@@ -26,6 +26,11 @@ namespace StreamActions.Core.Templates.Handlers;
 internal static class TimeTagFormatting
 {
     /// <summary>
+    /// Magnitude threshold (12 or more digits) at or above which integer timestamps are parsed as Unix milliseconds instead of seconds.
+    /// </summary>
+    private const long _unixMillisecondsThreshold = 100_000_000_000L;
+
+    /// <summary>
     /// Resolves an IANA or Windows timezone identifier safely across operating systems, defaulting to UTC when omitted.
     /// </summary>
     /// <param name="timeZoneId">The optional timezone identifier.</param>
@@ -98,9 +103,9 @@ internal static class TimeTagFormatting
     }
 
     /// <summary>
-    /// Parses a target ISO-8601 or invariant date/time string into UTC <see cref="DateTimeOffset"/>.
+    /// Parses a target ISO-8601/invariant date string or Unix timestamp (in seconds or milliseconds) into UTC <see cref="DateTimeOffset"/>.
     /// </summary>
-    /// <param name="rawDate">The raw date/time string.</param>
+    /// <param name="rawDate">The raw date/time string or Unix timestamp.</param>
     /// <param name="targetUtc">When this method returns <see langword="true"/>, contains the parsed UTC timestamp.</param>
     /// <returns><see langword="true"/> if parsing succeeded; otherwise, <see langword="false"/>.</returns>
     internal static bool TryParseTargetDate(string? rawDate, out DateTimeOffset targetUtc)
@@ -111,8 +116,35 @@ internal static class TimeTagFormatting
             return false;
         }
 
+        string trimmed = rawDate.Trim();
+        if (long.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long unixValue))
+        {
+            if (unixValue is >= _unixMillisecondsThreshold or <= -_unixMillisecondsThreshold)
+            {
+                if (unixValue >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds()
+                    && unixValue <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+                {
+                    targetUtc = DateTimeOffset.FromUnixTimeMilliseconds(unixValue);
+                    return true;
+                }
+
+                targetUtc = default;
+                return false;
+            }
+
+            if (unixValue >= DateTimeOffset.MinValue.ToUnixTimeSeconds()
+                && unixValue <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+            {
+                targetUtc = DateTimeOffset.FromUnixTimeSeconds(unixValue);
+                return true;
+            }
+
+            targetUtc = default;
+            return false;
+        }
+
         return DateTimeOffset.TryParse(
-            rawDate.Trim(),
+            trimmed,
             CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
             out targetUtc);
@@ -131,14 +163,11 @@ internal static class TimeTagFormatting
         }
 
         int totalDays = (int)duration.TotalDays;
-        if (totalDays > 0)
-        {
-            return string.Create(
+        return totalDays > 0
+            ? string.Create(
                 CultureInfo.InvariantCulture,
-                $"{totalDays}d {duration.Hours}h {duration.Minutes}m {duration.Seconds}s");
-        }
-
-        return duration.Hours > 0
+                $"{totalDays}d {duration.Hours}h {duration.Minutes}m {duration.Seconds}s")
+            : duration.Hours > 0
             ? string.Create(
                 CultureInfo.InvariantCulture,
                 $"{duration.Hours}h {duration.Minutes}m {duration.Seconds}s")
@@ -153,6 +182,11 @@ internal static class TimeTagFormatting
 /// <summary>
 /// Handles the <c>{time [tz] [format]}</c> tag using <see cref="ITagEvaluationContext.TimeProvider"/> and <see cref="CultureInfo.InvariantCulture"/>.
 /// </summary>
+/// <example>
+/// <code>{time}</code>
+/// <code>{time "America/New_York"}</code>
+/// <code>{time "UTC" "yyyy-MM-dd HH:mm"}</code>
+/// </example>
 public sealed class TimeTagHandler : ICommandTagHandler
 {
     /// <summary>
@@ -221,8 +255,13 @@ public sealed class TimeTagHandler : ICommandTagHandler
 }
 
 /// <summary>
-/// Handles the <c>{countdown &lt;isoOrDate&gt;}</c> tag, formatting the remaining duration until a target timestamp.
+/// Handles the <c>{countdown &lt;isoOrUnixTimestamp&gt;}</c> tag, formatting the remaining duration until a target ISO-8601/date string or Unix timestamp (in seconds or milliseconds).
 /// </summary>
+/// <example>
+/// <code>{countdown "2027-01-01T00:00:00Z"}</code>
+/// <code>{countdown 1798761600}</code>
+/// <code>{countdown 1798761600000}</code>
+/// </example>
 public sealed class CountdownTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -254,8 +293,13 @@ public sealed class CountdownTagHandler : ICommandTagHandler
 }
 
 /// <summary>
-/// Handles the <c>{countup &lt;isoOrDate&gt;}</c> tag, formatting the elapsed duration since a past timestamp.
+/// Handles the <c>{countup &lt;isoOrUnixTimestamp&gt;}</c> tag, formatting the elapsed duration since a past ISO-8601/date string or Unix timestamp (in seconds or milliseconds).
 /// </summary>
+/// <example>
+/// <code>{countup "2026-01-01T00:00:00Z"}</code>
+/// <code>{countup 1767225600}</code>
+/// <code>{countup 1767225600000}</code>
+/// </example>
 public sealed class CountupTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

@@ -23,10 +23,10 @@ Offline unit tests for the seven Tips, Memberships, Commerce, and Wishlist
 """
 
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 _PARSERS_ROOT = Path(__file__).resolve().parent.parent / "parsers"
@@ -50,7 +50,6 @@ from StreamElementsParser import StreamElementsParser
 from StreamlabsParser import StreamlabsParser
 from ThroneParser import ThroneParser
 from TipeeeStreamParser import TipeeeStreamParser
-
 
 SAMPLE_STREAMLABS_LLMS = """\
 # Streamlabs Developer Docs
@@ -304,9 +303,7 @@ SAMPLE_BMC_OPENAPI = json.dumps(
                     "requestBody": {
                         "content": {
                             "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/DonationEvent"
-                                }
+                                "schema": {"$ref": "#/components/schemas/DonationEvent"}
                             }
                         }
                     },
@@ -519,7 +516,9 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
 
         md = parser.parse(SAMPLE_STREAMLABS_MD)
         self._assertValidSchema(md)
-        self.assertEqual(md["endpoints"]["Get Donations"]["path"], "/api/v2.0/donations")
+        self.assertEqual(
+            md["endpoints"]["Get Donations"]["path"], "/api/v2.0/donations"
+        )
         self.assertIn("donation", md["endpoints"]["Get Donations"]["events"])
         self.assertIn("follow", md["endpoints"]["Socket Events"]["events"])
         self.assertIn("subscription", md["endpoints"]["Socket Events"]["events"])
@@ -599,7 +598,9 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
         parser = BuyMeACoffeeParser()
         openapi = parser.parse(SAMPLE_BMC_OPENAPI)
         self._assertValidSchema(openapi)
-        self.assertEqual(openapi["endpoints"]["List Supporters"]["slug"], "/v1/supporters")
+        self.assertEqual(
+            openapi["endpoints"]["List Supporters"]["slug"], "/v1/supporters"
+        )
         self.assertIn("List Members", openapi["endpoints"])
         self.assertIn("Paths - List Members", openapi["endpoints"])
         self.assertEqual(
@@ -704,7 +705,9 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
             "gift_crowdfunded",
         ):
             self.assertIn(event_name, result["endpoints"])
-        field_names = [f["name"] for f in result["endpoints"]["Payload Fields"]["fields"]]
+        field_names = [
+            f["name"] for f in result["endpoints"]["Payload Fields"]["fields"]
+        ]
         self.assertIn("gift_id", field_names)
         self.assertIn("amount_cents", field_names)
 
@@ -739,7 +742,9 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
                 "patreon",
                 PatreonParser(),
                 SAMPLE_PATREON_HTML,
-                SAMPLE_PATREON_HTML.replace("Display name of the member", "Member display name"),
+                SAMPLE_PATREON_HTML.replace(
+                    "Display name of the member", "Member display name"
+                ),
                 "Member",
             ),
             (
@@ -760,7 +765,9 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
                 "throne",
                 ThroneParser(),
                 SAMPLE_THRONE_HTML,
-                SAMPLE_THRONE_HTML.replace("Unique gift identifier", "Gift record identifier"),
+                SAMPLE_THRONE_HTML.replace(
+                    "Unique gift identifier", "Gift record identifier"
+                ),
                 "Payload Fields",
             ),
         ]
@@ -777,8 +784,18 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
         """
         cases = [
             ("streamlabs", StreamlabsParser(), "llms.txt", SAMPLE_STREAMLABS_LLMS),
-            ("streamelements", StreamElementsParser(), "page.html", SAMPLE_STREAMELEMENTS_HTML),
-            ("tipeeestream", TipeeeStreamParser(), "api.html", SAMPLE_TIPEEESTREAM_HTML),
+            (
+                "streamelements",
+                StreamElementsParser(),
+                "page.html",
+                SAMPLE_STREAMELEMENTS_HTML,
+            ),
+            (
+                "tipeeestream",
+                TipeeeStreamParser(),
+                "api.html",
+                SAMPLE_TIPEEESTREAM_HTML,
+            ),
             ("patreon", PatreonParser(), "docs.html", SAMPLE_PATREON_HTML),
             ("buymeacoffee", BuyMeACoffeeParser(), "openapi.json", SAMPLE_BMC_OPENAPI),
             ("fourthwall", FourthwallParser(), "llms.txt", SAMPLE_FOURTHWALL_LLMS),
@@ -828,12 +845,16 @@ class TipsAndCommerceParsersTests(unittest.TestCase):
                     mock_resp.status_code = 503
                     mock_resp.headers = {"Content-Type": "text/plain"}
                     mock_resp.text = "Service Unavailable"
-                    with patch("BaseParser.requests.get", return_value=mock_resp) as mock_get:
-                        with self.assertRaises(SystemExit) as ctx:
-                            parser.parseFromUrl(
-                                f"https://example.invalid/{label}",
-                                str(out_path),
-                            )
+                    with (
+                        patch(
+                            "BaseParser.requests.get", return_value=mock_resp
+                        ) as mock_get,
+                        self.assertRaises(SystemExit) as ctx,
+                    ):
+                        parser.parseFromUrl(
+                            f"https://example.invalid/{label}",
+                            str(out_path),
+                        )
                     self.assertEqual(ctx.exception.code, 1)
                     mock_get.assert_called_once_with(
                         f"https://example.invalid/{label}",

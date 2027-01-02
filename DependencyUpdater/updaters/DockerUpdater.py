@@ -49,7 +49,9 @@ _DOTNET_MCR_IMAGE_RE = re.compile(
     r"^mcr\.microsoft\.com/dotnet/(?:sdk|aspnet|runtime|runtime-deps)$",
     re.IGNORECASE,
 )
-_DOTNET_TAG_VERSION_RE = re.compile(r"^(?P<major>\d+)\.(?P<minor>\d+)(?P<variant>-.*)?$")
+_DOTNET_TAG_VERSION_RE = re.compile(
+    r"^(?P<major>\d+)\.(?P<minor>\d+)(?P<variant>-.*)?$"
+)
 _BEARER_PARAM_RE = re.compile(r'(\w+)="([^"]*)"')
 _MANIFEST_ACCEPT = (
     "application/vnd.oci.image.index.v1+json, "
@@ -70,14 +72,18 @@ def parse_image_reference(image: str) -> tuple[str, str]:
         tuple[str, str]: `(registry_host, repository_path)` suitable for Registry v2 API calls.
     """
     parts = image.split("/", 1)
-    if len(parts) == 2 and ("." in parts[0] or ":" in parts[0] or parts[0] == "localhost"):
+    if len(parts) == 2 and (
+        "." in parts[0] or ":" in parts[0] or parts[0] == "localhost"
+    ):
         return parts[0], parts[1]
     if "/" not in image:
         return "registry-1.docker.io", f"library/{image}"
     return "registry-1.docker.io", image
 
 
-def align_dotnet_image_tag(image: str, tag: str, runtime_tfm: tuple[int, int] | None) -> str:
+def align_dotnet_image_tag(
+    image: str, tag: str, runtime_tfm: tuple[int, int] | None
+) -> str:
     """
     Align a `mcr.microsoft.com/dotnet/*` tag's `<major>.<minor>` prefix with the active `.NET` TFM.
 
@@ -155,11 +161,8 @@ class DockerUpdater(BaseUpdater):
             raise RuntimeError(f"Refusing non-HTTPS or invalid realm URL: {realm}")
 
         hostname = parsed.hostname.lower()
-        if (
-            hostname == "localhost"
-            or hostname.endswith(".localhost")
-            or hostname.endswith(".local")
-            or hostname.endswith(".internal")
+        if hostname == "localhost" or hostname.endswith(
+            (".localhost", ".local", ".internal")
         ):
             raise RuntimeError(f"Forbidden realm host: {parsed.hostname}")
 
@@ -183,13 +186,15 @@ class DockerUpdater(BaseUpdater):
             query_pairs.append(("scope", params["scope"]))
 
         new_query = urllib.parse.urlencode(query_pairs)
-        token_url = urllib.parse.urlunsplit((
-            parsed.scheme,
-            parsed.netloc,
-            parsed.path,
-            new_query,
-            parsed.fragment,
-        ))
+        token_url = urllib.parse.urlunsplit(
+            (
+                parsed.scheme,
+                parsed.netloc,
+                parsed.path,
+                new_query,
+                parsed.fragment,
+            )
+        )
         data = self.http_get_json(token_url)
         if isinstance(data, dict):
             return data.get("token") or data.get("access_token")
@@ -217,13 +222,19 @@ class DockerUpdater(BaseUpdater):
         url = f"https://{registry}/v2/{repository}/manifests/{tag}"
         headers = {"Accept": _MANIFEST_ACCEPT}
 
-        resp = self.http_request("HEAD", url, headers=headers, allow_status=(200, 401, 405))
+        resp = self.http_request(
+            "HEAD", url, headers=headers, allow_status=(200, 401, 405)
+        )
         if resp.status_code == 401:
             token = self._fetch_bearer_token(resp.headers.get("WWW-Authenticate", ""))
             if not token:
-                raise RuntimeError(f"Registry {registry} returned 401 without a usable Bearer realm.")
+                raise RuntimeError(
+                    f"Registry {registry} returned 401 without a usable Bearer realm."
+                )
             headers["Authorization"] = f"Bearer {token}"
-            resp = self.http_request("HEAD", url, headers=headers, allow_status=(200, 405))
+            resp = self.http_request(
+                "HEAD", url, headers=headers, allow_status=(200, 405)
+            )
 
         if resp.status_code == 405 or not resp.headers.get("Docker-Content-Digest"):
             resp = self.http_request("GET", url, headers=headers, allow_status=(200,))
@@ -271,7 +282,11 @@ class DockerUpdater(BaseUpdater):
                 old_tag = match.group("tag")
                 old_digest = match.group("digest")
 
-                if image.lower() in known_stages and old_tag is None and old_digest is None:
+                if (
+                    image.lower() in known_stages
+                    and old_tag is None
+                    and old_digest is None
+                ):
                     if stage:
                         known_stages.add(stage.lower())
                     new_lines.append(line)
@@ -281,7 +296,9 @@ class DockerUpdater(BaseUpdater):
                     known_stages.add(stage.lower())
 
                 effective_old_tag = old_tag or "latest"
-                target_tag = align_dotnet_image_tag(image, effective_old_tag, runtime_tfm)
+                target_tag = align_dotnet_image_tag(
+                    image, effective_old_tag, runtime_tfm
+                )
 
                 try:
                     new_digest = self._resolve_manifest_digest(image, target_tag)
@@ -319,7 +336,8 @@ class DockerUpdater(BaseUpdater):
                 if rel not in result.modified_files:
                     result.modified_files.append(rel)
                 if not self.dry_run:
-                    write_text_preserving_newlines(dockerfile_path, "\n".join(new_lines), newline)
+                    write_text_preserving_newlines(
+                        dockerfile_path, "\n".join(new_lines), newline
+                    )
 
         return result
-

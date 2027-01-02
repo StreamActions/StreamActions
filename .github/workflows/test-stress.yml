@@ -29,6 +29,7 @@ on:
         type: choice
         options:
           - ubuntu-latest
+          - ubuntu-arm
           - windows-latest
           - macos-latest
           - all
@@ -117,7 +118,7 @@ jobs:
           from pathlib import Path, PurePosixPath, PureWindowsPath
 
           ALLOWED_SUITES = {"unit-integration", "e2e", "both"}
-          ALLOWED_OSES = {"ubuntu-latest", "windows-latest", "macos-latest", "all"}
+          ALLOWED_OSES = {"ubuntu-latest", "ubuntu-arm", "windows-latest", "macos-latest", "all"}
           ALLOWED_BROWSERS = {"chromium", "firefox", "webkit", "all"}
           ALLOWED_CONFIGURATIONS = {"Release", "Debug"}
           ALLOWED_EXTENSIONS = {".csproj", ".sln", ".slnx"}
@@ -130,7 +131,7 @@ jobs:
               ("Asia/Tokyo", "asia-tokyo"),
           ]
           PLACEHOLDER_UNIT_MATRIX = [{"os": "ubuntu-latest", "tz": "UTC", "tz_slug": "utc", "shard": 1}]
-          PLACEHOLDER_E2E_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium", "shard": 1}]
+          PLACEHOLDER_E2E_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium", "browsers": "chromium", "shard": 1}]
 
           def fail(message: str) -> None:
               print(f"::error::{message}", file=sys.stderr)
@@ -187,6 +188,19 @@ jobs:
                   fail(f"Input 'target' does not resolve to an existing file inside the repository: {cleaned!r}.")
               return resolved.relative_to(repo_root).as_posix()
 
+          def resolve_linux_arm_runner(os_release_path: Path = Path("/etc/os-release")) -> str:
+              if not os_release_path.is_file():
+                  fail(f"Cannot resolve ARM Linux runner: {os_release_path} is missing.")
+              version_id = ""
+              for raw_line in os_release_path.read_text(encoding="utf-8").splitlines():
+                  line = raw_line.strip()
+                  if line.startswith("VERSION_ID="):
+                      version_id = line.split("=", 1)[1].strip().strip('"').strip("'")
+                      break
+              if not re.fullmatch(r"\d+\.\d+", version_id):
+                  fail(f"Invalid VERSION_ID in {os_release_path}: {version_id!r} (expected '^\\d+\\.\\d+$').")
+              return f"ubuntu-{version_id}-arm"
+
           suite = parse_choice("suite", os.environ.get("INPUT_SUITE", ""), ALLOWED_SUITES)
           iterations = parse_bounded_int("iterations", os.environ.get("INPUT_ITERATIONS", ""), 1, 100)
           shards = parse_bounded_int("shards", os.environ.get("INPUT_SHARDS", ""), 1, 8)
@@ -200,12 +214,17 @@ jobs:
 
           run_unit = suite in {"unit-integration", "both"}
           run_e2e = suite in {"e2e", "both"}
-          selected_oses = ALL_OSES if os_choice == "all" else [os_choice]
+          if os_choice == "all":
+              selected_oses = ALL_OSES
+          elif os_choice == "ubuntu-arm":
+              selected_oses = [resolve_linux_arm_runner()]
+          else:
+              selected_oses = [os_choice]
 
           if run_unit:
               unit_entries = []
               for runner_os in selected_oses:
-                  tz_entries = LINUX_TIMEZONES if (include_timezones and runner_os == "ubuntu-latest") else [("default", "default")]
+                  tz_entries = LINUX_TIMEZONES if (include_timezones and runner_os.startswith("ubuntu-")) else [("default", "default")]
                   for tz, tz_slug in tz_entries:
                       for shard in range(1, shards + 1):
                           unit_entries.append({"os": runner_os, "tz": tz, "tz_slug": tz_slug, "shard": shard})
@@ -214,12 +233,30 @@ jobs:
 
           if run_e2e:
               selected_browsers = ALL_BROWSERS if e2e_browser == "all" else [e2e_browser]
-              e2e_entries = [
-                  {"os": runner_os, "browser": browser, "shard": shard}
-                  for runner_os in selected_oses
-                  for browser in selected_browsers
-                  for shard in range(1, shards + 1)
-              ]
+              e2e_entries = []
+              for runner_os in selected_oses:
+                  if runner_os == "macos-latest":
+                      # Keep macOS E2E on a single runner slot with per-browser Playwright cleanup.
+                      browser_label = selected_browsers[0] if len(selected_browsers) == 1 else "all"
+                      e2e_entries.append(
+                          {
+                              "os": runner_os,
+                              "browser": browser_label,
+                              "browsers": " ".join(selected_browsers),
+                              "shard": 1,
+                          }
+                      )
+                  else:
+                      for browser in selected_browsers:
+                          for shard in range(1, shards + 1):
+                              e2e_entries.append(
+                                  {
+                                      "os": runner_os,
+                                      "browser": browser,
+                                      "browsers": browser,
+                                      "shard": shard,
+                                  }
+                              )
           else:
               e2e_entries = PLACEHOLDER_E2E_MATRIX
 
@@ -277,17 +314,10 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup .NET Core
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Setup .NET (Cached)
+        uses: ./.github/actions/setup-dotnet-cached
         with:
           dotnet-version: '10.0.x'
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-
       - name: Build unit/integration target
         shell: pwsh
         env:
@@ -481,18 +511,12 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup .NET Core
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Setup .NET (Cached)
+        uses: ./.github/actions/setup-dotnet-cached
         with:
           dotnet-version: '10.0.x'
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-
       - name: Resolve Playwright version and cache path
+        if: matrix.os != 'macos-latest'
         id: playwright-version
         shell: pwsh
         run: |
@@ -503,18 +527,18 @@ jobs:
           }
           $cachePath = switch ($env:RUNNER_OS) {
             'Linux' { '~/.cache/ms-playwright' }
-            'macOS' { '~/Library/Caches/ms-playwright' }
             'Windows' { '~/AppData/Local/ms-playwright' }
             default { throw "Unsupported runner OS: $env:RUNNER_OS" }
           }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "cache_path=$cachePath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Cache Playwright browser
+        if: matrix.os != 'macos-latest'
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.playwright-version.outputs.cache_path }}
-          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.playwright-version.outputs.version }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.browser }}-${{ steps.playwright-version.outputs.version }}
       - name: Build E2E test project
         shell: pwsh
         env:
@@ -547,8 +571,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
           }
-      - name: Install Playwright browser (Windows / macOS, cache miss)
-        if: runner.os != 'Linux' && steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Playwright browser (Windows, cache miss)
+        if: runner.os == 'Windows' && steps.playwright-cache.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           CONFIGURATION: ${{ needs.plan.outputs.configuration }}
@@ -569,6 +593,7 @@ jobs:
           STOP_ON_FAILURE: ${{ needs.plan.outputs.stop_on_failure }}
           MATRIX_OS: ${{ matrix.os }}
           MATRIX_BROWSER: ${{ matrix.browser }}
+          MATRIX_BROWSERS: ${{ matrix.browsers }}
           MATRIX_SHARD: ${{ matrix.shard }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -580,138 +605,171 @@ jobs:
             "($($env:BASE_FILTER))&($($env:TEST_FILTER))"
           }
 
+          $browsers = @($env:MATRIX_BROWSERS -split '\s+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($browsers.Count -eq 0) {
+            $browsers = @($env:MATRIX_BROWSER)
+          }
+
           $iterations = [int]$env:ITERATIONS
           $stopOnFailure = $env:STOP_ON_FAILURE -eq 'true'
-          $passed = 0
-          $failed = 0
-          $failedIterations = [System.Collections.Generic.List[int]]::new()
-          $crashOrHangIterations = [System.Collections.Generic.List[int]]::new()
-          $perTestFailures = @{}
+          $totalFailed = 0
 
-          for ($i = 1; $i -le $iterations; $i++) {
-            Write-Host "=== Iteration $i / $iterations ==="
-            Get-ChildItem -Path . -Directory | ForEach-Object {
-              $tr = Join-Path $_.FullName 'TestResults'
-              if (Test-Path $tr) {
-                Remove-Item -Path $tr -Recurse -Force
-              }
-            }
+          foreach ($browser in $browsers) {
+            $env:PLAYWRIGHT_BROWSER = $browser
+            $passed = 0
+            $failed = 0
+            $failedIterations = [System.Collections.Generic.List[int]]::new()
+            $crashOrHangIterations = [System.Collections.Generic.List[int]]::new()
+            $perTestFailures = @{}
 
-            $testArgs = @(
-              'test'
-              $env:TARGET
-              '-c', $env:CONFIGURATION
-              '--no-build'
-              '--filter', $effectiveFilter
-              '--logger', 'trx'
-              '--logger', 'console;verbosity=minimal'
-              '-nologo'
-            )
-
-            & dotnet @testArgs
-            if ($LASTEXITCODE -eq 0) {
-              $passed++
-              Get-ChildItem -Path . -Directory | ForEach-Object {
-                $tr = Join-Path $_.FullName 'TestResults'
-                if (Test-Path $tr) {
-                  Remove-Item -Path $tr -Recurse -Force
-                }
-              }
-            } else {
-              $failed++
-              $failedIterations.Add($i)
-              $iterDir = "./StressResults/iter-$i"
-              New-Item -ItemType Directory -Path $iterDir -Force | Out-Null
-              Get-ChildItem -Path . -Directory | ForEach-Object {
-                $tr = Join-Path $_.FullName 'TestResults'
-                if (Test-Path $tr) {
-                  $destDir = Join-Path $iterDir $_.Name
-                  Move-Item -Path $tr -Destination $destDir -Force
+            try {
+              if ($env:RUNNER_OS -eq 'macOS') {
+                Write-Host "=== Installing Playwright browser '$browser' on macOS ==="
+                & pwsh "StreamActions.Web.E2E.Tests/bin/$($env:CONFIGURATION)/net10.0/playwright.ps1" install $browser
+                if ($LASTEXITCODE -ne 0) {
+                  $failed++
+                  $totalFailed++
+                  $crashOrHangIterations.Add(0)
+                  continue
                 }
               }
 
-              $iterTestFailures = 0
-              $trxFiles = Get-ChildItem -Path $iterDir -Filter '*.trx' -Recurse -File -ErrorAction SilentlyContinue
-              foreach ($trxFile in $trxFiles) {
-                try {
-                  [xml]$trxDoc = Get-Content -Path $trxFile.FullName -Raw -Encoding utf8
-                  $failedNodes = $trxDoc.SelectNodes("//*[local-name()='UnitTestResult' and @outcome!='Passed' and @outcome!='NotExecuted']")
-                  if ($null -ne $failedNodes) {
-                    foreach ($node in $failedNodes) {
-                      $iterTestFailures++
-                      $testName = $node.GetAttribute('testName')
-                      if ([string]::IsNullOrWhiteSpace($testName)) {
-                        $testName = '<unknown test>'
-                      }
-                      if ($perTestFailures.ContainsKey($testName)) {
-                        $perTestFailures[$testName]++
-                      } else {
-                        $perTestFailures[$testName] = 1
-                      }
+              for ($i = 1; $i -le $iterations; $i++) {
+                Write-Host "=== [$browser] Iteration $i / $iterations ==="
+                Get-ChildItem -Path . -Directory | ForEach-Object {
+                  $tr = Join-Path $_.FullName 'TestResults'
+                  if (Test-Path $tr) {
+                    Remove-Item -Path $tr -Recurse -Force
+                  }
+                }
+
+                $testArgs = @(
+                  'test'
+                  $env:TARGET
+                  '-c', $env:CONFIGURATION
+                  '--no-build'
+                  '--filter', $effectiveFilter
+                  '--logger', 'trx'
+                  '--logger', 'console;verbosity=minimal'
+                  '-nologo'
+                )
+
+                & dotnet @testArgs
+                if ($LASTEXITCODE -eq 0) {
+                  $passed++
+                  Get-ChildItem -Path . -Directory | ForEach-Object {
+                    $tr = Join-Path $_.FullName 'TestResults'
+                    if (Test-Path $tr) {
+                      Remove-Item -Path $tr -Recurse -Force
                     }
                   }
-                } catch {
-                  Write-Warning "Failed to parse TRX file '$($trxFile.FullName)': $_"
+                } else {
+                  $failed++
+                  $totalFailed++
+                  $failedIterations.Add($i)
+                  $iterDir = "./StressResults/$browser/iter-$i"
+                  New-Item -ItemType Directory -Path $iterDir -Force | Out-Null
+                  Get-ChildItem -Path . -Directory | ForEach-Object {
+                    $tr = Join-Path $_.FullName 'TestResults'
+                    if (Test-Path $tr) {
+                      $destDir = Join-Path $iterDir $_.Name
+                      Move-Item -Path $tr -Destination $destDir -Force
+                    }
+                  }
+
+                  $iterTestFailures = 0
+                  $trxFiles = Get-ChildItem -Path $iterDir -Filter '*.trx' -Recurse -File -ErrorAction SilentlyContinue
+                  foreach ($trxFile in $trxFiles) {
+                    try {
+                      [xml]$trxDoc = Get-Content -Path $trxFile.FullName -Raw -Encoding utf8
+                      $failedNodes = $trxDoc.SelectNodes("//*[local-name()='UnitTestResult' and @outcome!='Passed' and @outcome!='NotExecuted']")
+                      if ($null -ne $failedNodes) {
+                        foreach ($node in $failedNodes) {
+                          $iterTestFailures++
+                          $testName = $node.GetAttribute('testName')
+                          if ([string]::IsNullOrWhiteSpace($testName)) {
+                            $testName = '<unknown test>'
+                          }
+                          if ($perTestFailures.ContainsKey($testName)) {
+                            $perTestFailures[$testName]++
+                          } else {
+                            $perTestFailures[$testName] = 1
+                          }
+                        }
+                      }
+                    } catch {
+                      Write-Warning "Failed to parse TRX file '$($trxFile.FullName)': $_"
+                    }
+                  }
+
+                  if ($iterTestFailures -eq 0) {
+                    $crashOrHangIterations.Add($i)
+                  }
+
+                  if ($stopOnFailure) {
+                    Write-Host "Stopping early after failure in iteration $i for browser '$browser' (stop_on_failure=true)."
+                    break
+                  }
                 }
               }
-
-              if ($iterTestFailures -eq 0) {
-                $crashOrHangIterations.Add($i)
+            } finally {
+              if ($env:RUNNER_OS -eq 'macOS') {
+                Write-Host "=== Cleaning Playwright cache after '$browser' on macOS ==="
+                & bash -lc 'rm -rf ~/Library/Caches/ms-playwright'
               }
+            }
 
-              if ($stopOnFailure) {
-                Write-Host "Stopping early after failure in iteration $i (stop_on_failure=true)."
-                break
+            $completed = $passed + $failed
+            $failureRate = if ($completed -gt 0) { '{0:F1}%' -f (($failed / $completed) * 100.0) } else { '0.0%' }
+            $failedIterText = if ($failedIterations.Count -gt 0) { $failedIterations -join ', ' } else { 'none' }
+
+            $summaryLines = [System.Collections.Generic.List[string]]::new()
+            $summaryLines.Add(('### UI E2E Stress (`{0}`, `{1}`, shard {2})' -f $env:MATRIX_OS, $browser, $env:MATRIX_SHARD))
+            $summaryLines.Add('')
+            $summaryLines.Add('| Metric | Value |')
+            $summaryLines.Add('| :-- | :-- |')
+            $summaryLines.Add(('| Target | `{0}` |' -f $env:TARGET))
+            $summaryLines.Add(('| Configuration | `{0}` |' -f $env:CONFIGURATION))
+            $summaryLines.Add(('| Filter | `{0}` |' -f $effectiveFilter))
+            $summaryLines.Add(('| Completed iterations | {0} / {1} |' -f $completed, $iterations))
+            $summaryLines.Add(('| Passed | {0} |' -f $passed))
+            $summaryLines.Add(('| Failed | {0} |' -f $failed))
+            $summaryLines.Add(('| Failure rate | {0} |' -f $failureRate))
+            $summaryLines.Add(('| Failed iterations | {0} |' -f $failedIterText))
+            if ($crashOrHangIterations.Count -gt 0) {
+              $summaryLines.Add(('| Crash/hang iterations (no failing TRX entries) | {0} |' -f ($crashOrHangIterations -join ', ')))
+            }
+            $summaryLines.Add('')
+
+            if ($perTestFailures.Count -gt 0) {
+              $summaryLines.Add('#### Per-test failure counts')
+              $summaryLines.Add('')
+              $summaryLines.Add('| Test | Failures |')
+              $summaryLines.Add('| :-- | --: |')
+              $sortedFailures = $perTestFailures.GetEnumerator() | Sort-Object -Property @{ Expression = { $_.Value }; Descending = $true }, @{ Expression = { $_.Key }; Descending = $false }
+              foreach ($entry in $sortedFailures) {
+                $escapedName = ($entry.Key -replace '\|', '\|' -replace '`', '\`')
+                $summaryLines.Add(('| `{0}` | {1} |' -f $escapedName, $entry.Value))
               }
+              $summaryLines.Add('')
+            } elseif ($failed -gt 0) {
+              $summaryLines.Add('> **Note:** One or more iterations failed without producing failing TRX entries (possible host crash, startup failure, or test timeout/hang). Inspect the uploaded `StressResults` artifact for logs and `Sequence*.xml`.')
+              $summaryLines.Add('')
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
+              $summaryLines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
           }
 
-          $completed = $passed + $failed
-          $failureRate = if ($completed -gt 0) { '{0:F1}%' -f (($failed / $completed) * 100.0) } else { '0.0%' }
-          $failedIterText = if ($failedIterations.Count -gt 0) { $failedIterations -join ', ' } else { 'none' }
-
-          $summaryLines = [System.Collections.Generic.List[string]]::new()
-          $summaryLines.Add(('### UI E2E Stress (`{0}`, `{1}`, shard {2})' -f $env:MATRIX_OS, $env:MATRIX_BROWSER, $env:MATRIX_SHARD))
-          $summaryLines.Add('')
-          $summaryLines.Add('| Metric | Value |')
-          $summaryLines.Add('| :-- | :-- |')
-          $summaryLines.Add(('| Target | `{0}` |' -f $env:TARGET))
-          $summaryLines.Add(('| Configuration | `{0}` |' -f $env:CONFIGURATION))
-          $summaryLines.Add(('| Filter | `{0}` |' -f $effectiveFilter))
-          $summaryLines.Add(('| Completed iterations | {0} / {1} |' -f $completed, $iterations))
-          $summaryLines.Add(('| Passed | {0} |' -f $passed))
-          $summaryLines.Add(('| Failed | {0} |' -f $failed))
-          $summaryLines.Add(('| Failure rate | {0} |' -f $failureRate))
-          $summaryLines.Add(('| Failed iterations | {0} |' -f $failedIterText))
-          if ($crashOrHangIterations.Count -gt 0) {
-            $summaryLines.Add(('| Crash/hang iterations (no failing TRX entries) | {0} |' -f ($crashOrHangIterations -join ', ')))
-          }
-          $summaryLines.Add('')
-
-          if ($perTestFailures.Count -gt 0) {
-            $summaryLines.Add('#### Per-test failure counts')
-            $summaryLines.Add('')
-            $summaryLines.Add('| Test | Failures |')
-            $summaryLines.Add('| :-- | --: |')
-            $sortedFailures = $perTestFailures.GetEnumerator() | Sort-Object -Property @{ Expression = { $_.Value }; Descending = $true }, @{ Expression = { $_.Key }; Descending = $false }
-            foreach ($entry in $sortedFailures) {
-              $escapedName = ($entry.Key -replace '\|', '\|' -replace '`', '\`')
-              $summaryLines.Add(('| `{0}` | {1} |' -f $escapedName, $entry.Value))
-            }
-            $summaryLines.Add('')
-          } elseif ($failed -gt 0) {
-            $summaryLines.Add('> **Note:** One or more iterations failed without producing failing TRX entries (possible host crash, startup failure, or test timeout/hang). Inspect the uploaded `StressResults` artifact for logs and `Sequence*.xml`.')
-            $summaryLines.Add('')
-          }
-
-          if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
-            $summaryLines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          }
-
-          if ($failed -gt 0) {
+          if ($totalFailed -gt 0) {
             exit 1
           }
           exit 0
+      - name: Clean Playwright cache (macOS SSD guard)
+        if: always() && matrix.os == 'macos-latest'
+        shell: bash
+        run: rm -rf ~/Library/Caches/ms-playwright
       - name: Upload stress failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,0 +1,147 @@
+name: Docs
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '**/*.cs'
+      - '.github/workflows/docs.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/**'
+      - '**/*.cs'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  build:
+    name: Build, verify, and link-check documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-docs'
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Verify generated reference docs are up to date
+        run: |
+          dotnet run --project StreamActions.Daemon/StreamActions.Daemon.csproj \
+            -c Release -- \
+            --generate-docs ./docs/reference/generated --verify-no-changes
+      - name: Resolve latest published release tag
+        id: latest-release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const releases = await github.rest.repos.listReleases({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 20,
+            });
+            const published = releases.data.find(
+              (r) => !r.draft && !r.prerelease && /^v\d+\.\d+\.\d+/.test(r.tag_name)
+            );
+            const tag = published ? published.tag_name : '';
+            core.setOutput('tag', tag);
+            core.info(tag ? `Latest published release: ${tag}` : 'No published v* release yet; root will redirect to /canary/.');
+      - name: Build documentation site
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          LATEST_TAG: ${{ steps.latest-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          SITE_OUT="$PWD/_site-composite"
+          rm -rf "$SITE_OUT"
+          mkdir -p "$SITE_OUT"
+
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            dotnet tool run docfx docs/docfx.json -o "$SITE_OUT"
+            exit 0
+          fi
+
+          dotnet tool run docfx docs/docfx.json \
+            -t default,modern,templates/streamactions,templates/canary-overlay \
+            -o "$SITE_OUT/canary"
+
+          if [ -n "$LATEST_TAG" ]; then
+            RELEASE_WORKTREE="$RUNNER_TEMP/docs-release-wt"
+            git worktree add --detach "$RELEASE_WORKTREE" "refs/tags/$LATEST_TAG"
+            cleanup() {
+              git worktree remove --force "$RELEASE_WORKTREE" >/dev/null 2>&1 || true
+            }
+            trap cleanup EXIT
+            dotnet tool run docfx "$RELEASE_WORKTREE/docs/docfx.json" -o "$SITE_OUT"
+            trap - EXIT
+            cleanup
+          else
+            cat > "$SITE_OUT/index.html" <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <meta http-equiv="refresh" content="0; url=./canary/" />
+            <title>StreamActions Documentation</title>
+          </head>
+          <body>
+            <p>Redirecting to the latest <a href="./canary/">canary documentation</a>.</p>
+          </body>
+          </html>
+          EOF
+          fi
+      - name: Install and run SHA-256-verified lychee link checker
+        run: |
+          set -euo pipefail
+          TOOL_BIN="$RUNNER_TEMP/sa-docs-tools"
+          mkdir -p "$TOOL_BIN"
+          python3 .github/scripts/install_pinned_tool.py lychee --dest-dir "$TOOL_BIN" --platform linux-x64
+          "$TOOL_BIN/lychee" --no-progress --offline --root-dir "$PWD/_site-composite" "$PWD/_site-composite/**/*.html"
+      - name: Configure GitHub Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Upload composite GitHub Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ./_site-composite
+
+  deploy:
+    name: Deploy documentation to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

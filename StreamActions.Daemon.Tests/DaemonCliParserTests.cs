@@ -52,6 +52,7 @@ public sealed class DaemonCliParserTests
         DaemonCliOptions parsed = DaemonCliParser.Parse(args);
 
         _ = parsed.NoWeb.Should().BeTrue();
+        _ = parsed.HealthCheck.Should().BeFalse();
         _ = parsed.SentryOptIn.Should().BeTrue();
         _ = parsed.IsExecMode.Should().BeFalse();
         _ = parsed.RemainingArgs.Should().BeEmpty();

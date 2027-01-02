@@ -57,6 +57,7 @@ using StreamActions.Core.SongRequests;
 using StreamActions.Core.Templates;
 using StreamActions.Core.Timers;
 using StreamActions.Core.Triggers;
+using StreamActions.Core.Updates;
 using StreamActions.Core.Workspaces;
 
 namespace StreamActions.Core;
@@ -131,6 +132,9 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<PluginRepositoryUpdateScanner>();
         services.TryAddSingleton<IPluginRepositoryUpdateScanner>(static sp => sp.GetRequiredService<PluginRepositoryUpdateScanner>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, PluginRepositoryUpdateScanner>(static sp => sp.GetRequiredService<PluginRepositoryUpdateScanner>()));
+        services.TryAddSingleton<AppUpdateScanner>();
+        services.TryAddSingleton<IAppUpdateScanner>(static sp => sp.GetRequiredService<AppUpdateScanner>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, AppUpdateScanner>(static sp => sp.GetRequiredService<AppUpdateScanner>()));
         services.TryAddSingleton<IPermissionRegistry, PermissionRegistry>();
         services.TryAddScoped<IPermissionService, PermissionService>();
         services.TryAddScoped<IOAuthClientConfigResolver, OAuthClientConfigResolver>();

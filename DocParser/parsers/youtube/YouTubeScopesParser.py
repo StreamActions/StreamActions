@@ -21,9 +21,9 @@
 Parser for YouTube Data API authentication, OAuth endpoints, and API scopes.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 _YOUTUBE_DIR = str(Path(__file__).resolve().parent)

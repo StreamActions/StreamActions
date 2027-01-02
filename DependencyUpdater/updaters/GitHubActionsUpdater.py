@@ -23,9 +23,9 @@ enforces the approved action vendor policy, and pins `uses:` references to the l
 40-character commit SHA with a `# <tag>` comment.
 """
 
-from pathlib import Path
 import re
 import urllib.parse
+from pathlib import Path
 
 from updaters.BaseUpdater import (
     ALLOWED_ACTION_OWNERS,
@@ -42,7 +42,9 @@ _USES_LINE_RE = re.compile(
     r"@(?P<ref>[^\s#\"']+)(?P=q)(?P<comment>\s*#.*)?$"
 )
 _SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-_TAG_SEMVER_RE = re.compile(r"^v?(?P<major>\d+)(?:\.(?P<minor>\d+))?(?:\.(?P<patch>\d+))?(?P<pre>-[0-9A-Za-z.-]+)?$")
+_TAG_SEMVER_RE = re.compile(
+    r"^v?(?P<major>\d+)(?:\.(?P<minor>\d+))?(?:\.(?P<patch>\d+))?(?P<pre>-[0-9A-Za-z.-]+)?$"
+)
 _SAFE_TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 """
 Permitted pattern for Git tag names (alphanumeric start, safe characters, length 1-128).
@@ -133,7 +135,8 @@ class GitHubActionsUpdater(BaseUpdater):
         for path in candidates:
             rel = self.rel_path(path)
             if rel.startswith(".github/workflows/") or (
-                rel.startswith(".github/actions/") and path.name in ("action.yml", "action.yaml")
+                rel.startswith(".github/actions/")
+                and path.name in ("action.yml", "action.yaml")
             ):
                 matched.append(path)
         return matched
@@ -154,7 +157,9 @@ class GitHubActionsUpdater(BaseUpdater):
             RuntimeError: If the tag cannot be dereferenced to a valid commit SHA.
         """
         encoded_tag = urllib.parse.quote(tag_name, safe="/")
-        ref_url = f"https://api.github.com/repos/{owner}/{repo}/git/ref/tags/{encoded_tag}"
+        ref_url = (
+            f"https://api.github.com/repos/{owner}/{repo}/git/ref/tags/{encoded_tag}"
+        )
         ref_data = self.http_get_json(ref_url)
         obj = ref_data["object"]
         obj_type = obj.get("type")
@@ -163,7 +168,9 @@ class GitHubActionsUpdater(BaseUpdater):
         hops = 0
         while obj_type == "tag" and hops < 3:
             if not _SHA40_RE.fullmatch(obj_sha):
-                raise RuntimeError(f"Invalid tag object SHA for {owner}/{repo} tag {tag_name}: {obj_sha}")
+                raise RuntimeError(
+                    f"Invalid tag object SHA for {owner}/{repo} tag {tag_name}: {obj_sha}"
+                )
             tag_url = f"https://api.github.com/repos/{owner}/{repo}/git/tags/{obj_sha}"
             tag_data = self.http_get_json(tag_url)
             obj = tag_data["object"]
@@ -274,7 +281,9 @@ class GitHubActionsUpdater(BaseUpdater):
                     continue
 
                 try:
-                    latest_tag, latest_sha, release_url = self._resolve_latest_release(owner, repo)
+                    latest_tag, latest_sha, release_url = self._resolve_latest_release(
+                        owner, repo
+                    )
                 except RuntimeError as exc:
                     result.errors.append(f"{rel} ({action}): {exc}")
                     new_lines.append(line)
@@ -290,7 +299,11 @@ class GitHubActionsUpdater(BaseUpdater):
                     old_display = (
                         f"{old_comment} ({current_ref[:7]})"
                         if _SHA40_RE.match(current_ref) and old_comment
-                        else (current_ref[:7] if _SHA40_RE.match(current_ref) else current_ref)
+                        else (
+                            current_ref[:7]
+                            if _SHA40_RE.match(current_ref)
+                            else current_ref
+                        )
                     )
                     new_display = f"{latest_tag} ({latest_sha[:7]})"
                     dedup_key = (action, old_display, new_display)
@@ -317,6 +330,8 @@ class GitHubActionsUpdater(BaseUpdater):
                 if rel not in result.modified_files:
                     result.modified_files.append(rel)
                 if not self.dry_run:
-                    write_text_preserving_newlines(yaml_path, "\n".join(new_lines), newline)
+                    write_text_preserving_newlines(
+                        yaml_path, "\n".join(new_lines), newline
+                    )
 
         return result

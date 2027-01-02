@@ -8,6 +8,27 @@
         "reportgenerator"
       ],
       "rollForward": true
+    },
+    "dotnet-ef": {
+      "version": "10.0.16",
+      "commands": [
+        "dotnet-ef"
+      ],
+      "rollForward": true
+    },
+    "docfx": {
+      "version": "2.82.0",
+      "commands": [
+        "docfx"
+      ],
+      "rollForward": true
+    },
+    "microsoft.sbom.dotnettool": {
+      "version": "4.1.13",
+      "commands": [
+        "sbom-tool"
+      ],
+      "rollForward": true
     }
   }
 }

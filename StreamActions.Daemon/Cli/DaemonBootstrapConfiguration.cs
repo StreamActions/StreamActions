@@ -71,6 +71,22 @@ internal static class DaemonBootstrapConfiguration
     }
 
     /// <summary>
+    /// Resolves database bootstrap configuration overrides from flat <c>STREAMACTIONS_*</c> environment variables.
+    /// </summary>
+    /// <param name="getEnvironmentVariable">Optional environment variable lookup delegate used for testing.</param>
+    /// <returns>A dictionary of <c>Bootstrap:Database:*</c> configuration overrides.</returns>
+    public static IReadOnlyDictionary<string, string?> GetDatabaseEnvironmentConfiguration(
+        Func<string, string?>? getEnvironmentVariable = null)
+    {
+        Func<string, string?> lookup = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
+        Dictionary<string, string?> overrides = new(StringComparer.OrdinalIgnoreCase);
+
+        AddTrimmedIfPresent(lookup, "STREAMACTIONS_DATABASE_AUTOMIGRATE", "Bootstrap:Database:AutoMigrate", overrides);
+
+        return overrides;
+    }
+
+    /// <summary>
     /// Resolves host security configuration overrides from flat <c>STREAMACTIONS_*</c> environment variables.
     /// </summary>
     /// <param name="getEnvironmentVariable">Optional environment variable lookup delegate used for testing.</param>
@@ -184,6 +200,12 @@ internal static class DaemonBootstrapConfiguration
             });
         }
 
+        IReadOnlyDictionary<string, string?> databaseEnv = GetDatabaseEnvironmentConfiguration();
+        if (databaseEnv.Count > 0)
+        {
+            _ = configurationBuilder.AddInMemoryCollection(databaseEnv);
+        }
+
         IReadOnlyDictionary<string, string?> securityEnv = GetSecurityEnvironmentConfiguration();
         if (securityEnv.Count > 0)
         {
@@ -224,6 +246,12 @@ internal static class DaemonBootstrapConfiguration
         _ = configBuilder.AddEnvironmentVariables();
         _ = configBuilder.AddEnvironmentVariables("STREAMACTIONS_");
 
+        IReadOnlyDictionary<string, string?> databaseEnv = GetDatabaseEnvironmentConfiguration(getEnvironmentVariable);
+        if (databaseEnv.Count > 0)
+        {
+            _ = configBuilder.AddInMemoryCollection(databaseEnv);
+        }
+
         IReadOnlyDictionary<string, string?> securityEnv = GetSecurityEnvironmentConfiguration(getEnvironmentVariable);
         if (securityEnv.Count > 0)
         {
@@ -244,6 +272,11 @@ internal static class DaemonBootstrapConfiguration
         IConfigurationRoot config = configBuilder.Build();
         BootstrapOptions bootstrap = new();
         config.GetSection(BootstrapOptions.SectionName).Bind(bootstrap);
+        if (string.IsNullOrWhiteSpace(config["Bootstrap:Database:AutoMigrate"])
+            && bool.TryParse(config["Database:AutoMigrate"], out bool autoMigrateFallback))
+        {
+            bootstrap.Database.AutoMigrate = autoMigrateFallback;
+        }
 
         SentryBootstrapInitializer.ApplyBootstrapFileToOptions(bootstrap, cliOptions.SentryOptIn);
         return bootstrap;

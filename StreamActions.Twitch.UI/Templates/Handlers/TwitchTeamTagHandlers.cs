@@ -130,6 +130,10 @@ internal static class TwitchTeamTagSupport
 /// <summary>
 /// Handles the Twitch <c>{team_name &lt;team&gt;}</c> tag using memoized <see cref="Team.GetTeams"/>.
 /// </summary>
+/// <example>
+/// <code>{team_name "streamers"}</code>
+/// <code>{team_name {1}}</code>
+/// </example>
 public sealed class TwitchTeamNameTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -175,6 +179,10 @@ public sealed class TwitchTeamNameTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{team_url &lt;team&gt;}</c> tag using memoized <see cref="Team.GetTeams"/>.
 /// </summary>
+/// <example>
+/// <code>{team_url "streamers"}</code>
+/// <code>{team_url {1}}</code>
+/// </example>
 public sealed class TwitchTeamUrlTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -222,6 +230,10 @@ public sealed class TwitchTeamUrlTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{team_members &lt;team&gt;}</c> tag using memoized <see cref="Team.GetTeams"/>.
 /// </summary>
+/// <example>
+/// <code>{team_members "streamers"}</code>
+/// <code>{team_members {1}}</code>
+/// </example>
 public sealed class TwitchTeamMembersTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -272,6 +284,10 @@ public sealed class TwitchTeamMembersTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{team_random_member &lt;team&gt;}</c> tag using memoized <see cref="Team.GetTeams"/>.
 /// </summary>
+/// <example>
+/// <code>{team_random_member "streamers"}</code>
+/// <code>{team_random_member {1}}</code>
+/// </example>
 public sealed class TwitchTeamRandomMemberTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -326,6 +342,11 @@ public sealed class TwitchTeamRandomMemberTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{team_member_game &lt;team&gt; &lt;user&gt;}</c> tag using memoized team, stream, and channel lookups.
 /// </summary>
+/// <example>
+/// <code>{team_member_game "streamers" "alice"}</code>
+/// <code>{team_member_game "streamers" "@alice"}</code>
+/// <code>{team_member_game "streamers" {1}}</code>
+/// </example>
 public sealed class TwitchTeamMemberGameTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -388,6 +409,11 @@ public sealed class TwitchTeamMemberGameTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{team_member_followers &lt;team&gt; &lt;user&gt;}</c> tag using memoized team and follower lookups.
 /// </summary>
+/// <example>
+/// <code>{team_member_followers "streamers" "alice"}</code>
+/// <code>{team_member_followers "streamers" "@alice"}</code>
+/// <code>{team_member_followers "streamers" {1}}</code>
+/// </example>
 public sealed class TwitchTeamMemberFollowersTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -435,6 +461,11 @@ public sealed class TwitchTeamMemberFollowersTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{team_member_url &lt;team&gt; &lt;user&gt;}</c> tag using memoized <see cref="Team.GetTeams"/>.
 /// </summary>
+/// <example>
+/// <code>{team_member_url "streamers" "alice"}</code>
+/// <code>{team_member_url "streamers" "@alice"}</code>
+/// <code>{team_member_url "streamers" {1}}</code>
+/// </example>
 public sealed class TwitchTeamMemberUrlTagHandler : ICommandTagHandler
 {
     #region Public Properties

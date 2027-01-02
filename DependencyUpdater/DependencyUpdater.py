@@ -24,8 +24,8 @@ Docker, and GitHub Actions.
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from updaters import (
     DockerUpdater,
@@ -72,7 +72,9 @@ def parse_ecosystems_arg(value: str) -> list[str]:
         if not key:
             continue
         if key not in UPDATER_CLASSES:
-            raise ValueError(f"Unknown ecosystem '{key}'. Valid choices: all, {', '.join(UPDATER_CLASSES.keys())}")
+            raise ValueError(
+                f"Unknown ecosystem '{key}'. Valid choices: all, {', '.join(UPDATER_CLASSES.keys())}"
+            )
         if key not in selected:
             selected.append(key)
     if not selected:
@@ -258,7 +260,9 @@ def main(argv: list[str] | None = None) -> int:
             runtime_tfm=runtime_tfm,
             workflow_run_url=args.workflow_run_url,
         )
-        _write_or_remove_failure_output(args.out_failures_json, json.dumps(failures_payload, indent=2) + "\n")
+        _write_or_remove_failure_output(
+            args.out_failures_json, json.dumps(failures_payload, indent=2) + "\n"
+        )
         _write_or_remove_failure_output(args.out_failures_markdown, failures_markdown)
     else:
         _write_or_remove_failure_output(args.out_failures_json, None)
@@ -275,4 +279,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

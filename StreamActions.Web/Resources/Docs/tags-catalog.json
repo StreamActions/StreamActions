@@ -1,0 +1,1410 @@
+{
+  "schemaVersion": 1,
+  "tags": [
+    {
+      "tagName": "!=",
+      "platformId": null,
+      "syntax": "{!=}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{!= {1} \"vip\"}",
+        "{if {1} != \"vip\" \"Allowed\" \"Denied\"}"
+      ]
+    },
+    {
+      "tagName": "1",
+      "platformId": null,
+      "syntax": "{1}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{1}",
+        "{or {1} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "2",
+      "platformId": null,
+      "syntax": "{2}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{2}",
+        "{or {2} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "3",
+      "platformId": null,
+      "syntax": "{3}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{3}",
+        "{or {3} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "4",
+      "platformId": null,
+      "syntax": "{4}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{4}",
+        "{or {4} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "5",
+      "platformId": null,
+      "syntax": "{5}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{5}",
+        "{or {5} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "6",
+      "platformId": null,
+      "syntax": "{6}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{6}",
+        "{or {6} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "7",
+      "platformId": null,
+      "syntax": "{7}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{7}",
+        "{or {7} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "8",
+      "platformId": null,
+      "syntax": "{8}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{8}",
+        "{or {8} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "9",
+      "platformId": null,
+      "syntax": "{9}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PositionalArgumentTagHandler",
+      "description": "Handles 1-based positional command argument tags `{1}` through `{9}`, returning Incomplete when missing or empty.",
+      "examples": [
+        "{9}",
+        "{or {9} \"default\"}"
+      ]
+    },
+    {
+      "tagName": "<",
+      "platformId": null,
+      "syntax": "{<}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{< {points} 100}",
+        "{if {points} < 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": "<=",
+      "platformId": null,
+      "syntax": "{<=}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{<= {points} 100}",
+        "{if {points} <= 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": "==",
+      "platformId": null,
+      "syntax": "{==}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{== {1} \"vip\"}",
+        "{if {1} == \"vip\" \"Allowed\" \"Denied\"}"
+      ]
+    },
+    {
+      "tagName": ">",
+      "platformId": null,
+      "syntax": "{>}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{> {points} 100}",
+        "{if {points} > 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": ">=",
+      "platformId": null,
+      "syntax": "{>=}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{>= {points} 100}",
+        "{if {points} >= 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": "@sender",
+      "platformId": null,
+      "syntax": "{@sender}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.AtSenderTagHandler",
+      "description": "Handles the `{@sender}` tag, returning a platform-appropriate mention for the invoking user (`<@userId>` on Discord or `@DisplayName` elsewhere).",
+      "examples": [
+        "{@sender}"
+      ]
+    },
+    {
+      "tagName": "account_age",
+      "platformId": null,
+      "syntax": "{account_age}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.AccountAgeTagHandler",
+      "description": "Handles the `{account_age [user]}` tag using IPlatformUserLookup and TimeProvider.",
+      "examples": [
+        "{account_age}",
+        "{account_age \"@bob\"}"
+      ]
+    },
+    {
+      "tagName": "alert",
+      "platformId": null,
+      "syntax": "{alert}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.AlertTagHandler",
+      "description": "Handles the `{alert <file> [sec [vol [css [msg]]]]}` tag, dispatching a sanitized media alert via IOverlayAlertDispatcher.",
+      "examples": [
+        "{alert \"horn.webm\"}",
+        "{alert \"horn.webm\" 4.5 0.8}",
+        "{alert \"horn.webm\" 4.5 0.8 \"color: #fff;\" \"Sub hype!\"}"
+      ]
+    },
+    {
+      "tagName": "alerttext",
+      "platformId": null,
+      "syntax": "{alerttext}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.AlertTextTagHandler",
+      "description": "Handles the `{alerttext [-d sec] [-c css] <msg>}` tag, dispatching a sanitized text alert via IOverlayAlertDispatcher.",
+      "examples": [
+        "{alerttext \"Welcome!\"}",
+        "{alerttext -d 6 -c \"font-size: 24px;\" \"Welcome, {sender}!\"}"
+      ]
+    },
+    {
+      "tagName": "api",
+      "platformId": null,
+      "syntax": "{api}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ApiTagHandler",
+      "description": "Handles the `{api ...}` tag backed by ISafeExternalHttpClient, supporting HTTP methods, headers, request bodies, JSON path extraction, status mappings, and per-message GET memoization.",
+      "examples": [
+        "{api \"https://api.example.com/status\" json=data.state}",
+        "{api \"https://api.example.com/user\" json=name json=role -> \"{0} ({1})\" 404-> \"Not found\" !-> \"Error\"}",
+        "{api POST \"https://api.example.com/hook\" \"header=X-Api-Key: secret\" body=\"hello\" into=reply}"
+      ]
+    },
+    {
+      "tagName": "args",
+      "platformId": null,
+      "syntax": "{args}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ArgsTagHandler",
+      "description": "Handles the `{args [startIndex [stopIndex]]}` tag, returning raw command arguments or an inclusive 1-based slice capped at index MaxArgumentIndex (20).",
+      "examples": [
+        "{args}",
+        "{args 2}",
+        "{args 2 4}",
+        "{args 10 10}"
+      ]
+    },
+    {
+      "tagName": "bare_sender",
+      "platformId": null,
+      "syntax": "{bare_sender}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.BareSenderTagHandler",
+      "description": "Handles the `{bare_sender}` tag, returning the invoking user's login username without any leading `@`.",
+      "examples": [
+        "{bare_sender}"
+      ]
+    },
+    {
+      "tagName": "bluesky_last_post",
+      "platformId": null,
+      "syntax": "{bluesky_last_post}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.BlueskyLastPostTagHandler",
+      "description": "Handles the `{bluesky_last_post}` template tag.",
+      "examples": [
+        "{bluesky_last_post}",
+        "{bluesky_last_post \"URL\"}",
+        "{bluesky_last_post \"TEXT\"}"
+      ]
+    },
+    {
+      "tagName": "botcmd",
+      "platformId": null,
+      "syntax": "{botcmd}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.BotCmdTagHandler",
+      "description": "Handles the `{botcmd <name> [args...]}` tag, dispatching a nested command through ICommandDispatcher while enforcing MaxCommandChainDepth and cycle prevention.",
+      "examples": [
+        "{botcmd rules}",
+        "{botcmd shoutout {target}}"
+      ]
+    },
+    {
+      "tagName": "cancel",
+      "platformId": null,
+      "syntax": "{cancel}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CancelTagHandler",
+      "description": "Handles the `{cancel [reason]}` tag, marking the evaluation context as canceled and short-circuiting subsequent nodes.",
+      "examples": [
+        "{cancel}",
+        "{cancel \"Cooldown active.\"}"
+      ]
+    },
+    {
+      "tagName": "channel",
+      "platformId": null,
+      "syntax": "{channel}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ChannelTagHandler",
+      "description": "Handles the `{channel}` tag, returning the channel name associated with the message.",
+      "examples": [
+        "{channel}"
+      ]
+    },
+    {
+      "tagName": "charity_goal",
+      "platformId": null,
+      "syntax": "{charity_goal}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.CharityGoalTagHandler",
+      "description": "Handles the `{charity_goal}` template tag.",
+      "examples": [
+        "{charity_goal}"
+      ]
+    },
+    {
+      "tagName": "charity_total",
+      "platformId": null,
+      "syntax": "{charity_total}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.CharityTotalTagHandler",
+      "description": "Handles the `{charity_total}` template tag.",
+      "examples": [
+        "{charity_total}"
+      ]
+    },
+    {
+      "tagName": "clean_user",
+      "platformId": null,
+      "syntax": "{clean_user}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CleanUserTagHandler",
+      "description": "Handles the `{clean_user <str>}` tag, stripping whitespace, leading `@` characters, and disallowed username characters.",
+      "examples": [
+        "{clean_user {1}}",
+        "{clean_user \"@Alice!\"}"
+      ]
+    },
+    {
+      "tagName": "commands_list",
+      "platformId": null,
+      "syntax": "{commands_list}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CommandsListTagHandler",
+      "description": "Handles the `{commands_list [prefix]}` tag, listing enabled, non-hidden commands from ICommandRepository.",
+      "examples": [
+        "{commands_list}",
+        "{commands_list \"?\"}"
+      ]
+    },
+    {
+      "tagName": "contains",
+      "platformId": null,
+      "syntax": "{contains}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{contains {args} \"hello\"}",
+        "{if {args} contains \"hello\" \"Matched\" \"No match\"}"
+      ]
+    },
+    {
+      "tagName": "count",
+      "platformId": null,
+      "syntax": "{count}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CountTagHandler",
+      "description": "Handles the `{count [-noprefix] [delta] [name]}` tag, supporting bound counter behaviors and inline counter adjustments.",
+      "examples": [
+        "{count}",
+        "{count \"+1\" \"deaths\"}",
+        "{count -noprefix \"deaths\" \"=5\"}"
+      ]
+    },
+    {
+      "tagName": "count_reset",
+      "platformId": null,
+      "syntax": "{count_reset}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CountResetTagHandler",
+      "description": "Handles the `{count_reset [name]}` tag, resetting the target or bound counter to zero.",
+      "examples": [
+        "{count_reset}",
+        "{count_reset \"deaths\"}"
+      ]
+    },
+    {
+      "tagName": "countdown",
+      "platformId": null,
+      "syntax": "{countdown}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CountdownTagHandler",
+      "description": "Handles the `{countdown <isoOrUnixTimestamp>}` tag, formatting the remaining duration until a target ISO-8601/date string or Unix timestamp (in seconds or milliseconds).",
+      "examples": [
+        "{countdown \"2027-01-01T00:00:00Z\"}",
+        "{countdown 1798761600}",
+        "{countdown 1798761600000}"
+      ]
+    },
+    {
+      "tagName": "counter_get",
+      "platformId": null,
+      "syntax": "{counter_get}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CounterGetTagHandler",
+      "description": "Handles the `{counter_get <name> [game]}` tag, reading a counter's value without mutating it.",
+      "examples": [
+        "{counter_get \"deaths\"}",
+        "{counter_get \"deaths\" \"Elden Ring\"}"
+      ]
+    },
+    {
+      "tagName": "counter_total",
+      "platformId": null,
+      "syntax": "{counter_total}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CounterTotalTagHandler",
+      "description": "Handles the `{counter_total <name>}` tag, summing all global and per-game entries for a counter name.",
+      "examples": [
+        "{counter_total \"deaths\"}"
+      ]
+    },
+    {
+      "tagName": "countup",
+      "platformId": null,
+      "syntax": "{countup}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.CountupTagHandler",
+      "description": "Handles the `{countup <isoOrUnixTimestamp>}` tag, formatting the elapsed duration since a past ISO-8601/date string or Unix timestamp (in seconds or milliseconds).",
+      "examples": [
+        "{countup \"2026-01-01T00:00:00Z\"}",
+        "{countup 1767225600}",
+        "{countup 1767225600000}"
+      ]
+    },
+    {
+      "tagName": "delaycommand",
+      "platformId": null,
+      "syntax": "{delaycommand}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.DelayCommandTagHandler",
+      "description": "Handles the `{delaycommand <sec> <name> [args...]}` tag, scheduling a delayed command via IDelayedCommandScheduler while enforcing chain depth, cycle detection, and the per-evaluation delayed action cap.",
+      "examples": [
+        "{delaycommand 5 rules}",
+        "{delaycommand 30 shoutout {target}}"
+      ]
+    },
+    {
+      "tagName": "delaysay",
+      "platformId": null,
+      "syntax": "{delaysay}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.DelaySayTagHandler",
+      "description": "Handles the `{delaysay <sec> <msg>}` tag, scheduling a delayed chat message via ICrossPlatformMessageDispatcher while enforcing the per-evaluation delayed action cap.",
+      "examples": [
+        "{delaysay 10 \"Reminder: hydrate!\"}",
+        "{delaysay 5 Time is up, {sender}!}"
+      ]
+    },
+    {
+      "tagName": "discordsay",
+      "platformId": null,
+      "syntax": "{discordsay}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.DiscordSayTagHandler",
+      "description": "Handles the `{discordsay <chan> <msg>}` tag, sending an immediate message to a Discord channel via ICrossPlatformMessageDispatcher.",
+      "examples": [
+        "{discordsay \"general\" \"Stream is live!\"}",
+        "{discordsay \"announcements\" {args}}"
+      ]
+    },
+    {
+      "tagName": "eq",
+      "platformId": null,
+      "syntax": "{eq}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{eq {1} \"vip\"}",
+        "{if {1} eq \"vip\" \"Allowed\" \"Denied\"}"
+      ]
+    },
+    {
+      "tagName": "gt",
+      "platformId": null,
+      "syntax": "{gt}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{gt {points} 100}",
+        "{if {points} gt 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": "gte",
+      "platformId": null,
+      "syntax": "{gte}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{gte {points} 100}",
+        "{if {points} gte 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": "if",
+      "platformId": null,
+      "syntax": "{if}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.IfTagHandler",
+      "description": "Handles the `{if <cond> <then> [else]}` tag with lazy branching, supporting truthy conditions as well as binary `eq`/`==`, `ne`/`!=`, `gt`/`>`, `lt`/`<`, `gte`/`>=`, `lte`/`<=`, and `contains` expressions in prefix or infix form.",
+      "examples": [
+        "{if {1} \"Arg given\" \"No arg\"}",
+        "{if {points} >= 100 \"VIP\" \"Member\"}",
+        "{if gte {points} 100 \"VIP\" \"Member\"}"
+      ]
+    },
+    {
+      "tagName": "json_get",
+      "platformId": null,
+      "syntax": "{json_get}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.JsonGetTagHandler",
+      "description": "Handles the `{json_get <jsonOrVarName> <path> [defaultValue]}` tag for extracting values from JSON payloads or routine variables.",
+      "examples": [
+        "{json_get reply \"data.items[0].name\"}",
+        "{json_get \"{\\\"score\\\":42}\" \"score\" \"0\"}"
+      ]
+    },
+    {
+      "tagName": "kv_append",
+      "platformId": null,
+      "syntax": "{kv_append}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.KvAppendTagHandler",
+      "description": "Handles the `{kv_append <table> <section> <key> <val>}` tag, appending a newline-separated value in IWorkspaceKeyValueStore.",
+      "examples": [
+        "{kv_append \"files\" \"quotes.txt\" \"lines\" \"A new quote\"}"
+      ]
+    },
+    {
+      "tagName": "kv_get",
+      "platformId": null,
+      "syntax": "{kv_get}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.KvGetTagHandler",
+      "description": "Handles the `{kv_get <table> <section> <key> [default]}` tag using IWorkspaceKeyValueStore.",
+      "examples": [
+        "{kv_get \"settings\" \"general\" \"greeting\"}",
+        "{kv_get \"settings\" \"general\" \"greeting\" \"Hello!\"}"
+      ]
+    },
+    {
+      "tagName": "kv_rand",
+      "platformId": null,
+      "syntax": "{kv_rand}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.KvRandTagHandler",
+      "description": "Handles the `{kv_rand <table> [section]}` tag, picking a random entry from IWorkspaceKeyValueStore.",
+      "examples": [
+        "{kv_rand \"quotes\"}",
+        "{kv_rand \"quotes\" \"funny\"}"
+      ]
+    },
+    {
+      "tagName": "kv_set",
+      "platformId": null,
+      "syntax": "{kv_set}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.KvSetTagHandler",
+      "description": "Handles the `{kv_set <table> <section> <key> <val>}` tag using IWorkspaceKeyValueStore.",
+      "examples": [
+        "{kv_set \"settings\" \"general\" \"greeting\" \"Welcome!\"}"
+      ]
+    },
+    {
+      "tagName": "last_charity_donation",
+      "platformId": null,
+      "syntax": "{last_charity_donation}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.LastCharityDonationTagHandler",
+      "description": "Handles the `{last_charity_donation}` template tag.",
+      "examples": [
+        "{last_charity_donation}"
+      ]
+    },
+    {
+      "tagName": "last_merch",
+      "platformId": null,
+      "syntax": "{last_merch}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.LastMerchTagHandler",
+      "description": "Handles the `{last_merch}` template tag.",
+      "examples": [
+        "{last_merch}"
+      ]
+    },
+    {
+      "tagName": "last_tip",
+      "platformId": null,
+      "syntax": "{last_tip}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.LastTipTagHandler",
+      "description": "Handles the `{last_tip}` tag using ITipProvider.",
+      "examples": [
+        "{last_tip}"
+      ]
+    },
+    {
+      "tagName": "last_wishlist_gift",
+      "platformId": null,
+      "syntax": "{last_wishlist_gift}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.LastWishlistGiftTagHandler",
+      "description": "Handles the `{last_wishlist_gift}` template tag, concealing item names for surprise gifts.",
+      "examples": [
+        "{last_wishlist_gift}"
+      ]
+    },
+    {
+      "tagName": "lower",
+      "platformId": null,
+      "syntax": "{lower}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.LowerTagHandler",
+      "description": "Handles the `{lower <str>}` tag, converting text to lowercase using invariant culture.",
+      "examples": [
+        "{lower \"HELLO\"}",
+        "{lower {sender}}"
+      ]
+    },
+    {
+      "tagName": "lt",
+      "platformId": null,
+      "syntax": "{lt}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{lt {points} 100}",
+        "{if {points} lt 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": "lte",
+      "platformId": null,
+      "syntax": "{lte}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{lte {points} 100}",
+        "{if {points} lte 100 \"Eligible\" \"Not eligible\"}"
+      ]
+    },
+    {
+      "tagName": "mastodon_last_post",
+      "platformId": null,
+      "syntax": "{mastodon_last_post}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.MastodonLastPostTagHandler",
+      "description": "Handles the `{mastodon_last_post}` template tag.",
+      "examples": [
+        "{mastodon_last_post}",
+        "{mastodon_last_post \"URL\"}",
+        "{mastodon_last_post \"TEXT\"}"
+      ]
+    },
+    {
+      "tagName": "math",
+      "platformId": null,
+      "syntax": "{math}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.MathTagHandler",
+      "description": "Handles the `{math <op> <n1> [n2...]}` tag supporting `add`, `sub`, `mul`, `div`, `mod`, `pow`, `abs`, `ceil`, `floor`, `round`, `min`, and `max` with InvariantCulture.",
+      "examples": [
+        "{math add 2 3 4}",
+        "{math round 3.14159 2}",
+        "{math abs -5}"
+      ]
+    },
+    {
+      "tagName": "ne",
+      "platformId": null,
+      "syntax": "{ne}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ComparisonTagHandler",
+      "description": "Handles standalone binary comparison tags (`{eq}`, `{==}`, `{ne}`, `{!=}`, `{gt}`, `{>}`, `{lt}`, `{<}`, `{gte}`, `{>=}`, `{lte}`, `{<=}`, and `{contains}`), returning `\"true\"` or `\"false\"`.",
+      "examples": [
+        "{ne {1} \"vip\"}",
+        "{if {1} ne \"vip\" \"Allowed\" \"Denied\"}"
+      ]
+    },
+    {
+      "tagName": "nl",
+      "platformId": null,
+      "syntax": "{nl}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.NewLineTagHandler",
+      "description": "Handles the `{nl}` tag, emitting a newline character.",
+      "examples": [
+        "Line 1{nl}Line 2"
+      ]
+    },
+    {
+      "tagName": "or",
+      "platformId": null,
+      "syntax": "{or}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.OrTagHandler",
+      "description": "Handles the `{or <expr1> <expr2> ...}` tag with lazy left-to-right short-circuiting, returning the first complete non-empty result.",
+      "examples": [
+        "{or {1} \"Guest\"}",
+        "{or {1} {2} {sender}}"
+      ]
+    },
+    {
+      "tagName": "pay",
+      "platformId": null,
+      "syntax": "{pay}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PayTagHandler",
+      "description": "Handles the `{pay [cmd]}` tag, returning the loyalty point reward configured on a command.",
+      "examples": [
+        "{pay}",
+        "{pay \"gift\"}"
+      ]
+    },
+    {
+      "tagName": "playsound",
+      "platformId": null,
+      "syntax": "{playsound}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PlaySoundTagHandler",
+      "description": "Handles the `{playsound <hook> [vol]}` tag, triggering a registered soundboard hook via IOverlayAlertDispatcher.",
+      "examples": [
+        "{playsound \"airhorn\"}",
+        "{playsound \"airhorn\" 0.5}",
+        "{playsound \"airhorn|0.5\"}"
+      ]
+    },
+    {
+      "tagName": "point_to_user",
+      "platformId": null,
+      "syntax": "{point_to_user}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PointToUserTagHandler",
+      "description": "Handles the `{point_to_user}` tag, formatting `{target} -> ` for directed replies.",
+      "examples": [
+        "{point_to_user}Thanks for stopping by!"
+      ]
+    },
+    {
+      "tagName": "pointname",
+      "platformId": null,
+      "syntax": "{pointname}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PointNameTagHandler",
+      "description": "Handles the `{pointname [amount]}` tag, returning the configured singular or plural loyalty currency name.",
+      "examples": [
+        "{pointname}",
+        "{pointname {points}}",
+        "{pointname 1}"
+      ]
+    },
+    {
+      "tagName": "points",
+      "platformId": null,
+      "syntax": "{points}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PointsTagHandler",
+      "description": "Handles the `{points [user]}` tag, returning the viewer's loyalty point balance formatted with InvariantCulture.",
+      "examples": [
+        "{points}",
+        "{points \"@bob\"}"
+      ]
+    },
+    {
+      "tagName": "points_add",
+      "platformId": null,
+      "syntax": "{points_add}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PointsAddTagHandler",
+      "description": "Handles the `{points_add <amt> [user]}` tag, crediting loyalty points to a viewer.",
+      "examples": [
+        "{points_add 100}",
+        "{points_add 100 \"@bob\"}"
+      ]
+    },
+    {
+      "tagName": "points_take",
+      "platformId": null,
+      "syntax": "{points_take}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PointsTakeTagHandler",
+      "description": "Handles the `{points_take <amt> [user]}` tag, deducting loyalty points from a viewer.",
+      "examples": [
+        "{points_take 30}",
+        "{points_take 30 \"@bob\"}"
+      ]
+    },
+    {
+      "tagName": "points_take_or_cancel",
+      "platformId": null,
+      "syntax": "{points_take_or_cancel}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PointsTakeOrCancelTagHandler",
+      "description": "Handles the `{points_take_or_cancel <amt> [user]}` tag, atomically deducting points or canceling execution if the balance is insufficient.",
+      "examples": [
+        "{points_take_or_cancel 50}",
+        "{points_take_or_cancel 50 \"@bob\"}"
+      ]
+    },
+    {
+      "tagName": "points_transfer",
+      "platformId": null,
+      "syntax": "{points_transfer}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PointsTransferTagHandler",
+      "description": "Handles the `{points_transfer <amt> <to> [from]}` tag, atomically spending from the source viewer before crediting the recipient.",
+      "examples": [
+        "{points_transfer 25 \"@bob\"}",
+        "{points_transfer 25 \"bob\" \"alice\"}"
+      ]
+    },
+    {
+      "tagName": "price",
+      "platformId": null,
+      "syntax": "{price}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.PriceTagHandler",
+      "description": "Handles the `{price [cmd]}` tag, returning the loyalty point cost configured on a command.",
+      "examples": [
+        "{price}",
+        "{price \"spin\"}"
+      ]
+    },
+    {
+      "tagName": "random",
+      "platformId": null,
+      "syntax": "{random}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.RandomChoiceTagHandler",
+      "description": "Handles `{random <opt1> ...}` and `{random_choice <opt1> ...}`, lazily evaluating one cryptographically chosen argument.",
+      "examples": [
+        "{random \"heads\" \"tails\"}",
+        "{random \"rock\" \"paper\" \"scissors\"}"
+      ]
+    },
+    {
+      "tagName": "random_chatter",
+      "platformId": null,
+      "syntax": "{random_chatter}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.RandomChatterTagHandler",
+      "description": "Handles the `{random_chatter}` tag, selecting a random active chatter from IChannelChatterProvider.",
+      "examples": [
+        "{random_chatter}"
+      ]
+    },
+    {
+      "tagName": "random_choice",
+      "platformId": null,
+      "syntax": "{random_choice}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.RandomChoiceTagHandler",
+      "description": "Handles `{random <opt1> ...}` and `{random_choice <opt1> ...}`, lazily evaluating one cryptographically chosen argument.",
+      "examples": [
+        "{random_choice \"heads\" \"tails\"}",
+        "{random_choice \"rock\" \"paper\" \"scissors\"}"
+      ]
+    },
+    {
+      "tagName": "random_code",
+      "platformId": null,
+      "syntax": "{random_code}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.RandomCodeTagHandler",
+      "description": "Handles `{random_code <len>}`, generating a cryptographically random alphanumeric code of the requested length.",
+      "examples": [
+        "{random_code 8}"
+      ]
+    },
+    {
+      "tagName": "random_int",
+      "platformId": null,
+      "syntax": "{random_int}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.RandomIntTagHandler",
+      "description": "Handles `{random_int [min] [max]}`, generating a cryptographically random inclusive integer formatted with InvariantCulture.",
+      "examples": [
+        "{random_int}",
+        "{random_int 20}",
+        "{random_int 1 6}"
+      ]
+    },
+    {
+      "tagName": "rank",
+      "platformId": null,
+      "syntax": "{rank}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.RankTagHandler",
+      "description": "Handles the `{rank [user]}` tag, returning only the loyalty rank title for the specified user or sender.",
+      "examples": [
+        "{rank}",
+        "{rank \"@bob\"}"
+      ]
+    },
+    {
+      "tagName": "repeat",
+      "platformId": null,
+      "syntax": "{repeat}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.RepeatTagHandler",
+      "description": "Handles the `{repeat <count> <str>}` tag with a bounded repetition cap.",
+      "examples": [
+        "{repeat 3 \"ha\"}"
+      ]
+    },
+    {
+      "tagName": "replace",
+      "platformId": null,
+      "syntax": "{replace}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.ReplaceTagHandler",
+      "description": "Handles the `{replace <str> <find> [repl]}` tag using ordinal string replacement.",
+      "examples": [
+        "{replace \"hello world\" \"world\" \"chat\"}",
+        "{replace \"a-b-c\" \"-\"}"
+      ]
+    },
+    {
+      "tagName": "sender",
+      "platformId": null,
+      "syntax": "{sender}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.SenderTagHandler",
+      "description": "Handles the `{sender}` tag, returning the invoking user's display name (falling back to username).",
+      "examples": [
+        "{sender}"
+      ]
+    },
+    {
+      "tagName": "sender_id",
+      "platformId": null,
+      "syntax": "{sender_id}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.SenderIdTagHandler",
+      "description": "Handles the `{sender_id}` tag, returning the invoking user's platform user identifier.",
+      "examples": [
+        "{sender_id}"
+      ]
+    },
+    {
+      "tagName": "sender_rank",
+      "platformId": null,
+      "syntax": "{sender_rank}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.SenderRankTagHandler",
+      "description": "Handles the `{sender_rank}` tag, returning the invoking user's loyalty rank title combined with their display name.",
+      "examples": [
+        "{sender_rank}"
+      ]
+    },
+    {
+      "tagName": "social_last_mention",
+      "platformId": null,
+      "syntax": "{social_last_mention}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.SocialLastMentionTagHandler",
+      "description": "Handles the `{social_last_mention}` template tag.",
+      "examples": [
+        "{social_last_mention}",
+        "{social_last_mention \"URL\"}",
+        "{social_last_mention \"TEXT\"}"
+      ]
+    },
+    {
+      "tagName": "social_last_post",
+      "platformId": null,
+      "syntax": "{social_last_post}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.SocialLastPostTagHandler",
+      "description": "Handles the `{social_last_post}` template tag.",
+      "examples": [
+        "{social_last_post}",
+        "{social_last_post \"URL\"}",
+        "{social_last_post \"TEXT\"}"
+      ]
+    },
+    {
+      "tagName": "social_last_repost",
+      "platformId": null,
+      "syntax": "{social_last_repost}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.SocialLastRepostTagHandler",
+      "description": "Handles the `{social_last_repost}` template tag.",
+      "examples": [
+        "{social_last_repost}",
+        "{social_last_repost \"URL\"}",
+        "{social_last_repost \"TEXT\"}"
+      ]
+    },
+    {
+      "tagName": "target",
+      "platformId": null,
+      "syntax": "{target}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.TargetTagHandler",
+      "description": "Handles the `{target}` tag, returning the cleaned first command argument if provided, otherwise falling back to the sender name.",
+      "examples": [
+        "{target}"
+      ]
+    },
+    {
+      "tagName": "threads_last_post",
+      "platformId": null,
+      "syntax": "{threads_last_post}",
+      "handlerType": "StreamActions.Integrations.UI.Templates.ThreadsLastPostTagHandler",
+      "description": "Handles the `{threads_last_post}` template tag.",
+      "examples": [
+        "{threads_last_post}",
+        "{threads_last_post \"URL\"}",
+        "{threads_last_post \"TEXT\"}"
+      ]
+    },
+    {
+      "tagName": "time",
+      "platformId": null,
+      "syntax": "{time}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.TimeTagHandler",
+      "description": "Handles the `{time [tz] [format]}` tag using TimeProvider and InvariantCulture.",
+      "examples": [
+        "{time}",
+        "{time \"America/New_York\"}",
+        "{time \"UTC\" \"yyyy-MM-dd HH:mm\"}"
+      ]
+    },
+    {
+      "tagName": "timer",
+      "platformId": null,
+      "syntax": "{timer}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.TimerTagHandler",
+      "description": "Handles the `{timer \"<nameOrSlug>\"}` AST tag by resolving the named workspace countdown timer from ICountdownTimerService and returning its formatted live display text.",
+      "examples": [
+        "{timer \"launch\"}",
+        "{timer \"subathon-goal\"}"
+      ]
+    },
+    {
+      "tagName": "twitchsay",
+      "platformId": null,
+      "syntax": "{twitchsay}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.TwitchSayTagHandler",
+      "description": "Handles the `{twitchsay <msg>}` tag, sending an immediate message to Twitch via ICrossPlatformMessageDispatcher.",
+      "examples": [
+        "{twitchsay \"Hello Twitch!\"}",
+        "{twitchsay Welcome to the stream, {sender}!}"
+      ]
+    },
+    {
+      "tagName": "upper",
+      "platformId": null,
+      "syntax": "{upper}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.UpperTagHandler",
+      "description": "Handles the `{upper <str>}` tag, converting text to uppercase using invariant culture.",
+      "examples": [
+        "{upper \"hello\"}",
+        "{upper {sender}}"
+      ]
+    },
+    {
+      "tagName": "url_encode",
+      "platformId": null,
+      "syntax": "{url_encode}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.UrlEncodeTagHandler",
+      "description": "Handles the `{url_encode <str>}` tag using String).",
+      "examples": [
+        "{url_encode \"hello world\"}",
+        "{url_encode {args}}"
+      ]
+    },
+    {
+      "tagName": "var",
+      "platformId": null,
+      "syntax": "{var}",
+      "handlerType": "StreamActions.Core.Templates.Handlers.VarTagHandler",
+      "description": "Handles the `{var <name> [value]}` tag for reading and writing routine-scoped variables on ITagEvaluationContext.",
+      "examples": [
+        "{var \"greeting\" \"Hello!\"}",
+        "{var \"greeting\"}"
+      ]
+    },
+    {
+      "tagName": "account_age",
+      "platformId": "twitch",
+      "syntax": "{account_age}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchAccountAgeTagHandler",
+      "description": "Handles the Twitch `{account_age [user]}` tag override using memoized String}) and TimeProvider.",
+      "examples": [
+        "{account_age}",
+        "{account_age \"@alice\"}",
+        "{account_age {1}}"
+      ]
+    },
+    {
+      "tagName": "cp_cancel",
+      "platformId": "twitch",
+      "syntax": "{cp_cancel}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpCancelTagHandler",
+      "description": "Handles the Twitch `{cp_cancel}` tag, marking the active redemption as Canceled (refunding points) via Helix.",
+      "examples": [
+        "{cp_cancel}"
+      ]
+    },
+    {
+      "tagName": "cp_cost",
+      "platformId": "twitch",
+      "syntax": "{cp_cost}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpCostTagHandler",
+      "description": "Handles the Twitch `{cp_cost}` tag returning the redeemed custom reward channel point cost formatted with InvariantCulture.",
+      "examples": [
+        "{cp_cost}"
+      ]
+    },
+    {
+      "tagName": "cp_fulfill",
+      "platformId": "twitch",
+      "syntax": "{cp_fulfill}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpFulfillTagHandler",
+      "description": "Handles the Twitch `{cp_fulfill}` tag, marking the active redemption as Fulfilled via Helix.",
+      "examples": [
+        "{cp_fulfill}"
+      ]
+    },
+    {
+      "tagName": "cp_input",
+      "platformId": "twitch",
+      "syntax": "{cp_input}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpInputTagHandler",
+      "description": "Handles the Twitch `{cp_input}` tag returning the viewer's literal text input without re-parsing template syntax.",
+      "examples": [
+        "{cp_input}"
+      ]
+    },
+    {
+      "tagName": "cp_prompt",
+      "platformId": "twitch",
+      "syntax": "{cp_prompt}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpPromptTagHandler",
+      "description": "Handles the Twitch `{cp_prompt}` tag returning the redeemed custom reward prompt description.",
+      "examples": [
+        "{cp_prompt}"
+      ]
+    },
+    {
+      "tagName": "cp_redemption_id",
+      "platformId": "twitch",
+      "syntax": "{cp_redemption_id}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpRedemptionIdTagHandler",
+      "description": "Handles the Twitch `{cp_redemption_id}` tag returning the unique redemption identifier.",
+      "examples": [
+        "{cp_redemption_id}"
+      ]
+    },
+    {
+      "tagName": "cp_reward_id",
+      "platformId": "twitch",
+      "syntax": "{cp_reward_id}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpRewardIdTagHandler",
+      "description": "Handles the Twitch `{cp_reward_id}` tag returning the custom reward identifier.",
+      "examples": [
+        "{cp_reward_id}"
+      ]
+    },
+    {
+      "tagName": "cp_status",
+      "platformId": "twitch",
+      "syntax": "{cp_status}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpStatusTagHandler",
+      "description": "Handles the Twitch `{cp_status}` tag returning the current redemption fulfillment status.",
+      "examples": [
+        "{cp_status}"
+      ]
+    },
+    {
+      "tagName": "cp_title",
+      "platformId": "twitch",
+      "syntax": "{cp_title}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpTitleTagHandler",
+      "description": "Handles the Twitch `{cp_title}` tag returning the redeemed custom reward title.",
+      "examples": [
+        "{cp_title}"
+      ]
+    },
+    {
+      "tagName": "cp_user",
+      "platformId": "twitch",
+      "syntax": "{cp_user}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpUserTagHandler",
+      "description": "Handles the Twitch `{cp_user}` tag returning the redeemer's display name (falling back to login).",
+      "examples": [
+        "{cp_user}"
+      ]
+    },
+    {
+      "tagName": "cp_user_id",
+      "platformId": "twitch",
+      "syntax": "{cp_user_id}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpUserIdTagHandler",
+      "description": "Handles the Twitch `{cp_user_id}` tag returning the redeemer's Twitch user ID.",
+      "examples": [
+        "{cp_user_id}"
+      ]
+    },
+    {
+      "tagName": "cp_username",
+      "platformId": "twitch",
+      "syntax": "{cp_username}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.CpUsernameTagHandler",
+      "description": "Handles the Twitch `{cp_username}` tag returning the redeemer's login name.",
+      "examples": [
+        "{cp_username}"
+      ]
+    },
+    {
+      "tagName": "downtime",
+      "platformId": "twitch",
+      "syntax": "{downtime}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchDowntimeTagHandler",
+      "description": "Handles the Twitch `{downtime [channel]}` tag using memoized String) and ITwitchStreamHistoryProvider.",
+      "examples": [
+        "{downtime}",
+        "{downtime \"twitchdev\"}",
+        "{downtime {1}}"
+      ]
+    },
+    {
+      "tagName": "followage",
+      "platformId": "twitch",
+      "syntax": "{followage}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchFollowageTagHandler",
+      "description": "Handles the Twitch `{followage [user] [channel]}` tag using memoized String}) and String) lookups.",
+      "examples": [
+        "{followage}",
+        "{followage \"@alice\"}",
+        "{followage \"alice\" \"twitchdev\"}"
+      ]
+    },
+    {
+      "tagName": "followdate",
+      "platformId": "twitch",
+      "syntax": "{followdate}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchFollowdateTagHandler",
+      "description": "Handles the Twitch `{followdate [user] [channel]}` tag using memoized String}) and String) lookups.",
+      "examples": [
+        "{followdate}",
+        "{followdate \"@alice\"}",
+        "{followdate \"alice\" \"twitchdev\"}"
+      ]
+    },
+    {
+      "tagName": "followers",
+      "platformId": "twitch",
+      "syntax": "{followers}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchFollowersTagHandler",
+      "description": "Handles the Twitch `{followers [channel]}` tag with memoized String) lookup.",
+      "examples": [
+        "{followers}",
+        "{followers \"twitchdev\"}",
+        "{followers {1}}"
+      ]
+    },
+    {
+      "tagName": "game",
+      "platformId": "twitch",
+      "syntax": "{game}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchGameTagHandler",
+      "description": "Handles the Twitch `{game [channel]}` tag with per-message memoization over String) and String}) fallback.",
+      "examples": [
+        "{game}",
+        "{game \"twitchdev\"}",
+        "{game {1}}"
+      ]
+    },
+    {
+      "tagName": "games_played",
+      "platformId": "twitch",
+      "syntax": "{games_played}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchGamesPlayedTagHandler",
+      "description": "Handles the Twitch `{games_played}` tag using ITwitchStreamHistoryProvider.",
+      "examples": [
+        "{games_played}"
+      ]
+    },
+    {
+      "tagName": "hours",
+      "platformId": "twitch",
+      "syntax": "{hours}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchHoursTagHandler",
+      "description": "Handles the Twitch `{hours [user] [decimals]}` tag using IViewerLoyaltyStore watch time formatted with InvariantCulture.",
+      "examples": [
+        "{hours}",
+        "{hours \"@alice\"}",
+        "{hours \"alice\" 1}"
+      ]
+    },
+    {
+      "tagName": "playtime",
+      "platformId": "twitch",
+      "syntax": "{playtime}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchPlaytimeTagHandler",
+      "description": "Handles the Twitch `{playtime}` tag using ITwitchStreamHistoryProvider and TimeProvider.",
+      "examples": [
+        "{playtime}"
+      ]
+    },
+    {
+      "tagName": "subscribers",
+      "platformId": "twitch",
+      "syntax": "{subscribers}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchSubscribersTagHandler",
+      "description": "Handles the Twitch `{subscribers}` tag with memoized String) lookup.",
+      "examples": [
+        "{subscribers}"
+      ]
+    },
+    {
+      "tagName": "team_member_followers",
+      "platformId": "twitch",
+      "syntax": "{team_member_followers}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTeamMemberFollowersTagHandler",
+      "description": "Handles the Twitch `{team_member_followers <team> <user>}` tag using memoized team and follower lookups.",
+      "examples": [
+        "{team_member_followers \"streamers\" \"alice\"}",
+        "{team_member_followers \"streamers\" \"@alice\"}",
+        "{team_member_followers \"streamers\" {1}}"
+      ]
+    },
+    {
+      "tagName": "team_member_game",
+      "platformId": "twitch",
+      "syntax": "{team_member_game}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTeamMemberGameTagHandler",
+      "description": "Handles the Twitch `{team_member_game <team> <user>}` tag using memoized team, stream, and channel lookups.",
+      "examples": [
+        "{team_member_game \"streamers\" \"alice\"}",
+        "{team_member_game \"streamers\" \"@alice\"}",
+        "{team_member_game \"streamers\" {1}}"
+      ]
+    },
+    {
+      "tagName": "team_member_url",
+      "platformId": "twitch",
+      "syntax": "{team_member_url}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTeamMemberUrlTagHandler",
+      "description": "Handles the Twitch `{team_member_url <team> <user>}` tag using memoized String).",
+      "examples": [
+        "{team_member_url \"streamers\" \"alice\"}",
+        "{team_member_url \"streamers\" \"@alice\"}",
+        "{team_member_url \"streamers\" {1}}"
+      ]
+    },
+    {
+      "tagName": "team_members",
+      "platformId": "twitch",
+      "syntax": "{team_members}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTeamMembersTagHandler",
+      "description": "Handles the Twitch `{team_members <team>}` tag using memoized String).",
+      "examples": [
+        "{team_members \"streamers\"}",
+        "{team_members {1}}"
+      ]
+    },
+    {
+      "tagName": "team_name",
+      "platformId": "twitch",
+      "syntax": "{team_name}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTeamNameTagHandler",
+      "description": "Handles the Twitch `{team_name <team>}` tag using memoized String).",
+      "examples": [
+        "{team_name \"streamers\"}",
+        "{team_name {1}}"
+      ]
+    },
+    {
+      "tagName": "team_random_member",
+      "platformId": "twitch",
+      "syntax": "{team_random_member}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTeamRandomMemberTagHandler",
+      "description": "Handles the Twitch `{team_random_member <team>}` tag using memoized String).",
+      "examples": [
+        "{team_random_member \"streamers\"}",
+        "{team_random_member {1}}"
+      ]
+    },
+    {
+      "tagName": "team_url",
+      "platformId": "twitch",
+      "syntax": "{team_url}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTeamUrlTagHandler",
+      "description": "Handles the Twitch `{team_url <team>}` tag using memoized String).",
+      "examples": [
+        "{team_url \"streamers\"}",
+        "{team_url {1}}"
+      ]
+    },
+    {
+      "tagName": "title",
+      "platformId": "twitch",
+      "syntax": "{title}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchTitleTagHandler",
+      "description": "Handles the Twitch `{title [channel]}` tag with per-message memoization over String) and String}) fallback.",
+      "examples": [
+        "{title}",
+        "{title \"twitchdev\"}",
+        "{title {1}}"
+      ]
+    },
+    {
+      "tagName": "uptime",
+      "platformId": "twitch",
+      "syntax": "{uptime}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchUptimeTagHandler",
+      "description": "Handles the Twitch `{uptime [channel]}` tag using memoized String) and TimeProvider.",
+      "examples": [
+        "{uptime}",
+        "{uptime \"twitchdev\"}",
+        "{uptime {1}}"
+      ]
+    },
+    {
+      "tagName": "viewers",
+      "platformId": "twitch",
+      "syntax": "{viewers}",
+      "handlerType": "StreamActions.Twitch.UI.Templates.Handlers.TwitchViewersTagHandler",
+      "description": "Handles the Twitch `{viewers [channel]}` tag with memoized String) lookup.",
+      "examples": [
+        "{viewers}",
+        "{viewers \"twitchdev\"}",
+        "{viewers {1}}"
+      ]
+    },
+    {
+      "tagName": "yt_chapters",
+      "platformId": "youtube",
+      "syntax": "{yt_chapters}",
+      "handlerType": "StreamActions.YouTube.UI.Templates.YouTubeChaptersTagHandler",
+      "description": "Handles the `{yt_chapters}` YouTube template tag, returning the formatted `HH:mm:ss` VOD chapter block.",
+      "examples": [
+        "{yt_chapters}"
+      ]
+    },
+    {
+      "tagName": "yt_latest_short",
+      "platformId": "youtube",
+      "syntax": "{yt_latest_short}",
+      "handlerType": "StreamActions.YouTube.UI.Templates.YouTubeLatestShortTagHandler",
+      "description": "Handles the `{yt_latest_short}` YouTube template tag.",
+      "examples": [
+        "{yt_latest_short}",
+        "{yt_latest_short \"URL\"}",
+        "{yt_latest_short \"TITLE\"}"
+      ]
+    },
+    {
+      "tagName": "yt_latest_video",
+      "platformId": "youtube",
+      "syntax": "{yt_latest_video}",
+      "handlerType": "StreamActions.YouTube.UI.Templates.YouTubeLatestVideoTagHandler",
+      "description": "Handles the `{yt_latest_video}` YouTube template tag.",
+      "examples": [
+        "{yt_latest_video}",
+        "{yt_latest_video \"URL\"}",
+        "{yt_latest_video \"TITLE\"}"
+      ]
+    }
+  ]
+}

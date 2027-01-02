@@ -949,3 +949,16 @@ dotnet_style_prefer_collection_expression = when_types_loosely_match:suggestion
 
 [*.vb]
 dotnet_diagnostic.CA1047.severity = suggestion
+
+[StreamActions.Database/Migrations/**/*.cs]
+generated_code = true
+dotnet_diagnostic.CS1591.severity = none
+dotnet_diagnostic.CA1062.severity = none
+dotnet_diagnostic.CA1812.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.IDE0053.severity = none
+dotnet_diagnostic.IDE0058.severity = none
+dotnet_diagnostic.IDE0073.severity = none
+dotnet_diagnostic.IDE0161.severity = none
+dotnet_diagnostic.IDE0300.severity = none
+dotnet_diagnostic.IDE0305.severity = none

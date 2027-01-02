@@ -21,6 +21,8 @@
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.Extensions.DependencyInjection
 @using StreamActions.Core.Workspaces
+@using StreamActions.Web.Services
+@using System.Globalization
 
 @inject NavigationManager Navigation
 @inject IServiceProvider ServiceProvider
@@ -75,6 +77,205 @@
                         }
                     </ul>
                 </section>
+
+                <section class="sa-help-section" aria-labelledby="sa-help-catalog-heading">
+                    <h3 id="sa-help-catalog-heading">Reference Catalog</h3>
+
+                    <div class="sa-help-catalog-toolbar">
+                        <div class="sa-help-catalog-tabs" role="tablist" aria-label="@_catalogTabsLabel">
+                            <button type="button"
+                                    role="tab"
+                                    aria-selected="@(IsTabSelected(HelpCatalogTab.Tags) ? "true" : "false")"
+                                    class="sa-tab @(IsTabSelected(HelpCatalogTab.Tags) ? "sa-tab-active" : string.Empty)"
+                                    data-help-catalog-tab="tags"
+                                    @onclick="() => SelectCatalogTabAsync(HelpCatalogTab.Tags)">
+                                @_tagsTabLabel
+                            </button>
+                            <button type="button"
+                                    role="tab"
+                                    aria-selected="@(IsTabSelected(HelpCatalogTab.ActionBlocks) ? "true" : "false")"
+                                    class="sa-tab @(IsTabSelected(HelpCatalogTab.ActionBlocks) ? "sa-tab-active" : string.Empty)"
+                                    data-help-catalog-tab="action-blocks"
+                                    @onclick="() => SelectCatalogTabAsync(HelpCatalogTab.ActionBlocks)">
+                                @_actionBlocksTabLabel
+                            </button>
+                            <button type="button"
+                                    role="tab"
+                                    aria-selected="@(IsTabSelected(HelpCatalogTab.Permissions) ? "true" : "false")"
+                                    class="sa-tab @(IsTabSelected(HelpCatalogTab.Permissions) ? "sa-tab-active" : string.Empty)"
+                                    data-help-catalog-tab="permissions"
+                                    @onclick="() => SelectCatalogTabAsync(HelpCatalogTab.Permissions)">
+                                @_permissionsTabLabel
+                            </button>
+                        </div>
+
+                        <label class="sa-sr-only" for="sa-help-search-input">@_searchLabel</label>
+                        <input id="sa-help-search-input"
+                               type="search"
+                               class="sa-input"
+                               placeholder="@_searchPlaceholder"
+                               value="@_searchQuery"
+                               data-help-search="true"
+                               @oninput="HandleSearchInputAsync" />
+                    </div>
+
+                    @if (_activeCatalogTab == HelpCatalogTab.Tags)
+                    {
+                        @if (_totalTagsCount == 0)
+                        {
+                            <p class="sa-help-catalog-meta" data-help-catalog-empty="true">@_catalogEmptyLabel</p>
+                        }
+                        else if (_visibleTags.Count == 0)
+                        {
+                            <p class="sa-help-catalog-meta" data-help-no-matches="true">@_noMatchesLabel</p>
+                        }
+                        else
+                        {
+                            <p class="sa-help-catalog-meta">@FormatShowingCount(_visibleTags.Count, _matchedTagsCount)</p>
+                            <ul class="sa-help-catalog-list" data-help-catalog-list="tags">
+                                @foreach (RenderedCatalogItem item in _visibleTags)
+                                {
+                                    <li class="sa-help-catalog-card" data-help-catalog-item="tag">
+                                        <div class="sa-help-catalog-card-header">
+                                            <strong>@item.Title</strong>
+                                            @if (!string.IsNullOrWhiteSpace(item.BadgeText))
+                                            {
+                                                <span class="sa-badge sa-badge-info">@item.BadgeText</span>
+                                            }
+                                        </div>
+                                        <div class="sa-help-snippet-row">
+                                            <code class="sa-help-snippet-code">@item.Snippet</code>
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-help-copy-btn"
+                                                    data-help-copy-snippet="true"
+                                                    data-help-snippet-value="@item.Snippet"
+                                                    @onclick="() => CopySnippetAsync(item.Id, item.Snippet)">
+                                                @GetCopyButtonLabel(item.Id)
+                                            </button>
+                                        </div>
+                                        <p class="sa-help-catalog-desc" data-help-catalog-desc="true">@item.Description</p>
+                                        @if (item.Examples.Count > 0)
+                                        {
+                                            <div class="sa-help-examples" data-help-examples="true">
+                                                <span class="sa-help-examples-label">@_examplesLabel</span>
+                                                <ul class="sa-help-examples-list">
+                                                    @for (int exampleIndex = 0; exampleIndex < item.Examples.Count; exampleIndex++)
+                                                    {
+                                                        string example = item.Examples[exampleIndex];
+                                                        string exampleId = $"{item.Id}:example:{exampleIndex}";
+                                                        <li class="sa-help-example-row">
+                                                            <code class="sa-help-example-code">@example</code>
+                                                            <button type="button"
+                                                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-help-copy-btn"
+                                                                    data-help-copy-snippet="true"
+                                                                    data-help-copy-example="true"
+                                                                    data-help-snippet-value="@example"
+                                                                    @onclick="() => CopySnippetAsync(exampleId, example)">
+                                                                @GetCopyButtonLabel(exampleId)
+                                                            </button>
+                                                        </li>
+                                                    }
+                                                </ul>
+                                            </div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    }
+                    else if (_activeCatalogTab == HelpCatalogTab.ActionBlocks)
+                    {
+                        @if (_totalActionBlocksCount == 0)
+                        {
+                            <p class="sa-help-catalog-meta" data-help-catalog-empty="true">@_catalogEmptyLabel</p>
+                        }
+                        else if (_visibleActionBlocks.Count == 0)
+                        {
+                            <p class="sa-help-catalog-meta" data-help-no-matches="true">@_noMatchesLabel</p>
+                        }
+                        else
+                        {
+                            <p class="sa-help-catalog-meta">@FormatShowingCount(_visibleActionBlocks.Count, _matchedActionBlocksCount)</p>
+                            <ul class="sa-help-catalog-list" data-help-catalog-list="action-blocks">
+                                @foreach (RenderedCatalogItem item in _visibleActionBlocks)
+                                {
+                                    <li class="sa-help-catalog-card" data-help-catalog-item="@item.Kind">
+                                        <div class="sa-help-catalog-card-header">
+                                            <strong>@item.Title</strong>
+                                            <div class="sa-help-catalog-badges">
+                                                @if (!string.IsNullOrWhiteSpace(item.SecondaryBadgeText))
+                                                {
+                                                    <span class="sa-badge sa-badge-neutral">@item.SecondaryBadgeText</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(item.BadgeText))
+                                                {
+                                                    <span class="sa-badge sa-badge-info">@item.BadgeText</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div class="sa-help-snippet-row">
+                                            <code class="sa-help-snippet-code">@item.Snippet</code>
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-help-copy-btn"
+                                                    data-help-copy-snippet="true"
+                                                    data-help-snippet-value="@item.Snippet"
+                                                    @onclick="() => CopySnippetAsync(item.Id, item.Snippet)">
+                                                @GetCopyButtonLabel(item.Id)
+                                            </button>
+                                        </div>
+                                        <p class="sa-help-catalog-desc" data-help-catalog-desc="true">@item.Description</p>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    }
+                    else
+                    {
+                        @if (_totalPermissionsCount == 0)
+                        {
+                            <p class="sa-help-catalog-meta" data-help-catalog-empty="true">@_catalogEmptyLabel</p>
+                        }
+                        else if (_visiblePermissions.Count == 0)
+                        {
+                            <p class="sa-help-catalog-meta" data-help-no-matches="true">@_noMatchesLabel</p>
+                        }
+                        else
+                        {
+                            <p class="sa-help-catalog-meta">@FormatShowingCount(_visiblePermissions.Count, _matchedPermissionsCount)</p>
+                            <ul class="sa-help-catalog-list" data-help-catalog-list="permissions">
+                                @foreach (RenderedCatalogItem item in _visiblePermissions)
+                                {
+                                    <li class="sa-help-catalog-card" data-help-catalog-item="permission">
+                                        <div class="sa-help-catalog-card-header">
+                                            <strong>@item.Title</strong>
+                                            <div class="sa-help-catalog-badges">
+                                                @if (!string.IsNullOrWhiteSpace(item.BadgeText))
+                                                {
+                                                    <span class="sa-badge sa-badge-info">@item.BadgeText</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(item.SecondaryBadgeText))
+                                                {
+                                                    <span class="sa-badge sa-badge-neutral">@item.SecondaryBadgeText</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div class="sa-help-snippet-row">
+                                            <code class="sa-help-snippet-code">@item.Snippet</code>
+                                            <button type="button"
+                                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-help-copy-btn"
+                                                    data-help-copy-snippet="true"
+                                                    data-help-snippet-value="@item.Snippet"
+                                                    @onclick="() => CopySnippetAsync(item.Id, item.Snippet)">
+                                                @GetCopyButtonLabel(item.Id)
+                                            </button>
+                                        </div>
+                                        <p class="sa-help-catalog-desc" data-help-catalog-desc="true">@item.Description</p>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    }
+                </section>
             </div>
 
             <footer class="sa-drawer-footer">
@@ -92,6 +293,26 @@
 
 @code {
     /// <summary>
+    /// Maximum number of catalog items rendered concurrently per tab to keep drawer interaction responsive.
+    /// </summary>
+    private const int _maxVisibleCatalogEntries = 50;
+
+    /// <summary>
+    /// Identifies the active reference catalog tab inside the Help drawer.
+    /// </summary>
+    private enum HelpCatalogTab
+    {
+        /// <summary>Command template tags catalog.</summary>
+        Tags,
+
+        /// <summary>Action Blocks actions, triggers, and predicates catalog.</summary>
+        ActionBlocks,
+
+        /// <summary>Permission keys catalog.</summary>
+        Permissions,
+    }
+
+    /// <summary>
     /// Describes an offline help topic mapped to a route prefix.
     /// </summary>
     /// <param name="RouteKey">Canonical route key (or <c>general</c> for fallback).</param>
@@ -107,6 +328,27 @@
         string SummaryKey,
         string FallbackSummary,
         IReadOnlyList<string> GuidanceItems);
+
+    /// <summary>
+    /// Pre-localized catalog item rendered inside the Help drawer list.
+    /// </summary>
+    /// <param name="Id">Stable unique item identifier used for copy-feedback tracking.</param>
+    /// <param name="Kind">Semantic item kind (<c>tag</c>, <c>action</c>, <c>trigger</c>, <c>predicate</c>, or <c>permission</c>).</param>
+    /// <param name="Title">Display title for the entry.</param>
+    /// <param name="Snippet">Copyable syntax snippet or key.</param>
+    /// <param name="Description">Resolved description text (localized override or embedded English fallback).</param>
+    /// <param name="BadgeText">Optional primary badge label.</param>
+    /// <param name="SecondaryBadgeText">Optional secondary badge label.</param>
+    /// <param name="Examples">Optional copyable usage examples for the entry.</param>
+    private sealed record RenderedCatalogItem(
+        string Id,
+        string Kind,
+        string Title,
+        string Snippet,
+        string Description,
+        string? BadgeText,
+        string? SecondaryBadgeText,
+        IReadOnlyList<string> Examples);
 
     /// <summary>
     /// Built-in offline route help catalog.
@@ -284,6 +526,31 @@
     private string _currentPath = "/";
 
     /// <summary>
+    /// Last route path for which the default catalog tab was selected.
+    /// </summary>
+    private string? _lastTabbedPath;
+
+    /// <summary>
+    /// Currently selected offline catalog tab.
+    /// </summary>
+    private HelpCatalogTab _activeCatalogTab = HelpCatalogTab.Tags;
+
+    /// <summary>
+    /// Current catalog search query string.
+    /// </summary>
+    private string _searchQuery = string.Empty;
+
+    /// <summary>
+    /// Identifier of the snippet most recently copied.
+    /// </summary>
+    private string? _copiedSnippetId;
+
+    /// <summary>
+    /// Indicates whether the most recent snippet copy attempt failed.
+    /// </summary>
+    private bool _copyFailed;
+
+    /// <summary>
     /// Localized drawer subtitle.
     /// </summary>
     private string _drawerTitle = "Context Help";
@@ -304,6 +571,96 @@
     private string _routePrefixLabel = "Active route:";
 
     /// <summary>
+    /// Localized catalog search accessible label.
+    /// </summary>
+    private string _searchLabel = "Search documentation catalog";
+
+    /// <summary>
+    /// Localized catalog search placeholder text.
+    /// </summary>
+    private string _searchPlaceholder = "Filter tags, actions, triggers, permissions...";
+
+    /// <summary>
+    /// Localized snippet copy button label.
+    /// </summary>
+    private string _copyLabel = "Copy";
+
+    /// <summary>
+    /// Localized snippet copied confirmation label.
+    /// </summary>
+    private string _copiedLabel = "Copied";
+
+    /// <summary>
+    /// Localized snippet copy failure label.
+    /// </summary>
+    private string _copyFailedLabel = "Copy failed";
+
+    /// <summary>
+    /// Localized heading label above tag usage examples.
+    /// </summary>
+    private string _examplesLabel = "Examples";
+
+    /// <summary>
+    /// Localized empty search results message.
+    /// </summary>
+    private string _noMatchesLabel = "No catalog entries match your search.";
+
+    /// <summary>
+    /// Localized accessible label for the catalog tab list.
+    /// </summary>
+    private string _catalogTabsLabel = "Documentation catalogs";
+
+    /// <summary>
+    /// Localized Tags tab label.
+    /// </summary>
+    private string _tagsTabLabel = "Tags";
+
+    /// <summary>
+    /// Localized Action Blocks tab label.
+    /// </summary>
+    private string _actionBlocksTabLabel = "Action Blocks";
+
+    /// <summary>
+    /// Localized Permissions tab label.
+    /// </summary>
+    private string _permissionsTabLabel = "Permissions";
+
+    /// <summary>
+    /// Localized actions badge label.
+    /// </summary>
+    private string _actionsHeadingLabel = "Action";
+
+    /// <summary>
+    /// Localized triggers badge label.
+    /// </summary>
+    private string _triggersHeadingLabel = "Trigger";
+
+    /// <summary>
+    /// Localized predicates badge label.
+    /// </summary>
+    private string _predicatesHeadingLabel = "Predicate";
+
+    /// <summary>
+    /// Localized globally gated permission badge label.
+    /// </summary>
+    private string _globallyGatedLabel = "Global Gate";
+
+    /// <summary>
+    /// Localized restricted global permission badge label.
+    /// </summary>
+    private string _dangerousGlobalLabel = "Restricted Global";
+
+    /// <summary>
+    /// Localized count summary format string.
+    /// </summary>
+    private string _showingCountFormat = "Showing {0} of {1}";
+
+    /// <summary>
+    /// Localized message shown when no offline catalog resource is embedded.
+    /// </summary>
+    private string _catalogEmptyLabel = "Offline reference catalog is not bundled yet.";
+
+    /// <summary>
     /// Localized active topic title.
     /// </summary>
     private string _topicTitle = _fallbackTopic.FallbackTitle;
@@ -312,6 +669,51 @@
     /// Localized active topic summary.
     /// </summary>
     private string _topicSummary = _fallbackTopic.FallbackSummary;
+
+    /// <summary>
+    /// Total count of embedded tag entries.
+    /// </summary>
+    private int _totalTagsCount;
+
+    /// <summary>
+    /// Total count of matching tag entries for the current query.
+    /// </summary>
+    private int _matchedTagsCount;
+
+    /// <summary>
+    /// Visible slice of filtered tag entries with localized descriptions.
+    /// </summary>
+    private IReadOnlyList<RenderedCatalogItem> _visibleTags = [];
+
+    /// <summary>
+    /// Total count of embedded Action Block entries (actions, triggers, and predicates).
+    /// </summary>
+    private int _totalActionBlocksCount;
+
+    /// <summary>
+    /// Total count of matching Action Block entries for the current query.
+    /// </summary>
+    private int _matchedActionBlocksCount;
+
+    /// <summary>
+    /// Visible slice of filtered Action Block entries with localized descriptions.
+    /// </summary>
+    private IReadOnlyList<RenderedCatalogItem> _visibleActionBlocks = [];
+
+    /// <summary>
+    /// Total count of embedded permission entries.
+    /// </summary>
+    private int _totalPermissionsCount;
+
+    /// <summary>
+    /// Total count of matching permission entries for the current query.
+    /// </summary>
+    private int _matchedPermissionsCount;
+
+    /// <summary>
+    /// Visible slice of filtered permission entries with localized descriptions.
+    /// </summary>
+    private IReadOnlyList<RenderedCatalogItem> _visiblePermissions = [];
 
     /// <summary>
     /// Active JS interop focus-trap handle identifier.
@@ -442,6 +844,70 @@
     }
 
     /// <summary>
+    /// Handles live search input updates across the active catalog tab.
+    /// </summary>
+    /// <param name="args">The input change event arguments.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous filter refresh.</returns>
+    private async Task HandleSearchInputAsync(ChangeEventArgs args)
+    {
+        _searchQuery = args.Value?.ToString() ?? string.Empty;
+        _copiedSnippetId = null;
+        _copyFailed = false;
+        await RefreshCatalogViewAsync();
+    }
+
+    /// <summary>
+    /// Switches the active catalog tab and refreshes visible entries.
+    /// </summary>
+    /// <param name="tab">The catalog tab to display.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task SelectCatalogTabAsync(HelpCatalogTab tab)
+    {
+        _activeCatalogTab = tab;
+        _copiedSnippetId = null;
+        _copyFailed = false;
+        await RefreshCatalogViewAsync();
+    }
+
+    /// <summary>
+    /// Copies a syntax snippet to the clipboard via <c>streamActionsShell.copyText</c> and updates feedback state.
+    /// </summary>
+    /// <param name="snippetId">The stable identifier of the snippet button clicked.</param>
+    /// <param name="snippetText">The syntax snippet text to copy.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous clipboard copy.</returns>
+    private async Task CopySnippetAsync(string snippetId, string snippetText)
+    {
+        IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+        if (jsRuntime is null)
+        {
+            _copiedSnippetId = snippetId;
+            _copyFailed = true;
+            return;
+        }
+
+        bool copied = false;
+        try
+        {
+            copied = await jsRuntime.InvokeAsync<bool>("streamActionsShell.copyText", snippetText);
+        }
+        catch (JSException)
+        {
+            copied = false;
+        }
+        catch (InvalidOperationException)
+        {
+            copied = false;
+        }
+        catch (JSDisconnectedException)
+        {
+            copied = false;
+        }
+
+        _copiedSnippetId = snippetId;
+        _copyFailed = !copied;
+    }
+
+    /// <summary>
     /// Invokes <see cref="OnClose"/> to dismiss the Help drawer.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous close callback.</returns>
@@ -466,7 +932,7 @@
         });
 
     /// <summary>
-    /// Matches the active route to an offline help topic and resolves localized text.
+    /// Matches the active route to an offline help topic, resolves localized chrome, and refreshes catalog entries.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
     private async Task RefreshTopicAsync()
@@ -492,36 +958,385 @@
             }
         }
 
+        HelpCatalogTab targetTab = _activeCatalogTab;
+        if (!string.Equals(_lastTabbedPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
+        {
+            targetTab = ResolveDefaultCatalogTab(normalizedPath);
+        }
+
         IWorkspaceSessionContext? workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
         Guid? workspaceId = workspaceSession?.ActiveWorkspaceId;
         IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
 
-        string drawerTitle = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.drawerTitle", "Context Help");
-        string offlineNotice = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.offlineNotice", "Offline built-in documentation");
-        string closeLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.close", "Close");
-        string routePrefix = await ResolveUiStringAsync(localizer, workspaceId, "ui.help.routePrefix", "Active route:");
-        string topicTitle = await ResolveUiStringAsync(localizer, workspaceId, matched.TitleKey, matched.FallbackTitle);
-        string topicSummary = await ResolveUiStringAsync(localizer, workspaceId, matched.SummaryKey, matched.FallbackSummary);
+        string drawerTitle = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.drawerTitle", "Context Help");
+        string offlineNotice = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.offlineNotice", "Offline built-in documentation");
+        string closeLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.close", "Close");
+        string routePrefix = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.routePrefix", "Active route:");
+        string searchLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.searchLabel", "Search documentation catalog");
+        string searchPlaceholder = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.searchPlaceholder", "Filter tags, actions, triggers, permissions...");
+        string copyLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.copy", "Copy");
+        string copiedLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.copied", "Copied");
+        string copyFailedLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.copyFailed", "Copy failed");
+        string examplesLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.examplesLabel", "Examples");
+        string noMatchesLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.noMatches", "No catalog entries match your search.");
+        string catalogTabsLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.catalogTabs", "Documentation catalogs");
+        string tagsTabLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.tagsTab", "Tags");
+        string actionBlocksTabLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.actionBlocksTab", "Action Blocks");
+        string permissionsTabLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.permissionsTab", "Permissions");
+        string actionsHeadingLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.actionsHeading", "Action");
+        string triggersHeadingLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.triggersHeading", "Trigger");
+        string predicatesHeadingLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.predicatesHeading", "Predicate");
+        string globallyGatedLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.globallyGated", "Global Gate");
+        string dangerousGlobalLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.dangerousGlobal", "Restricted Global");
+        string showingCountFormat = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.showingCount", "Showing {0} of {1}");
+        string catalogEmptyLabel = await ResolveUiStringAsync(localizer, workspaceId, "core", "ui.help.catalogEmpty", "Offline reference catalog is not bundled yet.");
+        string topicTitle = await ResolveUiStringAsync(localizer, workspaceId, "core", matched.TitleKey, matched.FallbackTitle);
+        string topicSummary = await ResolveUiStringAsync(localizer, workspaceId, "core", matched.SummaryKey, matched.FallbackSummary);
 
         _currentPath = normalizedPath;
+        _lastTabbedPath = normalizedPath;
         _activeTopic = matched;
+        _activeCatalogTab = targetTab;
         _drawerTitle = drawerTitle;
         _offlineNotice = offlineNotice;
         _closeLabel = closeLabel;
         _routePrefixLabel = routePrefix;
+        _searchLabel = searchLabel;
+        _searchPlaceholder = searchPlaceholder;
+        _copyLabel = copyLabel;
+        _copiedLabel = copiedLabel;
+        _copyFailedLabel = copyFailedLabel;
+        _examplesLabel = examplesLabel;
+        _noMatchesLabel = noMatchesLabel;
+        _catalogTabsLabel = catalogTabsLabel;
+        _tagsTabLabel = tagsTabLabel;
+        _actionBlocksTabLabel = actionBlocksTabLabel;
+        _permissionsTabLabel = permissionsTabLabel;
+        _actionsHeadingLabel = actionsHeadingLabel;
+        _triggersHeadingLabel = triggersHeadingLabel;
+        _predicatesHeadingLabel = predicatesHeadingLabel;
+        _globallyGatedLabel = globallyGatedLabel;
+        _dangerousGlobalLabel = dangerousGlobalLabel;
+        _showingCountFormat = showingCountFormat;
+        _catalogEmptyLabel = catalogEmptyLabel;
         _topicTitle = topicTitle;
         _topicSummary = topicSummary;
+
+        await RefreshCatalogViewAsync();
     }
 
     /// <summary>
-    /// Resolves a localized UI string with literal fallback.
+    /// Filters the active embedded catalog and resolves optional <c>docs</c> locale overrides for visible entries.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous catalog projection.</returns>
+    private async Task RefreshCatalogViewAsync()
+    {
+        OfflineDocsCatalogProvider catalogProvider = ServiceProvider.GetService<OfflineDocsCatalogProvider>()
+            ?? OfflineDocsCatalogProvider.Shared;
+        IWorkspaceSessionContext? workspaceSession = ServiceProvider.GetService<IWorkspaceSessionContext>();
+        Guid? workspaceId = workspaceSession?.ActiveWorkspaceId;
+        IStreamActionsLocalizer? localizer = ServiceProvider.GetService<IStreamActionsLocalizer>();
+
+        string query = _searchQuery.Trim();
+
+        IReadOnlyList<DocsTagEntry> allTags = catalogProvider.GetTags();
+        DocsActionBlocksCatalog actionBlocks = catalogProvider.GetActionBlocks();
+        IReadOnlyList<DocsPermissionEntry> allPermissions = catalogProvider.GetPermissions();
+
+        int totalActionBlocks = (actionBlocks.Actions?.Count ?? 0)
+            + (actionBlocks.Triggers?.Count ?? 0)
+            + (actionBlocks.Predicates?.Count ?? 0);
+
+        List<RenderedCatalogItem> visibleTags = [];
+        int matchedTagsCount = 0;
+        if (_activeCatalogTab == HelpCatalogTab.Tags)
+        {
+            List<DocsTagEntry> matchedTags = [.. allTags.Where(tag => MatchesTag(tag, query))];
+            matchedTagsCount = matchedTags.Count;
+            foreach (DocsTagEntry tag in matchedTags.Take(_maxVisibleCatalogEntries))
+            {
+                string platform = string.IsNullOrWhiteSpace(tag.PlatformId) ? "core" : tag.PlatformId.Trim().ToLowerInvariant();
+                string tagName = tag.TagName ?? string.Empty;
+                string overrideKey = $"tags.{platform}.{tagName.ToLowerInvariant()}.description";
+                string fallbackDescription = tag.Description ?? string.Empty;
+                string description = await ResolveDocsOverrideAsync(localizer, workspaceId, overrideKey, fallbackDescription);
+                string syntax = string.IsNullOrWhiteSpace(tag.Syntax) ? $"{{{tagName}}}" : tag.Syntax;
+                IReadOnlyList<string> examples = tag.Examples is { Count: > 0 }
+                    ? [.. tag.Examples.Where(static example => !string.IsNullOrWhiteSpace(example))]
+                    : [];
+                visibleTags.Add(new RenderedCatalogItem(
+                    $"tag:{platform}:{tagName}",
+                    "tag",
+                    syntax,
+                    syntax,
+                    description,
+                    string.IsNullOrWhiteSpace(tag.PlatformId) ? "Universal" : tag.PlatformId,
+                    null,
+                    examples));
+            }
+        }
+
+        List<RenderedCatalogItem> visibleActionBlocks = [];
+        int matchedActionBlocksCount = 0;
+        if (_activeCatalogTab == HelpCatalogTab.ActionBlocks)
+        {
+            List<RenderedCatalogItem> rawMatches = [];
+            List<(string OverrideKey, RenderedCatalogItem Item)> pending = [];
+
+            foreach (DocsActionEntry action in actionBlocks.Actions ?? [])
+            {
+                if (!MatchesAction(action, query))
+                {
+                    continue;
+                }
+
+                string actionId = action.ActionId ?? string.Empty;
+                string categorySummary = action.CategoryPath is { Count: > 0 } ? string.Join(" / ", action.CategoryPath) : string.Empty;
+                string fallbackDesc = string.IsNullOrWhiteSpace(action.RequiredPermissionKey)
+                    ? categorySummary
+                    : string.IsNullOrWhiteSpace(categorySummary)
+                        ? $"Requires: {action.RequiredPermissionKey}"
+                        : $"{categorySummary} — Requires: {action.RequiredPermissionKey}";
+                pending.Add((
+                    $"actions.{actionId.ToLowerInvariant()}.description",
+                    new RenderedCatalogItem(
+                        $"action:{actionId}",
+                        "action",
+                        action.DisplayName ?? actionId,
+                        actionId,
+                        fallbackDesc,
+                        action.PlatformId,
+                        _actionsHeadingLabel,
+                        [])));
+            }
+
+            foreach (DocsTriggerEntry trigger in actionBlocks.Triggers ?? [])
+            {
+                if (!MatchesTrigger(trigger, query))
+                {
+                    continue;
+                }
+
+                string triggerId = trigger.TriggerId ?? string.Empty;
+                pending.Add((
+                    $"triggers.{triggerId.ToLowerInvariant()}.description",
+                    new RenderedCatalogItem(
+                        $"trigger:{triggerId}",
+                        "trigger",
+                        trigger.DisplayName ?? triggerId,
+                        triggerId,
+                        trigger.Description ?? string.Empty,
+                        trigger.PlatformId,
+                        _triggersHeadingLabel,
+                        [])));
+            }
+
+            foreach (DocsPredicateEntry predicate in actionBlocks.Predicates ?? [])
+            {
+                if (!MatchesPredicate(predicate, query))
+                {
+                    continue;
+                }
+
+                string key = predicate.Key ?? string.Empty;
+                pending.Add((
+                    $"predicates.{key.ToLowerInvariant()}.description",
+                    new RenderedCatalogItem(
+                        $"predicate:{key}",
+                        "predicate",
+                        predicate.Label ?? key,
+                        key,
+                        predicate.Description ?? string.Empty,
+                        predicate.CategoryPath is { Count: > 0 } ? predicate.CategoryPath[0] : null,
+                        _predicatesHeadingLabel,
+                        [])));
+            }
+
+            matchedActionBlocksCount = pending.Count;
+            foreach ((string overrideKey, RenderedCatalogItem item) in pending.Take(_maxVisibleCatalogEntries))
+            {
+                string description = await ResolveDocsOverrideAsync(localizer, workspaceId, overrideKey, item.Description);
+                rawMatches.Add(item with { Description = description });
+            }
+
+            visibleActionBlocks = rawMatches;
+        }
+
+        List<RenderedCatalogItem> visiblePermissions = [];
+        int matchedPermissionsCount = 0;
+        if (_activeCatalogTab == HelpCatalogTab.Permissions)
+        {
+            List<DocsPermissionEntry> matchedPermissions = [.. allPermissions.Where(permission => MatchesPermission(permission, query))];
+            matchedPermissionsCount = matchedPermissions.Count;
+            foreach (DocsPermissionEntry permission in matchedPermissions.Take(_maxVisibleCatalogEntries))
+            {
+                string key = permission.Key ?? string.Empty;
+                string overrideKey = $"permissions.{key.ToLowerInvariant()}.description";
+                string description = await ResolveDocsOverrideAsync(localizer, workspaceId, overrideKey, permission.Description ?? string.Empty);
+                string? secondaryBadge = permission.IsDangerousGlobalFeature == true
+                    ? _dangerousGlobalLabel
+                    : permission.IsGloballyGated == true
+                        ? _globallyGatedLabel
+                        : null;
+                visiblePermissions.Add(new RenderedCatalogItem(
+                    $"permission:{key}",
+                    "permission",
+                    permission.DisplayName ?? key,
+                    key,
+                    description,
+                    permission.Category,
+                    secondaryBadge,
+                    []));
+            }
+        }
+
+        _totalTagsCount = allTags.Count;
+        _matchedTagsCount = matchedTagsCount;
+        _visibleTags = visibleTags;
+        _totalActionBlocksCount = totalActionBlocks;
+        _matchedActionBlocksCount = matchedActionBlocksCount;
+        _visibleActionBlocks = visibleActionBlocks;
+        _totalPermissionsCount = allPermissions.Count;
+        _matchedPermissionsCount = matchedPermissionsCount;
+        _visiblePermissions = visiblePermissions;
+    }
+
+    /// <summary>
+    /// Selects the contextual catalog tab associated with the active route path.
+    /// </summary>
+    /// <param name="normalizedPath">The normalized lowercase route path.</param>
+    /// <returns>The default <see cref="HelpCatalogTab"/> for the route.</returns>
+    private static HelpCatalogTab ResolveDefaultCatalogTab(string normalizedPath)
+    {
+        if (string.Equals(normalizedPath, "/action-blocks", StringComparison.OrdinalIgnoreCase)
+            || normalizedPath.StartsWith("/action-blocks/", StringComparison.OrdinalIgnoreCase))
+        {
+            return HelpCatalogTab.ActionBlocks;
+        }
+
+        if (string.Equals(normalizedPath, "/permissions", StringComparison.OrdinalIgnoreCase)
+            || normalizedPath.StartsWith("/permissions/", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalizedPath, "/admin/global-permissions", StringComparison.OrdinalIgnoreCase)
+            || normalizedPath.StartsWith("/admin/global-permissions/", StringComparison.OrdinalIgnoreCase))
+        {
+            return HelpCatalogTab.Permissions;
+        }
+
+        return HelpCatalogTab.Tags;
+    }
+
+    /// <summary>
+    /// Determines whether a catalog tab is currently selected.
+    /// </summary>
+    /// <param name="tab">The candidate tab.</param>
+    /// <returns><see langword="true"/> when selected; otherwise, <see langword="false"/>.</returns>
+    private bool IsTabSelected(HelpCatalogTab tab) => _activeCatalogTab == tab;
+
+    /// <summary>
+    /// Returns the localized copy button label for a snippet entry.
+    /// </summary>
+    /// <param name="snippetId">The snippet identifier.</param>
+    /// <returns>The copy, copied, or failure label.</returns>
+    private string GetCopyButtonLabel(string snippetId) =>
+        string.Equals(_copiedSnippetId, snippetId, StringComparison.Ordinal)
+            ? _copyFailed ? _copyFailedLabel : _copiedLabel
+            : _copyLabel;
+
+    /// <summary>
+    /// Formats the localized visible/total count summary string.
+    /// </summary>
+    /// <param name="shown">Number of rendered entries.</param>
+    /// <param name="total">Total number of matching entries.</param>
+    /// <returns>The formatted summary string.</returns>
+    private string FormatShowingCount(int shown, int total) =>
+        string.Format(CultureInfo.InvariantCulture, _showingCountFormat, shown, total);
+
+    /// <summary>
+    /// Checks whether a tag entry matches the search query.
+    /// </summary>
+    /// <param name="tag">The tag entry to inspect.</param>
+    /// <param name="query">The trimmed search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesTag(DocsTagEntry tag, string query) =>
+        string.IsNullOrEmpty(query)
+        || ContainsIgnoreCase(tag.TagName, query)
+        || ContainsIgnoreCase(tag.Syntax, query)
+        || ContainsIgnoreCase(tag.PlatformId, query)
+        || ContainsIgnoreCase(tag.Description, query)
+        || (tag.Examples is not null && tag.Examples.Any(example => ContainsIgnoreCase(example, query)));
+
+    /// <summary>
+    /// Checks whether an Action Block action entry matches the search query.
+    /// </summary>
+    /// <param name="action">The action entry to inspect.</param>
+    /// <param name="query">The trimmed search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesAction(DocsActionEntry action, string query) =>
+        string.IsNullOrEmpty(query)
+        || ContainsIgnoreCase(action.ActionId, query)
+        || ContainsIgnoreCase(action.DisplayName, query)
+        || ContainsIgnoreCase(action.PlatformId, query)
+        || ContainsIgnoreCase(action.RequiredPermissionKey, query)
+        || (action.CategoryPath?.Any(segment => ContainsIgnoreCase(segment, query)) == true);
+
+    /// <summary>
+    /// Checks whether an Action Block trigger entry matches the search query.
+    /// </summary>
+    /// <param name="trigger">The trigger entry to inspect.</param>
+    /// <param name="query">The trimmed search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesTrigger(DocsTriggerEntry trigger, string query) =>
+        string.IsNullOrEmpty(query)
+        || ContainsIgnoreCase(trigger.TriggerId, query)
+        || ContainsIgnoreCase(trigger.DisplayName, query)
+        || ContainsIgnoreCase(trigger.PlatformId, query)
+        || ContainsIgnoreCase(trigger.Description, query)
+        || (trigger.CategoryPath?.Any(segment => ContainsIgnoreCase(segment, query)) == true);
+
+    /// <summary>
+    /// Checks whether an Action Block predicate entry matches the search query.
+    /// </summary>
+    /// <param name="predicate">The predicate entry to inspect.</param>
+    /// <param name="query">The trimmed search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesPredicate(DocsPredicateEntry predicate, string query) =>
+        string.IsNullOrEmpty(query)
+        || ContainsIgnoreCase(predicate.Key, query)
+        || ContainsIgnoreCase(predicate.Label, query)
+        || ContainsIgnoreCase(predicate.Description, query)
+        || (predicate.CategoryPath?.Any(segment => ContainsIgnoreCase(segment, query)) == true);
+
+    /// <summary>
+    /// Checks whether a permission entry matches the search query.
+    /// </summary>
+    /// <param name="permission">The permission entry to inspect.</param>
+    /// <param name="query">The trimmed search query.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesPermission(DocsPermissionEntry permission, string query) =>
+        string.IsNullOrEmpty(query)
+        || ContainsIgnoreCase(permission.Key, query)
+        || ContainsIgnoreCase(permission.DisplayName, query)
+        || ContainsIgnoreCase(permission.Category, query)
+        || ContainsIgnoreCase(permission.Description, query);
+
+    /// <summary>
+    /// Performs a null-safe case-insensitive ordinal substring check.
+    /// </summary>
+    /// <param name="source">The source string.</param>
+    /// <param name="query">The search substring.</param>
+    /// <returns><see langword="true"/> when <paramref name="source"/> contains <paramref name="query"/>; otherwise, <see langword="false"/>.</returns>
+    private static bool ContainsIgnoreCase(string? source, string query) =>
+        !string.IsNullOrWhiteSpace(source) && source.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Resolves an optional localized documentation override from the <c>docs</c> module, falling back to the embedded catalog text.
     /// </summary>
     /// <param name="localizer">Optional localizer service.</param>
     /// <param name="workspaceId">Active workspace identifier.</param>
-    /// <param name="key">Localization key.</param>
-    /// <param name="fallback">Literal fallback text.</param>
-    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
-    private static async ValueTask<string> ResolveUiStringAsync(
+    /// <param name="key">Override key inside <c>docs.json</c>.</param>
+    /// <param name="fallback">Default embedded English catalog description.</param>
+    /// <returns>The overridden string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveDocsOverrideAsync(
         IStreamActionsLocalizer? localizer,
         Guid? workspaceId,
         string key,
@@ -532,7 +1347,34 @@
             return fallback;
         }
 
-        string resolved = await localizer.GetUiStringAsync(workspaceId, "core", key);
+        string resolved = await localizer.GetUiStringAsync(workspaceId, "docs", key);
+        return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
+            ? fallback
+            : resolved;
+    }
+
+    /// <summary>
+    /// Resolves a localized UI string with literal fallback.
+    /// </summary>
+    /// <param name="localizer">Optional localizer service.</param>
+    /// <param name="workspaceId">Active workspace identifier.</param>
+    /// <param name="module">Localization module name.</param>
+    /// <param name="key">Localization key.</param>
+    /// <param name="fallback">Literal fallback text.</param>
+    /// <returns>The localized string or <paramref name="fallback"/>.</returns>
+    private static async ValueTask<string> ResolveUiStringAsync(
+        IStreamActionsLocalizer? localizer,
+        Guid? workspaceId,
+        string module,
+        string key,
+        string fallback)
+    {
+        if (localizer is null)
+        {
+            return fallback;
+        }
+
+        string resolved = await localizer.GetUiStringAsync(workspaceId, module, key);
         return string.IsNullOrWhiteSpace(resolved) || string.Equals(resolved, key, StringComparison.Ordinal)
             ? fallback
             : resolved;

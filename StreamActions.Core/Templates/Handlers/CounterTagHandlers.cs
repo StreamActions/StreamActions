@@ -185,6 +185,11 @@ internal static class CounterTagHelper
 /// <summary>
 /// Handles the <c>{count [-noprefix] [delta] [name]}</c> tag, supporting bound counter behaviors and inline counter adjustments.
 /// </summary>
+/// <example>
+/// <code>{count}</code>
+/// <code>{count "+1" "deaths"}</code>
+/// <code>{count -noprefix "deaths" "=5"}</code>
+/// </example>
 public sealed class CountTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -630,6 +635,10 @@ public sealed class CountTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{counter_get &lt;name&gt; [game]}</c> tag, reading a counter's value without mutating it.
 /// </summary>
+/// <example>
+/// <code>{counter_get "deaths"}</code>
+/// <code>{counter_get "deaths" "Elden Ring"}</code>
+/// </example>
 public sealed class CounterGetTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -716,6 +725,9 @@ public sealed class CounterGetTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{counter_total &lt;name&gt;}</c> tag, summing all global and per-game entries for a counter name.
 /// </summary>
+/// <example>
+/// <code>{counter_total "deaths"}</code>
+/// </example>
 public sealed class CounterTotalTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -766,6 +778,10 @@ public sealed class CounterTotalTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{count_reset [name]}</c> tag, resetting the target or bound counter to zero.
 /// </summary>
+/// <example>
+/// <code>{count_reset}</code>
+/// <code>{count_reset "deaths"}</code>
+/// </example>
 public sealed class CountResetTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

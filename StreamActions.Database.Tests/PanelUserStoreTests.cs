@@ -189,6 +189,7 @@ public sealed class PanelUserStoreTests
         user.MfaResetByAdminNoticePending = false;
         user.PreferredTheme = UiThemeMode.Dark;
         user.PreferredCulture = "  fr-CA  ";
+        user.DismissedAppUpdateVersion = "  v1.4.0  ";
         PanelUser updated = await store.UpdateUserAsync(user, ct);
 
         _ = updated.DisplayName.Should().Be("Promoted");
@@ -196,6 +197,7 @@ public sealed class PanelUserStoreTests
         _ = updated.MfaResetByAdminNoticePending.Should().BeFalse();
         _ = updated.PreferredTheme.Should().Be(UiThemeMode.Dark);
         _ = updated.PreferredCulture.Should().Be("fr-CA");
+        _ = updated.DismissedAppUpdateVersion.Should().Be("v1.4.0");
 
         PanelUser? persisted = await store.GetByIdAsync(user.Id, ct);
         _ = persisted.Should().NotBeNull();
@@ -204,15 +206,18 @@ public sealed class PanelUserStoreTests
         _ = persisted.MfaResetByAdminNoticePending.Should().BeFalse();
         _ = persisted.PreferredTheme.Should().Be(UiThemeMode.Dark);
         _ = persisted.PreferredCulture.Should().Be("fr-CA");
+        _ = persisted.DismissedAppUpdateVersion.Should().Be("v1.4.0");
 
         persisted.PreferredTheme = null;
         persisted.PreferredCulture = "   ";
+        persisted.DismissedAppUpdateVersion = "   ";
         _ = await store.UpdateUserAsync(persisted, ct);
 
         PanelUser? cleared = await store.GetByIdAsync(user.Id, ct);
         _ = cleared.Should().NotBeNull();
         _ = cleared!.PreferredTheme.Should().BeNull();
         _ = cleared.PreferredCulture.Should().BeNull();
+        _ = cleared.DismissedAppUpdateVersion.Should().BeNull();
     }
 
     [Fact]

@@ -34,6 +34,11 @@ internal static class DaemonCliParser
         ArgumentNullException.ThrowIfNull(args);
 
         bool noWeb = false;
+        bool healthCheck = false;
+        bool migrateOnly = false;
+        bool generateDocs = false;
+        string? generateDocsOutputDir = null;
+        bool verifyNoChanges = false;
         bool sentryOptIn = false;
         bool isExecMode = false;
         string? execCommand = null;
@@ -60,6 +65,53 @@ internal static class DaemonCliParser
             if (string.Equals(arg, "--no-web", StringComparison.OrdinalIgnoreCase))
             {
                 noWeb = true;
+                continue;
+            }
+
+            if (string.Equals(arg, "--healthcheck", StringComparison.OrdinalIgnoreCase))
+            {
+                healthCheck = true;
+                continue;
+            }
+
+            if (string.Equals(arg, "--migrate-only", StringComparison.OrdinalIgnoreCase))
+            {
+                migrateOnly = true;
+                continue;
+            }
+
+            if (TryReadBooleanFlag(arg, "--auto-migrate", out string? autoMigrate))
+            {
+                overrides["Bootstrap:Database:AutoMigrate"] = autoMigrate;
+                continue;
+            }
+
+            if (arg.StartsWith("--generate-docs=", StringComparison.OrdinalIgnoreCase))
+            {
+                generateDocs = true;
+                string value = arg["--generate-docs=".Length..].Trim();
+                generateDocsOutputDir = string.IsNullOrWhiteSpace(value) ? null : value;
+                continue;
+            }
+
+            if (string.Equals(arg, "--generate-docs", StringComparison.OrdinalIgnoreCase))
+            {
+                generateDocs = true;
+                if (i + 1 < args.Length
+                    && !string.IsNullOrWhiteSpace(args[i + 1])
+                    && !args[i + 1].StartsWith('-')
+                    && !string.Equals(args[i + 1], "exec", StringComparison.OrdinalIgnoreCase))
+                {
+                    i++;
+                    generateDocsOutputDir = args[i].Trim();
+                }
+
+                continue;
+            }
+
+            if (string.Equals(arg, "--verify-no-changes", StringComparison.OrdinalIgnoreCase))
+            {
+                verifyNoChanges = true;
                 continue;
             }
 
@@ -290,6 +342,11 @@ internal static class DaemonCliParser
         return new DaemonCliOptions
         {
             NoWeb = noWeb,
+            HealthCheck = healthCheck,
+            MigrateOnly = migrateOnly,
+            GenerateDocs = generateDocs,
+            GenerateDocsOutputDir = generateDocsOutputDir,
+            VerifyNoChanges = verifyNoChanges,
             SentryOptIn = sentryOptIn,
             IsExecMode = isExecMode,
             ExecCommand = execCommand,

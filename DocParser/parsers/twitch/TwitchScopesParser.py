@@ -17,9 +17,9 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -61,12 +61,12 @@ class TwitchScopesParser(TwitchMarkdownBaseParser):
                 elif current_scope is not None:
                     stripped = line.strip()
                     if stripped.startswith("- Twitch API:"):
-                        items = stripped[len("- Twitch API:"):].strip()
+                        items = stripped[len("- Twitch API:") :].strip()
                         ret["endpoints"][current_scope]["api"] = [
                             self.stripMarkdown(x) for x in items.split(",") if x.strip()
                         ]
                     elif stripped.startswith("- EventSub:"):
-                        items = stripped[len("- EventSub:"):].strip()
+                        items = stripped[len("- EventSub:") :].strip()
                         ret["endpoints"][current_scope]["eventsub"] = [
                             self.stripMarkdown(x) for x in items.split(",") if x.strip()
                         ]

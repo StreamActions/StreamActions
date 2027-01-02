@@ -144,6 +144,35 @@
         }
     }
 
+    async function copyText(text) {
+        if (!text) {
+            return false;
+        }
+
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch {
+                // Fall through to execCommand fallback.
+            }
+        }
+
+        try {
+            const textarea = document.createElement("textarea");
+            textarea.value = text;
+            textarea.setAttribute("readonly", "");
+            textarea.className = "sa-sr-only";
+            document.body.appendChild(textarea);
+            textarea.select();
+            const copied = document.execCommand("copy");
+            document.body.removeChild(textarea);
+            return Boolean(copied);
+        } catch {
+            return false;
+        }
+    }
+
     function setTheme(theme) {
         if (!theme || theme === "system") {
             document.documentElement.setAttribute("data-theme", "system");
@@ -158,6 +187,7 @@
         unregisterViewportWatcher: unregisterViewportWatcher,
         activateFocusTrap: activateFocusTrap,
         deactivateFocusTrap: deactivateFocusTrap,
+        copyText: copyText,
         setTheme: setTheme
     };
 })();

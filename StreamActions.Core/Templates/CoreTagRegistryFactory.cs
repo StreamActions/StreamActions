@@ -31,7 +31,7 @@ public static class CoreTagRegistryFactory
     /// <returns>An immutable read-only list of universal Core tag handlers.</returns>
     public static IReadOnlyList<ICommandTagHandler> CreateDefaultHandlers()
     {
-        List<ICommandTagHandler> handlers = new(70);
+        List<ICommandTagHandler> handlers = new(82);
 
         for (int index = 1; index <= 9; index++)
         {
@@ -56,9 +56,17 @@ public static class CoreTagRegistryFactory
         handlers.Add(new OrTagHandler());
         handlers.Add(new IfTagHandler());
         handlers.Add(new ComparisonTagHandler("eq"));
+        handlers.Add(new ComparisonTagHandler("=="));
         handlers.Add(new ComparisonTagHandler("ne"));
+        handlers.Add(new ComparisonTagHandler("!="));
         handlers.Add(new ComparisonTagHandler("gt"));
+        handlers.Add(new ComparisonTagHandler(">"));
         handlers.Add(new ComparisonTagHandler("lt"));
+        handlers.Add(new ComparisonTagHandler("<"));
+        handlers.Add(new ComparisonTagHandler("gte"));
+        handlers.Add(new ComparisonTagHandler(">="));
+        handlers.Add(new ComparisonTagHandler("lte"));
+        handlers.Add(new ComparisonTagHandler("<="));
         handlers.Add(new ComparisonTagHandler("contains"));
 
         handlers.Add(new RandomChoiceTagHandler("random"));

@@ -22,9 +22,9 @@ Parser for TipeeeStream HTML API reference pages covering HTTP endpoints and
 Socket.IO event blocks.
 """
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -45,9 +45,7 @@ class TipeeeStreamParser(BaseParser):
     _HTTP_ROUTE_RE = re.compile(
         r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+((?:/|https?://)[^\s<\"'`]+)"
     )
-    _SOCKET_CALL_RE = re.compile(
-        r"socket\.(emit|on)\(\s*['\"]([a-zA-Z0-9_.:-]+)['\"]"
-    )
+    _SOCKET_CALL_RE = re.compile(r"socket\.(emit|on)\(\s*['\"]([a-zA-Z0-9_.:-]+)['\"]")
     _NON_SLUG_RE = re.compile(r"[^a-z0-9\s_-]+")
     _WS_OR_DASH_RE = re.compile(r"[\s-]+")
 
@@ -101,7 +99,9 @@ class TipeeeStreamParser(BaseParser):
             code_blocks = [
                 el.get_text("\n", strip=True)
                 for s in siblings
-                for el in ([s] if s.name in ("pre", "code") else s.find_all(["pre", "code"]))
+                for el in (
+                    [s] if s.name in ("pre", "code") else s.find_all(["pre", "code"])
+                )
             ]
             route = self._extractRoute(title, raw_text, code_blocks)
             socket_calls = self._extractSocketEvents(code_blocks, raw_text)
@@ -165,7 +165,9 @@ class TipeeeStreamParser(BaseParser):
                         continue
                     seen_socket_events.add(ev)
                     ev_category = current_h2 or "Socket.IO Events"
-                    ev_name = self._uniqueEndpointName(ev, ev_category, ret["endpoints"])
+                    ev_name = self._uniqueEndpointName(
+                        ev, ev_category, ret["endpoints"]
+                    )
                     ret["toc"].setdefault(ev_category, []).append({"endpoint": ev_name})
                     ret["endpoints"][ev_name] = {
                         "slug": f"#socket-{self._slugify(ev)}",
@@ -237,10 +239,7 @@ class TipeeeStreamParser(BaseParser):
                 event_name = match.group(2)
                 direction = "emit" if call_type == "emit" else "listen"
                 found.setdefault(event_name, direction)
-        return [
-            {"event": ev, "direction": found[ev]}
-            for ev in sorted(found)
-        ]
+        return [{"event": ev, "direction": found[ev]} for ev in sorted(found)]
 
     def _detectNamedSocketEvent(
         self, title: str, category: str, socket_calls: list[dict[str, str]]
@@ -260,9 +259,8 @@ class TipeeeStreamParser(BaseParser):
         for call in socket_calls:
             if call["event"].lower() == lowered_title:
                 return call["event"]
-        if (
-            "socket" in category.lower()
-            and re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+", lowered_title)
+        if "socket" in category.lower() and re.fullmatch(
+            r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+", lowered_title
         ):
             return lowered_title
         return None

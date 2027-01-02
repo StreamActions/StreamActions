@@ -99,6 +99,9 @@ internal static class TwitchChannelPointsTagSupport
 /// <summary>
 /// Handles the Twitch <c>{cp_title}</c> tag returning the redeemed custom reward title.
 /// </summary>
+/// <example>
+/// <code>{cp_title}</code>
+/// </example>
 public sealed class CpTitleTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -131,6 +134,9 @@ public sealed class CpTitleTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_prompt}</c> tag returning the redeemed custom reward prompt description.
 /// </summary>
+/// <example>
+/// <code>{cp_prompt}</code>
+/// </example>
 public sealed class CpPromptTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -163,6 +169,9 @@ public sealed class CpPromptTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_cost}</c> tag returning the redeemed custom reward channel point cost formatted with <see cref="CultureInfo.InvariantCulture"/>.
 /// </summary>
+/// <example>
+/// <code>{cp_cost}</code>
+/// </example>
 public sealed class CpCostTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -197,6 +206,9 @@ public sealed class CpCostTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_input}</c> tag returning the viewer's literal text input without re-parsing template syntax.
 /// </summary>
+/// <example>
+/// <code>{cp_input}</code>
+/// </example>
 public sealed class CpInputTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -229,6 +241,9 @@ public sealed class CpInputTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_user}</c> tag returning the redeemer's display name (falling back to login).
 /// </summary>
+/// <example>
+/// <code>{cp_user}</code>
+/// </example>
 public sealed class CpUserTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -266,6 +281,9 @@ public sealed class CpUserTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_username}</c> tag returning the redeemer's login name.
 /// </summary>
+/// <example>
+/// <code>{cp_username}</code>
+/// </example>
 public sealed class CpUsernameTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -298,6 +316,9 @@ public sealed class CpUsernameTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_user_id}</c> tag returning the redeemer's Twitch user ID.
 /// </summary>
+/// <example>
+/// <code>{cp_user_id}</code>
+/// </example>
 public sealed class CpUserIdTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -330,6 +351,9 @@ public sealed class CpUserIdTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_redemption_id}</c> tag returning the unique redemption identifier.
 /// </summary>
+/// <example>
+/// <code>{cp_redemption_id}</code>
+/// </example>
 public sealed class CpRedemptionIdTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -362,6 +386,9 @@ public sealed class CpRedemptionIdTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_reward_id}</c> tag returning the custom reward identifier.
 /// </summary>
+/// <example>
+/// <code>{cp_reward_id}</code>
+/// </example>
 public sealed class CpRewardIdTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -394,6 +421,9 @@ public sealed class CpRewardIdTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_status}</c> tag returning the current redemption fulfillment status.
 /// </summary>
+/// <example>
+/// <code>{cp_status}</code>
+/// </example>
 public sealed class CpStatusTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -426,6 +456,9 @@ public sealed class CpStatusTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_fulfill}</c> tag, marking the active redemption as <see cref="ChannelPointsRedemption.RedemptionStatus.Fulfilled"/> via Helix.
 /// </summary>
+/// <example>
+/// <code>{cp_fulfill}</code>
+/// </example>
 public sealed class CpFulfillTagHandler : ICommandTagHandler
 {
     #region Public Properties
@@ -461,6 +494,9 @@ public sealed class CpFulfillTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the Twitch <c>{cp_cancel}</c> tag, marking the active redemption as <see cref="ChannelPointsRedemption.RedemptionStatus.Canceled"/> (refunding points) via Helix.
 /// </summary>
+/// <example>
+/// <code>{cp_cancel}</code>
+/// </example>
 public sealed class CpCancelTagHandler : ICommandTagHandler
 {
     #region Public Properties

@@ -49,6 +49,8 @@ internal sealed class InstanceSettingsConfiguration : IEntityTypeConfiguration<I
         _ = builder.Property(static x => x.DpapiRootKeyBackupFingerprint).HasMaxLength(128);
         _ = builder.Property(static x => x.PluginUpdateAutoScanEnabled);
         _ = builder.Property(static x => x.PluginUpdateScanIntervalMinutes);
+        _ = builder.Property(static x => x.AppUpdateAutoScanEnabled);
+        _ = builder.Property(static x => x.AppUpdateScanIntervalMinutes);
         _ = builder.Property(static x => x.PublicWebhookBaseUrl).HasMaxLength(512);
         _ = builder.Property(static x => x.PlatformShardingWorkspaceThreshold);
         _ = builder.Property(static x => x.TwitchEventSubTransportMode).HasMaxLength(32).IsRequired();

@@ -90,6 +90,16 @@ public sealed class DatabaseBootstrapOptions
     /// Gets or sets the optional database connection string.
     /// </summary>
     public string? ConnectionString { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether pending core and plugin database migrations are applied automatically on startup.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When <see langword="false"/>, startup verifies that no core or plugin migrations are pending and exits with an error if any are required. Already-applied future migrations are tolerated for rolling rollback compatibility.
+    /// </para>
+    /// </remarks>
+    public bool AutoMigrate { get; set; } = true;
 }
 
 /// <summary>

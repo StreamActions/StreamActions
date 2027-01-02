@@ -23,13 +23,13 @@ inline `.csproj` package references, `.config/dotnet-tools.json`, and `.github/d
 runtime-ceiling synchronization.
 """
 
-from collections.abc import Iterable
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import re
 import sys
 import urllib.parse
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
 
 from updaters.BaseUpdater import (
     BaseUpdater,
@@ -54,16 +54,20 @@ RUNTIME_ALIGNED_PREFIXES = (
 NuGet package ID prefixes whose major version aligns with the .NET runtime major version.
 """
 
-RUNTIME_ALIGNED_EXACT = frozenset({
-    "microsoft.entityframeworkcore",
-})
+RUNTIME_ALIGNED_EXACT = frozenset(
+    {
+        "microsoft.entityframeworkcore",
+    }
+)
 """
 Exact lowercase NuGet package IDs whose major version aligns with the .NET runtime major version.
 """
 
-RUNTIME_ALIGNED_EXCLUSIONS = frozenset({
-    "system.io.abstractions",
-})
+RUNTIME_ALIGNED_EXCLUSIONS = frozenset(
+    {
+        "system.io.abstractions",
+    }
+)
 """
 Lowercase NuGet package IDs and namespace prefixes excluded from the .NET runtime major-version
 ceiling because they version independently despite matching a runtime-aligned prefix.
@@ -76,7 +80,9 @@ _PACKAGE_VERSION_TAG_RE = re.compile(r"<PackageVersion\b[^>]*>", re.DOTALL)
 _PACKAGE_REF_TAG_RE = re.compile(r"<PackageReference\b[^>]*>", re.DOTALL)
 _ATTR_INCLUDE_RE = re.compile(r"""\bInclude\s*=\s*(?P<q>["'])(?P<val>[^"']+)(?P=q)""")
 _ATTR_VERSION_RE = re.compile(r"""(\bVersion\s*=\s*)(?P<q>["'])(?P<val>[^"']+)(?P=q)""")
-_TFM_SHORT_NET_RE = re.compile(r"^net(?P<major>\d+)\.(?P<minor>\d+)(?:-(?P<os>[a-z0-9._-]+))?$", re.IGNORECASE)
+_TFM_SHORT_NET_RE = re.compile(
+    r"^net(?P<major>\d+)\.(?P<minor>\d+)(?:-(?P<os>[a-z0-9._-]+))?$", re.IGNORECASE
+)
 _TFM_LONG_NETCOREAPP_RE = re.compile(
     r"^\.NETCoreApp(?:,Version=v)?(?P<major>\d+)\.(?P<minor>\d+)(?:-(?P<os>[a-z0-9._-]+))?$",
     re.IGNORECASE,
@@ -85,9 +91,15 @@ _TFM_NETSTANDARD_RE = re.compile(
     r"^(?:netstandard|\.NETStandard(?:,Version=v)?)(?P<major>\d+)\.(?P<minor>\d+)$",
     re.IGNORECASE,
 )
-_TFM_NETCOREAPP_OLD_RE = re.compile(r"^netcoreapp(?P<major>\d+)\.(?P<minor>\d+)$", re.IGNORECASE)
-_RANGE_MIN_RE = re.compile(r"^[(\[]?\s*(?P<ver>\d+\.\d+(?:\.\d+)?(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)")
-_DEPENDABOT_NUGET_CEILING_RE = re.compile(r'(versions:\s*\n\s*-\s*["\']?>=\s*)(\d+)\.0\.0(["\']?)')
+_TFM_NETCOREAPP_OLD_RE = re.compile(
+    r"^netcoreapp(?P<major>\d+)\.(?P<minor>\d+)$", re.IGNORECASE
+)
+_RANGE_MIN_RE = re.compile(
+    r"^[(\[]?\s*(?P<ver>\d+\.\d+(?:\.\d+)?(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)"
+)
+_DEPENDABOT_NUGET_CEILING_RE = re.compile(
+    r'(versions:\s*\n\s*-\s*["\']?>=\s*)(\d+)\.0\.0(["\']?)'
+)
 
 
 @dataclass(frozen=True)
@@ -162,7 +174,9 @@ def parse_nuget_version(version_str: str) -> NuGetVersion | None:
     )
 
 
-def is_runtime_aligned_package(package_id: str, exclusions: Iterable[str] | None = None) -> bool:
+def is_runtime_aligned_package(
+    package_id: str, exclusions: Iterable[str] | None = None
+) -> bool:
     """
     Determine whether a NuGet package ID follows the .NET runtime major version cadence.
 
@@ -179,14 +193,24 @@ def is_runtime_aligned_package(package_id: str, exclusions: Iterable[str] | None
     active_exclusions = (
         RUNTIME_ALIGNED_EXCLUSIONS
         if exclusions is None
-        else tuple(item.strip().lower().rstrip(".") for item in exclusions if item and item.strip())
+        else tuple(
+            item.strip().lower().rstrip(".")
+            for item in exclusions
+            if item and item.strip()
+        )
     )
-    if any(lowered == excl or lowered.startswith(f"{excl}.") for excl in active_exclusions):
+    if any(
+        lowered == excl or lowered.startswith(f"{excl}.") for excl in active_exclusions
+    ):
         return False
-    return lowered in RUNTIME_ALIGNED_EXACT or any(lowered.startswith(prefix) for prefix in RUNTIME_ALIGNED_PREFIXES)
+    return lowered in RUNTIME_ALIGNED_EXACT or any(
+        lowered.startswith(prefix) for prefix in RUNTIME_ALIGNED_PREFIXES
+    )
 
 
-def _tfm_compatibility_rank(tfm: str | None, runtime_tfm: tuple[int, int]) -> tuple[int, int, int] | None:
+def _tfm_compatibility_rank(
+    tfm: str | None, runtime_tfm: tuple[int, int]
+) -> tuple[int, int, int] | None:
     """
     Evaluate whether a NuGet `dependencyGroups` target framework is compatible with `runtime_tfm`.
 
@@ -327,8 +351,16 @@ class DotNetUpdater(BaseUpdater):
             timeout (int): HTTP request timeout in seconds.
             test_filter (str | None): Optional `dotnet test --filter` expression for verification runs.
         """
-        super().__init__(repo_root, dry_run=dry_run, verify=verify, github_token=github_token, timeout=timeout)
-        self.test_filter = test_filter.strip() if test_filter and test_filter.strip() else None
+        super().__init__(
+            repo_root,
+            dry_run=dry_run,
+            verify=verify,
+            github_token=github_token,
+            timeout=timeout,
+        )
+        self.test_filter = (
+            test_filter.strip() if test_filter and test_filter.strip() else None
+        )
         self._catalog_cache: dict[str, list[dict]] = {}
 
     def _fetch_catalog_entries(self, package_id: str) -> list[dict]:
@@ -349,7 +381,9 @@ class DotNetUpdater(BaseUpdater):
             return self._catalog_cache[cache_key]
 
         encoded_id = urllib.parse.quote(cache_key, safe="")
-        index_url = f"https://api.nuget.org/v3/registration5-gz-semver2/{encoded_id}/index.json"
+        index_url = (
+            f"https://api.nuget.org/v3/registration5-gz-semver2/{encoded_id}/index.json"
+        )
         index_data = self.http_get_json(index_url)
         entries: list[dict] = []
 
@@ -358,8 +392,13 @@ class DotNetUpdater(BaseUpdater):
             if page_items is None and "@id" in page:
                 page_url = str(page["@id"])
                 parsed_page = urllib.parse.urlsplit(page_url)
-                if parsed_page.scheme.lower() != "https" or (parsed_page.hostname or "").lower() != "api.nuget.org":
-                    raise RuntimeError(f"Untrusted NuGet registration page URL: {page_url}")
+                if (
+                    parsed_page.scheme.lower() != "https"
+                    or (parsed_page.hostname or "").lower() != "api.nuget.org"
+                ):
+                    raise RuntimeError(
+                        f"Untrusted NuGet registration page URL: {page_url}"
+                    )
                 page_data = self.http_get_json(page_url)
                 page_items = page_data.get("items", [])
             for leaf in page_items or []:
@@ -419,10 +458,12 @@ class DotNetUpdater(BaseUpdater):
         for dep in best_group.get("dependencies") or []:
             dep_id = dep.get("id", "")
             min_ver = _parse_min_dependency_version(dep.get("range"))
-            if min_ver is not None and is_runtime_aligned_package(dep_id) and min_ver.major > runtime_major:
-                return (
-                    f"Depends on {dep_id} >= {min_ver.raw} which exceeds .NET {runtime_major} runtime ceiling"
-                )
+            if (
+                min_ver is not None
+                and is_runtime_aligned_package(dep_id)
+                and min_ver.major > runtime_major
+            ):
+                return f"Depends on {dep_id} >= {min_ver.raw} which exceeds .NET {runtime_major} runtime ceiling"
 
         return None
 
@@ -530,7 +571,9 @@ class DotNetUpdater(BaseUpdater):
             pkg_id = inc_match.group("val").strip()
             current_ver = ver_match.group("val").strip()
             try:
-                new_ver, skipped, release_url = self._resolve_latest_compatible(pkg_id, current_ver, runtime_tfm)
+                new_ver, skipped, release_url = self._resolve_latest_compatible(
+                    pkg_id, current_ver, runtime_tfm
+                )
             except RuntimeError as exc:
                 result.errors.append(f"{rel} ({pkg_id}): {exc}")
                 return tag_text
@@ -553,7 +596,11 @@ class DotNetUpdater(BaseUpdater):
                     release_url=release_url,
                 )
             )
-            return _ATTR_VERSION_RE.sub(lambda m: f"{m.group(1)}{m.group('q')}{new_ver}{m.group('q')}", tag_text, count=1)
+            return _ATTR_VERSION_RE.sub(
+                lambda m: f"{m.group(1)}{m.group('q')}{new_ver}{m.group('q')}",
+                tag_text,
+                count=1,
+            )
 
         updated_text = tag_regex.sub(replace_tag, original_text)
         if updated_text != original_text:
@@ -597,7 +644,9 @@ class DotNetUpdater(BaseUpdater):
             if not current_ver:
                 continue
             try:
-                new_ver, skipped, release_url = self._resolve_latest_compatible(tool_id, current_ver, runtime_tfm)
+                new_ver, skipped, release_url = self._resolve_latest_compatible(
+                    tool_id, current_ver, runtime_tfm
+                )
             except RuntimeError as exc:
                 result.errors.append(f"{rel} ({tool_id}): {exc}")
                 continue
@@ -691,8 +740,18 @@ class DotNetUpdater(BaseUpdater):
         stages: list[tuple[str, list[str]]] = []
         if has_tools_manifest:
             stages.append(("dotnet tool restore", ["dotnet", "tool", "restore"]))
-        stages.append(("dotnet restore", ["dotnet", "restore", *target_args, "-v", "q", "-nologo"]))
-        stages.append(("dotnet build", ["dotnet", "build", *target_args, "--no-restore", "-v", "q", "-nologo"]))
+        stages.append(
+            (
+                "dotnet restore",
+                ["dotnet", "restore", *target_args, "-v", "q", "-nologo"],
+            )
+        )
+        stages.append(
+            (
+                "dotnet build",
+                ["dotnet", "build", *target_args, "--no-restore", "-v", "q", "-nologo"],
+            )
+        )
         test_cmd = ["dotnet", "test", *target_args, "--no-build", "-v", "m", "-nologo"]
         if self.test_filter:
             test_cmd.extend(["--filter", self.test_filter])
@@ -703,9 +762,15 @@ class DotNetUpdater(BaseUpdater):
             proc = self.run_command(cmd)
             if proc.returncode != 0:
                 combined = combine_command_output(proc.stdout, proc.stderr)
-                summary = extract_failure_summary(combined) or f"exit code {proc.returncode}"
+                summary = (
+                    extract_failure_summary(combined) or f"exit code {proc.returncode}"
+                )
                 messages.append(f"`{stage}`: FAIL ({summary})")
-                print(f"[dotnet] {stage} FAILED (exit {proc.returncode}): {summary}", file=sys.stderr, flush=True)
+                print(
+                    f"[dotnet] {stage} FAILED (exit {proc.returncode}): {summary}",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 return _VerificationRun(
                     passed=False,
                     messages=messages,
@@ -829,7 +894,9 @@ class DotNetUpdater(BaseUpdater):
                 for tool_id, new_ver in wanted_tools.items():
                     if tool_id in tools:
                         tools[tool_id]["version"] = new_ver
-                write_text_preserving_newlines(file_path, json.dumps(data, indent=2) + "\n", newline)
+                write_text_preserving_newlines(
+                    file_path, json.dumps(data, indent=2) + "\n", newline
+                )
                 continue
 
             wanted_pkgs = msbuild_by_file.get(file_path)
@@ -837,9 +904,15 @@ class DotNetUpdater(BaseUpdater):
                 write_text_preserving_newlines(file_path, original_text, newline)
                 continue
 
-            tag_regex = _PACKAGE_VERSION_TAG_RE if file_path.name == "Directory.Packages.props" else _PACKAGE_REF_TAG_RE
+            tag_regex = (
+                _PACKAGE_VERSION_TAG_RE
+                if file_path.name == "Directory.Packages.props"
+                else _PACKAGE_REF_TAG_RE
+            )
 
-            def apply_tag(match: re.Match[str], wanted: dict[str, str] = wanted_pkgs) -> str:
+            def apply_tag(
+                match: re.Match[str], wanted: dict[str, str] = wanted_pkgs
+            ) -> str:
                 """
                 Apply a target version update when the matched MSBuild tag is in `wanted`.
 
@@ -949,8 +1022,14 @@ class DotNetUpdater(BaseUpdater):
         top_run = initial_run
 
         if initial_run.failed_stage == "dotnet tool restore" and applied_tools:
-            print("[dotnet] Reverting dotnet-tools.json after `dotnet tool restore` failure...", file=sys.stderr, flush=True)
-            self._record_rolled_back_unit(applied_tools, initial_run, rolled_back, result)
+            print(
+                "[dotnet] Reverting dotnet-tools.json after `dotnet tool restore` failure...",
+                file=sys.stderr,
+                flush=True,
+            )
+            self._record_rolled_back_unit(
+                applied_tools, initial_run, rolled_back, result
+            )
             active_tools = []
             self._apply_state_from_snapshots(snapshots, applied_msbuild, active_tools)
             if applied_msbuild:
@@ -971,7 +1050,11 @@ class DotNetUpdater(BaseUpdater):
 
         if not any_verification_passed and applied_msbuild:
             units = self._group_msbuild_updates(applied_msbuild)
-            print(f"[dotnet] Bisecting {len(units)} MSBuild package group(s)...", file=sys.stderr, flush=True)
+            print(
+                f"[dotnet] Bisecting {len(units)} MSBuild package group(s)...",
+                file=sys.stderr,
+                flush=True,
+            )
 
             def bisect(
                 candidates: list[list[tuple[Path, str, str, str]]],
@@ -994,7 +1077,9 @@ class DotNetUpdater(BaseUpdater):
                     if known_failure is not None:
                         run = known_failure
                     else:
-                        self._apply_state_from_snapshots(snapshots, accepted_updates + unit, active_tools)
+                        self._apply_state_from_snapshots(
+                            snapshots, accepted_updates + unit, active_tools
+                        )
                         run = self._run_dotnet_verification(has_tools_manifest)
                     if run.passed:
                         accepted_updates.extend(unit)
@@ -1006,7 +1091,9 @@ class DotNetUpdater(BaseUpdater):
 
                 if known_failure is None:
                     flattened = [item for grp in candidates for item in grp]
-                    self._apply_state_from_snapshots(snapshots, accepted_updates + flattened, active_tools)
+                    self._apply_state_from_snapshots(
+                        snapshots, accepted_updates + flattened, active_tools
+                    )
                     run = self._run_dotnet_verification(has_tools_manifest)
                     if run.passed:
                         accepted_updates.extend(flattened)
@@ -1021,8 +1108,12 @@ class DotNetUpdater(BaseUpdater):
                 accepted_before_left = len(accepted_updates)
                 left_count = sum(len(grp) for grp in left)
                 bisect(left, known_failure=None)
-                all_left_accepted = (len(accepted_updates) - accepted_before_left) == left_count
-                bisect(right, known_failure=known_failure if all_left_accepted else None)
+                all_left_accepted = (
+                    len(accepted_updates) - accepted_before_left
+                ) == left_count
+                bisect(
+                    right, known_failure=known_failure if all_left_accepted else None
+                )
 
             bisect(units, known_failure=top_run)
 
@@ -1033,12 +1124,18 @@ class DotNetUpdater(BaseUpdater):
                 any_verification_passed = True
                 last_passing_messages = tools_only_run.messages
             else:
-                self._record_rolled_back_unit(active_tools, tools_only_run, rolled_back, result)
+                self._record_rolled_back_unit(
+                    active_tools, tools_only_run, rolled_back, result
+                )
                 active_tools = []
 
         if not any_verification_passed:
             self._apply_state_from_snapshots(snapshots, [], [])
-            print("[dotnet] Verifying unmodified baseline repository...", file=sys.stderr, flush=True)
+            print(
+                "[dotnet] Verifying unmodified baseline repository...",
+                file=sys.stderr,
+                flush=True,
+            )
             baseline_run = self._run_dotnet_verification(has_tools_manifest)
             if baseline_run.passed:
                 result.verification.append("Baseline (unmodified repository): PASS")
@@ -1053,7 +1150,9 @@ class DotNetUpdater(BaseUpdater):
                     )
                 )
                 result.verification.extend(baseline_run.messages)
-                result.errors.append(".NET verification failed on the unmodified baseline repository.")
+                result.errors.append(
+                    ".NET verification failed on the unmodified baseline repository."
+                )
         else:
             self._apply_state_from_snapshots(snapshots, accepted_updates, active_tools)
             result.verification.extend(last_passing_messages)
@@ -1090,22 +1189,29 @@ class DotNetUpdater(BaseUpdater):
 
         for props_file in self.discover_files("Directory.Packages.props"):
             applied_msbuild.extend(
-                self._update_props_or_csproj(props_file, _PACKAGE_VERSION_TAG_RE, runtime_tfm, result, snapshots)
+                self._update_props_or_csproj(
+                    props_file, _PACKAGE_VERSION_TAG_RE, runtime_tfm, result, snapshots
+                )
             )
 
         for csproj_file in self.discover_files("*.csproj"):
             applied_msbuild.extend(
-                self._update_props_or_csproj(csproj_file, _PACKAGE_REF_TAG_RE, runtime_tfm, result, snapshots)
+                self._update_props_or_csproj(
+                    csproj_file, _PACKAGE_REF_TAG_RE, runtime_tfm, result, snapshots
+                )
             )
 
         tools_manifests = self.discover_files("dotnet-tools.json")
         for tools_file in tools_manifests:
-            applied_tools.extend(self._update_dotnet_tools(tools_file, runtime_tfm, result, snapshots))
+            applied_tools.extend(
+                self._update_dotnet_tools(tools_file, runtime_tfm, result, snapshots)
+            )
 
         self._sync_dependabot_ceiling(runtime_tfm, result)
 
         if self.verify and not self.dry_run and result.has_changes:
-            self._verify_with_rollback(applied_msbuild, applied_tools, snapshots, bool(tools_manifests), result)
+            self._verify_with_rollback(
+                applied_msbuild, applied_tools, snapshots, bool(tools_manifests), result
+            )
 
         return result
-

@@ -1,0 +1,1093 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Draft release tag (leave blank only when dry_run is true to synthesize a tag)'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Run full validation and build preparation without publishing any public artifacts'
+        required: false
+        default: false
+        type: boolean
+      upload_workflow_artifacts:
+        description: 'Retain full release-asset workflow artifacts for 7 days (live and dry_run)'
+        required: false
+        default: false
+        type: boolean
+      waive_macos_availability:
+        description: 'Waive cancelled or missing macOS CI run (never waives failures)'
+        required: false
+        default: false
+        type: boolean
+      waive_reason:
+        description: 'Required justification when waive_macos_availability is true'
+        required: false
+        default: ''
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  pre-check:
+    name: Phase 1 - Verify draft release and required CI runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag_name: ${{ steps.verify.outputs.tag_name }}
+      semver: ${{ steps.verify.outputs.semver }}
+      release_id: ${{ steps.verify.outputs.release_id }}
+      head_sha: ${{ steps.verify.outputs.head_sha }}
+      is_dry_run: ${{ steps.verify.outputs.is_dry_run }}
+      run1_id: ${{ steps.verify.outputs.run1_id }}
+      run1_status: ${{ steps.verify.outputs.run1_status }}
+      run2_id: ${{ steps.verify.outputs.run2_id }}
+      run2_status: ${{ steps.verify.outputs.run2_status }}
+      macos_waived: ${{ steps.verify.outputs.macos_waived }}
+      db_engines_summary: ${{ steps.verify.outputs.db_engines_summary }}
+      distributed_routing_status: ${{ steps.verify.outputs.distributed_routing_status }}
+      ubuntu_arm_runner: ${{ steps.arm.outputs.ubuntu_arm_runner }}
+      docker_matrix: ${{ steps.arm.outputs.docker_matrix }}
+    steps:
+      - name: Resolve dynamic Ubuntu ARM runner
+        id: arm
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          os_release = Path("/etc/os-release").read_text(encoding="utf-8")
+          match = re.search(r'^VERSION_ID="?([^"\n]+)"?$', os_release, re.MULTILINE)
+          if not match:
+              raise RuntimeError("VERSION_ID not found in /etc/os-release")
+          version_id = match.group(1).strip()
+          if not re.fullmatch(r"\d+\.\d+", version_id):
+              raise RuntimeError(f"Unexpected Ubuntu VERSION_ID '{version_id}'")
+          runner = f"ubuntu-{version_id}-arm"
+          matrix = {
+              "include": [
+                  {"os": "ubuntu-latest", "arch": "amd64", "platform": "linux/amd64"},
+                  {"os": runner, "arch": "arm64", "platform": "linux/arm64"},
+              ]
+          }
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+              fh.write(f"ubuntu_arm_runner={runner}\n")
+              fh.write(f"docker_matrix={json.dumps(matrix, separators=(',', ':'))}\n")
+          PY
+      - name: Authenticate draft release and audit CI runs
+        id: verify
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_WAIVE_MACOS: ${{ inputs.waive_macos_availability }}
+          INPUT_WAIVE_REASON: ${{ inputs.waive_reason }}
+        with:
+          script: |
+            const isDryRun = process.env.INPUT_DRY_RUN === 'true';
+            const requestedTag = (process.env.INPUT_RELEASE_TAG || '').trim();
+            const waiveMacos = process.env.INPUT_WAIVE_MACOS === 'true';
+            const waiveReason = (process.env.INPUT_WAIVE_REASON || '').trim();
+
+            if (waiveMacos && !waiveReason) {
+              core.setFailed('waive_reason is required when waive_macos_availability is true.');
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            let tagName = requestedTag;
+            let releaseId = '0';
+            let headSha = context.sha;
+
+            if (isDryRun && !requestedTag) {
+              tagName = `v0.0.0-dryrun.${context.sha.slice(0, 7)}`;
+              core.info(`Synthesized dry-run tag '${tagName}' for HEAD ${headSha}.`);
+            } else {
+              const releasesResp = await github.request('GET /repos/{owner}/{repo}/releases', {
+                owner,
+                repo,
+                per_page: 50,
+              });
+              const drafts = releasesResp.data.filter((r) => r.draft === true);
+              const matched = requestedTag
+                ? drafts.filter((r) => r.tag_name === requestedTag)
+                : drafts;
+              if (matched.length !== 1) {
+                core.setFailed(
+                  `Expected exactly 1 matching draft release (tag='${requestedTag || '<any>'}'), found ${matched.length}.`
+                );
+                return;
+              }
+              const draft = matched[0];
+              tagName = draft.tag_name;
+              releaseId = String(draft.id);
+              const refInfo = await github.rest.repos.getBranch({
+                owner,
+                repo,
+                branch: draft.target_commitish || 'main',
+              }).catch(() => null);
+              if (refInfo && refInfo.data && refInfo.data.commit && refInfo.data.commit.sha) {
+                headSha = refInfo.data.commit.sha;
+              } else {
+                const commitInfo = await github.rest.repos.getCommit({
+                  owner,
+                  repo,
+                  ref: draft.target_commitish || context.sha,
+                });
+                headSha = commitInfo.data.sha;
+              }
+            }
+
+            const semver = tagName.replace(/^v/, '');
+            const runsResp = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: 'ci.yml',
+              head_sha: headSha,
+              per_page: 50,
+            });
+            const ciRuns = runsResp.data.workflow_runs.filter((r) => r.status === 'completed');
+
+            const requiredDbChecks = [
+              { label: 'SQLite', match: (n) => n.includes('Quality, hygiene, tooling, and smoke checks') || n === 'verify-quality-and-tooling' },
+              { label: 'PostgreSQL 17', match: (n) => n.includes('PostgreSQL 17') || n === 'test-db-migrations-postgres' },
+              { label: 'MySQL 8.4', match: (n) => n.includes('MySQL 8.4') || n === 'test-db-migrations-mysql' },
+              { label: 'MariaDB 11.8', match: (n) => n.includes('MariaDB 11.8') || n === 'test-db-migrations-mariadb' },
+              { label: 'SQL Server 2022', match: (n) => n.includes('SQL Server 2022') || n === 'test-db-migrations-sqlserver' },
+              { label: 'DB Migrations Gate', match: (n) => n === 'DB Migrations Gate' || n === 'db-migrations-gate' },
+            ];
+            const requiredDistChecks = [
+              { label: 'Distributed routing', match: (n) => n.includes('Distributed routing (Source/Sink/Web/Nginx)') || n === 'test-distributed-routing' },
+              { label: 'Distributed Routing Gate', match: (n) => n === 'Distributed Routing Gate' || n === 'distributed-routing-gate' },
+            ];
+
+            let run1Id = 'none';
+            let run1Status = 'missing';
+            let run2Id = 'none';
+            let run2Status = 'missing';
+            let macosWaived = false;
+            const dbStatuses = {};
+            let distStatus = 'missing';
+
+            for (const run of ciRuns) {
+              const jobsResp = await github.rest.actions.listJobsForWorkflowRun({
+                owner,
+                repo,
+                run_id: run.id,
+                per_page: 100,
+              });
+              const jobs = jobsResp.data.jobs;
+              const hasNonMacCore = jobs.some((j) =>
+                j.name.includes('Quality, hygiene, tooling, and smoke checks') ||
+                j.name === 'verify-quality-and-tooling'
+              );
+              const macJob = jobs.find((j) =>
+                j.name.includes('Consolidated macOS unit and E2E tests') ||
+                j.name === 'macos-tests'
+              );
+
+              if (run1Id === 'none' && hasNonMacCore) {
+                run1Id = String(run.id);
+                run1Status = run.conclusion || 'unknown';
+                for (const check of requiredDbChecks) {
+                  const found = jobs.find((j) => check.match(j.name));
+                  dbStatuses[check.label] = found ? (found.conclusion || 'unknown') : 'missing';
+                }
+                const distFound = requiredDistChecks.map((check) => {
+                  const found = jobs.find((j) => check.match(j.name));
+                  return { label: check.label, conclusion: found ? (found.conclusion || 'unknown') : 'missing' };
+                });
+                const allDistOk = distFound.every((d) => d.conclusion === 'success');
+                distStatus = allDistOk
+                  ? 'success'
+                  : distFound.map((d) => `${d.label}=${d.conclusion}`).join(', ');
+              }
+
+              if (run2Id === 'none' && macJob && macJob.conclusion !== 'skipped') {
+                run2Id = String(run.id);
+                run2Status = macJob.conclusion || 'unknown';
+              }
+            }
+
+            if (run1Status !== 'success') {
+              core.setFailed(`Run 1 (non-macOS CI) on ${headSha} must succeed; found '${run1Status}' (run ${run1Id}).`);
+            }
+            for (const check of requiredDbChecks) {
+              const status = dbStatuses[check.label] || 'missing';
+              if (status !== 'success') {
+                core.setFailed(`Required database verification '${check.label}' must succeed (never skipped or waived); found '${status}'.`);
+              }
+            }
+            if (distStatus !== 'success') {
+              core.setFailed(`Required distributed routing verification must succeed (never skipped or waived); found '${distStatus}'.`);
+            }
+
+            if (run2Status === 'failure') {
+              core.setFailed(`Run 2 (macos-tests) failed on ${headSha} (run ${run2Id}). Failures cannot be waived.`);
+            } else if (run2Status !== 'success') {
+              if (waiveMacos) {
+                macosWaived = true;
+                core.warning(`macOS CI availability waived for '${run2Status}' (run ${run2Id}): ${waiveReason}`);
+              } else {
+                core.setFailed(
+                  `Run 2 (macos-tests) must succeed on ${headSha} (found '${run2Status}'). ` +
+                  'To waive a cancelled/missing macOS run due to runner availability, pass waive_macos_availability=true and waive_reason.'
+                );
+              }
+            }
+
+            core.setOutput('tag_name', tagName);
+            core.setOutput('semver', semver);
+            core.setOutput('release_id', releaseId);
+            core.setOutput('head_sha', headSha);
+            core.setOutput('is_dry_run', isDryRun ? 'true' : 'false');
+            core.setOutput('run1_id', run1Id);
+            core.setOutput('run1_status', run1Status);
+            core.setOutput('run2_id', run2Id);
+            core.setOutput('run2_status', run2Status);
+            core.setOutput('macos_waived', macosWaived ? 'true' : 'false');
+            core.setOutput('db_engines_summary', JSON.stringify(dbStatuses));
+            core.setOutput('distributed_routing_status', distStatus);
+
+  build-binaries:
+    name: Phase 2 - Build binaries (${{ matrix.rid }})
+    needs: pre-check
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+            r2r: 'true'
+            ext: tar.gz
+          - rid: linux-arm64
+            os: ubuntu-latest
+            r2r: 'true'
+            ext: tar.gz
+          - rid: win-x64
+            os: windows-latest
+            r2r: 'true'
+            ext: zip
+          - rid: win-arm64
+            os: windows-latest
+            r2r: 'true'
+            ext: zip
+          - rid: osx-x64
+            os: ubuntu-latest
+            r2r: 'false'
+            ext: tar.gz
+          - rid: osx-arm64
+            os: ubuntu-latest
+            r2r: 'false'
+            ext: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pre-check.outputs.head_sha }}
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-release-${{ matrix.rid }}'
+      - name: Publish framework-dependent and self-contained archives
+        shell: pwsh
+        env:
+          RID: ${{ matrix.rid }}
+          R2R: ${{ matrix.r2r }}
+          EXT: ${{ matrix.ext }}
+          TAG_NAME: ${{ needs.pre-check.outputs.tag_name }}
+          SEMVER: ${{ needs.pre-check.outputs.semver }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outRoot = Join-Path $env:RUNNER_TEMP "sa-bin-$env:RID"
+          $distDir = Join-Path $PWD "dist-rid-$env:RID"
+          New-Item -ItemType Directory -Force -Path $outRoot, $distDir | Out-Null
+
+          function Remove-UnmatchedClearScript([string]$publishDir, [string]$rid) {
+            Get-ChildItem -Path $publishDir -Recurse -ErrorAction SilentlyContinue |
+              Where-Object {
+                $_.Name -like 'ClearScript.V8.Native.*' -and
+                $_.Name -notlike "*$rid*"
+              } |
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            $runtimesDir = Join-Path $publishDir 'runtimes'
+            if (Test-Path $runtimesDir) {
+              Get-ChildItem -Path $runtimesDir -Directory |
+                Where-Object { $_.Name -ne $rid -and $_.Name -notlike "$rid-*" } |
+                ForEach-Object {
+                  $nativeDir = Join-Path $_.FullName 'native'
+                  if (Test-Path $nativeDir) {
+                    Get-ChildItem -Path $nativeDir -Filter '*ClearScript*' -ErrorAction SilentlyContinue |
+                      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+                  }
+                }
+            }
+          }
+
+          foreach ($variant in @('fx', 'sc')) {
+            $isSc = if ($variant -eq 'sc') { 'true' } else { 'false' }
+            $pubDir = Join-Path $outRoot $variant
+            $dotnetArgs = @(
+              'publish', 'StreamActions.Daemon/StreamActions.Daemon.csproj',
+              '-c', 'Release',
+              '-r', $env:RID,
+              "--self-contained:$isSc",
+              "-p:PublishReadyToRun=$env:R2R",
+              '-p:PublishSingleFile=false',
+              "-p:Version=$env:SEMVER",
+              '-p:ContinuousIntegrationBuild=true',
+              '-o', $pubDir,
+              '-nologo'
+            )
+            & dotnet @dotnetArgs
+            if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $env:RID ($variant)" }
+            Remove-UnmatchedClearScript -publishDir $pubDir -rid $env:RID
+            $archiveBase = "streamactions-$env:TAG_NAME-$env:RID-$variant"
+            if ($env:EXT -eq 'zip') {
+              $archivePath = Join-Path $distDir "$archiveBase.zip"
+              Compress-Archive -Path (Join-Path $pubDir '*') -DestinationPath $archivePath -Force
+            } else {
+              $archivePath = Join-Path $distDir "$archiveBase.tar.gz"
+              & tar -C $pubDir -czf $archivePath .
+              if ($LASTEXITCODE -ne 0) { throw "tar failed for $archivePath" }
+            }
+          }
+
+          $checksumFile = Join-Path $distDir "SHA256SUMS-$env:RID.txt"
+          Get-ChildItem -Path $distDir -File |
+            Where-Object { $_.Name -notlike 'SHA256SUMS*' } |
+            Sort-Object Name |
+            ForEach-Object {
+              $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $($_.Name)"
+            } | Set-Content -Path $checksumFile -Encoding utf8
+      - name: Upload RID staging artifact (7-day retained)
+        if: inputs.upload_workflow_artifacts == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.rid }}
+          path: ./dist-rid-${{ matrix.rid }}/
+          retention-days: 7
+      - name: Upload RID staging artifact (1-day live staging)
+        if: inputs.upload_workflow_artifacts != true && inputs.dry_run != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.rid }}
+          path: ./dist-rid-${{ matrix.rid }}/
+          retention-days: 1
+
+  prepare-release-bundle:
+    name: Phase 2 - Generate SHA256SUMS, SPDX SBOM, and DBA SQL scripts
+    needs: [pre-check, build-binaries]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pre-check.outputs.head_sha }}
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-release-bundle'
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Download staged RID binaries (when uploaded)
+        if: inputs.upload_workflow_artifacts == true || inputs.dry_run != true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bin-*
+          path: ./release-bundle
+          merge-multiple: true
+      - name: Generate combined SHA256SUMS, SPDX 2.2 SBOM, and 4-provider DBA SQL scripts
+        env:
+          TAG_NAME: ${{ needs.pre-check.outputs.tag_name }}
+          SEMVER: ${{ needs.pre-check.outputs.semver }}
+        run: |
+          set -euo pipefail
+          mkdir -p ./release-bundle/sql ./release-bundle/sbom
+          dotnet build StreamActions.Daemon/StreamActions.Daemon.csproj -c Release -v q -nologo
+          for ctx in \
+            SqliteStreamActionsDbContext \
+            PostgresStreamActionsDbContext \
+            MySqlStreamActionsDbContext \
+            SqlServerStreamActionsDbContext; do
+            if [ "$ctx" = "SqliteStreamActionsDbContext" ]; then
+              dotnet tool run dotnet-ef migrations script \
+                --project StreamActions.Database/StreamActions.Database.csproj \
+                --context "$ctx" \
+                --no-build \
+                --configuration Release \
+                --output "./release-bundle/sql/${ctx}-${TAG_NAME}.sql"
+            else
+              dotnet tool run dotnet-ef migrations script \
+                --idempotent \
+                --project StreamActions.Database/StreamActions.Database.csproj \
+                --context "$ctx" \
+                --no-build \
+                --configuration Release \
+                --output "./release-bundle/sql/${ctx}-${TAG_NAME}-idempotent.sql"
+            fi
+          done
+          dotnet tool run sbom-tool generate \
+            -b ./release-bundle \
+            -bc ./StreamActions.Daemon \
+            -pn StreamActions \
+            -pv "$SEMVER" \
+            -ps StreamActions \
+            -nsb "https://streamactions.github.io/spdx/${TAG_NAME}" \
+            -m ./release-bundle/sbom \
+            -D false
+          find ./release-bundle -maxdepth 1 -type f -name 'SHA256SUMS-*.txt' -exec cat {} + | sort -k2 > ./release-bundle/SHA256SUMS.txt || true
+          find ./release-bundle/sql -type f -name '*.sql' | sort | xargs -r sha256sum >> ./release-bundle/SHA256SUMS.txt
+          find ./release-bundle/sbom -type f -name '*.spdx.json' | sort | xargs -r sha256sum >> ./release-bundle/SHA256SUMS.txt
+          rm -f ./release-bundle/SHA256SUMS-*.txt
+      - name: Upload complete release bundle (7-day retained)
+        if: inputs.upload_workflow_artifacts == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: ./release-bundle/
+          retention-days: 7
+      - name: Upload complete release bundle (1-day live staging)
+        if: inputs.upload_workflow_artifacts != true && inputs.dry_run != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: ./release-bundle/
+          retention-days: 1
+
+  build-docker:
+    name: Phase 2 - Build and scan container (${{ matrix.platform }})
+    needs: pre-check
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pre-check.outputs.docker_matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pre-check.outputs.head_sha }}
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Generate container metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/streamactions/streamactions
+          tags: |
+            type=raw,value=${{ needs.pre-check.outputs.semver }}
+            type=raw,value=latest
+      - name: Build OCI image archive with SBOM and max provenance
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: StreamActions.Daemon/Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: false
+          sbom: true
+          provenance: mode=max
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=oci,dest=./streamactions-${{ matrix.arch }}.oci.tar
+      - name: Scan OCI image archive with SHA-256-verified Trivy (SARIF)
+        if: matrix.arch == 'amd64'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          TOOL_BIN="$RUNNER_TEMP/sa-release-tools"
+          mkdir -p "$TOOL_BIN"
+          python3 .github/scripts/install_pinned_tool.py trivy --dest-dir "$TOOL_BIN" --platform linux-x64
+          "$TOOL_BIN/trivy" image \
+            --input "./streamactions-${ARCH}.oci.tar" \
+            --format sarif \
+            --output "./trivy-${ARCH}.sarif" \
+            --severity HIGH,CRITICAL
+      - name: Upload Trivy SARIF report
+        if: matrix.arch == 'amd64' && inputs.dry_run != true
+        uses: github/codeql-action/upload-sarif@85fbd84f16fa50e45d9220231f4d97196476e3bf # codeql-bundle-v2.27.7
+        with:
+          sarif_file: ./trivy-amd64.sarif
+          category: container-trivy-amd64
+      - name: Smoke test runtime image (/healthz, --healthcheck, ClearScript V8, ICU, OpenSSL 3.5)
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          LOAD_OUT="$(docker load -i "./streamactions-${ARCH}.oci.tar")"
+          echo "$LOAD_OUT"
+          LOADED_REF="$(printf '%s\n' "$LOAD_OUT" | sed -n 's/^Loaded image: //p; s/^Loaded image ID: //p' | head -n 1)"
+          TEST_TAG="streamactions-release-smoke:${ARCH}"
+          if [ -n "$LOADED_REF" ]; then
+            docker tag "$LOADED_REF" "$TEST_TAG"
+          else
+            docker build --target runtime -t "$TEST_TAG" -f StreamActions.Daemon/Dockerfile .
+          fi
+          VOL_ROOT="$RUNNER_TEMP/sa-rel-smoke-${ARCH}"
+          mkdir -p "$VOL_ROOT/etc" "$VOL_ROOT/lib" "$VOL_ROOT/log"
+          chmod 0777 "$VOL_ROOT/etc" "$VOL_ROOT/lib" "$VOL_ROOT/log"
+          CID="sa-rel-smoke-${ARCH}"
+          cleanup() {
+            docker rm -f "$CID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name "$CID" \
+            -p 127.0.0.1:18090:8080 \
+            -e TZ=America/New_York \
+            -v "$VOL_ROOT/etc:/etc/streamactions" \
+            -v "$VOL_ROOT/lib:/var/lib/streamactions" \
+            -v "$VOL_ROOT/log:/var/log/streamactions" \
+            "$TEST_TAG"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18090/healthz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18090/healthz >/dev/null
+          docker exec "$CID" dotnet /app/StreamActions.Daemon.dll --healthcheck
+          docker exec "$CID" dotnet --info | head -n 40
+      - name: Upload OCI image archive (7-day retained)
+        if: inputs.upload_workflow_artifacts == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oci-${{ matrix.arch }}
+          path: ./streamactions-${{ matrix.arch }}.oci.tar
+          retention-days: 7
+      - name: Upload OCI image archive (1-day live staging)
+        if: inputs.upload_workflow_artifacts != true && inputs.dry_run != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oci-${{ matrix.arch }}
+          path: ./streamactions-${{ matrix.arch }}.oci.tar
+          retention-days: 1
+
+  pack-nuget-sdks:
+    name: Phase 2 - Pack NuGet SDK packages
+    needs: pre-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pre-check.outputs.head_sha }}
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-release-nuget'
+      - name: Pack all 8 SDK, abstraction, and CLI tool projects
+        env:
+          SEMVER: ${{ needs.pre-check.outputs.semver }}
+        run: |
+          set -euo pipefail
+          mkdir -p ./dist-nuget
+          for proj in \
+            StreamActions.Abstractions/StreamActions.Abstractions.csproj \
+            StreamActions.Web.Abstractions/StreamActions.Web.Abstractions.csproj \
+            StreamActions.Common/StreamActions.Common.csproj \
+            StreamActions.Twitch/StreamActions.Twitch.csproj \
+            StreamActions.YouTube/StreamActions.YouTube.csproj \
+            StreamActions.Discord/StreamActions.Discord.csproj \
+            StreamActions.Integrations/StreamActions.Integrations.csproj \
+            StreamActions.PluginCli/StreamActions.PluginCli.csproj; do
+            dotnet pack "$proj" -c Release \
+              -p:Version="$SEMVER" \
+              -p:ContinuousIntegrationBuild=true \
+              -o ./dist-nuget \
+              -nologo
+          done
+      - name: Upload NuGet staging artifact (7-day retained)
+        if: inputs.upload_workflow_artifacts == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-packages
+          path: ./dist-nuget/
+          retention-days: 7
+      - name: Upload NuGet staging artifact (1-day live staging)
+        if: inputs.upload_workflow_artifacts != true && inputs.dry_run != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-packages
+          path: ./dist-nuget/
+          retention-days: 1
+
+  build-docs:
+    name: Phase 2 - Build composite documentation site
+    needs: pre-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout main branch for canary docs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-release-docs'
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Build composite / (release) and /canary/ (main) docs
+        env:
+          HEAD_SHA: ${{ needs.pre-check.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          SITE_OUT="$PWD/_site-composite"
+          rm -rf "$SITE_OUT"
+          mkdir -p "$SITE_OUT"
+
+          dotnet tool run docfx docs/docfx.json \
+            -t default,modern,templates/streamactions,templates/canary-overlay \
+            -o "$SITE_OUT/canary"
+
+          RELEASE_WT="$RUNNER_TEMP/docs-rel-wt"
+          git worktree add --detach "$RELEASE_WT" "$HEAD_SHA"
+          cleanup() {
+            git worktree remove --force "$RELEASE_WT" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          dotnet tool run docfx "$RELEASE_WT/docs/docfx.json" -o "$SITE_OUT"
+          trap - EXIT
+          cleanup
+      - name: Link-check composite docs with SHA-256-verified lychee
+        run: |
+          set -euo pipefail
+          TOOL_BIN="$RUNNER_TEMP/sa-rel-docs-tools"
+          mkdir -p "$TOOL_BIN"
+          python3 .github/scripts/install_pinned_tool.py lychee --dest-dir "$TOOL_BIN" --platform linux-x64
+          "$TOOL_BIN/lychee" --no-progress --offline --root-dir "$PWD/_site-composite" "$PWD/_site-composite/**/*.html"
+      - name: Configure GitHub Pages
+        if: inputs.dry_run != true
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Upload composite GitHub Pages artifact
+        if: inputs.dry_run != true
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ./_site-composite
+      - name: Upload docs archive artifact (7-day retained)
+        if: inputs.upload_workflow_artifacts == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: ./_site-composite/
+          retention-days: 7
+
+  publish-gate:
+    name: Phase 3 - Approval and credential preflight gate
+    if: inputs.dry_run != true
+    needs: [pre-check, build-binaries, prepare-release-bundle, build-docker, pack-nuget-sdks, build-docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Re-verify draft release state
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_ID: ${{ needs.pre-check.outputs.release_id }}
+        with:
+          script: |
+            const releaseId = Number(process.env.RELEASE_ID);
+            if (!Number.isInteger(releaseId) || releaseId <= 0) {
+              core.setFailed(`Invalid release_id '${process.env.RELEASE_ID}'.`);
+              return;
+            }
+            const resp = await github.rest.repos.getRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: releaseId,
+            });
+            if (resp.data.draft !== true) {
+              core.setFailed(`Release ${releaseId} (${resp.data.tag_name}) is no longer a draft.`);
+            }
+      - name: Preflight publish credentials
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+          GH_TOKEN_PRESENT: ${{ github.token != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$GH_TOKEN_PRESENT" != "true" ]; then
+            echo "::error::GITHUB_TOKEN is missing."
+            exit 1
+          fi
+          if [ -z "$NUGET_USER" ]; then
+            echo "NUGET_USER secret is not configured; publishing NuGet packages to GitHub Packages only."
+          fi
+
+  publish-release-assets:
+    name: Phase 4 - Publish release assets and attestations
+    if: inputs.dry_run != true
+    needs: [pre-check, publish-gate, prepare-release-bundle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: ./release-bundle
+      - name: Clobber matching draft assets and upload new release assets
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_ID: ${{ needs.pre-check.outputs.release_id }}
+        with:
+          script: |
+            const fs = await import('node:fs');
+            const path = await import('node:path');
+            const releaseId = Number(process.env.RELEASE_ID);
+            const { owner, repo } = context.repo;
+
+            function collectFiles(dir) {
+              const out = [];
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                  out.push(...collectFiles(full));
+                } else if (entry.isFile()) {
+                  out.push(full);
+                }
+              }
+              return out;
+            }
+
+            const files = collectFiles('./release-bundle');
+            const existing = await github.rest.repos.listReleaseAssets({
+              owner,
+              repo,
+              release_id: releaseId,
+              per_page: 100,
+            });
+
+            for (const filePath of files) {
+              const assetName = path.basename(filePath);
+              const prior = existing.data.find((a) => a.name === assetName);
+              if (prior) {
+                await github.rest.repos.deleteReleaseAsset({
+                  owner,
+                  repo,
+                  asset_id: prior.id,
+                });
+              }
+              const data = fs.readFileSync(filePath);
+              await github.rest.repos.uploadReleaseAsset({
+                owner,
+                repo,
+                release_id: releaseId,
+                name: assetName,
+                data,
+              });
+              core.info(`Uploaded asset ${assetName}`);
+            }
+      - name: Attest build provenance for release archives
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ./release-bundle/*.tar.gz
+            ./release-bundle/*.zip
+            ./release-bundle/SHA256SUMS.txt
+      - name: Attest SPDX SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            ./release-bundle/*.tar.gz
+            ./release-bundle/*.zip
+          sbom-path: ./release-bundle/sbom/_manifest/spdx_2.2/manifest.spdx.json
+
+  publish-docker:
+    name: Phase 4 - Push multi-arch container image to GHCR
+    if: inputs.dry_run != true
+    needs: [pre-check, publish-gate, build-docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      image_digest: ${{ steps.merge.outputs.digest }}
+    steps:
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Download staged OCI archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: oci-*
+          path: ./oci-staging
+          merge-multiple: true
+      - name: Push per-arch images and merge multi-arch manifest
+        id: merge
+        env:
+          SEMVER: ${{ needs.pre-check.outputs.semver }}
+          IMAGE: ghcr.io/streamactions/streamactions
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            LOAD_OUT="$(docker load -i "./oci-staging/streamactions-${arch}.oci.tar")"
+            echo "$LOAD_OUT"
+            LOADED_REF="$(printf '%s\n' "$LOAD_OUT" | sed -n 's/^Loaded image: //p; s/^Loaded image ID: //p' | head -n 1)"
+            test -n "$LOADED_REF"
+            docker tag "$LOADED_REF" "${IMAGE}:${SEMVER}-${arch}"
+            docker push "${IMAGE}:${SEMVER}-${arch}"
+          done
+          docker buildx imagetools create \
+            -t "${IMAGE}:${SEMVER}" \
+            -t "${IMAGE}:latest" \
+            "${IMAGE}:${SEMVER}-amd64" \
+            "${IMAGE}:${SEMVER}-arm64"
+          DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${SEMVER}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+      - name: Attest pushed multi-arch container image digest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/streamactions/streamactions
+          subject-digest: ${{ steps.merge.outputs.digest }}
+          push-to-registry: true
+
+  publish-nuget:
+    name: Phase 4 - Publish NuGet packages (GitHub Packages; optional NuGet.org)
+    if: inputs.dry_run != true
+    needs: [pre-check, publish-gate, pack-nuget-sdks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-publish-nuget'
+      - name: Download staged NuGet packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-packages
+          path: ./dist-nuget
+      - name: Push to GitHub Packages (and optional NuGet.org via OIDC)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+          GH_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          if [ -n "$NUGET_USER" ]; then
+            OIDC_JWT="$(curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://www.nuget.org" | jq -r '.value')"
+            NUGET_API_KEY="$(curl -fsSL -X POST "https://www.nuget.org/api/v2/token" \
+              -H "Content-Type: application/json" \
+              -H "X-NuGet-Session-Key: ${OIDC_JWT}" \
+              -d "{\"username\":\"${NUGET_USER}\",\"tokenType\":\"ApiKey\"}" | jq -r '.apiKey')"
+            dotnet nuget push "./dist-nuget/*.nupkg" \
+              --source "https://api.nuget.org/v3/index.json" \
+              --api-key "$NUGET_API_KEY" \
+              --skip-duplicate
+          fi
+          dotnet nuget push "./dist-nuget/*.nupkg" \
+            --source "https://nuget.pkg.github.com/${GH_OWNER}/index.json" \
+            --api-key "$GH_TOKEN" \
+            --skip-duplicate
+
+  publish-docs:
+    name: Phase 4 - Deploy documentation to GitHub Pages
+    if: inputs.dry_run != true
+    needs: [pre-check, publish-gate, build-docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  finalize-release:
+    name: Phase 4 - Publish draft release
+    if: inputs.dry_run != true
+    needs: [pre-check, publish-gate, publish-release-assets, publish-docker, publish-nuget, publish-docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      html_url: ${{ steps.publish.outputs.html_url }}
+    steps:
+      - name: Flip draft release to published
+        id: publish
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_ID: ${{ needs.pre-check.outputs.release_id }}
+        with:
+          script: |
+            const releaseId = Number(process.env.RELEASE_ID);
+            const updated = await github.rest.repos.updateRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: releaseId,
+              draft: false,
+            });
+            core.setOutput('html_url', updated.data.html_url);
+
+  release-summary:
+    name: Phase 5 - Write release summary
+    if: always()
+    needs:
+      - pre-check
+      - build-binaries
+      - prepare-release-bundle
+      - build-docker
+      - pack-nuget-sdks
+      - build-docs
+      - publish-gate
+      - publish-release-assets
+      - publish-docker
+      - publish-nuget
+      - publish-docs
+      - finalize-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Write structured release summary
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          UPLOAD_ARTIFACTS: ${{ inputs.upload_workflow_artifacts }}
+          TAG_NAME: ${{ needs.pre-check.outputs.tag_name }}
+          RELEASE_ID: ${{ needs.pre-check.outputs.release_id }}
+          HEAD_SHA: ${{ needs.pre-check.outputs.head_sha }}
+          RUN1_ID: ${{ needs.pre-check.outputs.run1_id }}
+          RUN1_STATUS: ${{ needs.pre-check.outputs.run1_status }}
+          RUN2_ID: ${{ needs.pre-check.outputs.run2_id }}
+          RUN2_STATUS: ${{ needs.pre-check.outputs.run2_status }}
+          MACOS_WAIVED: ${{ needs.pre-check.outputs.macos_waived }}
+          WAIVE_REASON: ${{ inputs.waive_reason }}
+          DB_SUMMARY: ${{ needs.pre-check.outputs.db_engines_summary }}
+          DIST_STATUS: ${{ needs.pre-check.outputs.distributed_routing_status }}
+          RES_PRECHECK: ${{ needs.pre-check.result }}
+          RES_BIN: ${{ needs.build-binaries.result }}
+          RES_BUNDLE: ${{ needs.prepare-release-bundle.result }}
+          RES_DOCKER: ${{ needs.build-docker.result }}
+          RES_NUGET: ${{ needs.pack-nuget-sdks.result }}
+          RES_DOCS: ${{ needs.build-docs.result }}
+          RES_GATE: ${{ needs.publish-gate.result }}
+          RES_PUB_ASSETS: ${{ needs.publish-release-assets.result }}
+          RES_PUB_DOCKER: ${{ needs.publish-docker.result }}
+          RES_PUB_NUGET: ${{ needs.publish-nuget.result }}
+          RES_PUB_DOCS: ${{ needs.publish-docs.result }}
+          RES_FINALIZE: ${{ needs.finalize-release.result }}
+          IMAGE_DIGEST: ${{ needs.publish-docker.outputs.image_digest }}
+          RELEASE_URL: ${{ needs.finalize-release.outputs.html_url }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          mode = "dry-run" if os.environ.get("DRY_RUN") == "true" else "live"
+          upload = os.environ.get("UPLOAD_ARTIFACTS", "false")
+          db_raw = os.environ.get("DB_SUMMARY", "{}") or "{}"
+          try:
+              db_map = json.loads(db_raw)
+          except json.JSONDecodeError:
+              db_map = {}
+
+          lines = [
+              "## Release Pipeline Summary",
+              f"- **Mode**: `{mode}`",
+              f"- **Tag**: `{os.environ.get('TAG_NAME', '')}`",
+              f"- **Release ID**: `{os.environ.get('RELEASE_ID', '')}`",
+              f"- **Commit SHA**: `{os.environ.get('HEAD_SHA', '')}`",
+              f"- **upload_workflow_artifacts**: `{upload}`",
+              "",
+              "### CI Audit",
+              f"- **Run 1 (non-macOS)**: `{os.environ.get('RUN1_STATUS', '')}` (run `{os.environ.get('RUN1_ID', '')}`)",
+              f"- **Run 2 (macOS)**: `{os.environ.get('RUN2_STATUS', '')}` (run `{os.environ.get('RUN2_ID', '')}`, waived=`{os.environ.get('MACOS_WAIVED', 'false')}`)",
+          ]
+          if os.environ.get("MACOS_WAIVED") == "true":
+              lines.append(f"- **Waiver reason**: {os.environ.get('WAIVE_REASON', '')}")
+          lines.append(f"- **Distributed routing**: `{os.environ.get('DIST_STATUS', '')}`")
+          lines.append("")
+          lines.append("### Database Engine Verification")
+          for engine in ("SQLite", "PostgreSQL 17", "MySQL 8.4", "MariaDB 11.8", "SQL Server 2022", "DB Migrations Gate"):
+              lines.append(f"- **{engine}**: `{db_map.get(engine, 'unknown')}`")
+          lines.extend([
+              "",
+              "### Job Results",
+              f"- `pre-check`: `{os.environ.get('RES_PRECHECK', '')}`",
+              f"- `build-binaries`: `{os.environ.get('RES_BIN', '')}`",
+              f"- `prepare-release-bundle`: `{os.environ.get('RES_BUNDLE', '')}`",
+              f"- `build-docker`: `{os.environ.get('RES_DOCKER', '')}`",
+              f"- `pack-nuget-sdks`: `{os.environ.get('RES_NUGET', '')}`",
+              f"- `build-docs`: `{os.environ.get('RES_DOCS', '')}`",
+              f"- `publish-gate`: `{os.environ.get('RES_GATE', '')}`",
+              f"- `publish-release-assets`: `{os.environ.get('RES_PUB_ASSETS', '')}`",
+              f"- `publish-docker`: `{os.environ.get('RES_PUB_DOCKER', '')}`",
+              f"- `publish-nuget`: `{os.environ.get('RES_PUB_NUGET', '')}`",
+              f"- `publish-docs`: `{os.environ.get('RES_PUB_DOCS', '')}`",
+              f"- `finalize-release`: `{os.environ.get('RES_FINALIZE', '')}`",
+          ])
+          if os.environ.get("IMAGE_DIGEST"):
+              lines.append(f"- **Container digest**: `ghcr.io/streamactions/streamactions@{os.environ['IMAGE_DIGEST']}`")
+          if os.environ.get("RELEASE_URL"):
+              lines.append(f"- **Release URL**: {os.environ['RELEASE_URL']}")
+
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY

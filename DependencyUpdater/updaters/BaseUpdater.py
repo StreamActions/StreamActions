@@ -22,37 +22,42 @@ Base abstractions, repository discovery utilities, HTTP helpers, and report form
 shared across all per-ecosystem dependency updaters.
 """
 
-from abc import ABC, abstractmethod
-from dataclasses import asdict, dataclass, field
 import fnmatch
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
+from abc import ABC, abstractmethod
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
 import requests
 
-ALLOWED_ACTION_OWNERS = frozenset({"actions", "github", "microsoft", "docker", "astral-sh"})
+ALLOWED_ACTION_OWNERS = frozenset(
+    {"actions", "github", "microsoft", "docker", "astral-sh"}
+)
 """
 GitHub organizations permitted for `uses:` workflow references.
 """
 
-EXCLUDED_DIR_NAMES = frozenset({
-    ".git",
-    ".vs",
-    ".venv",
-    "venv",
-    "__pycache__",
-    "bin",
-    "obj",
-    "node_modules",
-    ".agents",
-    ".output",
-    ".cache",
-    ".diff",
-})
+EXCLUDED_DIR_NAMES = frozenset(
+    {
+        ".git",
+        ".vs",
+        ".venv",
+        "venv",
+        "__pycache__",
+        "bin",
+        "obj",
+        "node_modules",
+        ".agents",
+        ".output",
+        ".cache",
+        ".diff",
+    }
+)
 """
 Directory names skipped during automatic repository project and file discovery.
 """
@@ -175,7 +180,9 @@ class BaseUpdater(ABC):
         self.repo_root = Path(repo_root).resolve()
         self.dry_run = dry_run
         self.verify = verify
-        self.github_token = github_token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        self.github_token = (
+            github_token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        )
         self.timeout = timeout
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": self.user_agent})
@@ -238,7 +245,9 @@ class BaseUpdater(ABC):
                     for raw_tfm in elem.text.split(";"):
                         match = _NET_TFM_RE.match(raw_tfm.strip())
                         if match:
-                            tfms.append((int(match.group("major")), int(match.group("minor"))))
+                            tfms.append(
+                                (int(match.group("major")), int(match.group("minor")))
+                            )
         return min(tfms) if tfms else None
 
     def http_request(
@@ -270,7 +279,11 @@ class BaseUpdater(ABC):
             raise RuntimeError(f"Refusing non-HTTPS URL: {url}")
 
         req_headers = dict(headers) if headers else {}
-        if self.github_token and self.ecosystem == "actions" and (parsed.hostname or "").lower() == "api.github.com":
+        if (
+            self.github_token
+            and self.ecosystem == "actions"
+            and (parsed.hostname or "").lower() == "api.github.com"
+        ):
             req_headers.setdefault("Authorization", f"Bearer {self.github_token}")
             req_headers.setdefault("Accept", "application/vnd.github+json")
             req_headers.setdefault("X-GitHub-Api-Version", "2022-11-28")
@@ -278,23 +291,34 @@ class BaseUpdater(ABC):
         last_exc: Exception | None = None
         for attempt in range(max_retries):
             try:
-                resp = self.session.request(method, url, headers=req_headers, timeout=self.timeout)
+                resp = self.session.request(
+                    method, url, headers=req_headers, timeout=self.timeout
+                )
                 if resp.status_code in allow_status:
                     return resp
-                if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_retries - 1:
+                if (
+                    resp.status_code in (429, 500, 502, 503, 504)
+                    and attempt < max_retries - 1
+                ):
                     time.sleep(2**attempt)
                     continue
-                raise RuntimeError(f"HTTP {resp.status_code} for {method} {url}: {resp.text[:300]}")
+                raise RuntimeError(
+                    f"HTTP {resp.status_code} for {method} {url}: {resp.text[:300]}"
+                )
             except requests.RequestException as exc:
                 last_exc = exc
                 if attempt < max_retries - 1:
                     time.sleep(2**attempt)
                     continue
-                raise RuntimeError(f"HTTP request failed for {method} {url}: {exc}") from exc
+                raise RuntimeError(
+                    f"HTTP request failed for {method} {url}: {exc}"
+                ) from exc
 
         raise RuntimeError(f"HTTP request failed for {method} {url}: {last_exc}")
 
-    def http_get_json(self, url: str, headers: dict[str, str] | None = None) -> dict | list:
+    def http_get_json(
+        self, url: str, headers: dict[str, str] | None = None
+    ) -> dict | list:
         """
         Fetch and decode a JSON payload from the specified URL.
 
@@ -450,7 +474,9 @@ def combine_command_output(stdout: str | None, stderr: str | None) -> str:
     return "\n".join(parts)
 
 
-def extract_failure_summary(output: str, max_lines: int = 3, max_chars: int = 400) -> str:
+def extract_failure_summary(
+    output: str, max_lines: int = 3, max_chars: int = 400
+) -> str:
     """
     Extract a concise single-line failure summary from combined command output.
 
@@ -466,7 +492,11 @@ def extract_failure_summary(output: str, max_lines: int = 3, max_chars: int = 40
         str: Single-line failure summary truncated to `max_chars`.
     """
     cleaned = strip_ansi(output or "").replace("\r\n", "\n").replace("\r", "\n")
-    non_empty = [re.sub(r"\s+", " ", line).strip() for line in cleaned.splitlines() if line.strip()]
+    non_empty = [
+        re.sub(r"\s+", " ", line).strip()
+        for line in cleaned.splitlines()
+        if line.strip()
+    ]
     if not non_empty:
         return ""
 
@@ -502,7 +532,9 @@ def _format_single_line_bullet(text: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
-def results_to_dict(results: list[EcosystemResult], runtime_tfm: tuple[int, int] | None = None) -> dict:
+def results_to_dict(
+    results: list[EcosystemResult], runtime_tfm: tuple[int, int] | None = None
+) -> dict:
     """
     Convert a list of `EcosystemResult` instances into a JSON-serializable dictionary.
 
@@ -514,13 +546,17 @@ def results_to_dict(results: list[EcosystemResult], runtime_tfm: tuple[int, int]
         dict: Serialized summary payload.
     """
     return {
-        "dotnet_runtime": f"net{runtime_tfm[0]}.{runtime_tfm[1]}" if runtime_tfm else None,
+        "dotnet_runtime": f"net{runtime_tfm[0]}.{runtime_tfm[1]}"
+        if runtime_tfm
+        else None,
         "has_changes": any(r.has_changes for r in results),
         "ecosystems": [asdict(r) for r in results],
     }
 
 
-def failures_to_dict(results: list[EcosystemResult], runtime_tfm: tuple[int, int] | None = None) -> dict:
+def failures_to_dict(
+    results: list[EcosystemResult], runtime_tfm: tuple[int, int] | None = None
+) -> dict:
     """
     Convert failure and error diagnostics across ecosystems into a JSON-serializable dictionary.
 
@@ -532,7 +568,9 @@ def failures_to_dict(results: list[EcosystemResult], runtime_tfm: tuple[int, int
         dict: Structured failure payload containing failing ecosystems, failures, errors, and skipped updates.
     """
     return {
-        "dotnet_runtime": f"net{runtime_tfm[0]}.{runtime_tfm[1]}" if runtime_tfm else None,
+        "dotnet_runtime": f"net{runtime_tfm[0]}.{runtime_tfm[1]}"
+        if runtime_tfm
+        else None,
         "has_failures": any(r.failures or r.errors for r in results),
         "ecosystems": [
             {
@@ -557,7 +595,9 @@ def _markdown_fence(text: str) -> str:
     Returns:
         str: Fence string consisting of at least three backticks.
     """
-    max_run = max((len(match.group(0)) for match in re.finditer(r"`+", text)), default=0)
+    max_run = max(
+        (len(match.group(0)) for match in re.finditer(r"`+", text)), default=0
+    )
     return "`" * max(3, max_run + 1)
 
 
@@ -574,18 +614,20 @@ def _escape_md_cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
-_MD_URL_TRANSLATION: dict[int, str] = str.maketrans({
-    "(": "%28",
-    ")": "%29",
-    "|": "%7C",
-    "<": "%3C",
-    ">": "%3E",
-    "[": "%5B",
-    "]": "%5D",
-    '"': "%22",
-    "'": "%27",
-    "`": "%60",
-})
+_MD_URL_TRANSLATION: dict[int, str] = str.maketrans(
+    {
+        "(": "%28",
+        ")": "%29",
+        "|": "%7C",
+        "<": "%3C",
+        ">": "%3E",
+        "[": "%5B",
+        "]": "%5D",
+        '"': "%22",
+        "'": "%27",
+        "`": "%60",
+    }
+)
 """
 Translation mapping for characters that could break out of Markdown link syntax or table cells.
 """
@@ -611,7 +653,7 @@ def _sanitize_md_url(url: str | None) -> str | None:
         return None
     try:
         parsed = urllib.parse.urlsplit(stripped)
-    except Exception:
+    except ValueError:
         return None
     if parsed.scheme.lower() != "https" or not parsed.netloc:
         return None
@@ -636,14 +678,18 @@ def format_markdown_report(
     """
     lines: list[str] = ["## Dependency Updates", ""]
     if runtime_tfm is not None:
-        lines.append(f"- **Active .NET Runtime Target:** `net{runtime_tfm[0]}.{runtime_tfm[1]}` (runtime-aligned packages capped at major `{runtime_tfm[0]}`)")
+        lines.append(
+            f"- **Active .NET Runtime Target:** `net{runtime_tfm[0]}.{runtime_tfm[1]}` (runtime-aligned packages capped at major `{runtime_tfm[0]}`)"
+        )
         lines.append("")
 
     has_failures = any(r.failures or r.errors for r in results)
     safe_run_url = _sanitize_md_url(workflow_run_url) if has_failures else None
     if safe_run_url:
         lines.append("> [!WARNING]")
-        lines.append(f"> Verification or update failures were recorded. Inspect the [workflow run logs]({safe_run_url}) for full diagnostics.")
+        lines.append(
+            f"> Verification or update failures were recorded. Inspect the [workflow run logs]({safe_run_url}) for full diagnostics."
+        )
         lines.append("")
 
     ecosystem_titles = {
@@ -655,7 +701,13 @@ def format_markdown_report(
 
     any_content = False
     for result in results:
-        if not (result.updates or result.skipped or result.errors or result.verification or result.failures):
+        if not (
+            result.updates
+            or result.skipped
+            or result.errors
+            or result.verification
+            or result.failures
+        ):
             continue
         any_content = True
         title = ecosystem_titles.get(result.ecosystem, result.ecosystem)
@@ -667,7 +719,11 @@ def format_markdown_report(
             lines.append("| :--- | :--- | :--- | :--- | :--- |")
             for upd in result.updates:
                 safe_url = _sanitize_md_url(upd.release_url)
-                name_cell = f"[{_escape_md_cell(upd.name)}]({safe_url})" if safe_url else f"`{_escape_md_cell(upd.name)}`"
+                name_cell = (
+                    f"[{_escape_md_cell(upd.name)}]({safe_url})"
+                    if safe_url
+                    else f"`{_escape_md_cell(upd.name)}`"
+                )
                 notes_cell = _escape_md_cell(upd.notes) if upd.notes else ""
                 lines.append(
                     f"| {name_cell} | `{_escape_md_cell(upd.old_version)}` | `{_escape_md_cell(upd.new_version)}` | `{_escape_md_cell(upd.source_file)}` | {notes_cell} |"
@@ -679,7 +735,9 @@ def format_markdown_report(
 
         if result.skipped:
             lines.append("<details>")
-            lines.append(f"<summary>Skipped or held-back updates ({len(result.skipped)})</summary>")
+            lines.append(
+                f"<summary>Skipped or held-back updates ({len(result.skipped)})</summary>"
+            )
             lines.append("")
             lines.append("| Dependency | Current | Candidate | File | Reason |")
             lines.append("| :--- | :--- | :--- | :--- | :--- |")
@@ -708,7 +766,9 @@ def format_markdown_report(
         lines.append("")
 
     lines.append("---")
-    lines.append("_Automated by `DependencyUpdater` via GitHub Actions. Security advisories continue to be handled by Dependabot._")
+    lines.append(
+        "_Automated by `DependencyUpdater` via GitHub Actions. Security advisories continue to be handled by Dependabot._"
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -733,7 +793,9 @@ def format_failures_markdown(
     """
     lines: list[str] = ["## Dependency Update Verification Failures", ""]
     if runtime_tfm is not None:
-        lines.append(f"- **Active .NET Runtime Target:** `net{runtime_tfm[0]}.{runtime_tfm[1]}`")
+        lines.append(
+            f"- **Active .NET Runtime Target:** `net{runtime_tfm[0]}.{runtime_tfm[1]}`"
+        )
         lines.append("")
 
     has_failures = any(r.failures or r.errors for r in results)
@@ -766,14 +828,18 @@ def format_failures_markdown(
             lines.append("")
 
         for idx, failure in enumerate(result.failures, start=1):
-            lines.append(f"#### Failure {idx}: `{_format_single_line_bullet(failure.stage)}` ({failure.scope}, exit code {failure.exit_code})")
+            lines.append(
+                f"#### Failure {idx}: `{_format_single_line_bullet(failure.stage)}` ({failure.scope}, exit code {failure.exit_code})"
+            )
             lines.append("")
             if failure.command:
                 cmd_text = _format_single_line_bullet(" ".join(failure.command))
                 cmd_fence = _markdown_fence(cmd_text)
                 lines.append(f"- **Command:** {cmd_fence}{cmd_text}{cmd_fence}")
             if failure.summary:
-                lines.append(f"- **Summary:** {_format_single_line_bullet(failure.summary)}")
+                lines.append(
+                    f"- **Summary:** {_format_single_line_bullet(failure.summary)}"
+                )
             if failure.packages:
                 lines.append("")
                 lines.append("| Package | From | To | File |")
@@ -788,7 +854,9 @@ def format_failures_markdown(
             if clean_stdout or clean_stderr:
                 log_sections: list[str] = []
                 if clean_stdout and clean_stderr:
-                    log_sections.append(f"[stdout]\n{clean_stdout}\n\n[stderr]\n{clean_stderr}")
+                    log_sections.append(
+                        f"[stdout]\n{clean_stdout}\n\n[stderr]\n{clean_stderr}"
+                    )
                 elif clean_stdout:
                     log_sections.append(clean_stdout)
                 else:
@@ -810,4 +878,3 @@ def format_failures_markdown(
         lines.append("")
 
     return "\n".join(lines) + "\n"
-

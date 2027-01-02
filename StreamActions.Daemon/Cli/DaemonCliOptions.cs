@@ -29,6 +29,31 @@ internal sealed class DaemonCliOptions
     public bool NoWeb { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the process should run a lightweight HTTP <c>/healthz</c> probe and exit.
+    /// </summary>
+    public bool HealthCheck { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the process should apply pending core and plugin database migrations and exit without starting Kestrel or hosted services.
+    /// </summary>
+    public bool MigrateOnly { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the process should run offline deterministic documentation generation and exit.
+    /// </summary>
+    public bool GenerateDocs { get; init; }
+
+    /// <summary>
+    /// Gets the target directory passed to <c>--generate-docs</c>, or <see langword="null"/> to use the default <c>docs/reference/generated</c>.
+    /// </summary>
+    public string? GenerateDocsOutputDir { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether <c>--generate-docs</c> should verify files without overwriting them and exit non-zero on drift.
+    /// </summary>
+    public bool VerifyNoChanges { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether upstream Sentry telemetry opt-in was requested via CLI flag.
     /// </summary>
     public bool SentryOptIn { get; init; }

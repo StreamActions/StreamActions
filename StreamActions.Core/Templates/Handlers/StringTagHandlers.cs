@@ -25,6 +25,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{upper &lt;str&gt;}</c> tag, converting text to uppercase using invariant culture.
 /// </summary>
+/// <example>
+/// <code>{upper "hello"}</code>
+/// <code>{upper {sender}}</code>
+/// </example>
 public sealed class UpperTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -54,6 +58,10 @@ public sealed class UpperTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{lower &lt;str&gt;}</c> tag, converting text to lowercase using invariant culture.
 /// </summary>
+/// <example>
+/// <code>{lower "HELLO"}</code>
+/// <code>{lower {sender}}</code>
+/// </example>
 public sealed class LowerTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -82,8 +90,12 @@ public sealed class LowerTagHandler : ICommandTagHandler
 }
 
 /// <summary>
-/// Handles the <c>{replace &lt;str&gt; &lt;find&gt; &lt;repl&gt;}</c> tag using ordinal string replacement.
+/// Handles the <c>{replace &lt;str&gt; &lt;find&gt; [repl]}</c> tag using ordinal string replacement.
 /// </summary>
+/// <example>
+/// <code>{replace "hello world" "world" "chat"}</code>
+/// <code>{replace "a-b-c" "-"}</code>
+/// </example>
 public sealed class ReplaceTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -136,6 +148,10 @@ public sealed class ReplaceTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{url_encode &lt;str&gt;}</c> tag using <see cref="Uri.EscapeDataString(string)"/>.
 /// </summary>
+/// <example>
+/// <code>{url_encode "hello world"}</code>
+/// <code>{url_encode {args}}</code>
+/// </example>
 public sealed class UrlEncodeTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -165,6 +181,9 @@ public sealed class UrlEncodeTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{repeat &lt;count&gt; &lt;str&gt;}</c> tag with a bounded repetition cap.
 /// </summary>
+/// <example>
+/// <code>{repeat 3 "ha"}</code>
+/// </example>
 public sealed class RepeatTagHandler : ICommandTagHandler
 {
     /// <summary>
@@ -229,6 +248,9 @@ public sealed class RepeatTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{nl}</c> tag, emitting a newline character.
 /// </summary>
+/// <example>
+/// <code>Line 1{nl}Line 2</code>
+/// </example>
 public sealed class NewLineTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

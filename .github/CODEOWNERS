@@ -1,0 +1,6 @@
+# Code owners for sensitive API surface, database migrations, and CI/CD workflow files.
+
+**/PublicAPI.Shipped.txt @gmt2001
+**/PublicAPI.Unshipped.txt @gmt2001
+StreamActions.Database/Migrations/** @gmt2001
+.github/workflows/ @gmt2001

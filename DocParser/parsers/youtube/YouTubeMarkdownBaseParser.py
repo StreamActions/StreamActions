@@ -21,10 +21,10 @@
 Shared base class and Markdown helpers for YouTube and Google Identity documentation parsers.
 """
 
-from collections.abc import Iterator
-from pathlib import Path
 import re
 import sys
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 _PARSERS_DIR = str(Path(__file__).resolve().parent.parent)
@@ -100,7 +100,7 @@ class YouTubeMarkdownBaseParser(BaseParser):
                 normalized,
                 headers={"User-Agent": "streamactions.doc.parser/1"},
             )
-        except Exception:
+        except _base_parser_module.requests.RequestException:
             return None
         if resp.status_code != 200:
             return None
@@ -418,11 +418,12 @@ class YouTubeMarkdownBaseParser(BaseParser):
             list[str]: Trimmed cell strings.
         """
         s = line.strip()
-        if s.startswith("|"):
-            s = s[1:]
+        s = s.removeprefix("|")
         if s.endswith("|") and not s.endswith("\\|"):
             s = s[:-1]
-        return [cell.replace("\\|", "|").strip() for cell in cls._UNESCAPED_PIPE_RE.split(s)]
+        return [
+            cell.replace("\\|", "|").strip() for cell in cls._UNESCAPED_PIPE_RE.split(s)
+        ]
 
     @classmethod
     def extractRawTables(

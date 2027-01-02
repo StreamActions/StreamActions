@@ -23,9 +23,9 @@ Ed25519 signature headers, webhook event types, and payload fields.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -71,7 +71,9 @@ class ThroneParser(BaseParser):
             ``endpoints``.
         """
         soup = BeautifulSoup(html, "html5lib")
-        for tag in soup.find_all(["script", "style", "noscript", "nav", "footer", "svg"]):
+        for tag in soup.find_all(
+            ["script", "style", "noscript", "nav", "footer", "svg"]
+        ):
             tag.decompose()
 
         title_tag = (
@@ -161,7 +163,9 @@ class ThroneParser(BaseParser):
             children = [child for child in root.children if isinstance(child, Tag)]
             tables = self._extractTables(children)
             fields = self._extractFields(children, tables)
-            sig_headers = self._extractSignatureHeaders(default_category, children, tables)
+            sig_headers = self._extractSignatureHeaders(
+                default_category, children, tables
+            )
             discovered_events = self._extractEventTypes(
                 default_category, children, tables
             )
@@ -286,9 +290,13 @@ class ThroneParser(BaseParser):
                 "event" in headers_lower[0] or "type" in headers_lower[0]
             ):
                 for row in table["rows"]:
-                    if row and row[0] and re.fullmatch(r"[a-z][a-z0-9_]+", row[0]):
-                        if row[0] not in events:
-                            events.append(row[0])
+                    if (
+                        row
+                        and row[0]
+                        and re.fullmatch(r"[a-z][a-z0-9_]+", row[0])
+                        and row[0] not in events
+                    ):
+                        events.append(row[0])
 
         for node in nodes:
             pre_tags = [node] if node.name == "pre" else node.find_all("pre")
@@ -300,7 +308,11 @@ class ThroneParser(BaseParser):
                 if isinstance(payload, dict):
                     for key in ("event", "type", "event_type"):
                         value = payload.get(key)
-                        if isinstance(value, str) and value.strip() and value not in events:
+                        if (
+                            isinstance(value, str)
+                            and value.strip()
+                            and value not in events
+                        ):
                             events.append(value.strip())
 
         return events

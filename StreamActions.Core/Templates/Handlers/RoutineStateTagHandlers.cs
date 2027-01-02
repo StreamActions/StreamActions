@@ -21,6 +21,10 @@ namespace StreamActions.Core.Templates.Handlers;
 /// <summary>
 /// Handles the <c>{var &lt;name&gt; [value]}</c> tag for reading and writing routine-scoped variables on <see cref="ITagEvaluationContext"/>.
 /// </summary>
+/// <example>
+/// <code>{var "greeting" "Hello!"}</code>
+/// <code>{var "greeting"}</code>
+/// </example>
 public sealed class VarTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />
@@ -69,6 +73,10 @@ public sealed class VarTagHandler : ICommandTagHandler
 /// <summary>
 /// Handles the <c>{cancel [reason]}</c> tag, marking the evaluation context as canceled and short-circuiting subsequent nodes.
 /// </summary>
+/// <example>
+/// <code>{cancel}</code>
+/// <code>{cancel "Cooldown active."}</code>
+/// </example>
 public sealed class CancelTagHandler : ICommandTagHandler
 {
     /// <inheritdoc />

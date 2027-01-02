@@ -177,6 +177,7 @@ public static class WebServiceCollectionExtensions
         services.TryAddSingleton<IOverlayPresenceTracker, OverlayPresenceTracker>();
         _ = services.Replace(ServiceDescriptor.Singleton<IOverlayAlertDispatcher, OverlayAlertDispatcher>());
         services.TryAddSingleton<IDpapiBackupBannerDismissalStore, InMemoryDpapiBackupBannerDismissalStore>();
+        services.TryAddSingleton<OfflineDocsCatalogProvider>();
         services.TryAddScoped<IViewerPortalService, ViewerPortalService>();
         _ = services.AddRazorComponents()
             .AddInteractiveServerComponents(static options =>
@@ -295,6 +296,8 @@ public static class WebServiceCollectionExtensions
                 return CreateSlidingWindowPartition($"{authKey}|{clientIp}", permitLimit: 10);
             });
         });
+        _ = services.AddEndpointsApiExplorer();
+        _ = services.AddOpenApi();
         _ = services.AddHealthChecks()
             .AddCheck<PluginReadinessHealthCheck>("plugins", tags: ["ready"]);
 

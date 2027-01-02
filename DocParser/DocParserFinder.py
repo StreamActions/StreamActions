@@ -24,10 +24,13 @@ Find DocParser attributes in a folder structure and return their parameters
 import argparse
 import json
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
-docparserpattern = re.compile(r"(?s)\[DocParser\(\s*\"(?P<friendlyname>[^\"]+)\"\s*,\s*(?P<issue>[0-9]+)\s*,\s*\"(?P<url>[^\"]+)\"\s*,\s*\"(?P<parser>[^\"]+)\"\s*\)\]")
+docparserpattern = re.compile(
+    r"(?s)\[DocParser\(\s*\"(?P<friendlyname>[^\"]+)\"\s*,\s*(?P<issue>[0-9]+)\s*,\s*\"(?P<url>[^\"]+)\"\s*,\s*\"(?P<parser>[^\"]+)\"\s*\)\]"
+)
+
 
 def testfolder(folder: str | Path, glob: str = "*.cs") -> dict:
     """
@@ -47,6 +50,7 @@ def testfolder(folder: str | Path, glob: str = "*.cs") -> dict:
         if data is not None:
             ret[str(file.absolute().relative_to(execpath, walk_up=True))] = data
     return ret
+
 
 def testfile(filePath: str | Path) -> list | None:
     """
@@ -82,10 +86,17 @@ def testfile(filePath: str | Path) -> list | None:
         m = docparserpattern.search(lines, m.end())
     return matches
 
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Find DocParser attributes in a folder structure and return their parameters")
-    parser.add_argument("--folder", action="store", help="The folder to search", required=True)
-    parser.add_argument("--out", action="store", help="Output to the specified file instead of STDOUT")
+    parser = argparse.ArgumentParser(
+        description="Find DocParser attributes in a folder structure and return their parameters"
+    )
+    parser.add_argument(
+        "--folder", action="store", help="The folder to search", required=True
+    )
+    parser.add_argument(
+        "--out", action="store", help="Output to the specified file instead of STDOUT"
+    )
     args = parser.parse_args()
     ret = testfolder(args.folder)
     if args.out == None:

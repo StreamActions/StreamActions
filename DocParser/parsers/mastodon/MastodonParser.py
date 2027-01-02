@@ -23,9 +23,9 @@ sources.
 """
 
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -92,7 +92,9 @@ class MastodonParser(BaseParser):
             dict[str, Any]: Parsed ``toc`` and ``endpoints`` dictionary.
         """
         soup = BeautifulSoup(html, "html5lib")
-        for tag in soup.find_all(["script", "style", "noscript", "nav", "footer", "svg"]):
+        for tag in soup.find_all(
+            ["script", "style", "noscript", "nav", "footer", "svg"]
+        ):
             tag.decompose()
         for anchor in soup.find_all("a", class_="anchor"):
             anchor.decompose()
@@ -137,7 +139,9 @@ class MastodonParser(BaseParser):
             code_blocks = [
                 code.get_text("\n", strip=True)
                 for sibling in siblings
-                for code in ([sibling] if sibling.name == "pre" else sibling.find_all("pre"))
+                for code in (
+                    [sibling] if sibling.name == "pre" else sibling.find_all("pre")
+                )
             ]
             tables = self._extractHtmlTables(siblings)
             dl_items = self._extractDefinitionLists(siblings)
@@ -333,7 +337,9 @@ class MastodonParser(BaseParser):
                         front,
                         re.MULTILINE,
                     )
-                    title = self._cleanText(title_match.group(1)) if title_match else None
+                    title = (
+                        self._cleanText(title_match.group(1)) if title_match else None
+                    )
                     return title, normalized[end_idx + len(marker) :]
         return None, normalized
 
@@ -452,10 +458,8 @@ class MastodonParser(BaseParser):
             list[str]: Cleaned cell strings.
         """
         stripped = row.strip()
-        if stripped.startswith("|"):
-            stripped = stripped[1:]
-        if stripped.endswith("|"):
-            stripped = stripped[:-1]
+        stripped = stripped.removeprefix("|")
+        stripped = stripped.removesuffix("|")
         return [self._cleanText(cell.strip("` ")) for cell in stripped.split("|")]
 
     def _extractMarkdownBullets(self, lines: list[str]) -> list[dict[str, str]]:
@@ -508,9 +512,7 @@ class MastodonParser(BaseParser):
             return self._cleanText(stripped.replace("`", ""))
         return ""
 
-    def _extractScopes(
-        self, text: str, tables: list[dict[str, Any]]
-    ) -> list[str]:
+    def _extractScopes(self, text: str, tables: list[dict[str, Any]]) -> list[str]:
         """
         Extract Mastodon OAuth scopes from scope-labeled lines and tables.
 
@@ -572,11 +574,13 @@ class MastodonParser(BaseParser):
             headers = [h.lower() for h in table["headers"]]
             if not headers:
                 continue
-            target_is_entity = any(
-                token in headers[0] for token in ("attribute", "field", "property")
-            ) or default_is_entity
+            target_is_entity = (
+                any(token in headers[0] for token in ("attribute", "field", "property"))
+                or default_is_entity
+            )
             target_is_param = any(
-                token in headers[0] for token in ("parameter", "param", "header", "query")
+                token in headers[0]
+                for token in ("parameter", "param", "header", "query")
             )
             for row in table["rows"]:
                 if not row or not row[0]:

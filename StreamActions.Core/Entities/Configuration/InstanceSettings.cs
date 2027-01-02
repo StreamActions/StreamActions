@@ -242,6 +242,21 @@ public sealed class InstanceSettings
     public string? DpapiRootKeyBackupFingerprint { get; set; }
 
     /// <summary>
+    /// Default interval in minutes between background application update checks (6 hours).
+    /// </summary>
+    public const int DefaultAppUpdateScanIntervalMinutes = 360;
+
+    /// <summary>
+    /// Minimum allowed interval in minutes between background application update checks.
+    /// </summary>
+    public const int MinAppUpdateScanIntervalMinutes = 15;
+
+    /// <summary>
+    /// Maximum allowed interval in minutes between background application update checks (7 days).
+    /// </summary>
+    public const int MaxAppUpdateScanIntervalMinutes = 10080;
+
+    /// <summary>
     /// Gets or sets a value indicating whether periodic background plugin repository update scanning is enabled.
     /// </summary>
     public bool PluginUpdateAutoScanEnabled { get; set; } = true;
@@ -250,6 +265,16 @@ public sealed class InstanceSettings
     /// Gets or sets the interval in minutes between background plugin repository update scans.
     /// </summary>
     public int PluginUpdateScanIntervalMinutes { get; set; } = 360;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether periodic background application update checking is enabled.
+    /// </summary>
+    public bool AppUpdateAutoScanEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the interval in minutes between background application update checks (15 to 10080).
+    /// </summary>
+    public int AppUpdateScanIntervalMinutes { get; set; } = DefaultAppUpdateScanIntervalMinutes;
 
     /// <summary>
     /// Gets or sets the optional externally reachable base URL used for platform webhook callbacks.

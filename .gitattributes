@@ -2,7 +2,7 @@
 * text=auto
 
 # Custom for Visual Studio
-*.cs    diff=csharp
+*.cs    text eol=crlf diff=csharp
 
 # Standard to msysgit
 *.doc   diff=astextplain
@@ -16,5 +16,9 @@
 *.rtf   diff=astextplain
 *.RTF   diff=astextplain
 
-# Shell scripts are always LF
+# Shell scripts, Python, YAML, and JSON are always LF
 *.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf

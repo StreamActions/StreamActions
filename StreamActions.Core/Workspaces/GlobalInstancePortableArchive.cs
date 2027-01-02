@@ -331,6 +331,16 @@ public sealed class PortableInstanceSettingsDto
     public int PluginUpdateScanIntervalMinutes { get; set; } = 360;
 
     /// <summary>
+    /// Gets or sets a value indicating whether automatic application update checking is enabled.
+    /// </summary>
+    public bool AppUpdateAutoScanEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the application update check interval in minutes.
+    /// </summary>
+    public int AppUpdateScanIntervalMinutes { get; set; } = InstanceSettings.DefaultAppUpdateScanIntervalMinutes;
+
+    /// <summary>
     /// Gets or sets the optional public webhook base URL string.
     /// </summary>
     [SuppressMessage("Design", "CA1056:URI-like properties should not be strings", Justification = "Mirrors EF Core nullable string column in archive DTO.")]

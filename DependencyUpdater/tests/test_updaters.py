@@ -24,11 +24,11 @@ GitHubActionsUpdater, and the DependencyUpdater CLI orchestrator.
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 _DEP_UPDATER_ROOT = Path(__file__).resolve().parent.parent
@@ -36,13 +36,11 @@ if str(_DEP_UPDATER_ROOT) not in sys.path:
     sys.path.insert(0, str(_DEP_UPDATER_ROOT))
 
 import DependencyUpdater as cli
-from updaters import (
-    VerificationFailure as ExportedVerificationFailure,
-    combine_command_output as exported_combine_command_output,
-    extract_failure_summary as exported_extract_failure_summary,
-    failures_to_dict as exported_failures_to_dict,
-    format_failures_markdown as exported_format_failures_markdown,
-)
+from updaters import VerificationFailure as ExportedVerificationFailure
+from updaters import combine_command_output as exported_combine_command_output
+from updaters import extract_failure_summary as exported_extract_failure_summary
+from updaters import failures_to_dict as exported_failures_to_dict
+from updaters import format_failures_markdown as exported_format_failures_markdown
 from updaters.BaseUpdater import (
     BaseUpdater,
     DependencyUpdate,
@@ -58,7 +56,11 @@ from updaters.BaseUpdater import (
     format_markdown_report,
     strip_ansi,
 )
-from updaters.DockerUpdater import DockerUpdater, align_dotnet_image_tag, parse_image_reference
+from updaters.DockerUpdater import (
+    DockerUpdater,
+    align_dotnet_image_tag,
+    parse_image_reference,
+)
 from updaters.DotNetUpdater import (
     DotNetUpdater,
     _package_family_key,
@@ -82,19 +84,35 @@ class DotNetUpdaterTests(unittest.TestCase):
         """
         Verify runtime-aligned packages trigger the major-version cap while non-runtime exclusions do not.
         """
-        self.assertTrue(is_runtime_aligned_package("Microsoft.AspNetCore.DataProtection"))
+        self.assertTrue(
+            is_runtime_aligned_package("Microsoft.AspNetCore.DataProtection")
+        )
         self.assertTrue(is_runtime_aligned_package("Microsoft.EntityFrameworkCore"))
-        self.assertTrue(is_runtime_aligned_package("Microsoft.EntityFrameworkCore.Sqlite"))
-        self.assertTrue(is_runtime_aligned_package("Microsoft.Extensions.Caching.Hybrid"))
+        self.assertTrue(
+            is_runtime_aligned_package("Microsoft.EntityFrameworkCore.Sqlite")
+        )
+        self.assertTrue(
+            is_runtime_aligned_package("Microsoft.Extensions.Caching.Hybrid")
+        )
         self.assertTrue(is_runtime_aligned_package("System.Text.Json"))
         self.assertTrue(is_runtime_aligned_package("System.Formats.Asn1"))
         self.assertFalse(is_runtime_aligned_package("System.IO.Abstractions"))
-        self.assertFalse(is_runtime_aligned_package("System.IO.Abstractions.TestingHelpers"))
-        self.assertFalse(is_runtime_aligned_package("SYSTEM.IO.ABSTRACTIONS.TESTINGHELPERS"))
-        self.assertFalse(is_runtime_aligned_package("Microsoft.IdentityModel.JsonWebTokens"))
+        self.assertFalse(
+            is_runtime_aligned_package("System.IO.Abstractions.TestingHelpers")
+        )
+        self.assertFalse(
+            is_runtime_aligned_package("SYSTEM.IO.ABSTRACTIONS.TESTINGHELPERS")
+        )
+        self.assertFalse(
+            is_runtime_aligned_package("Microsoft.IdentityModel.JsonWebTokens")
+        )
         self.assertFalse(is_runtime_aligned_package("Microsoft.NET.Test.Sdk"))
         self.assertFalse(is_runtime_aligned_package("FluentAssertions"))
-        self.assertFalse(is_runtime_aligned_package("System.Text.Json", exclusions=("System.Text.Json",)))
+        self.assertFalse(
+            is_runtime_aligned_package(
+                "System.Text.Json", exclusions=("System.Text.Json",)
+            )
+        )
 
     def test_dotnet_updater_caps_runtime_and_transitive_ef_packages(self) -> None:
         """
@@ -147,12 +165,28 @@ class DotNetUpdaterTests(unittest.TestCase):
 
             catalogs = {
                 "microsoft.extensions.caching.hybrid": [
-                    {"version": "10.11.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]},
-                    {"version": "11.0.0", "listed": True, "dependencyGroups": [{"targetFramework": "netstandard2.0"}]},
+                    {
+                        "version": "10.11.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    },
+                    {
+                        "version": "11.0.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "netstandard2.0"}],
+                    },
                 ],
                 "microsoft.aspnetcore.dataprotection": [
-                    {"version": "10.0.16", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]},
-                    {"version": "11.0.0", "listed": True, "dependencyGroups": [{"targetFramework": "net11.0"}]},
+                    {
+                        "version": "10.0.16",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    },
+                    {
+                        "version": "11.0.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net11.0"}],
+                    },
                 ],
                 "npgsql.entityframeworkcore.postgresql": [
                     {
@@ -161,7 +195,12 @@ class DotNetUpdaterTests(unittest.TestCase):
                         "dependencyGroups": [
                             {
                                 "targetFramework": "net10.0",
-                                "dependencies": [{"id": "Microsoft.EntityFrameworkCore", "range": "[10.0.15, )"}],
+                                "dependencies": [
+                                    {
+                                        "id": "Microsoft.EntityFrameworkCore",
+                                        "range": "[10.0.15, )",
+                                    }
+                                ],
                             }
                         ],
                     },
@@ -171,32 +210,61 @@ class DotNetUpdaterTests(unittest.TestCase):
                         "dependencyGroups": [
                             {
                                 "targetFramework": "net10.0",
-                                "dependencies": [{"id": "Microsoft.EntityFrameworkCore", "range": "[11.0.0, )"}],
+                                "dependencies": [
+                                    {
+                                        "id": "Microsoft.EntityFrameworkCore",
+                                        "range": "[11.0.0, )",
+                                    }
+                                ],
                             }
                         ],
                     },
                 ],
                 "microsoft.identitymodel.jsonwebtokens": [
-                    {"version": "9.1.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}
+                    {
+                        "version": "9.1.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
                 ],
                 "some.futureonly.lib": [
-                    {"version": "2.0.0", "listed": True, "dependencyGroups": [{"targetFramework": "net11.0"}]}
+                    {
+                        "version": "2.0.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net11.0"}],
+                    }
                 ],
                 "dotnet-reportgenerator-globaltool": [
-                    {"version": "5.5.1", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}
+                    {
+                        "version": "5.5.1",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
                 ],
             }
 
             updater = DotNetUpdater(root, dry_run=False, verify=False)
-            with patch.object(updater, "_fetch_catalog_entries", side_effect=lambda pkg: catalogs[pkg.lower()]):
+            with patch.object(
+                updater,
+                "_fetch_catalog_entries",
+                side_effect=lambda pkg: catalogs[pkg.lower()],
+            ):
                 result = updater.update()
 
             self.assertEqual(result.errors, [])
             updated_map = {u.name: u.new_version for u in result.updates}
-            self.assertEqual(updated_map["Microsoft.Extensions.Caching.Hybrid"], "10.11.0")
-            self.assertEqual(updated_map["Microsoft.AspNetCore.DataProtection"], "10.0.16")
-            self.assertEqual(updated_map["Npgsql.EntityFrameworkCore.PostgreSQL"], "10.0.4")
-            self.assertEqual(updated_map["Microsoft.IdentityModel.JsonWebTokens"], "9.1.0")
+            self.assertEqual(
+                updated_map["Microsoft.Extensions.Caching.Hybrid"], "10.11.0"
+            )
+            self.assertEqual(
+                updated_map["Microsoft.AspNetCore.DataProtection"], "10.0.16"
+            )
+            self.assertEqual(
+                updated_map["Npgsql.EntityFrameworkCore.PostgreSQL"], "10.0.4"
+            )
+            self.assertEqual(
+                updated_map["Microsoft.IdentityModel.JsonWebTokens"], "9.1.0"
+            )
             self.assertEqual(updated_map["dotnet-reportgenerator-globaltool"], "5.5.1")
             self.assertNotIn("Some.FutureOnly.Lib", updated_map)
 
@@ -205,10 +273,14 @@ class DotNetUpdaterTests(unittest.TestCase):
             self.assertIn("Npgsql.EntityFrameworkCore.PostgreSQL", skipped_names)
             self.assertIn("Some.FutureOnly.Lib", skipped_names)
 
-            dependabot_text = (root / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+            dependabot_text = (root / ".github" / "dependabot.yml").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('">= 11.0.0"', dependabot_text)
 
-    def test_dotnet_updater_allows_excluded_system_dependencies_and_caps_runtime_system_dependencies(self) -> None:
+    def test_dotnet_updater_allows_excluded_system_dependencies_and_caps_runtime_system_dependencies(
+        self,
+    ) -> None:
         """
         Verify `_check_candidate_compatibility` and `DotNetUpdater.update()` allow updates whose
         transitive dependencies are on the non-runtime exclusion list (such as
@@ -238,7 +310,9 @@ class DotNetUpdaterTests(unittest.TestCase):
                 "dependencyGroups": [
                     {
                         "targetFramework": "net8.0",
-                        "dependencies": [{"id": "System.IO.Abstractions", "range": "[17.0.24, )"}],
+                        "dependencies": [
+                            {"id": "System.IO.Abstractions", "range": "[17.0.24, )"}
+                        ],
                     }
                 ],
             }
@@ -248,7 +322,9 @@ class DotNetUpdaterTests(unittest.TestCase):
                 "dependencyGroups": [
                     {
                         "targetFramework": "net10.0",
-                        "dependencies": [{"id": "System.Text.Json", "range": "[11.0.0, )"}],
+                        "dependencies": [
+                            {"id": "System.Text.Json", "range": "[11.0.0, )"}
+                        ],
                     }
                 ],
             }
@@ -258,26 +334,45 @@ class DotNetUpdaterTests(unittest.TestCase):
                 "dependencyGroups": [
                     {
                         "targetFramework": "net10.0",
-                        "dependencies": [{"id": "System.Text.Json", "range": "[10.0.0, )"}],
+                        "dependencies": [
+                            {"id": "System.Text.Json", "range": "[10.0.0, )"}
+                        ],
                     }
                 ],
             }
 
             updater = DotNetUpdater(root, dry_run=False, verify=False)
-            self.assertIsNone(updater._check_candidate_compatibility("Deque.AxeCore.Playwright", axe_entry, (10, 0)))
+            self.assertIsNone(
+                updater._check_candidate_compatibility(
+                    "Deque.AxeCore.Playwright", axe_entry, (10, 0)
+                )
+            )
             self.assertIsNotNone(
-                updater._check_candidate_compatibility("Some.Serializer.Wrapper", capped_wrapper_entry, (10, 0))
+                updater._check_candidate_compatibility(
+                    "Some.Serializer.Wrapper", capped_wrapper_entry, (10, 0)
+                )
             )
 
             catalogs = {
                 "deque.axecore.playwright": [axe_entry],
                 "system.io.abstractions": [
-                    {"version": "21.0.2", "listed": True, "dependencyGroups": [{"targetFramework": "net8.0"}]}
+                    {
+                        "version": "21.0.2",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net8.0"}],
+                    }
                 ],
-                "some.serializer.wrapper": [compatible_wrapper_entry, capped_wrapper_entry],
+                "some.serializer.wrapper": [
+                    compatible_wrapper_entry,
+                    capped_wrapper_entry,
+                ],
             }
 
-            with patch.object(updater, "_fetch_catalog_entries", side_effect=lambda pkg: catalogs[pkg.lower()]):
+            with patch.object(
+                updater,
+                "_fetch_catalog_entries",
+                side_effect=lambda pkg: catalogs[pkg.lower()],
+            ):
                 result = updater.update()
 
             self.assertEqual(result.errors, [])
@@ -288,7 +383,9 @@ class DotNetUpdaterTests(unittest.TestCase):
 
             skipped_map = {s.name: s.reason for s in result.skipped}
             self.assertIn("Some.Serializer.Wrapper", skipped_map)
-            self.assertIn("System.Text.Json >= 11.0.0", skipped_map["Some.Serializer.Wrapper"])
+            self.assertIn(
+                "System.Text.Json >= 11.0.0", skipped_map["Some.Serializer.Wrapper"]
+            )
             self.assertNotIn("Deque.AxeCore.Playwright", skipped_map)
             self.assertNotIn("System.IO.Abstractions", skipped_map)
 
@@ -313,10 +410,10 @@ class PythonUpdaterTests(unittest.TestCase):
         """
         content = (
             "[project]\n"
-            'dependencies = [\n'
+            "dependencies = [\n"
             '    "requests>=2.34.2",\n'
             '    "httpx[http2]>=0.27.0,<1.0.0",\n'
-            '    "idna>=3.18 ; python_version >= \'3.13\'",\n'
+            "    \"idna>=3.18 ; python_version >= '3.13'\",\n"
             "]\n"
         )
         updated, changes = update_pyproject_specifiers(
@@ -325,7 +422,7 @@ class PythonUpdaterTests(unittest.TestCase):
         )
         self.assertIn('"requests>=2.35.1"', updated)
         self.assertIn('"httpx[http2]>=0.28.1,<1.0.0"', updated)
-        self.assertIn('"idna>=3.18 ; python_version >= \'3.13\'"', updated)
+        self.assertIn("\"idna>=3.18 ; python_version >= '3.13'\"", updated)
         self.assertEqual(len(changes), 2)
 
     def test_python_updater_updates_pyproject_and_lock(self) -> None:
@@ -346,24 +443,33 @@ class PythonUpdaterTests(unittest.TestCase):
             )
             ignored = root / ".venv" / "sub"
             ignored.mkdir(parents=True)
-            (ignored / "pyproject.toml").write_text('[project]\nname = "ignored"\n', encoding="utf-8")
+            (ignored / "pyproject.toml").write_text(
+                '[project]\nname = "ignored"\n', encoding="utf-8"
+            )
 
             updater = PythonUpdater(root, dry_run=False, verify=True)
 
-            def fake_run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+            def fake_run(
+                args: list[str], cwd: Path | None = None
+            ) -> subprocess.CompletedProcess[str]:
                 if args[:3] == ["uv", "lock", "--upgrade"]:
                     (proj / "uv.lock").write_text(
                         'version = 1\n\n[[package]]\nname = "requests"\nversion = "2.35.0"\n',
                         encoding="utf-8",
                     )
-                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+                return subprocess.CompletedProcess(
+                    args=args, returncode=0, stdout="", stderr=""
+                )
 
             with patch.object(updater, "run_command", side_effect=fake_run):
                 result = updater.update()
 
             self.assertEqual(result.errors, [])
             self.assertIn("DocParser/pyproject.toml", result.modified_files)
-            self.assertIn("requests>=2.35.0", (proj / "pyproject.toml").read_text(encoding="utf-8"))
+            self.assertIn(
+                "requests>=2.35.0",
+                (proj / "pyproject.toml").read_text(encoding="utf-8"),
+            )
             self.assertTrue(any("PASS" in v for v in result.verification))
 
 
@@ -376,10 +482,17 @@ class DockerUpdaterTests(unittest.TestCase):
         """
         Verify registry/repository splitting and `.NET` runtime tag synchronization.
         """
-        self.assertEqual(parse_image_reference("mcr.microsoft.com/dotnet/sdk"), ("mcr.microsoft.com", "dotnet/sdk"))
-        self.assertEqual(parse_image_reference("alpine"), ("registry-1.docker.io", "library/alpine"))
         self.assertEqual(
-            align_dotnet_image_tag("mcr.microsoft.com/dotnet/aspnet", "10.0-noble", (11, 0)),
+            parse_image_reference("mcr.microsoft.com/dotnet/sdk"),
+            ("mcr.microsoft.com", "dotnet/sdk"),
+        )
+        self.assertEqual(
+            parse_image_reference("alpine"), ("registry-1.docker.io", "library/alpine")
+        )
+        self.assertEqual(
+            align_dotnet_image_tag(
+                "mcr.microsoft.com/dotnet/aspnet", "10.0-noble", (11, 0)
+            ),
             "11.0-noble",
         )
 
@@ -408,15 +521,22 @@ class DockerUpdaterTests(unittest.TestCase):
             with patch.object(
                 updater,
                 "_resolve_manifest_digest",
-                side_effect=lambda img, tag: sdk_digest if img.endswith("/sdk") else aspnet_digest,
+                side_effect=lambda img, tag: (
+                    sdk_digest if img.endswith("/sdk") else aspnet_digest
+                ),
             ):
                 result = updater.update()
 
             self.assertEqual(result.errors, [])
             content = (app_dir / "Dockerfile").read_text(encoding="utf-8")
-            self.assertIn(f"FROM mcr.microsoft.com/dotnet/sdk:10.0@{sdk_digest} AS build", content)
+            self.assertIn(
+                f"FROM mcr.microsoft.com/dotnet/sdk:10.0@{sdk_digest} AS build", content
+            )
             self.assertIn("FROM build AS publish", content)
-            self.assertIn(f"FROM mcr.microsoft.com/dotnet/aspnet:10.0@{aspnet_digest} AS runtime", content)
+            self.assertIn(
+                f"FROM mcr.microsoft.com/dotnet/aspnet:10.0@{aspnet_digest} AS runtime",
+                content,
+            )
 
 
 class GitHubActionsUpdaterTests(unittest.TestCase):
@@ -428,7 +548,9 @@ class GitHubActionsUpdaterTests(unittest.TestCase):
         """
         Verify sub-actions resolve to their parent `owner/repo`.
         """
-        self.assertEqual(parse_action_repo("github/codeql-action/init"), ("github", "codeql-action"))
+        self.assertEqual(
+            parse_action_repo("github/codeql-action/init"), ("github", "codeql-action")
+        )
         self.assertEqual(parse_action_repo("actions/checkout"), ("actions", "checkout"))
 
     def test_actions_updater_enforces_vendor_allowlist_and_pins_shas(self) -> None:
@@ -454,9 +576,17 @@ class GitHubActionsUpdaterTests(unittest.TestCase):
                 updater,
                 "_resolve_latest_release",
                 side_effect=lambda owner, repo: (
-                    ("v6.1.0", checkout_sha, "https://github.com/actions/checkout/releases/tag/v6.1.0")
+                    (
+                        "v6.1.0",
+                        checkout_sha,
+                        "https://github.com/actions/checkout/releases/tag/v6.1.0",
+                    )
                     if repo == "checkout"
-                    else ("v7.2.0", uv_sha, "https://github.com/astral-sh/setup-uv/releases/tag/v7.2.0")
+                    else (
+                        "v7.2.0",
+                        uv_sha,
+                        "https://github.com/astral-sh/setup-uv/releases/tag/v7.2.0",
+                    )
                 ),
             ):
                 result = updater.update()
@@ -477,8 +607,12 @@ class CliAndReportTests(unittest.TestCase):
         """
         Verify `all` expands to all four ecosystems and invalid keys raise `ValueError`.
         """
-        self.assertEqual(cli.parse_ecosystems_arg("all"), ["dotnet", "python", "docker", "actions"])
-        self.assertEqual(cli.parse_ecosystems_arg("dotnet,docker"), ["dotnet", "docker"])
+        self.assertEqual(
+            cli.parse_ecosystems_arg("all"), ["dotnet", "python", "docker", "actions"]
+        )
+        self.assertEqual(
+            cli.parse_ecosystems_arg("dotnet,docker"), ["dotnet", "docker"]
+        )
         with self.assertRaises(ValueError):
             cli.parse_ecosystems_arg("npm")
 
@@ -503,6 +637,7 @@ class SecurityRemediationTests(unittest.TestCase):
         """
         Verify `BaseUpdater.run_command` strips sensitive tokens from the subprocess environment.
         """
+
         class _TestUpdater(BaseUpdater):
             """Minimal concrete updater for testing BaseUpdater helpers."""
 
@@ -521,30 +656,35 @@ class SecurityRemediationTests(unittest.TestCase):
                 "GIT_PUSH_TOKEN": "secret-push",
                 "SAFE_PRESERVED_VAR": "expected-value",
             }
-            with patch.dict(os.environ, sensitive_vars, clear=False):
-                with patch("subprocess.run") as mock_run:
-                    mock_run.return_value = subprocess.CompletedProcess(args=["dummy"], returncode=0, stdout="", stderr="")
-                    updater.run_command(["dummy"])
+            with (
+                patch.dict(os.environ, sensitive_vars, clear=False),
+                patch("subprocess.run") as mock_run,
+            ):
+                mock_run.return_value = subprocess.CompletedProcess(
+                    args=["dummy"], returncode=0, stdout="", stderr=""
+                )
+                updater.run_command(["dummy"])
 
-                    self.assertTrue(mock_run.called)
-                    passed_env = mock_run.call_args.kwargs.get("env")
-                    self.assertIsNotNone(passed_env)
-                    for key in [
-                        "GITHUB_TOKEN",
-                        "GH_TOKEN",
-                        "INPUT_GITHUB-TOKEN",
-                        "ACTIONS_RUNTIME_TOKEN",
-                        "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-                        "GIT_PUSH_TOKEN",
-                    ]:
-                        self.assertNotIn(key, passed_env)
-                    self.assertEqual(passed_env.get("SAFE_PRESERVED_VAR"), "expected-value")
+                self.assertTrue(mock_run.called)
+                passed_env = mock_run.call_args.kwargs.get("env")
+                self.assertIsNotNone(passed_env)
+                for key in [
+                    "GITHUB_TOKEN",
+                    "GH_TOKEN",
+                    "INPUT_GITHUB-TOKEN",
+                    "ACTIONS_RUNTIME_TOKEN",
+                    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+                    "GIT_PUSH_TOKEN",
+                ]:
+                    self.assertNotIn(key, passed_env)
+                self.assertEqual(passed_env.get("SAFE_PRESERVED_VAR"), "expected-value")
 
     def test_http_request_enforces_https_and_scopes_github_token(self) -> None:
         """
         Verify `BaseUpdater.http_request` rejects non-HTTPS URLs and attaches GitHub tokens
         only for ecosystem='actions' against api.github.com.
         """
+
         class _NonActionsUpdater(BaseUpdater):
             """Non-actions updater for testing token scoping."""
 
@@ -567,7 +707,9 @@ class SecurityRemediationTests(unittest.TestCase):
             updater_dotnet = _NonActionsUpdater(tmp, github_token="gh-secret")
             # Non-HTTPS URL rejection
             with self.assertRaises(RuntimeError) as cm:
-                updater_dotnet.http_request("GET", "http://api.github.com/repos/foo/bar")
+                updater_dotnet.http_request(
+                    "GET", "http://api.github.com/repos/foo/bar"
+                )
             self.assertIn("Refusing non-HTTPS URL", str(cm.exception))
 
             # Non-hostname rejection
@@ -578,21 +720,31 @@ class SecurityRemediationTests(unittest.TestCase):
             # Non-actions ecosystem does NOT attach token even to api.github.com
             mock_resp = MagicMock()
             mock_resp.status_code = 200
-            with patch.object(updater_dotnet.session, "request", return_value=mock_resp) as mock_req:
-                updater_dotnet.http_request("GET", "https://api.github.com/repos/foo/bar")
+            with patch.object(
+                updater_dotnet.session, "request", return_value=mock_resp
+            ) as mock_req:
+                updater_dotnet.http_request(
+                    "GET", "https://api.github.com/repos/foo/bar"
+                )
                 headers = mock_req.call_args.kwargs.get("headers", {})
                 self.assertNotIn("Authorization", headers)
 
             # Actions ecosystem does NOT attach token to non-github.com host
             updater_actions = _ActionsUpdater(tmp, github_token="gh-secret")
-            with patch.object(updater_actions.session, "request", return_value=mock_resp) as mock_req:
+            with patch.object(
+                updater_actions.session, "request", return_value=mock_resp
+            ) as mock_req:
                 updater_actions.http_request("GET", "https://other.service.com/api")
                 headers = mock_req.call_args.kwargs.get("headers", {})
                 self.assertNotIn("Authorization", headers)
 
             # Actions ecosystem DOES attach token to api.github.com
-            with patch.object(updater_actions.session, "request", return_value=mock_resp) as mock_req:
-                updater_actions.http_request("GET", "https://api.github.com/repos/foo/bar")
+            with patch.object(
+                updater_actions.session, "request", return_value=mock_resp
+            ) as mock_req:
+                updater_actions.http_request(
+                    "GET", "https://api.github.com/repos/foo/bar"
+                )
                 headers = mock_req.call_args.kwargs.get("headers", {})
                 self.assertEqual(headers.get("Authorization"), "Bearer gh-secret")
                 self.assertEqual(headers.get("X-GitHub-Api-Version"), "2022-11-28")
@@ -605,13 +757,19 @@ class SecurityRemediationTests(unittest.TestCase):
         self.assertIsNone(_sanitize_md_url(None))
         self.assertIsNone(_sanitize_md_url(""))
         self.assertIsNone(_sanitize_md_url("   "))
-        self.assertIsNone(_sanitize_md_url("http://github.com/actions/checkout/releases"))
-        self.assertIsNone(_sanitize_md_url("https://github.com/actions/checkout with space"))
+        self.assertIsNone(
+            _sanitize_md_url("http://github.com/actions/checkout/releases")
+        )
+        self.assertIsNone(
+            _sanitize_md_url("https://github.com/actions/checkout with space")
+        )
         self.assertIsNone(_sanitize_md_url("https://github.com/actions\ninjection"))
         self.assertIsNone(_sanitize_md_url("javascript:alert(1)"))
 
         # Escapes Markdown breakout characters
-        escaped = _sanitize_md_url("https://github.com/org/repo/releases/tag/v1.0(alpha)|[tag]<test>\"'`")
+        escaped = _sanitize_md_url(
+            "https://github.com/org/repo/releases/tag/v1.0(alpha)|[tag]<test>\"'`"
+        )
         self.assertEqual(
             escaped,
             "https://github.com/org/repo/releases/tag/v1.0%28alpha%29%7C%5Btag%5D%3Ctest%3E%22%27%60",
@@ -634,7 +792,9 @@ class SecurityRemediationTests(unittest.TestCase):
             source_file=".github/workflows/ci.yml",
             release_url="https://github.com/astral-sh/setup-uv/releases/tag/v7(final)|[stable]",
         )
-        result = EcosystemResult(ecosystem="actions", updates=[unsafe_update, safe_update])
+        result = EcosystemResult(
+            ecosystem="actions", updates=[unsafe_update, safe_update]
+        )
         report = format_markdown_report([result])
 
         # Insecure URL should omit link and render backtick cell
@@ -647,7 +807,9 @@ class SecurityRemediationTests(unittest.TestCase):
             report,
         )
 
-    def test_github_actions_updater_tag_and_sha_validation_and_chain_dereferencing(self) -> None:
+    def test_github_actions_updater_tag_and_sha_validation_and_chain_dereferencing(
+        self,
+    ) -> None:
         """
         Verify `GitHubActionsUpdater` rejects non-40-hex SHAs, non-commit objects, and unsafe tag names,
         and resolves chained annotated tags.
@@ -714,8 +876,12 @@ class SecurityRemediationTests(unittest.TestCase):
                     return {"object": {"type": "commit", "sha": commit_sha}}
                 raise ValueError(f"Unexpected URL: {url}")
 
-            with patch.object(updater, "http_get_json", side_effect=_mock_http_get_json):
-                resolved = updater._resolve_tag_to_commit_sha("actions", "checkout", "v4.0.0")
+            with patch.object(
+                updater, "http_get_json", side_effect=_mock_http_get_json
+            ):
+                resolved = updater._resolve_tag_to_commit_sha(
+                    "actions", "checkout", "v4.0.0"
+                )
                 self.assertEqual(resolved, commit_sha)
 
     def test_docker_updater_realm_validation_and_query_encoding(self) -> None:
@@ -773,7 +939,9 @@ class SecurityRemediationTests(unittest.TestCase):
             updater = DotNetUpdater(tmp)
 
             # URL-encoding package ID in index URL
-            with patch.object(updater, "http_get_json", return_value={"items": []}) as mock_get:
+            with patch.object(
+                updater, "http_get_json", return_value={"items": []}
+            ) as mock_get:
                 updater._fetch_catalog_entries("Special/Package Name")
                 called_url = mock_get.call_args[0][0]
                 self.assertEqual(
@@ -793,7 +961,9 @@ class SecurityRemediationTests(unittest.TestCase):
             with patch.object(updater, "http_get_json", return_value=untrusted_index):
                 with self.assertRaises(RuntimeError) as cm:
                     updater._fetch_catalog_entries("Test.Package.Untrusted")
-                self.assertIn("Untrusted NuGet registration page URL", str(cm.exception))
+                self.assertIn(
+                    "Untrusted NuGet registration page URL", str(cm.exception)
+                )
 
             # Reject non-HTTPS @id URL
             non_https_index = {
@@ -807,7 +977,9 @@ class SecurityRemediationTests(unittest.TestCase):
             with patch.object(updater, "http_get_json", return_value=non_https_index):
                 with self.assertRaises(RuntimeError) as cm:
                     updater._fetch_catalog_entries("Test.Package.Http")
-                self.assertIn("Untrusted NuGet registration page URL", str(cm.exception))
+                self.assertIn(
+                    "Untrusted NuGet registration page URL", str(cm.exception)
+                )
 
 
 class VerificationDiagnosticsAndHelpersTests(unittest.TestCase):
@@ -844,14 +1016,18 @@ class VerificationDiagnosticsAndHelpersTests(unittest.TestCase):
         self.assertIn("Program.cs(10,5): error CS1002: ; expected", summary)
         self.assertNotIn("Build FAILED.", summary)
 
-        fallback_summary = extract_failure_summary("line one\nline two\nline three\nline four", max_lines=2)
+        fallback_summary = extract_failure_summary(
+            "line one\nline two\nline three\nline four", max_lines=2
+        )
         self.assertEqual(fallback_summary, "line three; line four")
         self.assertEqual(extract_failure_summary("   \n  "), "")
 
         bullet = _format_single_line_bullet("\x1b[31mline 1\n  line 2\r\nline 3\x1b[0m")
         self.assertEqual(bullet, "line 1 line 2 line 3")
 
-    def test_markdown_report_keeps_single_line_bullets_and_conditional_workflow_callout(self) -> None:
+    def test_markdown_report_keeps_single_line_bullets_and_conditional_workflow_callout(
+        self,
+    ) -> None:
         """
         Verify `format_markdown_report` sanitizes multi-line bullets and renders `workflow_run_url`
         only when failures or errors are present and the URL passes `_sanitize_md_url`.
@@ -896,7 +1072,9 @@ class VerificationDiagnosticsAndHelpersTests(unittest.TestCase):
         )
         self.assertNotIn("insecure.example.com", unsafe_url_report)
 
-    def test_failures_to_dict_and_dynamic_fences_in_format_failures_markdown(self) -> None:
+    def test_failures_to_dict_and_dynamic_fences_in_format_failures_markdown(
+        self,
+    ) -> None:
         """
         Verify `failures_to_dict` matches the schema contract and `format_failures_markdown` uses
         `max(3, max_run + 1)` backtick fences when logs contain backtick runs.
@@ -967,40 +1145,96 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
         unrelated Microsoft packages and distinct version tracks remain separate.
         """
         cases = [
-            ("Microsoft.ClearScript.V8", "Microsoft.ClearScript.V8.Native.win-x64", True),
-            ("Microsoft.IdentityModel.Tokens", "Microsoft.IdentityModel.JsonWebTokens", True),
-            ("Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Sqlite", True),
-            ("Microsoft.AspNetCore.DataProtection", "Microsoft.AspNetCore.DataProtection.Abstractions", True),
-            ("Microsoft.Extensions.Logging", "Microsoft.Extensions.Logging.Abstractions", True),
+            (
+                "Microsoft.ClearScript.V8",
+                "Microsoft.ClearScript.V8.Native.win-x64",
+                True,
+            ),
+            (
+                "Microsoft.IdentityModel.Tokens",
+                "Microsoft.IdentityModel.JsonWebTokens",
+                True,
+            ),
+            (
+                "Microsoft.EntityFrameworkCore",
+                "Microsoft.EntityFrameworkCore.Sqlite",
+                True,
+            ),
+            (
+                "Microsoft.AspNetCore.DataProtection",
+                "Microsoft.AspNetCore.DataProtection.Abstractions",
+                True,
+            ),
+            (
+                "Microsoft.Extensions.Logging",
+                "Microsoft.Extensions.Logging.Abstractions",
+                True,
+            ),
             ("Microsoft.Extensions.Logging", "Microsoft.Extensions.Options", True),
             ("Microsoft.Extensions.Hosting", "Microsoft.Extensions.Options", True),
-            ("Microsoft.Extensions.Hosting.WindowsServices", "Microsoft.Extensions.Configuration.Binder", True),
-            ("Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Localization", True),
+            (
+                "Microsoft.Extensions.Hosting.WindowsServices",
+                "Microsoft.Extensions.Configuration.Binder",
+                True,
+            ),
+            (
+                "Microsoft.Extensions.DependencyInjection",
+                "Microsoft.Extensions.Localization",
+                True,
+            ),
             ("Microsoft.Extensions.Logging", "Microsoft.EntityFrameworkCore", False),
-            ("Microsoft.Extensions.Options", "Microsoft.AspNetCore.DataProtection", False),
-            ("Microsoft.AspNetCore.DataProtection", "Microsoft.AspNetCore.OpenApi", False),
+            (
+                "Microsoft.Extensions.Options",
+                "Microsoft.AspNetCore.DataProtection",
+                False,
+            ),
+            (
+                "Microsoft.AspNetCore.DataProtection",
+                "Microsoft.AspNetCore.OpenApi",
+                False,
+            ),
             ("Microsoft.Playwright", "Microsoft.NET.Test.Sdk", False),
-            ("Npgsql.EntityFrameworkCore.PostgreSQL", "Microsoft.EntityFrameworkCore", False),
+            (
+                "Npgsql.EntityFrameworkCore.PostgreSQL",
+                "Microsoft.EntityFrameworkCore",
+                False,
+            ),
         ]
         for left, right, should_match in cases:
             with self.subTest(left=left, right=right):
                 if should_match:
-                    self.assertEqual(_package_family_key(left), _package_family_key(right))
+                    self.assertEqual(
+                        _package_family_key(left), _package_family_key(right)
+                    )
                 else:
-                    self.assertNotEqual(_package_family_key(left), _package_family_key(right))
+                    self.assertNotEqual(
+                        _package_family_key(left), _package_family_key(right)
+                    )
 
         props_a = Path("Directory.Packages.props")
         props_b = Path("Sub/Directory.Packages.props")
-        grouped = DotNetUpdater._group_msbuild_updates([
-            (props_a, "Microsoft.EntityFrameworkCore", "10.0.1", "10.0.2"),
-            (props_a, "Microsoft.EntityFrameworkCore.Sqlite", "10.0.1", "10.0.2"),
-            (props_a, "Microsoft.Extensions.Hosting.WindowsServices", "10.0.1", "10.0.2"),
-            (props_a, "Microsoft.Extensions.Options", "10.0.1", "10.0.2"),
-            (props_a, "Microsoft.Extensions.Logging.Console", "10.0.1", "10.0.2"),
-            (props_a, "Microsoft.Extensions.Caching.Hybrid", "10.11.0", "10.11.1"),
-            (props_b, "Microsoft.EntityFrameworkCore.Design", "10.0.1", "10.0.2"),
-            (props_a, "Microsoft.EntityFrameworkCore.Relational", "10.0.0", "10.0.2"),
-        ])
+        grouped = DotNetUpdater._group_msbuild_updates(
+            [
+                (props_a, "Microsoft.EntityFrameworkCore", "10.0.1", "10.0.2"),
+                (props_a, "Microsoft.EntityFrameworkCore.Sqlite", "10.0.1", "10.0.2"),
+                (
+                    props_a,
+                    "Microsoft.Extensions.Hosting.WindowsServices",
+                    "10.0.1",
+                    "10.0.2",
+                ),
+                (props_a, "Microsoft.Extensions.Options", "10.0.1", "10.0.2"),
+                (props_a, "Microsoft.Extensions.Logging.Console", "10.0.1", "10.0.2"),
+                (props_a, "Microsoft.Extensions.Caching.Hybrid", "10.11.0", "10.11.1"),
+                (props_b, "Microsoft.EntityFrameworkCore.Design", "10.0.1", "10.0.2"),
+                (
+                    props_a,
+                    "Microsoft.EntityFrameworkCore.Relational",
+                    "10.0.0",
+                    "10.0.2",
+                ),
+            ]
+        )
         self.assertEqual(len(grouped), 5)
         self.assertEqual(
             [item[1] for item in grouped[0]],
@@ -1019,7 +1253,9 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
             ["Microsoft.Extensions.Caching.Hybrid"],
         )
 
-    def test_bisection_keeps_valid_updates_below_broken_top_package_and_groups_coupled_family(self) -> None:
+    def test_bisection_keeps_valid_updates_below_broken_top_package_and_groups_coupled_family(
+        self,
+    ) -> None:
         """
         Verify bisection isolates a broken top package/family, keeps valid updates below it,
         preserves atomic coupled groups, and captures combined stdout+stderr diagnostics.
@@ -1047,26 +1283,50 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
 
             catalogs = {
                 "microsoft.clearscript.v8": [
-                    {"version": "7.5.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}
+                    {
+                        "version": "7.5.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
                 ],
                 "microsoft.clearscript.v8.native.win-x64": [
-                    {"version": "7.5.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}
+                    {
+                        "version": "7.5.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
                 ],
                 "microsoft.extensions.logging": [
-                    {"version": "10.0.2", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}
+                    {
+                        "version": "10.0.2",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
                 ],
                 "microsoft.extensions.options": [
-                    {"version": "10.0.2", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}
+                    {
+                        "version": "10.0.2",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
                 ],
                 "fluentassertions": [
-                    {"version": "8.1.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}
+                    {
+                        "version": "8.1.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
                 ],
             }
 
-            updater = DotNetUpdater(root, dry_run=False, verify=True, test_filter="Category!=Slow")
+            updater = DotNetUpdater(
+                root, dry_run=False, verify=True, test_filter="Category!=Slow"
+            )
             test_commands: list[list[str]] = []
 
-            def fake_run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+            def fake_run(
+                args: list[str], cwd: Path | None = None
+            ) -> subprocess.CompletedProcess[str]:
                 """Simulate dotnet verification failing only when ClearScript.V8 is updated."""
                 if args[:2] == ["dotnet", "test"]:
                     test_commands.append(list(args))
@@ -1079,34 +1339,55 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
                             stdout="Engine.cs(42,9): error CS0246: ClearScript API changed\nBuild FAILED.\n",
                             stderr="",
                         )
-                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+                return subprocess.CompletedProcess(
+                    args=args, returncode=0, stdout="", stderr=""
+                )
 
             with (
-                patch.object(updater, "_fetch_catalog_entries", side_effect=lambda pkg: catalogs[pkg.lower()]),
+                patch.object(
+                    updater,
+                    "_fetch_catalog_entries",
+                    side_effect=lambda pkg: catalogs[pkg.lower()],
+                ),
                 patch.object(updater, "run_command", side_effect=fake_run),
             ):
                 result = updater.update()
 
             self.assertEqual(result.errors, [])
             kept = {u.name: u.new_version for u in result.updates}
-            self.assertEqual(kept, {
-                "Microsoft.Extensions.Logging": "10.0.2",
-                "Microsoft.Extensions.Options": "10.0.2",
-                "FluentAssertions": "8.1.0",
-            })
+            self.assertEqual(
+                kept,
+                {
+                    "Microsoft.Extensions.Logging": "10.0.2",
+                    "Microsoft.Extensions.Options": "10.0.2",
+                    "FluentAssertions": "8.1.0",
+                },
+            )
             skipped_names = {s.name for s in result.skipped}
-            self.assertEqual(skipped_names, {
-                "Microsoft.ClearScript.V8",
-                "Microsoft.ClearScript.V8.Native.win-x64",
-            })
+            self.assertEqual(
+                skipped_names,
+                {
+                    "Microsoft.ClearScript.V8",
+                    "Microsoft.ClearScript.V8.Native.win-x64",
+                },
+            )
             for skipped in result.skipped:
-                self.assertIn("Rolled back after `dotnet build` failed:", skipped.reason)
+                self.assertIn(
+                    "Rolled back after `dotnet build` failed:", skipped.reason
+                )
                 self.assertIn("error CS0246: ClearScript API changed", skipped.reason)
 
             final_props = props.read_text(encoding="utf-8")
-            self.assertIn('Include="Microsoft.ClearScript.V8" Version="7.4.5"', final_props)
-            self.assertIn('Include="Microsoft.ClearScript.V8.Native.win-x64" Version="7.4.5"', final_props)
-            self.assertIn('Include="Microsoft.Extensions.Logging" Version="10.0.2"', final_props)
+            self.assertIn(
+                'Include="Microsoft.ClearScript.V8" Version="7.4.5"', final_props
+            )
+            self.assertIn(
+                'Include="Microsoft.ClearScript.V8.Native.win-x64" Version="7.4.5"',
+                final_props,
+            )
+            self.assertIn(
+                'Include="Microsoft.Extensions.Logging" Version="10.0.2"', final_props
+            )
             self.assertIn('Include="FluentAssertions" Version="8.1.0"', final_props)
 
             scopes = [f.scope for f in result.failures]
@@ -1122,7 +1403,9 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
                 self.assertIn("--filter", cmd)
                 self.assertIn("Category!=Slow", cmd)
 
-    def test_dotnet_tool_restore_failure_rolls_back_tools_and_keeps_msbuild(self) -> None:
+    def test_dotnet_tool_restore_failure_rolls_back_tools_and_keeps_msbuild(
+        self,
+    ) -> None:
         """
         Verify a `dotnet tool restore` failure reverts `dotnet-tools.json`, records an isolated tool
         failure + `SkippedUpdate`, and re-verifies and keeps valid MSBuild updates.
@@ -1140,23 +1423,42 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
             )
             (root / ".config").mkdir()
             tools_path = root / ".config" / "dotnet-tools.json"
-            original_tools = json.dumps(
-                {
-                    "version": 1,
-                    "isRoot": True,
-                    "tools": {"broken-tool": {"version": "1.0.0", "commands": ["bt"]}},
-                },
-                indent=2,
-            ) + "\n"
+            original_tools = (
+                json.dumps(
+                    {
+                        "version": 1,
+                        "isRoot": True,
+                        "tools": {
+                            "broken-tool": {"version": "1.0.0", "commands": ["bt"]}
+                        },
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
             tools_path.write_text(original_tools, encoding="utf-8")
 
             catalogs = {
-                "serilog": [{"version": "4.2.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}],
-                "broken-tool": [{"version": "2.0.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}],
+                "serilog": [
+                    {
+                        "version": "4.2.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
+                ],
+                "broken-tool": [
+                    {
+                        "version": "2.0.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
+                ],
             }
             updater = DotNetUpdater(root, dry_run=False, verify=True)
 
-            def fake_run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+            def fake_run(
+                args: list[str], cwd: Path | None = None
+            ) -> subprocess.CompletedProcess[str]:
                 """Simulate dotnet tool restore failing while broken-tool is at 2.0.0."""
                 if args[:3] == ["dotnet", "tool", "restore"]:
                     tools_data = json.loads(tools_path.read_text(encoding="utf-8"))
@@ -1170,10 +1472,16 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
                 if args[:2] == ["dotnet", "test"]:
                     self.assertNotIn("--filter", args)
                     self.assertIn("m", args)
-                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+                return subprocess.CompletedProcess(
+                    args=args, returncode=0, stdout="", stderr=""
+                )
 
             with (
-                patch.object(updater, "_fetch_catalog_entries", side_effect=lambda pkg: catalogs[pkg.lower()]),
+                patch.object(
+                    updater,
+                    "_fetch_catalog_entries",
+                    side_effect=lambda pkg: catalogs[pkg.lower()],
+                ),
                 patch.object(updater, "run_command", side_effect=fake_run),
             ):
                 result = updater.update()
@@ -1187,7 +1495,9 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
             self.assertIn("Directory.Packages.props", result.modified_files)
             self.assertEqual([f.scope for f in result.failures], ["batch", "isolated"])
 
-    def test_single_broken_package_avoids_redundant_rerun_and_records_baseline_failure(self) -> None:
+    def test_single_broken_package_avoids_redundant_rerun_and_records_baseline_failure(
+        self,
+    ) -> None:
         """
         Verify a single-unit MSBuild batch reuses the initial failure without redundant re-run,
         checks the clean baseline when nothing passed, and records `scope='baseline'` when baseline fails.
@@ -1199,18 +1509,24 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
                 encoding="utf-8",
             )
             props = root / "Directory.Packages.props"
-            original_props = (
-                '<Project><ItemGroup><PackageVersion Include="Only.Pkg" Version="1.0.0" /></ItemGroup></Project>\n'
-            )
+            original_props = '<Project><ItemGroup><PackageVersion Include="Only.Pkg" Version="1.0.0" /></ItemGroup></Project>\n'
             props.write_text(original_props, encoding="utf-8")
 
             catalogs = {
-                "only.pkg": [{"version": "2.0.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}],
+                "only.pkg": [
+                    {
+                        "version": "2.0.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
+                ],
             }
             updater = DotNetUpdater(root, dry_run=False, verify=True)
             build_calls = 0
 
-            def fake_run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+            def fake_run(
+                args: list[str], cwd: Path | None = None
+            ) -> subprocess.CompletedProcess[str]:
                 """Simulate dotnet build failing on both updated and baseline states."""
                 nonlocal build_calls
                 if args[:2] == ["dotnet", "build"]:
@@ -1221,10 +1537,16 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
                         stdout="Broken.cs(1,1): error CS1001: Identifier expected\n",
                         stderr="",
                     )
-                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+                return subprocess.CompletedProcess(
+                    args=args, returncode=0, stdout="", stderr=""
+                )
 
             with (
-                patch.object(updater, "_fetch_catalog_entries", side_effect=lambda pkg: catalogs[pkg.lower()]),
+                patch.object(
+                    updater,
+                    "_fetch_catalog_entries",
+                    side_effect=lambda pkg: catalogs[pkg.lower()],
+                ),
                 patch.object(updater, "run_command", side_effect=fake_run),
             ):
                 result = updater.update()
@@ -1234,11 +1556,18 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
             self.assertEqual(result.updates, [])
             self.assertEqual(result.modified_files, [])
             self.assertEqual(props.read_text(encoding="utf-8"), original_props)
-            self.assertEqual(result.errors, [".NET verification failed on the unmodified baseline repository."])
-            self.assertEqual([f.scope for f in result.failures], ["batch", "isolated", "baseline"])
+            self.assertEqual(
+                result.errors,
+                [".NET verification failed on the unmodified baseline repository."],
+            )
+            self.assertEqual(
+                [f.scope for f in result.failures], ["batch", "isolated", "baseline"]
+            )
             self.assertEqual(result.failures[-1].packages, [])
 
-    def test_baseline_pass_records_pass_without_errors_when_all_updates_fail(self) -> None:
+    def test_baseline_pass_records_pass_without_errors_when_all_updates_fail(
+        self,
+    ) -> None:
         """
         Verify when all updates roll back and the unmodified baseline passes, `result.errors` stays empty
         and baseline PASS is recorded in `result.verification`.
@@ -1256,23 +1585,40 @@ class DotNetVerificationAndBisectionTests(unittest.TestCase):
             )
 
             catalogs = {
-                "only.pkg": [{"version": "2.0.0", "listed": True, "dependencyGroups": [{"targetFramework": "net10.0"}]}],
+                "only.pkg": [
+                    {
+                        "version": "2.0.0",
+                        "listed": True,
+                        "dependencyGroups": [{"targetFramework": "net10.0"}],
+                    }
+                ],
             }
             updater = DotNetUpdater(root, dry_run=False, verify=True)
 
-            def fake_run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+            def fake_run(
+                args: list[str], cwd: Path | None = None
+            ) -> subprocess.CompletedProcess[str]:
                 """Simulate dotnet build failing only when Only.Pkg is at 2.0.0."""
-                if args[:2] == ["dotnet", "build"] and 'Version="2.0.0"' in props.read_text(encoding="utf-8"):
+                if args[:2] == [
+                    "dotnet",
+                    "build",
+                ] and 'Version="2.0.0"' in props.read_text(encoding="utf-8"):
                     return subprocess.CompletedProcess(
                         args=args,
                         returncode=1,
                         stdout="Broken.cs(1,1): error CS1001: Identifier expected\n",
                         stderr="",
                     )
-                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+                return subprocess.CompletedProcess(
+                    args=args, returncode=0, stdout="", stderr=""
+                )
 
             with (
-                patch.object(updater, "_fetch_catalog_entries", side_effect=lambda pkg: catalogs[pkg.lower()]),
+                patch.object(
+                    updater,
+                    "_fetch_catalog_entries",
+                    side_effect=lambda pkg: catalogs[pkg.lower()],
+                ),
                 patch.object(updater, "run_command", side_effect=fake_run),
             ):
                 result = updater.update()
@@ -1311,7 +1657,9 @@ class PythonFailureCaptureTests(unittest.TestCase):
 
             updater = PythonUpdater(root, dry_run=False, verify=True)
 
-            def fake_run(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+            def fake_run(
+                args: list[str], cwd: Path | None = None
+            ) -> subprocess.CompletedProcess[str]:
                 """Simulate uv lock --upgrade, uv lock, and uv sync --locked failures per project."""
                 project_arg = args[-1]
                 if args[:3] == ["uv", "lock", "--upgrade"]:
@@ -1326,7 +1674,9 @@ class PythonFailureCaptureTests(unittest.TestCase):
                         'version = 1\n\n[[package]]\nname = "requests"\nversion = "2.35.0"\n',
                         encoding="utf-8",
                     )
-                    return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+                    return subprocess.CompletedProcess(
+                        args=args, returncode=0, stdout="", stderr=""
+                    )
                 if args[:2] == ["uv", "lock"] and "--upgrade" not in args:
                     if project_arg.endswith("ProjB"):
                         return subprocess.CompletedProcess(
@@ -1335,24 +1685,33 @@ class PythonFailureCaptureTests(unittest.TestCase):
                             stdout="",
                             stderr="error: Failed to lock ProjB",
                         )
-                    return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
-                if args[:3] == ["uv", "sync", "--locked"] and project_arg.endswith("ProjC"):
+                    return subprocess.CompletedProcess(
+                        args=args, returncode=0, stdout="", stderr=""
+                    )
+                if args[:3] == ["uv", "sync", "--locked"] and project_arg.endswith(
+                    "ProjC"
+                ):
                     return subprocess.CompletedProcess(
                         args=args,
                         returncode=1,
                         stdout="Resolved 1 package\n",
                         stderr="error: The lockfile at `uv.lock` needs to be updated",
                     )
-                return subprocess.CompletedProcess(args=args, returncode=0, stdout="", stderr="")
+                return subprocess.CompletedProcess(
+                    args=args, returncode=0, stdout="", stderr=""
+                )
 
             with patch.object(updater, "run_command", side_effect=fake_run):
                 result = updater.update()
 
-            self.assertEqual([f.stage for f in result.failures], [
-                "uv lock --upgrade",
-                "uv lock",
-                "uv sync --locked",
-            ])
+            self.assertEqual(
+                [f.stage for f in result.failures],
+                [
+                    "uv lock --upgrade",
+                    "uv lock",
+                    "uv sync --locked",
+                ],
+            )
             self.assertIn("No solution found", result.failures[0].summary)
             self.assertIn("Failed to lock ProjB", result.failures[1].summary)
             self.assertEqual(result.failures[1].packages[0]["name"], "requests")
@@ -1366,7 +1725,9 @@ class CliFailureArtifactsTests(unittest.TestCase):
     and `--workflow-run-url` CLI flags.
     """
 
-    def test_cli_writes_failure_artifacts_on_failure_and_removes_stale_files_when_clean(self) -> None:
+    def test_cli_writes_failure_artifacts_on_failure_and_removes_stale_files_when_clean(
+        self,
+    ) -> None:
         """
         Verify CLI writes failure JSON/Markdown when failures exist, deletes stale target files
         when clean, and forwards `--dotnet-test-filter` to `DotNetUpdater`.
@@ -1384,7 +1745,15 @@ class CliFailureArtifactsTests(unittest.TestCase):
                     VerificationFailure(
                         ecosystem="dotnet",
                         stage="dotnet test",
-                        command=["dotnet", "test", "-v", "m", "-nologo", "--filter", "FullyQualifiedName~Smoke"],
+                        command=[
+                            "dotnet",
+                            "test",
+                            "-v",
+                            "m",
+                            "-nologo",
+                            "--filter",
+                            "FullyQualifiedName~Smoke",
+                        ],
                         exit_code=1,
                         packages=[],
                         summary="Failed SmokeTest",
@@ -1394,18 +1763,30 @@ class CliFailureArtifactsTests(unittest.TestCase):
                     )
                 ],
             )
-            with patch.object(cli, "run_updates", return_value=([failing_res], (10, 0))) as mock_run_updates:
-                rc = cli.main([
-                    "--repo-root", str(root),
-                    "--ecosystems", "dotnet",
-                    "--verify",
-                    "--dotnet-test-filter", "FullyQualifiedName~Smoke",
-                    "--workflow-run-url", "https://github.com/org/repo/actions/runs/777",
-                    "--out-json", str(out_json),
-                    "--out-markdown", str(out_md),
-                    "--out-failures-json", str(out_fail_json),
-                    "--out-failures-markdown", str(out_fail_md),
-                ])
+            with patch.object(
+                cli, "run_updates", return_value=([failing_res], (10, 0))
+            ) as mock_run_updates:
+                rc = cli.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--ecosystems",
+                        "dotnet",
+                        "--verify",
+                        "--dotnet-test-filter",
+                        "FullyQualifiedName~Smoke",
+                        "--workflow-run-url",
+                        "https://github.com/org/repo/actions/runs/777",
+                        "--out-json",
+                        str(out_json),
+                        "--out-markdown",
+                        str(out_md),
+                        "--out-failures-json",
+                        str(out_fail_json),
+                        "--out-failures-markdown",
+                        str(out_fail_md),
+                    ]
+                )
 
             self.assertEqual(rc, 0)
             mock_run_updates.assert_called_once_with(
@@ -1420,20 +1801,34 @@ class CliFailureArtifactsTests(unittest.TestCase):
             parsed_fail = json.loads(out_fail_json.read_text(encoding="utf-8"))
             self.assertTrue(parsed_fail["has_failures"])
             self.assertEqual(parsed_fail["dotnet_runtime"], "net10.0")
-            self.assertIn("https://github.com/org/repo/actions/runs/777", out_fail_md.read_text(encoding="utf-8"))
-            self.assertIn("https://github.com/org/repo/actions/runs/777", out_md.read_text(encoding="utf-8"))
+            self.assertIn(
+                "https://github.com/org/repo/actions/runs/777",
+                out_fail_md.read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "https://github.com/org/repo/actions/runs/777",
+                out_md.read_text(encoding="utf-8"),
+            )
 
             # Clean run must remove stale failure artifact files.
             clean_res = EcosystemResult(ecosystem="dotnet")
             with patch.object(cli, "run_updates", return_value=([clean_res], (10, 0))):
-                rc_clean = cli.main([
-                    "--repo-root", str(root),
-                    "--ecosystems", "dotnet",
-                    "--out-json", str(out_json),
-                    "--out-markdown", str(out_md),
-                    "--out-failures-json", str(out_fail_json),
-                    "--out-failures-markdown", str(out_fail_md),
-                ])
+                rc_clean = cli.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--ecosystems",
+                        "dotnet",
+                        "--out-json",
+                        str(out_json),
+                        "--out-markdown",
+                        str(out_md),
+                        "--out-failures-json",
+                        str(out_fail_json),
+                        "--out-failures-markdown",
+                        str(out_fail_md),
+                    ]
+                )
 
             self.assertEqual(rc_clean, 0)
             self.assertFalse(out_fail_json.exists())
@@ -1451,7 +1846,13 @@ class CliFailureArtifactsTests(unittest.TestCase):
             with patch("DependencyUpdater.DotNetUpdater") as mock_dotnet_cls:
                 mock_dotnet_cls.return_value = fake_updater
                 with patch.dict(cli.UPDATER_CLASSES, {"dotnet": mock_dotnet_cls}):
-                    cli.run_updates(tmp, ["dotnet"], dry_run=True, verify=True, dotnet_test_filter="Trait=Fast")
+                    cli.run_updates(
+                        tmp,
+                        ["dotnet"],
+                        dry_run=True,
+                        verify=True,
+                        dotnet_test_filter="Trait=Fast",
+                    )
 
             mock_dotnet_cls.assert_called_once_with(
                 repo_root=tmp,
@@ -1463,4 +1864,3 @@ class CliFailureArtifactsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -18,21 +18,26 @@
 #
 
 import argparse
-from difflib import SequenceMatcher
 import json
-import requests
 import string
+import sys
 import traceback
+from difflib import SequenceMatcher
+
+import requests
+
 
 class BaseParser:
     """
     Base class for a parser which converts a page into a JSON format that can be diffed
     """
-    printable = string.printable.replace('\x0b','').replace('\x0c','')
+
+    printable = string.printable.replace("\x0b", "").replace("\x0c", "")
     """
     A string of all printable characters, except for vertical tab and form feed, which are not commonly used and can cause issues with parsing. This is used to filter out non-printable characters from the input HTML, which can cause issues with parsing and diffing
     """
-    def parseFromFile(self, path:str) -> dict:
+
+    def parseFromFile(self, path: str) -> dict:
         """
         Parse a page from the specified file and return a dict of parsed data
 
@@ -45,9 +50,11 @@ class BaseParser:
             dict: A dict containing the parsed data (see parse(str))
         """
         with open(path, "r", encoding="utf8") as html_file:
-            return self.parse("".join(c for c in html_file.read() if c in self.printable))
+            return self.parse(
+                "".join(c for c in html_file.read() if c in self.printable)
+            )
 
-    def fetchUrl(self, url:str) -> str:
+    def fetchUrl(self, url: str) -> str:
         """
         Fetch the contents of the specified URL and return the printable text
 
@@ -61,7 +68,7 @@ class BaseParser:
         Returns:
             str: The printable response text
         """
-        resp = requests.get(url, headers = { "User-Agent": "streamactions.doc.parser/1" })
+        resp = requests.get(url, headers={"User-Agent": "streamactions.doc.parser/1"})
         if resp.status_code != 200:
             errorstr = "Encountered an error while fetching the URL"
             out = getattr(self, "_out", None)
@@ -75,14 +82,16 @@ class BaseParser:
                 with open(fname, "w", encoding="utf8") as err_file:
                     err_file.write(errorstr)
             # Intentionally broad exception handling here, since we want to ensure that the error is printed to stderr even if part of the error handling fails
-            except Exception:
+            except Exception:  # noqa: BLE001
                 print(errorstr)
-                print(f"\n\nAdditionally, an exception was encountered while trying to write the error file:\n")
+                print(
+                    "\n\nAdditionally, an exception was encountered while trying to write the error file:\n"
+                )
                 traceback.print_exc()
-            exit(1)
+            sys.exit(1)
         return "".join(c for c in resp.text if c in self.printable)
 
-    def parseFromUrl(self, url:str, out:str=None) -> dict:
+    def parseFromUrl(self, url: str, out: str | None = None) -> dict:
         """
         Parse a page from the specified URL and return a dict of parsed data
 
@@ -96,7 +105,7 @@ class BaseParser:
         self._out = out
         return self.parse(self.fetchUrl(url))
 
-    def parse(self, html:str) -> dict:
+    def parse(self, html: str) -> dict:
         """
         Parse from the input HTML and return a dict of parsed data
 
@@ -135,7 +144,7 @@ class BaseParser:
         """
         raise NotImplementedError()
 
-    def diffWithFileL(self, lhsPath:str, rhs:dict) -> dict:
+    def diffWithFileL(self, lhsPath: str, rhs: dict) -> dict:
         """
         Diff two dicts created by parse(str)
 
@@ -151,7 +160,7 @@ class BaseParser:
         with open(lhsPath, "r", encoding="utf8") as json_file:
             return self.diff(json.load(json_file), rhs)
 
-    def diffWithFileR(self, lhs:dict, rhsPath:str) -> dict:
+    def diffWithFileR(self, lhs: dict, rhsPath: str) -> dict:
         """
         Diff two dicts created by parse(str)
 
@@ -167,7 +176,7 @@ class BaseParser:
         with open(rhsPath, "r", encoding="utf8") as json_file:
             return self.diff(lhs, json.load(json_file))
 
-    def diffWithFiles(self, lhsPath:str, rhsPath:str) -> dict:
+    def diffWithFiles(self, lhsPath: str, rhsPath: str) -> dict:
         """
         Diff two dicts created by parse(str)
 
@@ -180,11 +189,13 @@ class BaseParser:
         Returns:
             dict: A dict containing the diff data (see diff(dict, dict))
         """
-        with open(lhsPath, "r", encoding="utf8") as json_fileL:
-            with open(rhsPath, "r", encoding="utf8") as json_fileR:
-                return self.diff(json.load(json_fileL), json.load(json_fileR))
+        with (
+            open(lhsPath, "r", encoding="utf8") as json_fileL,
+            open(rhsPath, "r", encoding="utf8") as json_fileR,
+        ):
+            return self.diff(json.load(json_fileL), json.load(json_fileR))
 
-    def diffobj(self, lhs:any, rhs:any) -> dict:
+    def diffobj(self, lhs: any, rhs: any) -> dict:
         """
         Diff two objects
 
@@ -196,15 +207,15 @@ class BaseParser:
             dict: A dict containing the diff data, as described in diff(dict, dict)
         """
         if isinstance(lhs, str) and rhs == None:
-                return {"_operation": "remove", "lhs": lhs}
+            return {"_operation": "remove", "lhs": lhs}
         elif isinstance(rhs, str) and lhs == None:
-                return {"_operation": "add", "rhs": rhs}
+            return {"_operation": "add", "rhs": rhs}
         elif isinstance(lhs, dict) and rhs == None:
-                lhs["_operation"] = "remove"
-                return lhs
+            lhs["_operation"] = "remove"
+            return lhs
         elif isinstance(rhs, dict) and lhs == None:
-                rhs["_operation"] = "add"
-                return rhs
+            rhs["_operation"] = "add"
+            return rhs
         elif rhs == lhs:
             return {"_operation": "none"}
         elif isinstance(lhs, list) and isinstance(rhs, list):
@@ -240,15 +251,26 @@ class BaseParser:
                 elif opcode == "replace":
                     n = min(a1 - a0, b1 - b0)
                     for i in range(n):
-                        res = self.diffobj(lhs[a0+i], rhs[b0+i])
-                        if res and isinstance(res, dict) and isinstance(lhs[a0+i], dict):
+                        res = self.diffobj(lhs[a0 + i], rhs[b0 + i])
+                        if (
+                            res
+                            and isinstance(res, dict)
+                            and isinstance(lhs[a0 + i], dict)
+                        ):
                             # The instructions say: "The unchanged values should not be marked in any way"
                             # We only want to add context keys if the item actually has a diff operation (meaning something changed inside)
                             # Or if the item itself was fully replaced, but here we are in a replace block so there is some change
-                            has_inner_diff = res.get("_operation") not in ["none", "add", "remove"] or any(isinstance(v, dict) and "_operation" in v for v in res.values())
+                            has_inner_diff = res.get("_operation") not in [
+                                "none",
+                                "add",
+                                "remove",
+                            ] or any(
+                                isinstance(v, dict) and "_operation" in v
+                                for v in res.values()
+                            )
 
                             if has_inner_diff:
-                                for k, v in lhs[a0+i].items():
+                                for k, v in lhs[a0 + i].items():
                                     if k == "_operation":
                                         continue
                                     if k not in res:
@@ -284,8 +306,8 @@ class BaseParser:
 
             # Since lhs/rhs could contain "_operation" if modified earlier or already in data,
             # we must only look at the actual data keys, avoiding "_operation".
-            lhs_keys = [k for k in lhs.keys() if k != "_operation"]
-            rhs_keys = [k for k in rhs.keys() if k != "_operation"]
+            lhs_keys = [k for k in lhs if k != "_operation"]
+            rhs_keys = [k for k in rhs if k != "_operation"]
 
             for lk in lhs_keys:
                 lv = lhs[lk]
@@ -296,7 +318,9 @@ class BaseParser:
                 else:
                     res = {"_operation": "remove"}
                     hasOp = True
-                if (isinstance(res, dict) and res.get("_operation") != "none") or (not isinstance(res, dict) and res is not None):
+                if (isinstance(res, dict) and res.get("_operation") != "none") or (
+                    not isinstance(res, dict) and res is not None
+                ):
                     ret[lk] = res
                     hasOp = True
             for rk in rhs_keys:
@@ -337,7 +361,12 @@ class BaseParser:
                     hasDel = True
             if hasIns:
                 if hasDel:
-                    return {"_operation": "replace", "lhs": "".join(lhs_str), "rhs": "".join(rhs_str), "combined": "".join(combined_str)}
+                    return {
+                        "_operation": "replace",
+                        "lhs": "".join(lhs_str),
+                        "rhs": "".join(rhs_str),
+                        "combined": "".join(combined_str),
+                    }
                 else:
                     return {"_operation": "insert", "rhs": "".join(rhs_str)}
             elif hasDel:
@@ -346,7 +375,7 @@ class BaseParser:
                 return {"_operation": "none"}
         return {"_operation": "unknown", "lhs": lhs, "rhs": rhs}
 
-    def diff(self, lhs:dict, rhs:dict) -> dict:
+    def diff(self, lhs: dict, rhs: dict) -> dict:
         """
         Diff two dicts created by parse(str)
 
@@ -429,7 +458,7 @@ class BaseParser:
         """
         diff = {}
         foundk = []
-        for lk,larr in lhs["toc"].items():
+        for lk, larr in lhs["toc"].items():
             if lk in rhs["toc"]:
                 foundk.append(lk)
                 rarr = rhs["toc"][lk]
@@ -438,26 +467,38 @@ class BaseParser:
                     for rv in rarr:
                         if lv["endpoint"] == rv["endpoint"]:
                             founde.append(lv["endpoint"])
-                            if "description" in lv and "description" in rv:
-                                if lv["description"] != rv["description"]:
-                                    if "toc" not in diff:
-                                        diff["toc"] = {}
-                                    if lk not in diff["toc"]:
-                                        diff["toc"][lk] = [];
-                                    diff["toc"][lk].append({"endpoint": lv["endpoint"], "description": self.diffobj(lv["description"], rv["description"])})
+                            if (
+                                "description" in lv
+                                and "description" in rv
+                                and lv["description"] != rv["description"]
+                            ):
+                                if "toc" not in diff:
+                                    diff["toc"] = {}
+                                if lk not in diff["toc"]:
+                                    diff["toc"][lk] = []
+                                diff["toc"][lk].append(
+                                    {
+                                        "endpoint": lv["endpoint"],
+                                        "description": self.diffobj(
+                                            lv["description"], rv["description"]
+                                        ),
+                                    }
+                                )
                 for lv in larr:
                     if lv["endpoint"] not in founde:
                         if "toc" not in diff:
                             diff["toc"] = {}
                         if lk not in diff["toc"]:
-                            diff["toc"][lk] = [];
-                        diff["toc"][lk].append({"endpoint": lv["endpoint"], "_operation": "remove"})
+                            diff["toc"][lk] = []
+                        diff["toc"][lk].append(
+                            {"endpoint": lv["endpoint"], "_operation": "remove"}
+                        )
                 for rv in rarr:
                     if rv["endpoint"] not in founde:
                         if "toc" not in diff:
                             diff["toc"] = {}
                         if lk not in diff["toc"]:
-                            diff["toc"][lk] = [];
+                            diff["toc"][lk] = []
                         rv["_operation"] = "add"
                         diff["toc"][lk].append(rv)
             else:
@@ -470,14 +511,14 @@ class BaseParser:
                     diff["toc"] = {}
                 diff["toc"][rk] = {"_operation": "add"}
         foundk = []
-        for lk,lv in lhs["endpoints"].items():
+        for lk, lv in lhs["endpoints"].items():
             if lk in rhs["endpoints"]:
                 foundk.append(lk)
                 rv = rhs["endpoints"][lk]
                 hasOp = False
                 ret = {}
                 founddk = []
-                for ldk,ldv in lv.items():
+                for ldk, ldv in lv.items():
                     if ldk in rv:
                         founddk.append(ldk)
                         rdv = rv[ldk]
@@ -510,26 +551,74 @@ class BaseParser:
         """
         Processes the argument parser, executes requested operations, and produces output to the specified location
         """
-        parser = argparse.ArgumentParser(description="Parse a page into a JSON format that can be diffed")
-        pgroup = parser.add_argument_group("Parse HTML", "Parse the HTML of a page and return a dict of parsed data")
+        parser = argparse.ArgumentParser(
+            description="Parse a page into a JSON format that can be diffed"
+        )
+        pgroup = parser.add_argument_group(
+            "Parse HTML", "Parse the HTML of a page and return a dict of parsed data"
+        )
         pigroup = pgroup.add_mutually_exclusive_group()
-        pigroup.add_argument("--file", action="store", help="Parse the HTML from a file stored in a UTF-8 compatible encoding")
+        pigroup.add_argument(
+            "--file",
+            action="store",
+            help="Parse the HTML from a file stored in a UTF-8 compatible encoding",
+        )
         pigroup.add_argument("--url", action="store", help="Parse the HTML from a URL")
-        pgroup.add_argument("--out", action="store", help="Output JSON object from HTML to the specified file instead of STDOUT")
-        pgroup.add_argument("--pretty", action="store_true", help="Prettyfi the parser output when using --out")
-        dgroup = parser.add_argument_group("Diff", "Diff two dicts created by the parser. If only one of --lhs/--rhs is specified, the other is taken from the output of parsing --file/--url")
-        dgroup.add_argument("--lhs", action="store", help="Load a JSON file created by parse as the LHS (Original)")
-        dgroup.add_argument("--rhs", action="store", help="Load a JSON file created by parse as the RHS (New/Modified)")
-        dgroup.add_argument("--diffout", action="store", help="Output diff as JSON to the specified file instead of STDOUT")
-        dgroup.add_argument("--diffpretty", action="store_true", help="Prettyfi the parser output when using --diffout")
+        pgroup.add_argument(
+            "--out",
+            action="store",
+            help="Output JSON object from HTML to the specified file instead of STDOUT",
+        )
+        pgroup.add_argument(
+            "--pretty",
+            action="store_true",
+            help="Prettyfi the parser output when using --out",
+        )
+        dgroup = parser.add_argument_group(
+            "Diff",
+            "Diff two dicts created by the parser. If only one of --lhs/--rhs is specified, the other is taken from the output of parsing --file/--url",
+        )
+        dgroup.add_argument(
+            "--lhs",
+            action="store",
+            help="Load a JSON file created by parse as the LHS (Original)",
+        )
+        dgroup.add_argument(
+            "--rhs",
+            action="store",
+            help="Load a JSON file created by parse as the RHS (New/Modified)",
+        )
+        dgroup.add_argument(
+            "--diffout",
+            action="store",
+            help="Output diff as JSON to the specified file instead of STDOUT",
+        )
+        dgroup.add_argument(
+            "--diffpretty",
+            action="store_true",
+            help="Prettyfi the parser output when using --diffout",
+        )
         args = parser.parse_args()
-        if args.url == None and args.file == None and args.lhs == None and args.rhs == None:
+        if (
+            args.url == None
+            and args.file == None
+            and args.lhs == None
+            and args.rhs == None
+        ):
             parser.error("must provide at least 1 argument")
         if args.file != None and args.lhs != None and args.rhs != None:
-            parser.error("argument --file: not allowed when using both arguments --lhs and --rhs")
+            parser.error(
+                "argument --file: not allowed when using both arguments --lhs and --rhs"
+            )
         if args.url != None and args.lhs != None and args.rhs != None:
-            parser.error("argument --url: not allowed when using both arguments --lhs and --rhs")
-        if args.url == None and args.file == None and (args.lhs == None or args.rhs == None):
+            parser.error(
+                "argument --url: not allowed when using both arguments --lhs and --rhs"
+            )
+        if (
+            args.url == None
+            and args.file == None
+            and (args.lhs == None or args.rhs == None)
+        ):
             parser.error("can not diff with only 1 input")
         retp = None
         retd = None
@@ -542,9 +631,9 @@ class BaseParser:
                 print(json.dumps(retp, indent=4))
             else:
                 if args.pretty:
-                    indent=4
+                    indent = 4
                 else:
-                    indent=None
+                    indent = None
                 with open(args.out, "w", encoding="utf8") as pout_file:
                     json.dump(retp, pout_file, indent=indent)
                 if args.lhs != None or args.rhs != None:
@@ -558,13 +647,13 @@ class BaseParser:
             retd = self.diffWithFileR(retp, args.rhs)
         if retd != None:
             if retp != None and args.out == None:
-                print("")
+                print()
             if args.diffout == None:
                 print(json.dumps(retd, indent=4))
             else:
                 if args.diffpretty:
-                    indent=4
+                    indent = 4
                 else:
-                    indent=None
+                    indent = None
                 with open(args.diffout, "w", encoding="utf8") as dout_file:
                     json.dump(retd, dout_file, indent=indent)

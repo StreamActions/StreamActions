@@ -1,4 +1,5 @@
 name: CI
+
 on:
   push:
     branches:
@@ -8,18 +9,35 @@ on:
       - '*'
   workflow_dispatch:
     inputs:
-      run_all_tests:
-        description: 'Force all tests (including UI E2E) regardless of changed paths'
-        required: false
-        default: true
-        type: boolean
-      e2e_os:
-        description: 'UI E2E operating system selector'
+      test_mode:
+        description: 'Execution scope selector'
         required: false
         default: 'all'
         type: choice
         options:
           - all
+          - auto
+          - e2e-only
+          - non-e2e-fast
+          - non-e2e-full
+      os_scope:
+        description: 'Operating system scope selector'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - non-macos
+          - macos-only
+      e2e_os:
+        description: 'UI E2E operating system selector'
+        required: false
+        default: 'match-os-scope'
+        type: choice
+        options:
+          - match-os-scope
+          - all
+          - non-macos
           - ubuntu-latest
           - windows-latest
           - macos-latest
@@ -33,30 +51,63 @@ on:
           - chromium
           - firefox
           - webkit
+      test_docker:
+        description: 'Run native amd64 and arm64 Docker container verification'
+        required: false
+        default: false
+        type: boolean
+      test_db_migrations:
+        description: 'Run live PostgreSQL, MySQL, MariaDB, and SQL Server migration verification'
+        required: false
+        default: false
+        type: boolean
+      test_distributed_routing:
+        description: 'Run distributed Source/Sink/Web/Nginx routing verification'
+        required: false
+        default: false
+        type: boolean
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
 
 jobs:
   changes:
-    name: Detect changed paths
+    name: Detect changed paths and runner matrix
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
+      ubuntu_arm_runner: ${{ steps.classify.outputs.ubuntu_arm_runner }}
+      alt_os_matrix: ${{ steps.classify.outputs.alt_os_matrix }}
+      docker_matrix: ${{ steps.classify.outputs.docker_matrix }}
+      run_quality: ${{ steps.classify.outputs.run_quality }}
+      run_unit: ${{ steps.classify.outputs.run_unit }}
+      run_tz: ${{ steps.classify.outputs.run_tz }}
+      run_alt_os: ${{ steps.classify.outputs.run_alt_os }}
+      run_net11: ${{ steps.classify.outputs.run_net11 }}
       run_e2e: ${{ steps.classify.outputs.run_e2e }}
       e2e_mode: ${{ steps.classify.outputs.e2e_mode }}
       e2e_matrix: ${{ steps.classify.outputs.e2e_matrix }}
-      run_alt_os: ${{ steps.classify.outputs.run_alt_os }}
+      run_macos_unit: ${{ steps.classify.outputs.run_macos_unit }}
+      run_macos_e2e: ${{ steps.classify.outputs.run_macos_e2e }}
+      macos_e2e_browsers: ${{ steps.classify.outputs.macos_e2e_browsers }}
+      run_docker: ${{ steps.classify.outputs.run_docker }}
+      run_db_migrations: ${{ steps.classify.outputs.run_db_migrations }}
+      run_distributed_routing: ${{ steps.classify.outputs.run_distributed_routing }}
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Classify changed paths
+      - name: Classify changed paths and resolve dynamic runner matrix
         id: classify
         shell: bash
         env:
@@ -65,22 +116,43 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
-          INPUT_RUN_ALL_TESTS: ${{ inputs.run_all_tests }}
+          INPUT_TEST_MODE: ${{ inputs.test_mode }}
+          INPUT_OS_SCOPE: ${{ inputs.os_scope }}
           INPUT_E2E_OS: ${{ inputs.e2e_os }}
           INPUT_E2E_BROWSER: ${{ inputs.e2e_browser }}
+          INPUT_TEST_DOCKER: ${{ inputs.test_docker }}
+          INPUT_TEST_DB_MIGRATIONS: ${{ inputs.test_db_migrations }}
+          INPUT_TEST_DISTRIBUTED_ROUTING: ${{ inputs.test_distributed_routing }}
         run: |
           python3 - <<'PY'
           import json
           import os
-          import subprocess
           from pathlib import Path
+          import re
+          import subprocess
+          import sys
 
-          AUTO_E2E_OSES = ["ubuntu-latest", "windows-latest"]
-          DISPATCH_ALL_OSES = ["ubuntu-latest", "windows-latest", "macos-latest"]
+          def resolve_ubuntu_arm_runner() -> str:
+              os_release = Path("/etc/os-release").read_text(encoding="utf-8")
+              match = re.search(r'^VERSION_ID="?([^"\n]+)"?$', os_release, re.MULTILINE)
+              if not match:
+                  raise RuntimeError("VERSION_ID not found in /etc/os-release")
+              version_id = match.group(1).strip()
+              if not re.fullmatch(r"\d+\.\d+", version_id):
+                  raise RuntimeError(f"Unexpected Ubuntu VERSION_ID '{version_id}'")
+              return f"ubuntu-{version_id}-arm"
+
+          ubuntu_arm_runner = resolve_ubuntu_arm_runner()
+          NON_MACOS_E2E_OSES = ["ubuntu-latest", "windows-latest"]
           ALL_BROWSERS = ["chromium", "firefox", "webkit"]
-          FULL_MATRIX = [{"os": o, "browser": b} for o in AUTO_E2E_OSES for b in ALL_BROWSERS]
-          SMOKE_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
-          PLACEHOLDER_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
+          FULL_E2E_MATRIX = [{"os": o, "browser": b} for o in NON_MACOS_E2E_OSES for b in ALL_BROWSERS]
+          SMOKE_E2E_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
+          PLACEHOLDER_E2E_MATRIX = [{"os": "ubuntu-latest", "browser": "chromium"}]
+          ALT_OS_MATRIX = ["windows-latest", ubuntu_arm_runner]
+          DOCKER_MATRIX = [
+              {"os": "ubuntu-latest", "arch": "amd64", "platform": "linux/amd64"},
+              {"os": ubuntu_arm_runner, "arch": "arm64", "platform": "linux/arm64"},
+          ]
           ZERO_SHA = "0" * 40
 
           FULL_PREFIXES = (
@@ -99,6 +171,7 @@ jobs:
               ".editorconfig",
               "test.runsettings",
               ".github/workflows/ci.yml",
+              ".github/tools-manifest.json",
               "StreamActions.sln",
           }
           BACKEND_PREFIXES = (
@@ -124,15 +197,32 @@ jobs:
               ".targets",
               ".runsettings",
           )
+          DOCKER_FILES = {
+              "StreamActions.Daemon/Dockerfile",
+              ".dockerignore",
+              ".github/workflows/ci.yml",
+          }
+          DB_PREFIXES = (
+              "StreamActions.Database/",
+              "StreamActions.Database.Tests/",
+          )
+          DISTRIBUTED_PREFIXES = (
+              "StreamActions.Daemon/",
+              "StreamActions.Web/",
+          )
 
           event_name = os.environ.get("EVENT_NAME", "")
           github_ref = os.environ.get("GITHUB_REF", "")
           base_ref = os.environ.get("BASE_REF", "")
           before_sha = os.environ.get("BEFORE_SHA", "")
           head_sha = os.environ.get("HEAD_SHA", "")
-          run_all_tests = os.environ.get("INPUT_RUN_ALL_TESTS", "false").lower() == "true"
-          e2e_os = os.environ.get("INPUT_E2E_OS", "all") or "all"
+          test_mode = os.environ.get("INPUT_TEST_MODE", "all") or "all"
+          os_scope = os.environ.get("INPUT_OS_SCOPE", "all") or "all"
+          e2e_os = os.environ.get("INPUT_E2E_OS", "match-os-scope") or "match-os-scope"
           e2e_browser = os.environ.get("INPUT_E2E_BROWSER", "all") or "all"
+          input_docker = os.environ.get("INPUT_TEST_DOCKER", "false").lower() == "true"
+          input_db_migrations = os.environ.get("INPUT_TEST_DB_MIGRATIONS", "false").lower() == "true"
+          input_distributed = os.environ.get("INPUT_TEST_DISTRIBUTED_ROUTING", "false").lower() == "true"
 
           def git_diff_names(diff_range: str) -> list[str] | None:
               proc = subprocess.run(
@@ -149,180 +239,463 @@ jobs:
                   if line.strip()
               ]
 
-          def is_ignored_non_code_file(path: str) -> bool:
+          def is_ignored_doc_file(path: str) -> bool:
               name = Path(path).name.lower()
-              return (
-                  name.endswith(".md")
-                  or name == "dockerfile"
-                  or name.endswith(".dockerfile")
-                  or name == ".dockerignore"
-              )
+              return name.endswith(".md")
 
-          def classify_files(
-              files: list[str] | None, *, fallback_reason: str
-          ) -> tuple[bool, str, list[dict[str, str]], str]:
+          def is_non_code_docker_file(path: str) -> bool:
+              name = Path(path).name.lower()
+              return name == "dockerfile" or name.endswith(".dockerfile") or name == ".dockerignore"
+
+          def classify_e2e_auto(files: list[str] | None, *, fallback_reason: str) -> tuple[bool, str, list[dict[str, str]], str]:
               if files is None:
-                  return True, "full", FULL_MATRIX, fallback_reason
-              relevant_files = [path for path in files if not is_ignored_non_code_file(path)]
-              if any(path in FULL_FILES or path.startswith(FULL_PREFIXES) for path in relevant_files):
-                  return True, "full", FULL_MATRIX, "Matched UI, Web, Daemon, E2E, build, or dependency paths"
-              if any(path.startswith(BACKEND_PREFIXES) for path in relevant_files):
+                  return True, "full", FULL_E2E_MATRIX, fallback_reason
+              relevant = [p for p in files if not is_ignored_doc_file(p) and not is_non_code_docker_file(p)]
+              if any(p in FULL_FILES or p.startswith(FULL_PREFIXES) for p in relevant):
+                  return True, "full", FULL_E2E_MATRIX, "Matched UI, Web, Daemon, E2E, build, or CI paths"
+              if any(p.startswith(BACKEND_PREFIXES) for p in relevant):
                   if event_name == "push" and github_ref == "refs/heads/main":
-                      return True, "full", FULL_MATRIX, "Matched backend production C# paths on main push"
-                  return True, "smoke", SMOKE_MATRIX, "Matched backend production C# paths (Ubuntu + Chromium smoke)"
-              return False, "skip", PLACEHOLDER_MATRIX, "No UI, build, dependency, or backend production C# paths changed"
+                      return True, "full", FULL_E2E_MATRIX, "Matched backend production paths on main push"
+                  return True, "smoke", SMOKE_E2E_MATRIX, "Matched backend production paths (Ubuntu + Chromium smoke)"
+              return False, "skip", PLACEHOLDER_E2E_MATRIX, "No UI, build, CI, or backend production paths changed"
 
-          def classify_alt_os(
-              files: list[str] | None, *, fallback_reason: str
-          ) -> tuple[bool, str]:
+          def classify_alt_os_auto(files: list[str] | None, *, fallback_reason: str) -> tuple[bool, str]:
               if files is None:
                   return True, fallback_reason
-              relevant_files = [path for path in files if not is_ignored_non_code_file(path)]
+              relevant = [p for p in files if not is_ignored_doc_file(p) and not is_non_code_docker_file(p)]
               if any(
-                  path in DOTNET_ALT_OS_FILES
-                  or path.startswith("StreamActions.")
-                  or path.lower().endswith(DOTNET_ALT_OS_EXTENSIONS)
-                  for path in relevant_files
+                  p in DOTNET_ALT_OS_FILES
+                  or p.startswith("StreamActions.")
+                  or p.lower().endswith(DOTNET_ALT_OS_EXTENSIONS)
+                  for p in relevant
               ):
                   return True, "Matched .NET, build, or CI paths"
               return False, "No .NET, build, or CI paths changed"
 
-          changed_files: list[str] | None = None
-          if event_name == "workflow_dispatch":
-              changed_files = git_diff_names("HEAD~1..HEAD") if not run_all_tests else None
-              if run_all_tests or e2e_os != "all" or e2e_browser != "all":
-                  oses = DISPATCH_ALL_OSES if e2e_os == "all" else [e2e_os]
-                  browsers = ALL_BROWSERS if e2e_browser == "all" else [e2e_browser]
-                  run_e2e = True
-                  e2e_mode = "full" if (e2e_os == "all" and e2e_browser == "all") else "custom"
-                  matrix = [{"os": o, "browser": b} for o in oses for b in browsers]
-                  reason = (
-                      f"workflow_dispatch selection (run_all_tests={str(run_all_tests).lower()}, "
-                      f"e2e_os={e2e_os}, e2e_browser={e2e_browser})"
-                  )
-              else:
-                  run_e2e, e2e_mode, matrix, reason = classify_files(
-                      changed_files,
-                      fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to full",
-                  )
-              if run_all_tests:
-                  run_alt_os = True
-                  alt_os_reason = "workflow_dispatch selection (run_all_tests=true)"
-              else:
-                  run_alt_os, alt_os_reason = classify_alt_os(
-                      changed_files,
-                      fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to run",
-                  )
-          elif event_name == "pull_request":
-              if base_ref:
-                  changed_files = git_diff_names(f"origin/{base_ref}...HEAD")
-              run_e2e, e2e_mode, matrix, reason = classify_files(
-                  changed_files,
-                  fallback_reason="Pull request diff unavailable; defaulting to full",
-              )
-              run_alt_os, alt_os_reason = classify_alt_os(
-                  changed_files,
-                  fallback_reason="Pull request diff unavailable; defaulting to run",
-              )
-          elif event_name == "push":
-              if before_sha and before_sha != ZERO_SHA and head_sha:
-                  changed_files = git_diff_names(f"{before_sha}..{head_sha}")
-              run_e2e, e2e_mode, matrix, reason = classify_files(
-                  changed_files,
-                  fallback_reason="Push diff unavailable or initial push; defaulting to full",
-              )
-              run_alt_os, alt_os_reason = classify_alt_os(
-                  changed_files,
-                  fallback_reason="Push diff unavailable or initial push; defaulting to run",
-              )
-          else:
-              run_e2e, e2e_mode, matrix, reason = (
-                  True,
-                  "full",
-                  FULL_MATRIX,
-                  f"Unhandled event '{event_name}'; defaulting to full",
-              )
-              run_alt_os, alt_os_reason = (
-                  True,
-                  f"Unhandled event '{event_name}'; defaulting to run",
-              )
+          def classify_docker_auto(files: list[str] | None) -> bool:
+              if files is None:
+                  return True
+              return any(p in DOCKER_FILES or p.startswith("StreamActions.Daemon/") for p in files)
 
-          matrix_json = json.dumps({"include": matrix}, separators=(",", ":"))
+          changed_files: list[str] | None = None
+          if event_name == "pull_request" and base_ref:
+              changed_files = git_diff_names(f"origin/{base_ref}...HEAD")
+          elif event_name == "push" and before_sha and before_sha != ZERO_SHA and head_sha:
+              changed_files = git_diff_names(f"{before_sha}..{head_sha}")
+          elif event_name == "workflow_dispatch":
+              changed_files = git_diff_names("HEAD~1..HEAD")
+
+          include_non_macos = os_scope in {"all", "non-macos"}
+          include_macos = os_scope in {"all", "macos-only"}
+
+          run_quality = False
+          run_unit = False
+          run_tz = False
+          run_alt_os = False
+          run_net11 = False
+          run_e2e = False
+          e2e_mode = "skip"
+          e2e_matrix = list(PLACEHOLDER_E2E_MATRIX)
+          run_macos_unit = False
+          run_macos_e2e = False
+          macos_e2e_browsers: list[str] = []
+          run_docker = False
+          run_db_migrations = False
+          run_distributed_routing = False
+          reason = ""
+          alt_os_reason = ""
+
+          if event_name == "workflow_dispatch":
+              browsers = ALL_BROWSERS if e2e_browser == "all" else [e2e_browser]
+              wants_non_e2e = test_mode in {"all", "non-e2e-fast", "non-e2e-full"}
+              wants_full_non_e2e = test_mode in {"all", "non-e2e-full"}
+              wants_e2e = test_mode in {"all", "e2e-only"}
+
+              if test_mode == "auto":
+                  auto_e2e, e2e_mode, auto_matrix, reason = classify_e2e_auto(
+                      changed_files, fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to full"
+                  )
+                  auto_alt, alt_os_reason = classify_alt_os_auto(
+                      changed_files, fallback_reason="HEAD~1..HEAD diff unavailable; defaulting to run"
+                  )
+                  run_quality = include_non_macos
+                  run_unit = include_non_macos
+                  run_tz = include_non_macos and auto_alt
+                  run_alt_os = include_non_macos and auto_alt
+                  run_net11 = include_non_macos and auto_alt
+                  run_macos_unit = include_macos and auto_alt
+                  if auto_e2e:
+                      if e2e_os in {"match-os-scope", "all"}:
+                          if include_non_macos:
+                              run_e2e = True
+                              e2e_matrix = auto_matrix
+                          if include_macos:
+                              run_macos_e2e = True
+                              macos_e2e_browsers = browsers
+                      elif e2e_os == "non-macos":
+                          run_e2e = True
+                          e2e_matrix = auto_matrix
+                      elif e2e_os == "macos-latest":
+                          run_macos_e2e = True
+                          macos_e2e_browsers = browsers
+                      else:
+                          run_e2e = True
+                          e2e_matrix = [{"os": e2e_os, "browser": b} for b in browsers]
+                  run_docker = include_non_macos and (input_docker or classify_docker_auto(changed_files))
+                  run_db_migrations = include_non_macos and input_db_migrations
+                  run_distributed_routing = include_non_macos and input_distributed
+              else:
+                  run_quality = include_non_macos and wants_non_e2e
+                  run_unit = include_non_macos and wants_non_e2e
+                  run_tz = include_non_macos and wants_full_non_e2e
+                  run_alt_os = include_non_macos and wants_full_non_e2e
+                  run_net11 = include_non_macos and wants_full_non_e2e
+                  run_macos_unit = include_macos and wants_full_non_e2e
+                  alt_os_reason = f"workflow_dispatch test_mode={test_mode}, os_scope={os_scope}"
+
+                  if wants_e2e:
+                      e2e_mode = "custom" if (e2e_os != "match-os-scope" or e2e_browser != "all") else "full"
+                      reason = f"workflow_dispatch test_mode={test_mode}, os_scope={os_scope}, e2e_os={e2e_os}, e2e_browser={e2e_browser}"
+                      if e2e_os == "match-os-scope":
+                          if include_non_macos:
+                              run_e2e = True
+                              e2e_matrix = [{"os": o, "browser": b} for o in NON_MACOS_E2E_OSES for b in browsers]
+                          if include_macos:
+                              run_macos_e2e = True
+                              macos_e2e_browsers = browsers
+                      elif e2e_os == "all":
+                          run_e2e = True
+                          e2e_matrix = [{"os": o, "browser": b} for o in NON_MACOS_E2E_OSES for b in browsers]
+                          run_macos_e2e = True
+                          macos_e2e_browsers = browsers
+                      elif e2e_os == "non-macos":
+                          run_e2e = True
+                          e2e_matrix = [{"os": o, "browser": b} for o in NON_MACOS_E2E_OSES for b in browsers]
+                      elif e2e_os == "macos-latest":
+                          run_macos_e2e = True
+                          macos_e2e_browsers = browsers
+                      else:
+                          run_e2e = True
+                          e2e_matrix = [{"os": e2e_os, "browser": b} for b in browsers]
+                  else:
+                      reason = f"workflow_dispatch test_mode={test_mode} excludes E2E"
+
+                  run_docker = include_non_macos and input_docker
+                  run_db_migrations = include_non_macos and input_db_migrations
+                  run_distributed_routing = include_non_macos and input_distributed
+          else:
+              fallback = (
+                  "Pull request diff unavailable; defaulting to full"
+                  if event_name == "pull_request"
+                  else "Push diff unavailable or initial push; defaulting to full"
+              )
+              run_quality = True
+              run_unit = True
+              run_tz = True
+              run_alt_os, alt_os_reason = classify_alt_os_auto(changed_files, fallback_reason=fallback)
+              run_net11 = run_alt_os
+              run_e2e, e2e_mode, e2e_matrix, reason = classify_e2e_auto(changed_files, fallback_reason=fallback)
+              is_main_push = event_name == "push" and github_ref == "refs/heads/main"
+              run_macos_unit = is_main_push and run_alt_os
+              run_macos_e2e = False
+              macos_e2e_browsers = []
+              run_docker = is_main_push and classify_docker_auto(changed_files)
+              run_db_migrations = False
+              run_distributed_routing = False
+              if changed_files is not None and any(p.startswith(DB_PREFIXES) for p in changed_files):
+                  alt_os_reason += " (database paths changed; live DB migrations remain opt-in)"
+              if changed_files is not None and any(p.startswith(DISTRIBUTED_PREFIXES) for p in changed_files):
+                  alt_os_reason += " (daemon/web paths changed; distributed routing remains opt-in)"
+
+          if not run_e2e:
+              e2e_matrix = PLACEHOLDER_E2E_MATRIX
+
+          outputs = {
+              "ubuntu_arm_runner": ubuntu_arm_runner,
+              "alt_os_matrix": json.dumps(ALT_OS_MATRIX, separators=(",", ":")),
+              "docker_matrix": json.dumps({"include": DOCKER_MATRIX}, separators=(",", ":")),
+              "run_quality": "true" if run_quality else "false",
+              "run_unit": "true" if run_unit else "false",
+              "run_tz": "true" if run_tz else "false",
+              "run_alt_os": "true" if run_alt_os else "false",
+              "run_net11": "true" if run_net11 else "false",
+              "run_e2e": "true" if run_e2e else "false",
+              "e2e_mode": e2e_mode,
+              "e2e_matrix": json.dumps({"include": e2e_matrix}, separators=(",", ":")),
+              "run_macos_unit": "true" if run_macos_unit else "false",
+              "run_macos_e2e": "true" if run_macos_e2e else "false",
+              "macos_e2e_browsers": json.dumps(macos_e2e_browsers, separators=(",", ":")),
+              "run_docker": "true" if run_docker else "false",
+              "run_db_migrations": "true" if run_db_migrations else "false",
+              "run_distributed_routing": "true" if run_distributed_routing else "false",
+          }
+
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
-              fh.write(f"run_e2e={'true' if run_e2e else 'false'}\n")
-              fh.write(f"e2e_mode={e2e_mode}\n")
-              fh.write(f"e2e_matrix={matrix_json}\n")
-              fh.write(f"run_alt_os={'true' if run_alt_os else 'false'}\n")
+              for key, val in outputs.items():
+                  fh.write(f"{key}={val}\n")
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
-              cells = (
-                  ", ".join(f"`{entry['os']} / {entry['browser']}`" for entry in matrix)
-                  if run_e2e
-                  else "none (skipped)"
-              )
               lines = [
-                  "### UI E2E Path Gate",
-                  f"- **Mode**: `{e2e_mode}` (`run_e2e={'true' if run_e2e else 'false'}`)",
-                  f"- **Reason**: {reason}",
-                  f"- **Matrix cells**: {cells}",
-                  "",
-                  "### Alternate OS Unit/Integration Gate",
-                  f"- **Run**: `run_alt_os={'true' if run_alt_os else 'false'}`",
-                  f"- **Reason**: {alt_os_reason}",
+                  "### CI Selection Matrix",
+                  f"- **Event**: `{event_name}` (`{github_ref}`)",
+                  f"- **Dynamic Ubuntu ARM runner**: `{ubuntu_arm_runner}`",
+                  f"- **Quality & tooling**: `{outputs['run_quality']}`",
+                  f"- **Unit tests (UTC)**: `{outputs['run_unit']}`",
+                  f"- **Timezone matrix**: `{outputs['run_tz']}`",
+                  f"- **Alternate OS matrix (`{outputs['alt_os_matrix']}`)**: `{outputs['run_alt_os']}` ({alt_os_reason})",
+                  f"- **Forward compat .NET 11**: `{outputs['run_net11']}`",
+                  f"- **UI E2E (non-macOS)**: `{outputs['run_e2e']}` (`{e2e_mode}`) - {reason}",
+                  f"- **macOS consolidated**: unit=`{outputs['run_macos_unit']}`, e2e=`{outputs['run_macos_e2e']}`, browsers=`{outputs['macos_e2e_browsers']}`",
+                  f"- **Docker native amd64+arm64**: `{outputs['run_docker']}`",
+                  f"- **Live DB migrations (4 engines)**: `{outputs['run_db_migrations']}`",
+                  f"- **Distributed routing (Nginx + cluster)**: `{outputs['run_distributed_routing']}`",
               ]
               if changed_files is not None:
                   lines.append(f"- **Changed files inspected**: {len(changed_files)}")
               with Path(summary_path).open("a", encoding="utf-8") as fh:
                   fh.write("\n".join(lines) + "\n")
           PY
-  test:
-    name: Run tests on ubuntu-latest
+
+  verify-quality-and-tooling:
+    name: Quality, hygiene, tooling, and smoke checks
+    needs: changes
+    if: needs.changes.outputs.run_quality == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
+    permissions:
+      contents: read
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Setup .NET Core
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
         with:
           dotnet-version: '10.0.x'
+          cache-key-suffix: '-quality'
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Run repository hygiene gates
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/check_repo_hygiene.py license-headers
+          python3 .github/scripts/check_repo_hygiene.py csproj-hygiene
+          python3 .github/scripts/check_repo_hygiene.py workflows
+          python3 .github/scripts/check_repo_hygiene.py locales
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            python3 .github/scripts/check_repo_hygiene.py public-api-diff \
+              --base-ref "origin/$BASE_REF" \
+              --head-ref "HEAD" \
+              --labels "$PR_LABELS"
+            python3 .github/scripts/check_repo_hygiene.py ef-expand-contract \
+              --base-ref "origin/$BASE_REF" \
+              --head-ref "HEAD"
+          fi
+      - name: Verify dotnet format
+        run: dotnet format StreamActions.sln --verify-no-changes -v diagnostic
+      - name: Build solution and pack SDK libraries
+        run: |
+          set -euo pipefail
+          dotnet build StreamActions.sln -c Release -warnaserror -v q -nologo
+          mkdir -p ./artifacts/nupkg
+          for proj in \
+            StreamActions.Abstractions/StreamActions.Abstractions.csproj \
+            StreamActions.Web.Abstractions/StreamActions.Web.Abstractions.csproj \
+            StreamActions.Common/StreamActions.Common.csproj \
+            StreamActions.Twitch/StreamActions.Twitch.csproj \
+            StreamActions.YouTube/StreamActions.YouTube.csproj \
+            StreamActions.Discord/StreamActions.Discord.csproj \
+            StreamActions.Integrations/StreamActions.Integrations.csproj \
+            StreamActions.PluginCli/StreamActions.PluginCli.csproj; do
+            dotnet pack "$proj" -c Release --no-build \
+              -p:Version=1.0.0-ci \
+              -p:ContinuousIntegrationBuild=true \
+              -o ./artifacts/nupkg \
+              -nologo
+          done
+      - name: Audit NuGet packages for vulnerabilities and deprecation
+        run: |
+          set -euo pipefail
+          dotnet list StreamActions.sln package --vulnerable --include-transitive
+          dotnet list StreamActions.sln package --deprecated --include-transitive
+      - name: Install and run SHA-256-verified security and workflow linters
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          TOOL_BIN="$RUNNER_TEMP/sa-pinned-tools"
+          mkdir -p "$TOOL_BIN"
+          python3 .github/scripts/install_pinned_tool.py gitleaks --dest-dir "$TOOL_BIN" --platform linux-x64
+          python3 .github/scripts/install_pinned_tool.py actionlint --dest-dir "$TOOL_BIN" --platform linux-x64
+          python3 .github/scripts/install_pinned_tool.py zizmor --dest-dir "$TOOL_BIN" --platform linux-x64
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            "$TOOL_BIN/gitleaks" git --redact --log-opts="origin/${BASE_REF}..HEAD" .
+          else
+            "$TOOL_BIN/gitleaks" git --redact --log-opts="-n 50" .
+          fi
+          "$TOOL_BIN/actionlint"
+          "$TOOL_BIN/zizmor" --offline .github/workflows
+      - name: Verify Python projects, DocParser contract, CI scripts, and JS helper tests
+        run: |
+          set -euo pipefail
+          for proj in DocParser TldRegexUpdater DependencyUpdater; do
+            uv sync --locked --all-extras --dev --project "$proj"
+            if [ -d "$proj/tests" ]; then
+              uv run --project "$proj" python -m unittest discover -s "$proj/tests" -t "$proj"
+            fi
+            uv run --project "$proj" ruff check "$proj"
+            uv run --project "$proj" ruff format --check "$proj"
+          done
+          uv run --project DocParser DocParser/DocParserFinder.py --folder .
+          python3 -m unittest discover -s .github/scripts -p 'test_*.py' -t .github/scripts
+          node --test .github/scripts/update-docparser-issues.test.mjs
+      - name: Verify offline EF Core models and SQL scripts across all 4 providers
+        run: |
+          set -euo pipefail
+          mkdir -p ./artifacts/sql
+          for ctx in \
+            SqliteStreamActionsDbContext \
+            PostgresStreamActionsDbContext \
+            MySqlStreamActionsDbContext \
+            SqlServerStreamActionsDbContext; do
+            dotnet tool run dotnet-ef migrations has-pending-model-changes \
+              --project StreamActions.Database/StreamActions.Database.csproj \
+              --context "$ctx" \
+              --no-build \
+              --configuration Release
+            if [ "$ctx" = "SqliteStreamActionsDbContext" ]; then
+              dotnet tool run dotnet-ef migrations script \
+                --project StreamActions.Database/StreamActions.Database.csproj \
+                --context "$ctx" \
+                --no-build \
+                --configuration Release \
+                --output "./artifacts/sql/${ctx}.sql"
+            else
+              dotnet tool run dotnet-ef migrations script \
+                --idempotent \
+                --project StreamActions.Database/StreamActions.Database.csproj \
+                --context "$ctx" \
+                --no-build \
+                --configuration Release \
+                --output "./artifacts/sql/${ctx}.sql"
+            fi
+          done
+          dotnet test StreamActions.Database.Tests/StreamActions.Database.Tests.csproj \
+            -c Release --no-build --filter "Category!=E2E" -nologo
+      - name: Verify generated reference documentation is up to date
+        run: |
+          dotnet run --project StreamActions.Daemon/StreamActions.Daemon.csproj \
+            --no-build -c Release -- \
+            --generate-docs ./docs/reference/generated --verify-no-changes
+      - name: Daemon SQLite health, readiness, and SIGTERM shutdown smoke test
+        run: |
+          set -euo pipefail
+          SMOKE_ROOT="$RUNNER_TEMP/sa-daemon-smoke"
+          mkdir -p "$SMOKE_ROOT/config" "$SMOKE_ROOT/data" "$SMOKE_ROOT/logs" "$SMOKE_ROOT/plugins" "$SMOKE_ROOT/backups"
+          PORT=18080
+          ASPNETCORE_URLS="http://127.0.0.1:${PORT}" \
+          Bootstrap__Database__Provider="Sqlite" \
+          Bootstrap__Database__ConnectionString="Data Source=${SMOKE_ROOT}/data/smoke.db" \
+          Bootstrap__DataProtection__RootKeyPath="${SMOKE_ROOT}/config/root.key" \
+          dotnet StreamActions.Daemon/bin/Release/net10.0/StreamActions.Daemon.dll \
+            --config-dir="$SMOKE_ROOT/config" \
+            --data-dir="$SMOKE_ROOT/data" \
+            --log-dir="$SMOKE_ROOT/logs" \
+            --plugins-dir="$SMOKE_ROOT/plugins" \
+            --backup-dir="$SMOKE_ROOT/backups" &
+          DAEMON_PID=$!
+          cleanup() {
+            if kill -0 "$DAEMON_PID" 2>/dev/null; then
+              kill -TERM "$DAEMON_PID" 2>/dev/null || true
+              wait "$DAEMON_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${PORT}/healthz" >/dev/null && curl -fsS "http://127.0.0.1:${PORT}/readyz" >/dev/null; then
+              echo "Daemon healthy and ready on attempt ${attempt}"
+              break
+            fi
+            if ! kill -0 "$DAEMON_PID" 2>/dev/null; then
+              echo "::error::Daemon exited unexpectedly before becoming healthy"
+              exit 1
+            fi
+            sleep 1
+          done
+          curl -fsS "http://127.0.0.1:${PORT}/healthz" >/dev/null
+          curl -fsS "http://127.0.0.1:${PORT}/readyz" >/dev/null
+          kill -TERM "$DAEMON_PID"
+          wait "$DAEMON_PID"
+          trap - EXIT
+
+  test:
+    name: Run tests on ubuntu-latest (UTC)
+    needs: changes
+    if: needs.changes.outputs.run_unit == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      TZ: UTC
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-unit-utc'
       - name: Test with dotnet
-        run: dotnet test --settings test.runsettings --filter "Category!=E2E" --collect:"XPlat Code Coverage"
-      - name: Upload Blame Sequence Diagnostics
+        run: dotnet test StreamActions.sln -c Release --settings test.runsettings --filter "Category!=E2E" --logger "trx" --collect:"XPlat Code Coverage" -nologo
+      - name: Upload blame sequence diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blame-sequence-ubuntu
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore
-      - name: Collect reports
+      - name: Collect coverage and TRX reports
         run: |
-            mkdir -p ./CollectedTestResults
-            for x in `find . -path ./CollectedTestResults -prune -o -name 'coverage.cobertura.xml' -print`; do
-                echo $x
-                cp $x ./CollectedTestResults/`basename $(dirname $(dirname $(dirname ${x})))`.coverage.cobertura.xml
-            done
+          set -euo pipefail
+          mkdir -p ./CollectedTestResults
+          find . -path ./CollectedTestResults -prune -o -name 'coverage.cobertura.xml' -print | while IFS= read -r cov_file; do
+            proj_name="$(basename "$(dirname "$(dirname "$(dirname "$cov_file")")")")"
+            cp "$cov_file" "./CollectedTestResults/${proj_name}.coverage.cobertura.xml"
+          done
+          find . -path ./CollectedTestResults -prune -o -name '*.trx' -print | while IFS= read -r trx_file; do
+            cp "$trx_file" "./CollectedTestResults/"
+          done
       - name: Restore .NET tools
         run: dotnet tool restore
       - name: Generate code coverage report
         run: dotnet tool run reportgenerator -- "-reports:./CollectedTestResults/*.coverage.cobertura.xml" "-targetdir:coveragereport" "-reporttypes:Html;MarkdownSummaryGithub"
-      - name: Upload Code Coverage Report
+      - name: Upload code coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-            name: coveragereport
-            path: ./coveragereport/
-      - name: Publish coverage in build summary
-        run: cat coveragereport/SummaryGithub.md >> $GITHUB_STEP_SUMMARY
-      - name: Run JavaScript tests
+          name: coveragereport
+          path: ./coveragereport/
+      - name: Publish coverage summary
+        run: cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Run JavaScript unit tests
         run: node --test StreamActions.Web.Tests/JavaScript/*.test.js
       - name: Check coverage gates
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
+          set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
             python3 .github/scripts/check_coverage_gates.py \
               --cobertura-dir ./CollectedTestResults \
@@ -334,66 +707,79 @@ jobs:
               --cobertura-dir ./CollectedTestResults \
               --summary-file "$GITHUB_STEP_SUMMARY"
           fi
+
   altconditiontest:
-    name: Run tests with alternate conditions on ubuntu-latest
+    name: Run tests with alternate timezones (${{ matrix.timezone }})
+    needs: changes
+    if: needs.changes.outputs.run_tz == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         timezone: ['America/New_York', 'Europe/London', 'Asia/Tokyo']
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup .NET Core
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
         with:
           dotnet-version: '10.0.x'
+          cache-key-suffix: '-tz'
       - name: Test with dotnet
-        run: dotnet test --filter "Category!=E2E"
         env:
           TZ: ${{ matrix.timezone }}
-      - name: Upload Blame Sequence Diagnostics
+        run: dotnet test StreamActions.sln -c Release --filter "Category!=E2E" -nologo
+      - name: Upload blame sequence diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blame-sequence-tz-${{ strategy.job-index }}
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore
+
   alternateostest:
-    name: Run tests on alternate operating systems
+    name: Run tests on alternate OS (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.run_alt_os == 'true'
-    timeout-minutes: 20
+    timeout-minutes: 25
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.alt_os_matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup .NET Core
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
         with:
           dotnet-version: '10.0.x'
+          cache-key-suffix: '-alt-os'
       - name: Test with dotnet
-        run: dotnet test --filter "Category!=E2E"
-      - name: Upload Blame Sequence Diagnostics
+        run: dotnet test StreamActions.sln -c Release --filter "Category!=E2E" -nologo
+      - name: Upload blame sequence diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blame-sequence-${{ matrix.os }}
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore
+
   alt-os-gate:
     name: Alternate OS Gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     needs: [changes, alternateostest]
     if: always()
     steps:
-      - name: Verify Alternate OS gate status
+      - name: Verify alternate OS gate status
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           ALT_OS_RESULT: ${{ needs.alternateostest.result }}
@@ -405,11 +791,51 @@ jobs:
           fi
           echo "::error::Alternate OS gate failed (changes=$CHANGES_RESULT, alternateostest=$ALT_OS_RESULT, run_alt_os=$RUN_ALT_OS)"
           exit 1
+
+  forward-compat-net11:
+    name: Forward compatibility test on .NET 11
+    needs: changes
+    if: needs.changes.outputs.run_net11 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      DOTNET_ROLL_FORWARD: Major
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-net11'
+      - name: Setup .NET 11 (prerelease)
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+          include-prerelease: true
+      - name: Build and test with .NET 11 roll-forward
+        run: |
+          set -euo pipefail
+          dotnet --list-runtimes
+          dotnet build StreamActions.sln -c Release -v q -nologo
+          dotnet test StreamActions.sln -c Release --no-build --filter "Category!=E2E" -nologo
+      - name: Upload blame sequence diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-sequence-net11
+          path: "**/TestResults/**/Sequence*.xml"
+          if-no-files-found: ignore
+
   ui-e2e:
     name: Run UI E2E tests (${{ matrix.os }}, ${{ matrix.browser }})
     needs: changes
     if: needs.changes.outputs.run_e2e == 'true'
     timeout-minutes: 25
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.e2e_matrix) }}
@@ -417,19 +843,13 @@ jobs:
     env:
       PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup .NET Core
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
         with:
           dotnet-version: '10.0.x'
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-
+          cache-key-suffix: '-e2e'
       - name: Resolve Playwright version and cache path
         id: playwright-version
         shell: pwsh
@@ -441,9 +861,8 @@ jobs:
           }
           $cachePath = switch ($env:RUNNER_OS) {
             'Linux' { '~/.cache/ms-playwright' }
-            'macOS' { '~/Library/Caches/ms-playwright' }
             'Windows' { '~/AppData/Local/ms-playwright' }
-            default { throw "Unsupported runner OS: $env:RUNNER_OS" }
+            default { throw "Unsupported runner OS for non-macOS UI E2E job: $env:RUNNER_OS" }
           }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "cache_path=$cachePath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -452,7 +871,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.playwright-version.outputs.cache_path }}
-          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.playwright-version.outputs.version }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.browser }}-${{ steps.playwright-version.outputs.version }}
       - name: Build E2E test project
         run: dotnet build StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release -v q -nologo
       - name: Install Playwright OS deps (Linux, cache hit)
@@ -461,22 +880,25 @@ jobs:
       - name: Install Playwright browser with OS deps (Linux, cache miss)
         if: runner.os == 'Linux' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }} --with-deps
-      - name: Install Playwright browser (Windows / macOS, cache miss)
-        if: runner.os != 'Linux' && steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Playwright browser (Windows, cache miss)
+        if: runner.os == 'Windows' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }}
       - name: Run Playwright E2E tests
         run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" --logger "console;verbosity=normal" -nologo
-      - name: Upload Blame Sequence Diagnostics
+      - name: Upload blame sequence diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blame-sequence-ui-e2e-${{ matrix.os }}-${{ matrix.browser }}
           path: "**/TestResults/**/Sequence*.xml"
           if-no-files-found: ignore
+
   ui-e2e-gate:
     name: UI E2E Gate
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     needs: [changes, ui-e2e]
     if: always()
     steps:
@@ -491,4 +913,703 @@ jobs:
             exit 0
           fi
           echo "::error::UI E2E gate failed (changes=$CHANGES_RESULT, ui-e2e=$E2E_RESULT, mode=$E2E_MODE)"
+          exit 1
+
+  macos-tests:
+    name: Consolidated macOS unit and E2E tests
+    needs: changes
+    if: needs.changes.outputs.run_macos_unit == 'true' || needs.changes.outputs.run_macos_e2e == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-macos'
+      - name: Resolve Playwright version
+        id: playwright-version
+        if: needs.changes.outputs.run_macos_e2e == 'true'
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content -Path 'Directory.Packages.props' -Raw
+          $ver = ($props.Project.ItemGroup.PackageVersion | Where-Object { $_.Include -eq 'Microsoft.Playwright' } | Select-Object -First 1).Version
+          if ([string]::IsNullOrWhiteSpace($ver)) {
+            throw 'Microsoft.Playwright version not found in Directory.Packages.props'
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Run macOS non-E2E unit tests
+        id: macos-unit
+        if: needs.changes.outputs.run_macos_unit == 'true'
+        continue-on-error: true
+        run: dotnet test StreamActions.sln -c Release --filter "Category!=E2E" -nologo
+      - name: Build E2E test project (macOS)
+        id: macos-e2e-build
+        if: needs.changes.outputs.run_macos_e2e == 'true'
+        run: dotnet build StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release -v q -nologo
+
+      # WebKit
+      - name: Restore Playwright cache (webkit)
+        id: pw-webkit-cache
+        if: needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'webkit')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-webkit-${{ steps.playwright-version.outputs.version }}
+      - name: Install Playwright browser (webkit, cache miss)
+        id: pw-webkit-install
+        if: needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'webkit') && steps.pw-webkit-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install webkit
+      - name: Run Playwright E2E tests (webkit)
+        id: pw-webkit-test
+        if: needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'webkit') && steps.macos-e2e-build.outcome == 'success'
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_BROWSER: webkit
+        run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" --logger "console;verbosity=normal" -nologo
+      - name: Save Playwright cache (webkit)
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'webkit') && steps.pw-webkit-cache.outputs.cache-hit != 'true' && steps.pw-webkit-install.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-webkit-${{ steps.playwright-version.outputs.version }}
+      - name: Cleanup Playwright cache directory (webkit)
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'webkit')
+        run: rm -rf ~/Library/Caches/ms-playwright
+
+      # Chromium
+      - name: Restore Playwright cache (chromium)
+        id: pw-chromium-cache
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'chromium')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-chromium-${{ steps.playwright-version.outputs.version }}
+      - name: Install Playwright browser (chromium, cache miss)
+        id: pw-chromium-install
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'chromium') && steps.pw-chromium-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install chromium
+      - name: Run Playwright E2E tests (chromium)
+        id: pw-chromium-test
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'chromium') && steps.macos-e2e-build.outcome == 'success'
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_BROWSER: chromium
+        run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" --logger "console;verbosity=normal" -nologo
+      - name: Save Playwright cache (chromium)
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'chromium') && steps.pw-chromium-cache.outputs.cache-hit != 'true' && steps.pw-chromium-install.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-chromium-${{ steps.playwright-version.outputs.version }}
+      - name: Cleanup Playwright cache directory (chromium)
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'chromium')
+        run: rm -rf ~/Library/Caches/ms-playwright
+
+      # Firefox
+      - name: Restore Playwright cache (firefox)
+        id: pw-firefox-cache
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'firefox')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-firefox-${{ steps.playwright-version.outputs.version }}
+      - name: Install Playwright browser (firefox, cache miss)
+        id: pw-firefox-install
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'firefox') && steps.pw-firefox-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install firefox
+      - name: Run Playwright E2E tests (firefox)
+        id: pw-firefox-test
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'firefox') && steps.macos-e2e-build.outcome == 'success'
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_BROWSER: firefox
+        run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" --logger "console;verbosity=normal" -nologo
+      - name: Save Playwright cache (firefox)
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'firefox') && steps.pw-firefox-cache.outputs.cache-hit != 'true' && steps.pw-firefox-install.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-firefox-${{ steps.playwright-version.outputs.version }}
+      - name: Cleanup Playwright cache directory (firefox)
+        if: always() && needs.changes.outputs.run_macos_e2e == 'true' && contains(fromJSON(needs.changes.outputs.macos_e2e_browsers), 'firefox')
+        run: rm -rf ~/Library/Caches/ms-playwright
+
+      - name: Aggregate macOS test outcomes
+        if: always()
+        env:
+          UNIT_OUTCOME: ${{ steps.macos-unit.outcome }}
+          BUILD_OUTCOME: ${{ steps.macos-e2e-build.outcome }}
+          WK_INSTALL: ${{ steps.pw-webkit-install.outcome }}
+          WK_TEST: ${{ steps.pw-webkit-test.outcome }}
+          CR_INSTALL: ${{ steps.pw-chromium-install.outcome }}
+          CR_TEST: ${{ steps.pw-chromium-test.outcome }}
+          FF_INSTALL: ${{ steps.pw-firefox-install.outcome }}
+          FF_TEST: ${{ steps.pw-firefox-test.outcome }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for pair in \
+            "macos-unit:$UNIT_OUTCOME" \
+            "macos-e2e-build:$BUILD_OUTCOME" \
+            "pw-webkit-install:$WK_INSTALL" \
+            "pw-webkit-test:$WK_TEST" \
+            "pw-chromium-install:$CR_INSTALL" \
+            "pw-chromium-test:$CR_TEST" \
+            "pw-firefox-install:$FF_INSTALL" \
+            "pw-firefox-test:$FF_TEST"; do
+            name="${pair%%:*}"
+            status="${pair#*:}"
+            echo "$name=$status"
+            if [ "$status" = "failure" ] || [ "$status" = "cancelled" ]; then
+              echo "::error::macOS step '$name' ended with '$status'"
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Upload blame sequence diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-sequence-macos-tests
+          path: "**/TestResults/**/Sequence*.xml"
+          if-no-files-found: ignore
+
+  macos-gate:
+    name: macOS Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    needs: [changes, macos-tests]
+    if: always()
+    steps:
+      - name: Verify macOS gate status
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          MACOS_RESULT: ${{ needs.macos-tests.result }}
+          RUN_MACOS_UNIT: ${{ needs.changes.outputs.run_macos_unit }}
+          RUN_MACOS_E2E: ${{ needs.changes.outputs.run_macos_e2e }}
+        run: |
+          echo "changes=$CHANGES_RESULT, macos-tests=$MACOS_RESULT, unit=$RUN_MACOS_UNIT, e2e=$RUN_MACOS_E2E"
+          if [ "$CHANGES_RESULT" = "success" ]; then
+            if [ "$RUN_MACOS_UNIT" = "true" ] || [ "$RUN_MACOS_E2E" = "true" ]; then
+              if [ "$MACOS_RESULT" = "success" ]; then
+                exit 0
+              fi
+            elif [ "$MACOS_RESULT" = "skipped" ]; then
+              exit 0
+            fi
+          fi
+          echo "::error::macOS gate failed (changes=$CHANGES_RESULT, macos-tests=$MACOS_RESULT)"
+          exit 1
+
+  test-docker:
+    name: Native Docker verification (${{ matrix.platform }})
+    needs: changes
+    if: needs.changes.outputs.run_docker == 'true'
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.docker_matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-docker-${{ matrix.arch }}'
+      - name: Build native runtime container image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker build --target runtime -t "streamactions-ci:${ARCH}" -f StreamActions.Daemon/Dockerfile .
+      - name: Verify runtime container health, non-root SQLite write, TZ, PQC, and ClearScript V8
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          VOL_ROOT="$RUNNER_TEMP/sa-docker-smoke-${ARCH}"
+          mkdir -p "$VOL_ROOT/etc" "$VOL_ROOT/lib" "$VOL_ROOT/log"
+          chmod 0777 "$VOL_ROOT/etc" "$VOL_ROOT/lib" "$VOL_ROOT/log"
+          CID="sa-smoke-${ARCH}"
+          cleanup() {
+            docker rm -f "$CID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name "$CID" \
+            -p 127.0.0.1:18082:8080 \
+            -e TZ=America/New_York \
+            -v "$VOL_ROOT/etc:/etc/streamactions" \
+            -v "$VOL_ROOT/lib:/var/lib/streamactions" \
+            -v "$VOL_ROOT/log:/var/log/streamactions" \
+            "streamactions-ci:${ARCH}"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18082/healthz >/dev/null && curl -fsS http://127.0.0.1:18082/readyz >/dev/null; then
+              echo "Container healthy on attempt ${attempt}"
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18082/healthz >/dev/null
+          curl -fsS http://127.0.0.1:18082/readyz >/dev/null
+          docker exec "$CID" dotnet /app/StreamActions.Daemon.dll --healthcheck
+          CONTAINER_USER="$(docker inspect --format '{{.Config.User}}' "$CID")"
+          if [ -z "$CONTAINER_USER" ] || [ "$CONTAINER_USER" = "0" ] || [ "$CONTAINER_USER" = "root" ]; then
+            echo "::error::Container must not run as root (got Config.User='$CONTAINER_USER')"
+            exit 1
+          fi
+          test -n "$(find "$VOL_ROOT/lib" -maxdepth 3 -type f -print -quit)" || {
+            echo "::error::Expected non-root container to write runtime/SQLite state under /var/lib/streamactions"
+            exit 1
+          }
+          docker exec "$CID" dotnet --info | head -n 40
+      - name: Run published non-E2E xUnit v3 test assemblies inside chiseled test stage
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="$RUNNER_TEMP/sa-docker-tests-${ARCH}"
+          mkdir -p "$STAGE_DIR/tests" "$STAGE_DIR/tmp"
+          chmod 0777 "$STAGE_DIR/tmp"
+          cat > "$STAGE_DIR/Dockerfile.tests" <<'EOF'
+          FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra
+          WORKDIR /tests
+          USER $APP_UID
+          EOF
+          docker build -t "streamactions-chiseled-test:${ARCH}" -f "$STAGE_DIR/Dockerfile.tests" "$STAGE_DIR"
+          for proj_csproj in \
+            StreamActions.Common.Tests/StreamActions.Common.Tests.csproj \
+            StreamActions.Core.Tests/StreamActions.Core.Tests.csproj \
+            StreamActions.Scripting.Tests/StreamActions.Scripting.Tests.csproj \
+            StreamActions.Database.Tests/StreamActions.Database.Tests.csproj; do
+            proj_name="$(basename "$proj_csproj" .csproj)"
+            out_dir="$STAGE_DIR/tests/$proj_name"
+            dotnet publish "$proj_csproj" -c Release -o "$out_dir" --no-self-contained -v q -nologo
+            docker run --rm \
+              -e DOTNET_RUNNING_IN_CONTAINER=true \
+              -e TMPDIR=/tmp \
+              -v "$out_dir:/tests/$proj_name:ro" \
+              -v "$STAGE_DIR/tmp:/tmp" \
+              "streamactions-chiseled-test:${ARCH}" \
+              dotnet "/tests/${proj_name}/${proj_name}.dll" -notrait Category=E2E
+          done
+
+  test-db-migrations-postgres:
+    name: Live DB migrations (PostgreSQL 17)
+    needs: changes
+    if: needs.changes.outputs.run_db_migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: streamactions_ci
+          POSTGRES_USER: streamactions
+          POSTGRES_PASSWORD: ci_test_password_pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U streamactions -d streamactions_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-db-pg'
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Run migrations, idempotent SQL script, advisory lock check, and upgrade test
+        env:
+          PGPASSWORD: ci_test_password_pg
+          Bootstrap__Database__Provider: Postgres
+          Bootstrap__Database__ConnectionString: Host=127.0.0.1;Port=5432;Database=streamactions_ci;Username=streamactions;Password=ci_test_password_pg
+        run: |
+          set -euo pipefail
+          dotnet build StreamActions.Daemon/StreamActions.Daemon.csproj -c Release -v q -nologo
+          dotnet tool run dotnet-ef database update \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context PostgresStreamActionsDbContext \
+            --connection "$Bootstrap__Database__ConnectionString" \
+            --no-build --configuration Release
+          dotnet tool run dotnet-ef migrations script --idempotent \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context PostgresStreamActionsDbContext \
+            --no-build --configuration Release \
+            --output "$RUNNER_TEMP/pg-idempotent.sql"
+          psql -h 127.0.0.1 -U streamactions -d streamactions_ci -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/pg-idempotent.sql"
+          dotnet test StreamActions.Database.Tests/StreamActions.Database.Tests.csproj \
+            -c Release --filter "FullyQualifiedName~Migration|FullyQualifiedName~AdvisoryLock" -nologo
+
+  test-db-migrations-mysql:
+    name: Live DB migrations (MySQL 8.4)
+    needs: changes
+    if: needs.changes.outputs.run_db_migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: streamactions_ci
+          MYSQL_USER: streamactions
+          MYSQL_PASSWORD: ci_test_password_mysql
+          MYSQL_ROOT_PASSWORD: ci_root_password_mysql
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pci_root_password_mysql"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-db-mysql'
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Run migrations, idempotent SQL script, advisory lock check, and upgrade test
+        env:
+          MYSQL_PWD: ci_test_password_mysql
+          Bootstrap__Database__Provider: MySql
+          Bootstrap__Database__ConnectionString: Server=127.0.0.1;Port=3306;Database=streamactions_ci;User=streamactions;Password=ci_test_password_mysql
+        run: |
+          set -euo pipefail
+          dotnet build StreamActions.Daemon/StreamActions.Daemon.csproj -c Release -v q -nologo
+          dotnet tool run dotnet-ef database update \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context MySqlStreamActionsDbContext \
+            --connection "$Bootstrap__Database__ConnectionString" \
+            --no-build --configuration Release
+          dotnet tool run dotnet-ef migrations script --idempotent \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context MySqlStreamActionsDbContext \
+            --no-build --configuration Release \
+            --output "$RUNNER_TEMP/mysql-idempotent.sql"
+          mysql -h 127.0.0.1 -P 3306 -u streamactions streamactions_ci < "$RUNNER_TEMP/mysql-idempotent.sql"
+          dotnet test StreamActions.Database.Tests/StreamActions.Database.Tests.csproj \
+            -c Release --filter "FullyQualifiedName~Migration|FullyQualifiedName~AdvisoryLock" -nologo
+
+  test-db-migrations-mariadb:
+    name: Live DB migrations (MariaDB 11.8)
+    needs: changes
+    if: needs.changes.outputs.run_db_migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_DATABASE: streamactions_ci
+          MARIADB_USER: streamactions
+          MARIADB_PASSWORD: ci_test_password_maria
+          MARIADB_ROOT_PASSWORD: ci_root_password_maria
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-db-mariadb'
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Run migrations, idempotent SQL script, advisory lock check, and upgrade test
+        env:
+          MYSQL_PWD: ci_test_password_maria
+          Bootstrap__Database__Provider: MySql
+          Bootstrap__Database__ConnectionString: Server=127.0.0.1;Port=3307;Database=streamactions_ci;User=streamactions;Password=ci_test_password_maria
+        run: |
+          set -euo pipefail
+          dotnet build StreamActions.Daemon/StreamActions.Daemon.csproj -c Release -v q -nologo
+          dotnet tool run dotnet-ef database update \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context MySqlStreamActionsDbContext \
+            --connection "$Bootstrap__Database__ConnectionString" \
+            --no-build --configuration Release
+          dotnet tool run dotnet-ef migrations script --idempotent \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context MySqlStreamActionsDbContext \
+            --no-build --configuration Release \
+            --output "$RUNNER_TEMP/mariadb-idempotent.sql"
+          mariadb -h 127.0.0.1 -P 3307 -u streamactions streamactions_ci < "$RUNNER_TEMP/mariadb-idempotent.sql"
+          dotnet test StreamActions.Database.Tests/StreamActions.Database.Tests.csproj \
+            -c Release --filter "FullyQualifiedName~Migration|FullyQualifiedName~AdvisoryLock" -nologo
+
+  test-db-migrations-sqlserver:
+    name: Live DB migrations (SQL Server 2022)
+    needs: changes
+    if: needs.changes.outputs.run_db_migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: Ci_Strong!Passw0rd_2027
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd="/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Ci_Strong!Passw0rd_2027' -C -Q 'SELECT 1'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-db-mssql'
+      - name: Restore .NET local tools
+        run: dotnet tool restore
+      - name: Run migrations, idempotent SQL script, advisory lock check, and upgrade test
+        env:
+          Bootstrap__Database__Provider: SqlServer
+          Bootstrap__Database__ConnectionString: Server=127.0.0.1,1433;Database=streamactions_ci;User Id=sa;Password=Ci_Strong!Passw0rd_2027;TrustServerCertificate=True
+        run: |
+          set -euo pipefail
+          dotnet build StreamActions.Daemon/StreamActions.Daemon.csproj -c Release -v q -nologo
+          dotnet tool run dotnet-ef database update \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context SqlServerStreamActionsDbContext \
+            --connection "$Bootstrap__Database__ConnectionString" \
+            --no-build --configuration Release
+          dotnet tool run dotnet-ef migrations script --idempotent \
+            --project StreamActions.Database/StreamActions.Database.csproj \
+            --context SqlServerStreamActionsDbContext \
+            --no-build --configuration Release \
+            --output "$RUNNER_TEMP/sqlserver-idempotent.sql"
+          MSSQL_CID="$(docker ps -qf ancestor=mcr.microsoft.com/mssql/server:2022-latest)"
+          docker cp "$RUNNER_TEMP/sqlserver-idempotent.sql" "${MSSQL_CID}:/tmp/sqlserver-idempotent.sql"
+          docker exec "$MSSQL_CID" \
+            /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Ci_Strong!Passw0rd_2027' -C -d streamactions_ci -b -i /tmp/sqlserver-idempotent.sql
+          dotnet test StreamActions.Database.Tests/StreamActions.Database.Tests.csproj \
+            -c Release --filter "FullyQualifiedName~Migration|FullyQualifiedName~AdvisoryLock" -nologo
+
+  db-migrations-gate:
+    name: DB Migrations Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    needs:
+      - changes
+      - test-db-migrations-postgres
+      - test-db-migrations-mysql
+      - test-db-migrations-mariadb
+      - test-db-migrations-sqlserver
+    if: always()
+    steps:
+      - name: Verify live DB migration gate status
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUN_DB: ${{ needs.changes.outputs.run_db_migrations }}
+          PG_RESULT: ${{ needs.test-db-migrations-postgres.result }}
+          MYSQL_RESULT: ${{ needs.test-db-migrations-mysql.result }}
+          MARIA_RESULT: ${{ needs.test-db-migrations-mariadb.result }}
+          MSSQL_RESULT: ${{ needs.test-db-migrations-sqlserver.result }}
+        run: |
+          echo "changes=$CHANGES_RESULT run_db=$RUN_DB pg=$PG_RESULT mysql=$MYSQL_RESULT mariadb=$MARIA_RESULT sqlserver=$MSSQL_RESULT"
+          if [ "$CHANGES_RESULT" = "success" ]; then
+            if [ "$RUN_DB" = "false" ] && [ "$PG_RESULT" = "skipped" ] && [ "$MYSQL_RESULT" = "skipped" ] && [ "$MARIA_RESULT" = "skipped" ] && [ "$MSSQL_RESULT" = "skipped" ]; then
+              exit 0
+            fi
+            if [ "$RUN_DB" = "true" ] && [ "$PG_RESULT" = "success" ] && [ "$MYSQL_RESULT" = "success" ] && [ "$MARIA_RESULT" = "success" ] && [ "$MSSQL_RESULT" = "success" ]; then
+              exit 0
+            fi
+          fi
+          echo "::error::DB migrations gate failed"
+          exit 1
+
+  test-distributed-routing:
+    name: Distributed routing (Source/Sink/Web/Nginx)
+    needs: changes
+    if: needs.changes.outputs.run_distributed_routing == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: streamactions_dist
+          POSTGRES_USER: streamactions
+          POSTGRES_PASSWORD: ci_dist_password_pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U streamactions -d streamactions_dist"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET 10 (cached)
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          dotnet-version: '10.0.x'
+          cache-key-suffix: '-distributed'
+      - name: Build daemon and run distributed routing verification
+        env:
+          Bootstrap__Database__Provider: Postgres
+          Bootstrap__Database__ConnectionString: Host=127.0.0.1;Port=5432;Database=streamactions_dist;Username=streamactions;Password=ci_dist_password_pg
+          Bootstrap__Node__ClusterSharedSecret: ci-ephemeral-cluster-secret-value-2027
+        run: |
+          set -euo pipefail
+          dotnet build StreamActions.Daemon/StreamActions.Daemon.csproj -c Release -v q -nologo
+          ROOT="$RUNNER_TEMP/sa-dist"
+          mkdir -p "$ROOT/shared/config" "$ROOT/shared/logs" "$ROOT/sink" "$ROOT/s0" "$ROOT/s1" "$ROOT/web" "$ROOT/nginx"
+          export Bootstrap__DataProtection__RootKeyPath="$ROOT/shared/config/root.key"
+          DAEMON_DLL="$PWD/StreamActions.Daemon/bin/Release/net10.0/StreamActions.Daemon.dll"
+
+          ASPNETCORE_URLS="http://127.0.0.1:19080" dotnet "$DAEMON_DLL" \
+            --mode=Sink --no-web --host-cluster-hub \
+            --config-dir="$ROOT/shared/config" --data-dir="$ROOT/sink" --log-dir="$ROOT/shared/logs" &
+          SINK_PID=$!
+          ASPNETCORE_URLS="http://127.0.0.1:19081" dotnet "$DAEMON_DLL" \
+            --mode=Source --no-web --sharding-mode=dynamic \
+            --backplane-url=http://127.0.0.1:19080/hubs/cluster-bus \
+            --config-dir="$ROOT/shared/config" --data-dir="$ROOT/s0" --log-dir="$ROOT/shared/logs" &
+          S0_PID=$!
+          ASPNETCORE_URLS="http://127.0.0.1:19082" dotnet "$DAEMON_DLL" \
+            --mode=Source --no-web --sharding-mode=dynamic \
+            --backplane-url=http://127.0.0.1:19080/hubs/cluster-bus \
+            --config-dir="$ROOT/shared/config" --data-dir="$ROOT/s1" --log-dir="$ROOT/shared/logs" &
+          S1_PID=$!
+          ASPNETCORE_URLS="http://127.0.0.1:19083" dotnet "$DAEMON_DLL" \
+            --mode=Web --host-web \
+            --backplane-url=http://127.0.0.1:19080/hubs/cluster-bus \
+            --config-dir="$ROOT/shared/config" --data-dir="$ROOT/web" --log-dir="$ROOT/shared/logs" &
+          WEB_PID=$!
+
+          cleanup() {
+            docker rm -f sa-dist-nginx >/dev/null 2>&1 || true
+            for pid in "$WEB_PID" "$S1_PID" "$S0_PID" "$SINK_PID"; do
+              kill -TERM "$pid" 2>/dev/null || true
+            done
+            wait || true
+          }
+          trap cleanup EXIT
+
+          for port in 19080 19081 19082 19083; do
+            for attempt in $(seq 1 30); do
+              if curl -fsS "http://127.0.0.1:${port}/healthz" >/dev/null; then
+                break
+              fi
+              sleep 1
+            done
+            curl -fsS "http://127.0.0.1:${port}/healthz" >/dev/null
+          done
+
+          cat > "$ROOT/nginx/nginx.conf" <<'EOF'
+          events {}
+          http {
+            upstream web_backend {
+              server 127.0.0.1:19083;
+            }
+            upstream source_backend {
+              server 127.0.0.1:19081;
+              server 127.0.0.1:19082;
+            }
+            server {
+              listen 19000;
+              location /webhooks/ {
+                proxy_pass http://source_backend;
+              }
+              location / {
+                proxy_pass http://web_backend;
+              }
+            }
+          }
+          EOF
+
+          docker run -d --name sa-dist-nginx --network host \
+            -v "$ROOT/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            docker.io/library/nginx:1.27-alpine
+
+          sleep 2
+          WEB_WH_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19083/webhooks/health-probe)"
+          SRC_UI_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19081/admin/settings)"
+          test "$WEB_WH_CODE" = "404"
+          test "$SRC_UI_CODE" = "404"
+
+          PROXY_WH_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:19000/webhooks/test-probe)"
+          test "$PROXY_WH_CODE" != "502"
+          test "$PROXY_WH_CODE" != "504"
+
+          kill -TERM "$S0_PID"
+          wait "$S0_PID" || true
+          sleep 3
+          FAILOVER_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19000/webhooks/test-probe)"
+          test "$FAILOVER_CODE" != "502"
+          test "$FAILOVER_CODE" != "504"
+          curl -fsS http://127.0.0.1:19080/readyz >/dev/null
+          curl -fsS http://127.0.0.1:19082/readyz >/dev/null
+
+  distributed-routing-gate:
+    name: Distributed Routing Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    needs: [changes, test-distributed-routing]
+    if: always()
+    steps:
+      - name: Verify distributed routing gate status
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DIST_RESULT: ${{ needs.test-distributed-routing.result }}
+          RUN_DIST: ${{ needs.changes.outputs.run_distributed_routing }}
+        run: |
+          echo "changes=$CHANGES_RESULT run_dist=$RUN_DIST dist=$DIST_RESULT"
+          if [ "$CHANGES_RESULT" = "success" ]; then
+            if [ "$RUN_DIST" = "false" ] && [ "$DIST_RESULT" = "skipped" ]; then
+              exit 0
+            fi
+            if [ "$RUN_DIST" = "true" ] && [ "$DIST_RESULT" = "success" ]; then
+              exit 0
+            fi
+          fi
+          echo "::error::Distributed routing gate failed"
           exit 1

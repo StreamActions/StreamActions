@@ -1128,6 +1128,8 @@ public sealed partial class WorkspacePortableArchiveService
         BroadcastExpiresAtUtc = source.BroadcastExpiresAtUtc,
         PluginUpdateAutoScanEnabled = source.PluginUpdateAutoScanEnabled,
         PluginUpdateScanIntervalMinutes = source.PluginUpdateScanIntervalMinutes,
+        AppUpdateAutoScanEnabled = source.AppUpdateAutoScanEnabled,
+        AppUpdateScanIntervalMinutes = source.AppUpdateScanIntervalMinutes,
         PublicWebhookBaseUrl = source.PublicWebhookBaseUrl,
         PlatformShardingWorkspaceThreshold = source.PlatformShardingWorkspaceThreshold,
         TwitchEventSubTransportMode = source.TwitchEventSubTransportMode,
@@ -1185,6 +1187,8 @@ public sealed partial class WorkspacePortableArchiveService
         target.BroadcastExpiresAtUtc = dto.BroadcastExpiresAtUtc;
         target.PluginUpdateAutoScanEnabled = dto.PluginUpdateAutoScanEnabled;
         target.PluginUpdateScanIntervalMinutes = dto.PluginUpdateScanIntervalMinutes;
+        target.AppUpdateAutoScanEnabled = dto.AppUpdateAutoScanEnabled;
+        target.AppUpdateScanIntervalMinutes = dto.AppUpdateScanIntervalMinutes;
         target.PublicWebhookBaseUrl = dto.PublicWebhookBaseUrl;
         target.PlatformShardingWorkspaceThreshold = dto.PlatformShardingWorkspaceThreshold;
         target.TwitchEventSubTransportMode = dto.TwitchEventSubTransportMode;

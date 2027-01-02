@@ -8,3 +8,15 @@ dependencies = [
     "idna>=3.22",
     "requests>=2.34.2",
 ]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+# Preserve required `# coding=utf-8` line from StreamActions.sln.licenseheader.
+ignore = ["UP009"]

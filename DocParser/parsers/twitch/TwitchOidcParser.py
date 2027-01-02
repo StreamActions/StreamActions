@@ -17,8 +17,8 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -45,7 +45,9 @@ class TwitchOidcParser(TwitchMarkdownBaseParser):
             "Use the authorization code to get a token": "requestBody",
         }
 
-        for section in self.splitSectionsMulti(data, levels=(2, 3), stop_at_higher=False):
+        for section in self.splitSectionsMulti(
+            data, levels=(2, 3), stop_at_higher=False
+        ):
             title = section["title"]
             slug = section["slug"]
 
@@ -59,12 +61,14 @@ class TwitchOidcParser(TwitchMarkdownBaseParser):
                     for row in tables[0]:
                         vals = list(row.values())
                         if len(vals) >= 4:
-                            req_data.append({
-                                "parameter": vals[0],
-                                "required": vals[1],
-                                "type": vals[2],
-                                "description": vals[3],
-                            })
+                            req_data.append(
+                                {
+                                    "parameter": vals[0],
+                                    "required": vals[1],
+                                    "type": vals[2],
+                                    "description": vals[3],
+                                }
+                            )
 
                 ret["endpoints"][endpoint] = {
                     "slug": slug,

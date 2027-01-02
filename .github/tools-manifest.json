@@ -1,0 +1,118 @@
+{
+  "_comment": "Centralized manifest of pinned external CLI tools and container images used across CI, release, and documentation workflows. Binary linux-x64 SHA-256 checksums were verified live against official GitHub Releases API assets on 2027-01-02. Entries with null checksums or digests MUST be verified live before enabling them in CI; never fabricate checksums or digests. Update the version and its verified checksum/digest together in a single pull request.",
+  "schemaVersion": 1,
+  "tools": {
+    "gitleaks": {
+      "kind": "binary",
+      "repository": "https://github.com/gitleaks/gitleaks",
+      "version": "8.30.1",
+      "versionVerifiedLatest": true,
+      "verificationStatus": "verified-live-linux-x64",
+      "checksumUrl": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt",
+      "artifacts": {
+        "linux-x64": {
+          "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
+          "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz",
+          "sha256": null
+        }
+      },
+      "verifyCommand": "gh release download v8.30.1 -R gitleaks/gitleaks -p 'gitleaks_8.30.1_checksums.txt' -p '*linux_*.tar.gz' && sha256sum -c --ignore-missing gitleaks_8.30.1_checksums.txt",
+      "usedBy": "CI secret scanning"
+    },
+    "actionlint": {
+      "kind": "binary",
+      "repository": "https://github.com/rhysd/actionlint",
+      "version": "1.7.12",
+      "versionVerifiedLatest": true,
+      "verificationStatus": "verified-live-linux-x64",
+      "checksumUrl": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_checksums.txt",
+      "artifacts": {
+        "linux-x64": {
+          "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz",
+          "sha256": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz",
+          "sha256": null
+        }
+      },
+      "verifyCommand": "gh release download v1.7.12 -R rhysd/actionlint -p 'actionlint_1.7.12_checksums.txt' -p '*linux_*.tar.gz' && sha256sum -c --ignore-missing actionlint_1.7.12_checksums.txt",
+      "usedBy": "GitHub Actions workflow static validation"
+    },
+    "zizmor": {
+      "kind": "binary",
+      "repository": "https://github.com/zizmorcore/zizmor",
+      "version": "1.34.0",
+      "versionVerifiedLatest": true,
+      "verificationStatus": "verified-live-linux-x64",
+      "checksumUrl": "https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz.sha256",
+      "artifacts": {
+        "linux-x64": {
+          "url": "https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": null
+        }
+      },
+      "verifyCommand": "gh release view v1.34.0 -R zizmorcore/zizmor --json assets && sha256sum zizmor-*linux-gnu.tar.gz",
+      "usedBy": "GitHub Actions workflow security audit"
+    },
+    "trivy": {
+      "kind": "binary",
+      "repository": "https://github.com/aquasecurity/trivy",
+      "version": "0.77.0",
+      "versionVerifiedLatest": true,
+      "verificationStatus": "verified-live-linux-x64",
+      "checksumUrl": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_checksums.txt",
+      "artifacts": {
+        "linux-x64": {
+          "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz",
+          "sha256": "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz",
+          "sha256": null
+        }
+      },
+      "verifyCommand": "gh release download v0.77.0 -R aquasecurity/trivy -p 'trivy_0.77.0_checksums.txt' -p '*Linux-*.tar.gz' && sha256sum -c --ignore-missing trivy_0.77.0_checksums.txt",
+      "usedBy": "Container image and filesystem vulnerability/SBOM scanning"
+    },
+    "lychee": {
+      "kind": "binary",
+      "repository": "https://github.com/lycheeverse/lychee",
+      "version": "0.25.0",
+      "versionVerifiedLatest": true,
+      "verificationStatus": "verified-live-linux-x64",
+      "checksumUrl": "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-x86_64-unknown-linux-gnu.tar.gz.sha256",
+      "artifacts": {
+        "linux-x64": {
+          "url": "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "740b9737c542a8fb3f78e1c56542b72963b510c7183c2af15730d6f050d6481f"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.25.0/lychee-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": null
+        }
+      },
+      "verifyCommand": "gh release view lychee-v0.25.0 -R lycheeverse/lychee --json assets && sha256sum lychee-*linux-gnu.tar.gz",
+      "usedBy": "Documentation link validation"
+    },
+    "nginx": {
+      "kind": "container",
+      "image": "docker.io/library/nginx",
+      "tag": "1.27-alpine",
+      "digest": null,
+      "reference": null,
+      "versionVerifiedLatest": false,
+      "verificationStatus": "pending-live-verification",
+      "note": "Verify the multi-arch manifest digest live before switching workflows from tag reference to @sha256 digest pinning.",
+      "verifyCommand": "docker buildx imagetools inspect docker.io/library/nginx:1.27-alpine --format '{{json .Manifest.Digest}}'",
+      "usedBy": "Distributed routing reverse-proxy integration test (test-distributed-routing)"
+    }
+  }
+}

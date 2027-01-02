@@ -189,6 +189,8 @@ public sealed class StreamActionsDbContextTests
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.BroadcastSeverity)).Should().NotBeNull();
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.BroadcastExpiresAtUtc)).Should().NotBeNull();
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.DismissedUnsignedPluginFingerprint)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.AppUpdateAutoScanEnabled)).Should().NotBeNull();
+        _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.AppUpdateScanIntervalMinutes)).Should().NotBeNull();
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.PublicWebhookBaseUrl)).Should().NotBeNull();
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.PlatformShardingWorkspaceThreshold)).Should().NotBeNull();
         _ = instanceSettingsType.FindProperty(nameof(InstanceSettings.TwitchEventSubTransportMode)).Should().NotBeNull();
@@ -196,6 +198,7 @@ public sealed class StreamActionsDbContextTests
         IEntityType panelUserType = designTimeModel.FindEntityType(typeof(PanelUser))!;
         _ = panelUserType.FindProperty(nameof(PanelUser.PreferredTheme)).Should().NotBeNull();
         _ = panelUserType.FindProperty(nameof(PanelUser.PreferredCulture)).Should().NotBeNull();
+        _ = panelUserType.FindProperty(nameof(PanelUser.DismissedAppUpdateVersion)).Should().NotBeNull();
 
         IEntityType workspaceType = designTimeModel.FindEntityType(typeof(Workspace))!;
         _ = workspaceType.FindProperty(nameof(Workspace.AllowAnonymousPublicPages)).Should().NotBeNull();

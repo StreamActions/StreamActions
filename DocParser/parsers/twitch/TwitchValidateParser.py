@@ -17,8 +17,8 @@
 # along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 _TWITCH_DIR = str(Path(__file__).resolve().parent)
 if _TWITCH_DIR not in sys.path:
@@ -51,11 +51,13 @@ class TwitchValidateParser(TwitchMarkdownBaseParser):
                     for row in tables[0]:
                         vals = list(row.values())
                         if len(vals) >= 3:
-                            res_body.append({
-                                "field": vals[0],
-                                "type": vals[1],
-                                "description": vals[2],
-                            })
+                            res_body.append(
+                                {
+                                    "field": vals[0],
+                                    "type": vals[1],
+                                    "description": vals[2],
+                                }
+                            )
 
                 ret["endpoints"][endpoint] = {
                     "slug": section["slug"],
