@@ -306,11 +306,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pre-check.outputs.head_sha }}
-      - name: Setup .NET 10 (cached)
-        uses: ./.github/actions/setup-dotnet-cached
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-          cache-key-suffix: '-release-${{ matrix.rid }}'
       - name: Publish framework-dependent and self-contained archives
         shell: pwsh
         env:
@@ -410,11 +409,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pre-check.outputs.head_sha }}
-      - name: Setup .NET 10 (cached)
-        uses: ./.github/actions/setup-dotnet-cached
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-          cache-key-suffix: '-release-bundle'
       - name: Restore .NET local tools
         run: dotnet tool restore
       - name: Download staged RID binaries (when uploaded)
@@ -559,6 +557,12 @@ jobs:
           chmod 0777 "$VOL_ROOT/etc" "$VOL_ROOT/lib" "$VOL_ROOT/log"
           CID="sa-rel-smoke-${ARCH}"
           cleanup() {
+            local rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::group::Docker logs for ${CID} (exit ${rc})"
+              docker logs "$CID" || true
+              echo "::endgroup::"
+            fi
             docker rm -f "$CID" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
@@ -572,6 +576,10 @@ jobs:
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18090/healthz >/dev/null; then
               break
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' "$CID" 2>/dev/null || echo false)" != "true" ]; then
+              echo "::error::Container ${CID} exited before becoming healthy (attempt ${attempt})"
+              exit 1
             fi
             sleep 1
           done
@@ -605,11 +613,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pre-check.outputs.head_sha }}
-      - name: Setup .NET 10 (cached)
-        uses: ./.github/actions/setup-dotnet-cached
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-          cache-key-suffix: '-release-nuget'
       - name: Pack all 8 SDK, abstraction, and CLI tool projects
         env:
           SEMVER: ${{ needs.pre-check.outputs.semver }}
@@ -659,11 +666,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Setup .NET 10 (cached)
-        uses: ./.github/actions/setup-dotnet-cached
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-          cache-key-suffix: '-release-docs'
       - name: Restore .NET local tools
         run: dotnet tool restore
       - name: Build composite / (release) and /canary/ (main) docs
@@ -905,11 +911,10 @@ jobs:
       packages: write
       id-token: write
     steps:
-      - name: Setup .NET 10 (cached)
-        uses: ./.github/actions/setup-dotnet-cached
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-          cache-key-suffix: '-publish-nuget'
       - name: Download staged NuGet packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

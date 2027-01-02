@@ -32,7 +32,7 @@ namespace StreamActions.Twitch.Api.Extensions;
 public sealed record ExtensionRequiredConfiguration
 {
     /// <summary>
-    /// Updates the extension’s required_configuration string.
+    /// Updates the extension's required_configuration string.
     /// </summary>
     /// <param name="session">The <see cref="TwitchSession"/> to authorize the request. Requires a signed JSON Web Token (JWT) created by an EBS.</param>
     /// <param name="broadcasterId">The ID of the broadcaster that installed the extension on their channel.</param>

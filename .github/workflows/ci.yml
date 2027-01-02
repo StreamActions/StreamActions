@@ -814,7 +814,6 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '11.0.x'
-          include-prerelease: true
       - name: Build and test with .NET 11 roll-forward
         run: |
           set -euo pipefail
@@ -1145,6 +1144,12 @@ jobs:
           chmod 0777 "$VOL_ROOT/etc" "$VOL_ROOT/lib" "$VOL_ROOT/log"
           CID="sa-smoke-${ARCH}"
           cleanup() {
+            local rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::group::Docker logs for ${CID} (exit ${rc})"
+              docker logs "$CID" || true
+              echo "::endgroup::"
+            fi
             docker rm -f "$CID" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
@@ -1159,6 +1164,10 @@ jobs:
             if curl -fsS http://127.0.0.1:18082/healthz >/dev/null && curl -fsS http://127.0.0.1:18082/readyz >/dev/null; then
               echo "Container healthy on attempt ${attempt}"
               break
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' "$CID" 2>/dev/null || echo false)" != "true" ]; then
+              echo "::error::Container ${CID} exited before becoming healthy (attempt ${attempt})"
+              exit 1
             fi
             sleep 1
           done

@@ -32,13 +32,13 @@ public sealed record SendExtensionChatMessageParameters
     public string? Text { get; init; }
 
     /// <summary>
-    /// The ID of the extension that’s sending the chat message.
+    /// The ID of the extension that's sending the chat message.
     /// </summary>
     [JsonPropertyName("extension_id")]
     public string? ExtensionId { get; init; }
 
     /// <summary>
-    /// The extension’s version number.
+    /// The extension's version number.
     /// </summary>
     [JsonPropertyName("extension_version")]
     public string? ExtensionVersion { get; init; }

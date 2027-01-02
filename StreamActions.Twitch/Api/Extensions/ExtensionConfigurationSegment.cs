@@ -52,7 +52,7 @@ public sealed record ExtensionConfigurationSegment
     public string? Content { get; init; }
 
     /// <summary>
-    /// The version number that identifies this definition of the segment’s data.
+    /// The version number that identifies this definition of the segment's data.
     /// </summary>
     [JsonPropertyName("version")]
     public string? Version { get; init; }

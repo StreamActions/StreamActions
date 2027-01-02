@@ -32,7 +32,7 @@ namespace StreamActions.Twitch.Api.Extensions;
 public sealed record ExtensionChatMessage
 {
     /// <summary>
-    /// Sends a message to the specified broadcaster’s chat room.
+    /// Sends a message to the specified broadcaster's chat room.
     /// </summary>
     /// <param name="session">The <see cref="TwitchSession"/> to authorize the request. Requires a signed JSON Web Token (JWT) created by an Extension Backend Service (EBS).</param>
     /// <param name="broadcasterId">The ID of the broadcaster that has activated the extension.</param>

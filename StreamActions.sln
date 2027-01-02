@@ -22,8 +22,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".github", ".github", "{053F4217-0F28-42B3-82C0-9DF0A45FC07B}"
 	ProjectSection(SolutionItems) = preProject
+		.github\CODEOWNERS = .github\CODEOWNERS
 		.github\dependabot.yml = .github\dependabot.yml
 		.github\pull_request_template.md = .github\pull_request_template.md
+		.github\tools-manifest.json = .github\tools-manifest.json
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ISSUE_TEMPLATE", "ISSUE_TEMPLATE", "{1DD9B026-7091-40A7-A894-30AB112B0BAB}"
@@ -44,8 +46,12 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "workflows", "workflows", "{
 	ProjectSection(SolutionItems) = preProject
 		.github\workflows\ci.yml = .github\workflows\ci.yml
 		.github\workflows\codeql-analysis.yml = .github\workflows\codeql-analysis.yml
+		.github\workflows\docs.yml = .github\workflows\docs.yml
+		.github\workflows\release.yml = .github\workflows\release.yml
+		.github\workflows\test-stress.yml = .github\workflows\test-stress.yml
 		.github\workflows\update-dependencies.yml = .github\workflows\update-dependencies.yml
 		.github\workflows\update-issues.yml = .github\workflows\update-issues.yml
+		.github\workflows\update-tld-regex.yml = .github\workflows\update-tld-regex.yml
 	EndProjectSection
 EndProject
 Project("{888888A0-9F3D-457C-B088-3A5042F75D52}") = "DependencyUpdater", "DependencyUpdater\DependencyUpdater.pyproj", "{D3E4F5A6-2B3C-4D5E-8F9A-1B2C3D4E5F60}"
@@ -153,6 +159,17 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "dotnet-build-verify", "dotnet-build-verify", "{58A4BBE7-219C-4024-B8A8-4C649389C3D5}"
 	ProjectSection(SolutionItems) = preProject
 		.agents\skills\dotnet-build-verify\SKILL.md = .agents\skills\dotnet-build-verify\SKILL.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "scripts", "scripts", "{9F90F03D-1157-4423-B68B-7DAEF115762E}"
+	ProjectSection(SolutionItems) = preProject
+		.github\scripts\check_coverage_gates.py = .github\scripts\check_coverage_gates.py
+		.github\scripts\check_repo_hygiene.py = .github\scripts\check_repo_hygiene.py
+		.github\scripts\install_pinned_tool.py = .github\scripts\install_pinned_tool.py
+		.github\scripts\test_check_coverage_gates.py = .github\scripts\test_check_coverage_gates.py
+		.github\scripts\test_ci_gates.py = .github\scripts\test_ci_gates.py
+		.github\scripts\update-docparser-issues.mjs = .github\scripts\update-docparser-issues.mjs
+		.github\scripts\update-docparser-issues.test.mjs = .github\scripts\update-docparser-issues.test.mjs
 	EndProjectSection
 EndProject
 Global
@@ -314,6 +331,7 @@ Global
 		{2321DE2B-1873-4A90-98BC-1E3DB3A4CDAA} = {4C41B3BD-4B7D-42C4-8BC6-51026DFEE4F5}
 		{58CED736-9F6D-4678-B7AA-03EBE5FFF97D} = {2321DE2B-1873-4A90-98BC-1E3DB3A4CDAA}
 		{58A4BBE7-219C-4024-B8A8-4C649389C3D5} = {2321DE2B-1873-4A90-98BC-1E3DB3A4CDAA}
+		{9F90F03D-1157-4423-B68B-7DAEF115762E} = {053F4217-0F28-42B3-82C0-9DF0A45FC07B}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {D82579FF-6BEE-4F68-B17C-C4635780B6AF}

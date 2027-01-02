@@ -32,7 +32,7 @@ public sealed record SendExtensionPubSubMessageParameters
     public IReadOnlyList<string>? Target { get; init; }
 
     /// <summary>
-    /// The ID of the broadcaster to send the message to. Don’t include this field if is_global_broadcast is set to true.
+    /// The ID of the broadcaster to send the message to. Don't include this field if is_global_broadcast is set to true.
     /// </summary>
     [JsonPropertyName("broadcaster_id")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -32,7 +32,7 @@ namespace StreamActions.Daemon.Security;
 /// <summary>
 /// Loads, atomically generates, and safely rotates the 256-bit (32-byte) root key used to encrypt Data Protection key-ring XML files.
 /// </summary>
-internal sealed class DataProtectionRootKeyStore : IDisposable
+internal sealed partial class DataProtectionRootKeyStore : IDisposable
 {
     /// <summary>
     /// Required root key length in bytes (256 bits).
@@ -53,6 +53,11 @@ internal sealed class DataProtectionRootKeyStore : IDisposable
     /// Logger factory forwarded to <see cref="DpapiXmlEncryptor"/> when DPAPI root key wrapping is enabled.
     /// </summary>
     private readonly ILoggerFactory _loggerFactory;
+
+    /// <summary>
+    /// Logger instance for root key directory permission diagnostics.
+    /// </summary>
+    private readonly ILogger<DataProtectionRootKeyStore> _logger;
 
     /// <summary>
     /// In-memory active 256-bit root key material.
@@ -91,7 +96,8 @@ internal sealed class DataProtectionRootKeyStore : IDisposable
         this.RootKeyPath = Path.GetFullPath(rootKeyPath.Trim());
         this.IsDpapiProtected = isDpapiProtected;
         this._loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
-        this._keyBytes = LoadOrCreateKey(this.RootKeyPath, isDpapiProtected, this._loggerFactory);
+        this._logger = this._loggerFactory.CreateLogger<DataProtectionRootKeyStore>();
+        this._keyBytes = LoadOrCreateKey(this.RootKeyPath, isDpapiProtected, this._loggerFactory, this._logger);
     }
 
     /// <summary>
@@ -211,7 +217,7 @@ internal sealed class DataProtectionRootKeyStore : IDisposable
                 ObjectDisposedException.ThrowIf(this._disposed, this);
 
                 string? parentDir = Path.GetDirectoryName(this.RootKeyPath);
-                EnsureRestrictedDirectory(parentDir);
+                EnsureRestrictedDirectory(parentDir, this._logger);
 
                 string rotatingPath = $"{this.RootKeyPath}.rotating";
                 string previousPath = $"{this.RootKeyPath}.previous";
@@ -422,8 +428,13 @@ internal sealed class DataProtectionRootKeyStore : IDisposable
     /// <param name="path">The resolved root key file path.</param>
     /// <param name="isDpapiProtected">Whether the file is wrapped with Windows DPAPI.</param>
     /// <param name="loggerFactory">The logger factory for DPAPI XML encryption.</param>
+    /// <param name="logger">The logger instance for directory permission warnings.</param>
     /// <returns>The validated 32-byte root key buffer.</returns>
-    private static byte[] LoadOrCreateKey(string path, bool isDpapiProtected, ILoggerFactory loggerFactory)
+    private static byte[] LoadOrCreateKey(
+        string path,
+        bool isDpapiProtected,
+        ILoggerFactory loggerFactory,
+        ILogger logger)
     {
         if (File.Exists(path))
         {
@@ -431,7 +442,7 @@ internal sealed class DataProtectionRootKeyStore : IDisposable
         }
 
         string? parentDir = Path.GetDirectoryName(path);
-        EnsureRestrictedDirectory(parentDir);
+        EnsureRestrictedDirectory(parentDir, logger);
 
         byte[] newKey = RandomNumberGenerator.GetBytes(KeySizeBytes);
         byte[] serializedBytes = SerializeKeyBytes(newKey, isDpapiProtected, loggerFactory);
@@ -626,26 +637,73 @@ internal sealed class DataProtectionRootKeyStore : IDisposable
     }
 
     /// <summary>
-    /// Ensures <paramref name="directoryPath"/> exists and applies restrictive owner/admin permissions when created.
+    /// Ensures <paramref name="directoryPath"/> exists and applies restrictive owner/admin permissions.
     /// </summary>
     /// <param name="directoryPath">The directory path to create and harden.</param>
-    private static void EnsureRestrictedDirectory(string? directoryPath)
+    /// <param name="logger">Optional logger notified when permissions on an existing Unix directory cannot be tightened.</param>
+    private static void EnsureRestrictedDirectory(string? directoryPath, ILogger? logger = null) => EnsureRestrictedDirectory(
+            directoryPath,
+            OperatingSystem.IsWindows(),
+            static (path, mode) =>
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(path, mode);
+                }
+            },
+            logger);
+
+    /// <summary>
+    /// Ensures <paramref name="directoryPath"/> exists and applies restrictive owner/admin permissions
+    /// using the supplied platform selector and Unix permission setter.
+    /// </summary>
+    /// <param name="directoryPath">The directory path to create and harden.</param>
+    /// <param name="isWindows">Whether to apply Windows NTFS ACL logic instead of Unix file mode hardening.</param>
+    /// <param name="setUnixFileMode">Delegate used to apply Unix directory mode bits on non-Windows platforms.</param>
+    /// <param name="logger">Optional logger notified when permissions on an existing Unix directory cannot be tightened.</param>
+    /// <remarks>
+    /// <para>
+    /// On non-Windows hosts, pre-existing bind-mounted directories owned by another UID return <c>EPERM</c>
+    /// (<see cref="UnauthorizedAccessException"/>) from <c>chmod(2)</c>. Those warnings are logged and tolerated
+    /// because key files created inside the directory still receive <c>0600</c> permissions.
+    /// </para>
+    /// </remarks>
+    internal static void EnsureRestrictedDirectory(
+        string? directoryPath,
+        bool isWindows,
+        Action<string, UnixFileMode>? setUnixFileMode,
+        ILogger? logger = null)
     {
         if (string.IsNullOrWhiteSpace(directoryPath))
         {
             return;
         }
 
+        if (!isWindows)
+        {
+            ArgumentNullException.ThrowIfNull(setUnixFileMode);
+        }
+
         bool directoryExisted = Directory.Exists(directoryPath);
         _ = Directory.CreateDirectory(directoryPath);
 
-        if (!OperatingSystem.IsWindows())
+        if (!isWindows)
         {
-            File.SetUnixFileMode(
-                directoryPath,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            try
+            {
+                setUnixFileMode!(
+                    directoryPath,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch (UnauthorizedAccessException ex) when (directoryExisted)
+            {
+                if (logger is not null)
+                {
+                    LogUnixDirectoryPermissionsSkipped(logger, directoryPath, ex);
+                }
+            }
         }
-        else if (!directoryExisted)
+        else if (!directoryExisted && OperatingSystem.IsWindows())
         {
             ApplyRestrictiveWindowsDirectoryAcl(directoryPath);
         }
@@ -727,4 +785,18 @@ internal sealed class DataProtectionRootKeyStore : IDisposable
 
         return sids;
     }
+
+    /// <summary>
+    /// Logs a warning when Unix <c>0700</c> permissions cannot be applied to a pre-existing directory.
+    /// </summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="directoryPath">The existing directory whose mode bits could not be tightened.</param>
+    /// <param name="exception">The <see cref="UnauthorizedAccessException"/> raised while setting permissions.</param>
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Could not apply 0700 permissions to existing directory '{DirectoryPath}'. Proceeding because key files are created with 0600 permissions.")]
+    private static partial void LogUnixDirectoryPermissionsSkipped(
+        ILogger logger,
+        string directoryPath,
+        Exception exception);
 }

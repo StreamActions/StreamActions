@@ -19,7 +19,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /src
 
-COPY Directory.Build.props Directory.Packages.props StreamActions.sln LICENSE ./
+COPY .editorconfig Directory.Build.props Directory.Packages.props StreamActions.sln LICENSE ./
 COPY StreamActions.Common/StreamActions.Common.csproj StreamActions.Common/
 COPY StreamActions.Abstractions/StreamActions.Abstractions.csproj StreamActions.Abstractions/
 COPY StreamActions.Web.Abstractions/StreamActions.Web.Abstractions.csproj StreamActions.Web.Abstractions/

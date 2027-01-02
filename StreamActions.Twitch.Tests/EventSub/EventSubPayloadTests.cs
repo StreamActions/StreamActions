@@ -272,7 +272,7 @@ public sealed class EventSubPayloadTests
             "reason": "automod"
           }
         }
-        
+
         """;
 
         EventPayload<AutomodHold> payload = DeserializePayload<AutomodHold>(json);
@@ -311,7 +311,7 @@ public sealed class EventSubPayloadTests
             "reason": "unknown"
           }
         }
-        
+
         """;
 
         EventPayload<AutomodHold> payload = DeserializePayload<AutomodHold>(json);
@@ -343,7 +343,7 @@ public sealed class EventSubPayloadTests
             "status": "approved"
           }
         }
-        
+
         """;
 
         EventPayload<AutomodMessageUpdate> payload = DeserializePayload<AutomodMessageUpdate>(json);
@@ -384,7 +384,7 @@ public sealed class EventSubPayloadTests
             "overall_level": 2
           }
         }
-        
+
         """;
 
         EventPayload<AutomodSettingsUpdate> payload = DeserializePayload<AutomodSettingsUpdate>(json);
@@ -423,7 +423,7 @@ public sealed class EventSubPayloadTests
             "terms": [ "term1", "term2" ]
           }
         }
-        
+
         """;
 
         EventPayload<AutomodTermsUpdate> payload = DeserializePayload<AutomodTermsUpdate>(json);
@@ -470,7 +470,7 @@ public sealed class EventSubPayloadTests
             "is_permanent": true
           }
         }
-        
+
         """;
 
         EventPayload<ChannelBan> payload = DeserializePayload<ChannelBan>(json);
@@ -513,7 +513,7 @@ public sealed class EventSubPayloadTests
             "bits": 100
           }
         }
-        
+
         """;
 
         EventPayload<ChannelCheer> payload = DeserializePayload<ChannelCheer>(json);
@@ -551,7 +551,7 @@ public sealed class EventSubPayloadTests
             "broadcaster_user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<ChannelFollow> payload = DeserializePayload<ChannelFollow>(json);
@@ -587,7 +587,7 @@ public sealed class EventSubPayloadTests
             "viewers": 50
           }
         }
-        
+
         """;
 
         EventPayload<ChannelRaid> payload = DeserializePayload<ChannelRaid>(json);
@@ -625,7 +625,7 @@ public sealed class EventSubPayloadTests
             "is_gift": false
           }
         }
-        
+
         """;
 
         EventPayload<ChannelSubscribe> payload = DeserializePayload<ChannelSubscribe>(json);
@@ -665,7 +665,7 @@ public sealed class EventSubPayloadTests
             "moderator_user_name": "Mod"
           }
         }
-        
+
         """;
 
         EventPayload<ChannelUnban> payload = DeserializePayload<ChannelUnban>(json);
@@ -704,7 +704,7 @@ public sealed class EventSubPayloadTests
             "category_name": "Just Chatting"
           }
         }
-        
+
         """;
 
         EventPayload<ChannelUpdate> payload = DeserializePayload<ChannelUpdate>(json);
@@ -744,7 +744,7 @@ public sealed class EventSubPayloadTests
             "broadcaster_user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<AdBreakBegin> payload = DeserializePayload<AdBreakBegin>(json);
@@ -781,7 +781,7 @@ public sealed class EventSubPayloadTests
             "bits": 500
           }
         }
-        
+
         """;
 
         EventPayload<BitsUse> payload = DeserializePayload<BitsUse>(json);
@@ -826,7 +826,7 @@ public sealed class EventSubPayloadTests
             }
           }
         }
-        
+
         """;
 
         EventPayload<AutoRedemptionAdd> payload = DeserializePayload<AutoRedemptionAdd>(json);
@@ -867,7 +867,7 @@ public sealed class EventSubPayloadTests
             "prompt": "Drink water"
           }
         }
-        
+
         """;
 
         EventPayload<CustomRewardAdd> payload = DeserializePayload<CustomRewardAdd>(json);
@@ -903,7 +903,7 @@ public sealed class EventSubPayloadTests
             "title": "Hydrate"
           }
         }
-        
+
         """;
 
         EventPayload<CustomRewardRemove> payload = DeserializePayload<CustomRewardRemove>(json);
@@ -937,7 +937,7 @@ public sealed class EventSubPayloadTests
             "title": "Hydrate More"
           }
         }
-        
+
         """;
 
         EventPayload<CustomRewardUpdate> payload = DeserializePayload<CustomRewardUpdate>(json);
@@ -975,7 +975,7 @@ public sealed class EventSubPayloadTests
             "status": "unfulfilled"
           }
         }
-        
+
         """;
 
         EventPayload<CustomRedemptionAdd> payload = DeserializePayload<CustomRedemptionAdd>(json);
@@ -1015,7 +1015,7 @@ public sealed class EventSubPayloadTests
             "status": "fulfilled"
           }
         }
-        
+
         """;
 
         EventPayload<CustomRedemptionUpdate> payload = DeserializePayload<CustomRedemptionUpdate>(json);
@@ -1057,7 +1057,7 @@ public sealed class EventSubPayloadTests
             "charity_website": ""
           }
         }
-        
+
         """;
 
         EventPayload<CharityProgress> payload = DeserializePayload<CharityProgress>(json);
@@ -1094,7 +1094,7 @@ public sealed class EventSubPayloadTests
             "charity_website": "https://www.stjude.org"
           }
         }
-        
+
         """;
 
         EventPayload<CharityStart> payload = DeserializePayload<CharityStart>(json);
@@ -1131,7 +1131,7 @@ public sealed class EventSubPayloadTests
             "charity_website": ""
           }
         }
-        
+
         """;
 
         EventPayload<CharityStop> payload = DeserializePayload<CharityStop>(json);
@@ -1170,7 +1170,7 @@ public sealed class EventSubPayloadTests
             "user_name": "Donor"
           }
         }
-        
+
         """;
 
         EventPayload<CharityDonate> payload = DeserializePayload<CharityDonate>(json);
@@ -1209,7 +1209,7 @@ public sealed class EventSubPayloadTests
             "broadcaster_user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<ChatClear> payload = DeserializePayload<ChatClear>(json);
@@ -1241,7 +1241,7 @@ public sealed class EventSubPayloadTests
             "target_user_name": "BadUser"
           }
         }
-        
+
         """;
 
         EventPayload<ChatClearUserMessages> payload = DeserializePayload<ChatClearUserMessages>(json);
@@ -1279,7 +1279,7 @@ public sealed class EventSubPayloadTests
             "channel_points_animation_id": "anim-123"
           }
         }
-        
+
         """;
 
         EventPayload<ChatMessage> payload = DeserializePayload<ChatMessage>(json);
@@ -1318,7 +1318,7 @@ public sealed class EventSubPayloadTests
             "message_id": "55555555-5555-5555-5555-555555555555"
           }
         }
-        
+
         """;
 
         EventPayload<ChatMessageDelete> payload = DeserializePayload<ChatMessageDelete>(json);
@@ -1356,7 +1356,7 @@ public sealed class EventSubPayloadTests
             "system_message": "Subscribed at Tier 1"
           }
         }
-        
+
         """;
 
         EventPayload<ChatNotification> payload = DeserializePayload<ChatNotification>(json);
@@ -1421,7 +1421,7 @@ public sealed class EventSubPayloadTests
             }
           }
         }
-        
+
         """;
 
         EventPayload<ChatNotification> payload = DeserializePayload<ChatNotification>(json);
@@ -1464,7 +1464,7 @@ public sealed class EventSubPayloadTests
             }
           }
         }
-        
+
         """;
 
         EventPayload<ChatNotification> payload = DeserializePayload<ChatNotification>(json);
@@ -1493,7 +1493,7 @@ public sealed class EventSubPayloadTests
             "message_id": "held-msg-123"
           }
         }
-        
+
         """;
 
         EventPayload<ChatUserMessageHold> payload = DeserializePayload<ChatUserMessageHold>(json);
@@ -1531,7 +1531,7 @@ public sealed class EventSubPayloadTests
             "status": "approved"
           }
         }
-        
+
         """;
 
         EventPayload<ChatUserMessageUpdate> payload = DeserializePayload<ChatUserMessageUpdate>(json);
@@ -1571,7 +1571,7 @@ public sealed class EventSubPayloadTests
             "unique_chat_mode": false
           }
         }
-        
+
         """;
 
         EventPayload<ChatSettingsUpdate> payload = DeserializePayload<ChatSettingsUpdate>(json);
@@ -1615,7 +1615,7 @@ public sealed class EventSubPayloadTests
             "id": "66666666-6666-6666-6666-666666666666"
           }
         }
-        
+
         """;
 
         EventPayload<PowerUpAdd> payload = DeserializePayload<PowerUpAdd>(json);
@@ -1653,7 +1653,7 @@ public sealed class EventSubPayloadTests
             "target_amount": 1000
           }
         }
-        
+
         """;
 
         EventPayload<GoalBegin> payload = DeserializePayload<GoalBegin>(json);
@@ -1693,7 +1693,7 @@ public sealed class EventSubPayloadTests
             "is_achieved": true
           }
         }
-        
+
         """;
 
         EventPayload<GoalEnd> payload = DeserializePayload<GoalEnd>(json);
@@ -1733,7 +1733,7 @@ public sealed class EventSubPayloadTests
             "target_amount": 1000
           }
         }
-        
+
         """;
 
         EventPayload<GoalProgress> payload = DeserializePayload<GoalProgress>(json);
@@ -1777,7 +1777,7 @@ public sealed class EventSubPayloadTests
             "state": "live"
           }
         }
-        
+
         """;
 
         EventPayload<GuestStarGuestUpdate> payload = DeserializePayload<GuestStarGuestUpdate>(json);
@@ -1818,7 +1818,7 @@ public sealed class EventSubPayloadTests
             "state": "removed"
           }
         }
-        
+
         """;
 
         EventPayload<GuestStarGuestUpdate> payload = DeserializePayload<GuestStarGuestUpdate>(json);
@@ -1843,7 +1843,7 @@ public sealed class EventSubPayloadTests
             "session_id": "session-1"
           }
         }
-        
+
         """;
 
         EventPayload<GuestStarSessionBegin> payload = DeserializePayload<GuestStarSessionBegin>(json);
@@ -1874,7 +1874,7 @@ public sealed class EventSubPayloadTests
             "session_id": "session-1"
           }
         }
-        
+
         """;
 
         EventPayload<GuestStarSessionEnd> payload = DeserializePayload<GuestStarSessionEnd>(json);
@@ -1908,7 +1908,7 @@ public sealed class EventSubPayloadTests
             "group_layout": "tiled"
           }
         }
-        
+
         """;
 
         EventPayload<GuestStarSettingsUpdate> payload = DeserializePayload<GuestStarSettingsUpdate>(json);
@@ -1950,7 +1950,7 @@ public sealed class EventSubPayloadTests
             "level": 1
           }
         }
-        
+
         """;
 
         EventPayload<HypeTrainBegin> payload = DeserializePayload<HypeTrainBegin>(json);
@@ -1986,7 +1986,7 @@ public sealed class EventSubPayloadTests
             "type": "mythic"
           }
         }
-        
+
         """;
 
         EventPayload<HypeTrainBegin> payload = DeserializePayload<HypeTrainBegin>(json);
@@ -2013,7 +2013,7 @@ public sealed class EventSubPayloadTests
             "total": 2500
           }
         }
-        
+
         """;
 
         EventPayload<HypeTrainEnd> payload = DeserializePayload<HypeTrainEnd>(json);
@@ -2050,7 +2050,7 @@ public sealed class EventSubPayloadTests
             "goal": 1000
           }
         }
-        
+
         """;
 
         EventPayload<HypeTrainProgress> payload = DeserializePayload<HypeTrainProgress>(json);
@@ -2092,7 +2092,7 @@ public sealed class EventSubPayloadTests
             "action": "ban"
           }
         }
-        
+
         """;
 
         EventPayload<ChannelModerate> payload = DeserializePayload<ChannelModerate>(json);
@@ -2128,7 +2128,7 @@ public sealed class EventSubPayloadTests
             "user_name": "NewMod"
           }
         }
-        
+
         """;
 
         EventPayload<ModeratorAdd> payload = DeserializePayload<ModeratorAdd>(json);
@@ -2163,7 +2163,7 @@ public sealed class EventSubPayloadTests
             "user_name": "OldMod"
           }
         }
-        
+
         """;
 
         EventPayload<ModeratorRemove> payload = DeserializePayload<ModeratorRemove>(json);
@@ -2205,7 +2205,7 @@ public sealed class EventSubPayloadTests
             ]
           }
         }
-        
+
         """;
 
         EventPayload<PollBegin> payload = DeserializePayload<PollBegin>(json);
@@ -2243,7 +2243,7 @@ public sealed class EventSubPayloadTests
             ]
           }
         }
-        
+
         """;
 
         EventPayload<PollEnd> payload = DeserializePayload<PollEnd>(json);
@@ -2281,7 +2281,7 @@ public sealed class EventSubPayloadTests
             ]
           }
         }
-        
+
         """;
 
         EventPayload<PollProgress> payload = DeserializePayload<PollProgress>(json);
@@ -2322,7 +2322,7 @@ public sealed class EventSubPayloadTests
             ]
           }
         }
-        
+
         """;
 
         EventPayload<PredictionBegin> payload = DeserializePayload<PredictionBegin>(json);
@@ -2361,7 +2361,7 @@ public sealed class EventSubPayloadTests
             ]
           }
         }
-        
+
         """;
 
         EventPayload<PredictionEnd> payload = DeserializePayload<PredictionEnd>(json);
@@ -2399,7 +2399,7 @@ public sealed class EventSubPayloadTests
             "status": "canceled"
           }
         }
-        
+
         """;
 
         EventPayload<PredictionEnd> payload = DeserializePayload<PredictionEnd>(json);
@@ -2429,7 +2429,7 @@ public sealed class EventSubPayloadTests
             ]
           }
         }
-        
+
         """;
 
         EventPayload<PredictionLock> payload = DeserializePayload<PredictionLock>(json);
@@ -2466,7 +2466,7 @@ public sealed class EventSubPayloadTests
             ]
           }
         }
-        
+
         """;
 
         EventPayload<PredictionProgress> payload = DeserializePayload<PredictionProgress>(json);
@@ -2506,7 +2506,7 @@ public sealed class EventSubPayloadTests
             "host_broadcaster_user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<SharedChatBegin> payload = DeserializePayload<SharedChatBegin>(json);
@@ -2543,7 +2543,7 @@ public sealed class EventSubPayloadTests
             "host_broadcaster_user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<SharedChatEnd> payload = DeserializePayload<SharedChatEnd>(json);
@@ -2580,7 +2580,7 @@ public sealed class EventSubPayloadTests
             "host_broadcaster_user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<SharedChatUpdate> payload = DeserializePayload<SharedChatUpdate>(json);
@@ -2616,7 +2616,7 @@ public sealed class EventSubPayloadTests
             "moderator_user_name": "Mod"
           }
         }
-        
+
         """;
 
         EventPayload<ShieldModeBegin> payload = DeserializePayload<ShieldModeBegin>(json);
@@ -2651,7 +2651,7 @@ public sealed class EventSubPayloadTests
             "moderator_user_name": "Mod"
           }
         }
-        
+
         """;
 
         EventPayload<ShieldModeEnd> payload = DeserializePayload<ShieldModeEnd>(json);
@@ -2694,7 +2694,7 @@ public sealed class EventSubPayloadTests
             "viewer_count": 100
           }
         }
-        
+
         """;
 
         EventPayload<ShoutoutCreate> payload = DeserializePayload<ShoutoutCreate>(json);
@@ -2734,7 +2734,7 @@ public sealed class EventSubPayloadTests
             "viewer_count": 100
           }
         }
-        
+
         """;
 
         EventPayload<ShoutoutReceive> payload = DeserializePayload<ShoutoutReceive>(json);
@@ -2777,7 +2777,7 @@ public sealed class EventSubPayloadTests
             "is_anonymous": false
           }
         }
-        
+
         """;
 
         EventPayload<SubscriptionGift> payload = DeserializePayload<SubscriptionGift>(json);
@@ -2829,7 +2829,7 @@ public sealed class EventSubPayloadTests
             "streak_months": 6
           }
         }
-        
+
         """;
 
         EventPayload<SubscriptionMessage> payload = DeserializePayload<SubscriptionMessage>(json);
@@ -2883,7 +2883,7 @@ public sealed class EventSubPayloadTests
             "duration_months": 1
           }
         }
-        
+
         """;
 
         EventPayload<SubscriptionMessage> payload = DeserializePayload<SubscriptionMessage>(json);
@@ -2914,7 +2914,7 @@ public sealed class EventSubPayloadTests
             "is_gift": false
           }
         }
-        
+
         """;
 
         EventPayload<SubscriptionEnd> payload = DeserializePayload<SubscriptionEnd>(json);
@@ -2966,7 +2966,7 @@ public sealed class EventSubPayloadTests
             }
           }
         }
-        
+
         """;
 
         EventPayload<SuspiciousUserMessage> payload = DeserializePayload<SuspiciousUserMessage>(json);
@@ -3010,7 +3010,7 @@ public sealed class EventSubPayloadTests
             "low_trust_status": "restricted"
           }
         }
-        
+
         """;
 
         EventPayload<SuspiciousUserUpdate> payload = DeserializePayload<SuspiciousUserUpdate>(json);
@@ -3053,7 +3053,7 @@ public sealed class EventSubPayloadTests
             "low_trust_status": "no_treatment"
           }
         }
-        
+
         """;
 
         EventPayload<SuspiciousUserUpdate> payload = DeserializePayload<SuspiciousUserUpdate>(json);
@@ -3082,7 +3082,7 @@ public sealed class EventSubPayloadTests
             "text": "Please unban me"
           }
         }
-        
+
         """;
 
         EventPayload<UnbanRequestCreate> payload = DeserializePayload<UnbanRequestCreate>(json);
@@ -3125,7 +3125,7 @@ public sealed class EventSubPayloadTests
             "status": "approved"
           }
         }
-        
+
         """;
 
         EventPayload<UnbanRequestResolve> payload = DeserializePayload<UnbanRequestResolve>(json);
@@ -3170,7 +3170,7 @@ public sealed class EventSubPayloadTests
             "user_name": "VipUser"
           }
         }
-        
+
         """;
 
         EventPayload<VipAdd> payload = DeserializePayload<VipAdd>(json);
@@ -3205,7 +3205,7 @@ public sealed class EventSubPayloadTests
             "user_name": "ExVip"
           }
         }
-        
+
         """;
 
         EventPayload<VipRemove> payload = DeserializePayload<VipRemove>(json);
@@ -3240,7 +3240,7 @@ public sealed class EventSubPayloadTests
             "user_name": "WarnedUser"
           }
         }
-        
+
         """;
 
         EventPayload<WarningAcknowledge> payload = DeserializePayload<WarningAcknowledge>(json);
@@ -3279,7 +3279,7 @@ public sealed class EventSubPayloadTests
             "reason": "Be nice"
           }
         }
-        
+
         """;
 
         EventPayload<WarningSend> payload = DeserializePayload<WarningSend>(json);
@@ -3319,7 +3319,7 @@ public sealed class EventSubPayloadTests
             "status": "websocket_disconnected"
           }
         }
-        
+
         """;
 
         EventPayload<ConduitShardDisabled> payload = DeserializePayload<ConduitShardDisabled>(json);
@@ -3360,7 +3360,7 @@ public sealed class EventSubPayloadTests
             }
           ]
         }
-        
+
         """;
 
         EventPayload<DropEntitlementGrant>? payload = JsonSerializer.Deserialize<EventPayload<DropEntitlementGrant>>(json, TwitchApi.SerializerOptions);
@@ -3413,7 +3413,7 @@ public sealed class EventSubPayloadTests
             }
           }
         }
-        
+
         """;
 
         EventPayload<BitsTransactionCreate> payload = DeserializePayload<BitsTransactionCreate>(json);
@@ -3453,7 +3453,7 @@ public sealed class EventSubPayloadTests
             "broadcaster_user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<StreamOffline> payload = DeserializePayload<StreamOffline>(json);
@@ -3486,7 +3486,7 @@ public sealed class EventSubPayloadTests
             "started_at": "2023-01-01T00:00:00Z"
           }
         }
-        
+
         """;
 
         EventPayload<StreamOnline> payload = DeserializePayload<StreamOnline>(json);
@@ -3521,7 +3521,7 @@ public sealed class EventSubPayloadTests
             "description": "Awesome channel"
           }
         }
-        
+
         """;
 
         EventPayload<UserUpdate> payload = DeserializePayload<UserUpdate>(json);
@@ -3554,7 +3554,7 @@ public sealed class EventSubPayloadTests
             "user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<UserAuthGrant> payload = DeserializePayload<UserAuthGrant>(json);
@@ -3585,7 +3585,7 @@ public sealed class EventSubPayloadTests
             "user_name": "Streamer"
           }
         }
-        
+
         """;
 
         EventPayload<UserAuthRevoke> payload = DeserializePayload<UserAuthRevoke>(json);
@@ -3620,7 +3620,7 @@ public sealed class EventSubPayloadTests
             "whisper": { "text": "Secret message" }
           }
         }
-        
+
         """;
 
         EventPayload<UserWhisperMessage> payload = DeserializePayload<UserWhisperMessage>(json);

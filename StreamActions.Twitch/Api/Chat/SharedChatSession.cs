@@ -65,7 +65,7 @@ public sealed record SharedChatSession
     /// </summary>
     /// <param name="session">The <see cref="TwitchSession"/> to authorize the request.</param>
     /// <param name="broadcasterId">The User ID of the channel broadcaster.</param>
-    /// <returns>A <see cref="ResponseData{TDataType}"/> with elements of type <see cref="SharedChatSession"/> containing the response. Returns an empty array if the broadcaster_id in the request isn’t in a shared chat session.</returns>
+    /// <returns>A <see cref="ResponseData{TDataType}"/> with elements of type <see cref="SharedChatSession"/> containing the response. Returns an empty array if the broadcaster_id in the request isn't in a shared chat session.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="session"/> is <see langword="null"/>; <paramref name="broadcasterId"/> is <see langword="null"/>, empty, or whitespace.</exception>
     /// <exception cref="InvalidOperationException"><see cref="TwitchSession.Token"/> is <see langword="null"/>; <see cref="TwitchToken.OAuth"/> is <see langword="null"/>, empty, or whitespace.</exception>
     /// <remarks>

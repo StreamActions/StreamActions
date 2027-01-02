@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Security;
 using StreamActions.Daemon.Security;
@@ -240,6 +241,112 @@ public sealed class Aes256GcmXmlEncryptorTests
                 using DataProtectionRootKeyStore _ = new(badLengthPath);
             };
             _ = badLengthAct.Should().Throw<CryptographicException>();
+        }
+        finally
+        {
+            DeleteTempDirectory(tempDir);
+        }
+    }
+
+    #endregion
+
+    #region EnsureRestrictedDirectory
+
+    /// <summary>
+    /// Verifies that <see cref="DataProtectionRootKeyStore.EnsureRestrictedDirectory(string?, bool, Action{string, UnixFileMode}?, ILogger?)"/>
+    /// logs a warning and continues when setting Unix <c>0700</c> permissions on a pre-existing directory raises <see cref="UnauthorizedAccessException"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "EnsureRestrictedDirectory")]
+    public void EnsureRestrictedDirectory_WhenExistingUnixDirectoryThrowsUnauthorizedAccess_LogsWarningAndDoesNotThrow()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            string existingDir = Path.Combine(tempDir, "bind-mount");
+            _ = Directory.CreateDirectory(existingDir);
+
+            UnauthorizedAccessException permissionError = new("Operation not permitted");
+            RecordingLogger logger = new();
+
+            Action act = () => DataProtectionRootKeyStore.EnsureRestrictedDirectory(
+                existingDir,
+                isWindows: false,
+                setUnixFileMode: (_, _) => throw permissionError,
+                logger: logger);
+
+            _ = act.Should().NotThrow();
+            RecordedLogEntry entry = logger.Entries.Should().ContainSingle().Subject;
+            _ = entry.LogLevel.Should().Be(LogLevel.Warning);
+            _ = entry.Message.Should().Contain(existingDir);
+            _ = entry.Exception.Should().BeSameAs(permissionError);
+        }
+        finally
+        {
+            DeleteTempDirectory(tempDir);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="DataProtectionRootKeyStore.EnsureRestrictedDirectory(string?, bool, Action{string, UnixFileMode}?, ILogger?)"/>
+    /// propagates <see cref="UnauthorizedAccessException"/> when setting Unix <c>0700</c> permissions on a newly created directory fails.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "EnsureRestrictedDirectory")]
+    public void EnsureRestrictedDirectory_WhenNewUnixDirectoryThrowsUnauthorizedAccess_Throws()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            string newDir = Path.Combine(tempDir, "new-secrets");
+            RecordingLogger logger = new();
+
+            Action act = () => DataProtectionRootKeyStore.EnsureRestrictedDirectory(
+                newDir,
+                isWindows: false,
+                setUnixFileMode: (_, _) => throw new UnauthorizedAccessException("Operation not permitted"),
+                logger: logger);
+
+            _ = act.Should().Throw<UnauthorizedAccessException>();
+            _ = logger.Entries.Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteTempDirectory(tempDir);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="DataProtectionRootKeyStore.EnsureRestrictedDirectory(string?, bool, Action{string, UnixFileMode}?, ILogger?)"/>
+    /// still applies Unix <c>0700</c> permissions to a pre-existing directory when the caller owns it and emits no warning.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "EnsureRestrictedDirectory")]
+    public void EnsureRestrictedDirectory_WhenExistingUnixDirectoryAllowsChmod_AppliesOwnerOnlyMode()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            string existingDir = Path.Combine(tempDir, "owned-secrets");
+            _ = Directory.CreateDirectory(existingDir);
+
+            string? appliedPath = null;
+            UnixFileMode? appliedMode = null;
+            RecordingLogger logger = new();
+
+            DataProtectionRootKeyStore.EnsureRestrictedDirectory(
+                existingDir,
+                isWindows: false,
+                setUnixFileMode: (path, mode) =>
+                {
+                    appliedPath = path;
+                    appliedMode = mode;
+                },
+                logger: logger);
+
+            _ = appliedPath.Should().Be(existingDir);
+            _ = appliedMode.Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            _ = logger.Entries.Should().BeEmpty();
         }
         finally
         {
@@ -786,6 +893,44 @@ public sealed class Aes256GcmXmlEncryptorTests
             catch (UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    /// <summary>
+    /// Captures structured log entries emitted during a unit test.
+    /// </summary>
+    /// <param name="LogLevel">The severity level of the logged entry.</param>
+    /// <param name="Message">The formatted log message.</param>
+    /// <param name="Exception">The exception associated with the log entry, if any.</param>
+    private sealed record RecordedLogEntry(LogLevel? LogLevel, string? Message, Exception? Exception);
+
+    /// <summary>
+    /// Minimal <see cref="ILogger"/> implementation that records entries in memory for test assertions.
+    /// </summary>
+    private sealed class RecordingLogger : ILogger
+    {
+        /// <summary>
+        /// Gets the recorded log entries in emission order.
+        /// </summary>
+        public List<RecordedLogEntry> Entries { get; } = [];
+
+        /// <inheritdoc />
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        /// <inheritdoc />
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        /// <inheritdoc />
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            ArgumentNullException.ThrowIfNull(formatter);
+            this.Entries.Add(new RecordedLogEntry(logLevel, formatter(state, exception), exception));
         }
     }
 }

@@ -23,7 +23,7 @@ using System.Text.Json.Serialization;
 namespace StreamActions.Twitch.EventSub.Channel;
 
 /// <summary>
-/// An event that is sent when a broadcaster raids another broadcaster’s channel.
+/// An event that is sent when a broadcaster raids another broadcaster's channel.
 /// </summary>
 public sealed record Raid : IEventSubType
 {

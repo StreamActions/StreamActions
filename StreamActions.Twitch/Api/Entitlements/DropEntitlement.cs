@@ -93,13 +93,13 @@ public sealed record DropEntitlement
     }
 
     /// <summary>
-    /// Gets an organization’s list of entitlements that have been granted to a game, a user, or both.
+    /// Gets an organization's list of entitlements that have been granted to a game, a user, or both.
     /// </summary>
     /// <param name="session">The <see cref="TwitchSession"/> to authorize the request.</param>
     /// <param name="ids">An ID that identifies the entitlement to get. You may specify a maximum of 100 IDs.</param>
     /// <param name="userId">An ID that identifies a user that was granted entitlements.</param>
     /// <param name="gameId">An ID that identifies a game that offered entitlements.</param>
-    /// <param name="fulfillmentStatus">The entitlement’s fulfillment status. Used to filter the list to only those with the specified status.</param>
+    /// <param name="fulfillmentStatus">The entitlement's fulfillment status. Used to filter the list to only those with the specified status.</param>
     /// <param name="first">The maximum number of entitlements to return per page in the response. Minimum: 1. Maximum: 1000. Default: 20.</param>
     /// <param name="after">The cursor used to get the next page of results.</param>
     /// <returns>A <see cref="ResponseData{TDataType}"/> with elements of type <see cref="DropEntitlement"/> containing the response.</returns>
@@ -175,7 +175,7 @@ public sealed record DropEntitlement
     }
 
     /// <summary>
-    /// Updates the Drop entitlement’s fulfillment status.
+    /// Updates the Drop entitlement's fulfillment status.
     /// </summary>
     /// <param name="session">The <see cref="TwitchSession"/> to authorize the request.</param>
     /// <param name="parameters">The <see cref="UpdateDropsEntitlementsParameters"/> with the request parameters.</param>

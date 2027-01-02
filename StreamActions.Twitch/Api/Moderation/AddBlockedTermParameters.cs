@@ -26,7 +26,7 @@ namespace StreamActions.Twitch.Api.Moderation;
 public sealed record AddBlockedTermParameters
 {
     /// <summary>
-    /// The word or phrase to block from being used in the broadcaster’s chat room.
+    /// The word or phrase to block from being used in the broadcaster's chat room.
     /// </summary>
     /// <remarks>
     /// <para>
