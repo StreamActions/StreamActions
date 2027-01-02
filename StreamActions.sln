@@ -5,9 +5,11 @@ VisualStudioVersion = 18.7.11903.348
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{FACD7079-AFA7-4323-8616-47C32618F81B}"
 	ProjectSection(SolutionItems) = preProject
+		.dockerignore = .dockerignore
 		.editorconfig = .editorconfig
 		.gitattributes = .gitattributes
 		.gitignore = .gitignore
+		.gitleaksignore = .gitleaksignore
 		.vsconfig = .vsconfig
 		AGENTS.md = AGENTS.md
 		CODE_OF_CONDUCT.md = CODE_OF_CONDUCT.md
@@ -18,6 +20,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		README.md = README.md
 		SECURITY.md = SECURITY.md
 		StreamActions.sln.licenseheader = StreamActions.sln.licenseheader
+		test.runsettings = test.runsettings
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".github", ".github", "{053F4217-0F28-42B3-82C0-9DF0A45FC07B}"

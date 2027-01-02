@@ -545,9 +545,9 @@ jobs:
           python3 .github/scripts/install_pinned_tool.py actionlint --dest-dir "$TOOL_BIN" --platform linux-x64
           python3 .github/scripts/install_pinned_tool.py zizmor --dest-dir "$TOOL_BIN" --platform linux-x64
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
-            "$TOOL_BIN/gitleaks" git --redact --log-opts="origin/${BASE_REF}..HEAD" .
+            "$TOOL_BIN/gitleaks" git --redact --verbose --log-opts="origin/${BASE_REF}..HEAD" .
           else
-            "$TOOL_BIN/gitleaks" git --redact --log-opts="-n 50" .
+            "$TOOL_BIN/gitleaks" git --redact --verbose --log-opts="-n 50" .
           fi
           "$TOOL_BIN/actionlint"
           "$TOOL_BIN/zizmor" --offline .github/workflows

@@ -1,0 +1,25 @@
+# Audited historical false positives in synthetic unit-test fixtures (gitleaks v8.30.1).
+
+# Synthetic verifier-token test input.
+3e58fc8added1adfa9931e0c5bd9f556833abb51:StreamActions.Core.Tests/Services/SecretRedactorTests.cs:generic-api-key:110
+
+# Sequential hex placeholder SHA-256 hash.
+3e58fc8added1adfa9931e0c5bd9f556833abb51:StreamActions.Database.Tests/Services/WorkspacePortableArchiveCompleteTests.cs:generic-api-key:316
+
+# Synthetic 4-byte base64 PEM rejection test.
+e7afbffef18fbc6b4b8ea678a9799c355b192e7d:StreamActions.Core.Tests/Plugins/PluginsCoverageTests.cs:private-key:471
+
+# Synthetic private-key header JSON mirror filter test.
+e7afbffef18fbc6b4b8ea678a9799c355b192e7d:StreamActions.Core.Tests/Plugins/PluginsCoverageTests.cs:private-key:488
+
+# Synthetic short base64 PEM inspection error tests.
+e7afbffef18fbc6b4b8ea678a9799c355b192e7d:StreamActions.Core.Tests/Plugins/PluginsCoverageTests.cs:private-key:518
+
+# Placeholder YouTube API key test value.
+bb1ec594192a9450e70007de158cfa304171b1dd:StreamActions.YouTube.Tests/Api/YouTubeApiAndSessionTests.cs:generic-api-key:198
+
+# Repeating hex placeholder for the cluster-shared-secret CLI flag.
+8bb3abf8cec438cb559c8948d1b896bac70334ef:StreamActions.Daemon.Tests/DaemonCliParserTests.cs:generic-api-key:97
+
+# Repeating hex placeholder for STREAMACTIONS_CLUSTER_SHARED_SECRET.
+8bb3abf8cec438cb559c8948d1b896bac70334ef:StreamActions.Daemon.Tests/DaemonCliParserTests.cs:generic-api-key:151
