@@ -67,11 +67,6 @@ public sealed class DiscordGatewayShardClient : IAsyncDisposable, IDisposable
     private readonly double _initialHeartbeatDelayFactor;
 
     /// <summary>
-    /// The validated Gateway intents bitmask.
-    /// </summary>
-    private readonly DiscordGatewayIntents _intents;
-
-    /// <summary>
     /// Synchronization lock protecting lifecycle and session state fields.
     /// </summary>
     private readonly Lock _lock = new();
@@ -203,7 +198,7 @@ public sealed class DiscordGatewayShardClient : IAsyncDisposable, IDisposable
         }
 
         this._allowMessageContentIntent = options.AllowMessageContentIntent ?? false;
-        this._intents = DiscordGatewayIntentValidator.Validate(
+        this.Intents = DiscordGatewayIntentValidator.Validate(
             options.Intents ?? DiscordGatewayIntents.Guilds,
             this._allowMessageContentIntent);
 
@@ -279,7 +274,7 @@ public sealed class DiscordGatewayShardClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// Gets the validated <see cref="DiscordGatewayIntents"/> bitmask configured for this shard.
     /// </summary>
-    public DiscordGatewayIntents Intents => this._intents;
+    public DiscordGatewayIntents Intents { get; }
 
     /// <summary>
     /// Gets a value indicating whether the shard WebSocket is currently open.
@@ -453,12 +448,9 @@ public sealed class DiscordGatewayShardClient : IAsyncDisposable, IDisposable
             socket = this._activeSocket;
         }
 
-        if (socket is null || socket.State != WebSocketState.Open)
-        {
-            throw new InvalidOperationException($"Gateway shard {this.ShardId} is not connected.");
-        }
-
-        return this.SendEnvelopeAsync(socket, opcode, data, cancellationToken);
+        return socket is null || socket.State != WebSocketState.Open
+            ? throw new InvalidOperationException($"Gateway shard {this.ShardId} is not connected.")
+            : this.SendEnvelopeAsync(socket, opcode, data, cancellationToken);
     }
 
     /// <summary>
@@ -639,53 +631,66 @@ public sealed class DiscordGatewayShardClient : IAsyncDisposable, IDisposable
                 switch (payload.Opcode.Value)
                 {
                     case DiscordGatewayOpcodes.Hello:
-                    {
-                        DiscordGatewayHelloPayload? hello = payload.Data?.Deserialize<DiscordGatewayHelloPayload>(DiscordApiConstants.SerializerOptions);
-                        int intervalMs = hello?.HeartbeatIntervalMilliseconds is > 0
-                            ? hello.HeartbeatIntervalMilliseconds.Value
-                            : 41250;
+                        {
+                            DiscordGatewayHelloPayload? hello = payload.Data?.Deserialize<DiscordGatewayHelloPayload>(DiscordApiConstants.SerializerOptions);
+                            int intervalMs = hello?.HeartbeatIntervalMilliseconds is > 0
+                                ? hello.HeartbeatIntervalMilliseconds.Value
+                                : 41250;
 
-                        this._awaitingHeartbeatAck = false;
-                        heartbeatTask ??= this.RunHeartbeatLoopAsync(
-                            socket,
-                            intervalMs,
-                            () => zombieDetected = true,
-                            sessionCts.Token);
+                            this._awaitingHeartbeatAck = false;
+                            heartbeatTask ??= this.RunHeartbeatLoopAsync(
+                                socket,
+                                intervalMs,
+                                () => zombieDetected = true,
+                                sessionCts.Token);
 
-                        await this.SendIdentifyOrResumeAsync(socket, sessionCts.Token).ConfigureAwait(false);
-                        break;
-                    }
+                            await this.SendIdentifyOrResumeAsync(socket, sessionCts.Token).ConfigureAwait(false);
+                            break;
+                        }
 
                     case DiscordGatewayOpcodes.Heartbeat:
-                    {
-                        await this.SendHeartbeatAsync(socket, sessionCts.Token).ConfigureAwait(false);
-                        break;
-                    }
+                        {
+                            await this.SendHeartbeatAsync(socket, sessionCts.Token).ConfigureAwait(false);
+                            break;
+                        }
 
                     case DiscordGatewayOpcodes.HeartbeatAck:
-                    {
-                        this._awaitingHeartbeatAck = false;
-                        break;
-                    }
+                        {
+                            this._awaitingHeartbeatAck = false;
+                            break;
+                        }
 
                     case DiscordGatewayOpcodes.Dispatch:
-                    {
-                        await this.HandleDispatchAsync(payload, sessionCts.Token).ConfigureAwait(false);
-                        break;
-                    }
+                        {
+                            await this.HandleDispatchAsync(payload, sessionCts.Token).ConfigureAwait(false);
+                            break;
+                        }
 
                     case DiscordGatewayOpcodes.Reconnect:
-                    {
-                        await TryCloseGracefullyAsync(socket, WebSocketCloseStatus.NormalClosure, "Gateway requested reconnect", sessionCts.Token).ConfigureAwait(false);
-                        return new SessionOutcome(IsFatal: false, ClearSession: false, FatalError: null);
-                    }
+                        {
+                            await TryCloseGracefullyAsync(socket, WebSocketCloseStatus.NormalClosure, "Gateway requested reconnect", sessionCts.Token).ConfigureAwait(false);
+                            return new SessionOutcome(IsFatal: false, ClearSession: false, FatalError: null);
+                        }
 
                     case DiscordGatewayOpcodes.InvalidSession:
-                    {
-                        bool resumable = payload.Data.HasValue && payload.Data.Value.ValueKind == JsonValueKind.True;
-                        await TryCloseGracefullyAsync(socket, WebSocketCloseStatus.NormalClosure, "Invalid session", sessionCts.Token).ConfigureAwait(false);
-                        return new SessionOutcome(IsFatal: false, ClearSession: !resumable, FatalError: null);
-                    }
+                        {
+                            bool resumable = payload.Data.HasValue && payload.Data.Value.ValueKind == JsonValueKind.True;
+                            await TryCloseGracefullyAsync(socket, WebSocketCloseStatus.NormalClosure, "Invalid session", sessionCts.Token).ConfigureAwait(false);
+                            return new SessionOutcome(IsFatal: false, ClearSession: !resumable, FatalError: null);
+                        }
+
+                    case DiscordGatewayOpcodes.Identify:
+                        break;
+                    case DiscordGatewayOpcodes.PresenceUpdate:
+                        break;
+                    case DiscordGatewayOpcodes.VoiceStateUpdate:
+                        break;
+                    case DiscordGatewayOpcodes.Resume:
+                        break;
+                    case DiscordGatewayOpcodes.RequestGuildMembers:
+                        break;
+                    default:
+                        break;
                 }
             }
 
@@ -870,7 +875,7 @@ public sealed class DiscordGatewayShardClient : IAsyncDisposable, IDisposable
         DiscordGatewayIdentifyPayload identify = new()
         {
             Token = this._token,
-            Intents = (int)this._intents,
+            Intents = (int)this.Intents,
             Shard = [this.ShardId, this.NumShards],
             Properties = new DiscordGatewayConnectionProperties
             {

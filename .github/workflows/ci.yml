@@ -680,7 +680,7 @@ jobs:
       - name: Restore .NET tools
         run: dotnet tool restore
       - name: Generate code coverage report
-        run: dotnet tool run reportgenerator -- "-reports:./CollectedTestResults/*.coverage.cobertura.xml" "-targetdir:coveragereport" "-reporttypes:Html;MarkdownSummaryGithub"
+        run: dotnet tool run reportgenerator -- '-reports:./CollectedTestResults/*.coverage.cobertura.xml' '-targetdir:coveragereport' '-reporttypes:Html;MarkdownSummaryGithub' '-filefilters:-*.g.cs;-*/obj/*;-*\obj\*'
       - name: Upload code coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1196,6 +1196,7 @@ jobs:
           FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra
           WORKDIR /tests
           USER $APP_UID
+          ENTRYPOINT ["dotnet"]
           EOF
           docker build -t "streamactions-chiseled-test:${ARCH}" -f "$STAGE_DIR/Dockerfile.tests" "$STAGE_DIR"
           for proj_csproj in \
@@ -1212,7 +1213,7 @@ jobs:
               -v "$out_dir:/tests/$proj_name:ro" \
               -v "$STAGE_DIR/tmp:/tmp" \
               "streamactions-chiseled-test:${ARCH}" \
-              dotnet "/tests/${proj_name}/${proj_name}.dll" -notrait Category=E2E
+              "/tests/${proj_name}/${proj_name}.dll" -trait- Category=E2E
           done
 
   test-db-migrations-postgres:

@@ -320,99 +320,99 @@ public sealed class MediaVfsAndSnifferTests
         switch (formatId)
         {
             case "png":
-            {
-                byte[] bytes = new byte[32];
-                byte[] sig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-                sig.CopyTo(bytes, 0);
-                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(8, 4), 13);
-                "IHDR"u8.CopyTo(bytes.AsSpan(12, 4));
-                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(16, 4), 320);
-                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(20, 4), 180);
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[32];
+                    byte[] sig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+                    sig.CopyTo(bytes, 0);
+                    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(8, 4), 13);
+                    "IHDR"u8.CopyTo(bytes.AsSpan(12, 4));
+                    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(16, 4), 320);
+                    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(20, 4), 180);
+                    return bytes;
+                }
 
             case "jpeg":
-            {
-                byte[] bytes = new byte[16];
-                bytes[0] = 0xFF;
-                bytes[1] = 0xD8;
-                bytes[2] = 0xFF;
-                bytes[3] = 0xC0;
-                BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(4, 2), 11);
-                bytes[6] = 8;
-                BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(7, 2), 480);
-                BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(9, 2), 640);
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[16];
+                    bytes[0] = 0xFF;
+                    bytes[1] = 0xD8;
+                    bytes[2] = 0xFF;
+                    bytes[3] = 0xC0;
+                    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(4, 2), 11);
+                    bytes[6] = 8;
+                    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(7, 2), 480);
+                    BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(9, 2), 640);
+                    return bytes;
+                }
 
             case "webp":
-            {
-                byte[] bytes = new byte[32];
-                "RIFF"u8.CopyTo(bytes.AsSpan(0, 4));
-                BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4, 4), 24);
-                "WEBP"u8.CopyTo(bytes.AsSpan(8, 4));
-                "VP8X"u8.CopyTo(bytes.AsSpan(12, 4));
-                int wMinusOne = 512 - 1;
-                int hMinusOne = 256 - 1;
-                bytes[24] = (byte)(wMinusOne & 0xFF);
-                bytes[25] = (byte)((wMinusOne >> 8) & 0xFF);
-                bytes[26] = (byte)((wMinusOne >> 16) & 0xFF);
-                bytes[27] = (byte)(hMinusOne & 0xFF);
-                bytes[28] = (byte)((hMinusOne >> 8) & 0xFF);
-                bytes[29] = (byte)((hMinusOne >> 16) & 0xFF);
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[32];
+                    "RIFF"u8.CopyTo(bytes.AsSpan(0, 4));
+                    BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4, 4), 24);
+                    "WEBP"u8.CopyTo(bytes.AsSpan(8, 4));
+                    "VP8X"u8.CopyTo(bytes.AsSpan(12, 4));
+                    int wMinusOne = 512 - 1;
+                    int hMinusOne = 256 - 1;
+                    bytes[24] = (byte)(wMinusOne & 0xFF);
+                    bytes[25] = (byte)((wMinusOne >> 8) & 0xFF);
+                    bytes[26] = (byte)((wMinusOne >> 16) & 0xFF);
+                    bytes[27] = (byte)(hMinusOne & 0xFF);
+                    bytes[28] = (byte)((hMinusOne >> 8) & 0xFF);
+                    bytes[29] = (byte)((hMinusOne >> 16) & 0xFF);
+                    return bytes;
+                }
 
             case "gif":
-            {
-                byte[] bytes = new byte[16];
-                "GIF89a"u8.CopyTo(bytes.AsSpan(0, 6));
-                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(6, 2), 128);
-                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(8, 2), 96);
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[16];
+                    "GIF89a"u8.CopyTo(bytes.AsSpan(0, 6));
+                    BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(6, 2), 128);
+                    BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(8, 2), 96);
+                    return bytes;
+                }
 
             case "avif":
-            {
-                byte[] bytes = new byte[24];
-                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0, 4), 24);
-                "ftypavif"u8.CopyTo(bytes.AsSpan(4, 8));
-                "mif1avif"u8.CopyTo(bytes.AsSpan(16, 8));
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[24];
+                    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0, 4), 24);
+                    "ftypavif"u8.CopyTo(bytes.AsSpan(4, 8));
+                    "mif1avif"u8.CopyTo(bytes.AsSpan(16, 8));
+                    return bytes;
+                }
 
             case "webm-video":
             case "webm-audio":
-            {
-                byte[] bytes = new byte[32];
-                bytes[0] = 0x1A;
-                bytes[1] = 0x45;
-                bytes[2] = 0xDF;
-                bytes[3] = 0xA3;
-                bytes[4] = 0x42;
-                bytes[5] = 0x82;
-                bytes[6] = 0x84;
-                "webm"u8.CopyTo(bytes.AsSpan(7, 4));
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[32];
+                    bytes[0] = 0x1A;
+                    bytes[1] = 0x45;
+                    bytes[2] = 0xDF;
+                    bytes[3] = 0xA3;
+                    bytes[4] = 0x42;
+                    bytes[5] = 0x82;
+                    bytes[6] = 0x84;
+                    "webm"u8.CopyTo(bytes.AsSpan(7, 4));
+                    return bytes;
+                }
 
             case "mp4":
-            {
-                byte[] bytes = new byte[24];
-                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0, 4), 24);
-                "ftypisom"u8.CopyTo(bytes.AsSpan(4, 8));
-                "isommp42"u8.CopyTo(bytes.AsSpan(16, 8));
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[24];
+                    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0, 4), 24);
+                    "ftypisom"u8.CopyTo(bytes.AsSpan(4, 8));
+                    "isommp42"u8.CopyTo(bytes.AsSpan(16, 8));
+                    return bytes;
+                }
 
             case "m4a":
-            {
-                byte[] bytes = new byte[24];
-                BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0, 4), 24);
-                "ftypM4A "u8.CopyTo(bytes.AsSpan(4, 8));
-                "M4A mp42"u8.CopyTo(bytes.AsSpan(16, 8));
-                return bytes;
-            }
+                {
+                    byte[] bytes = new byte[24];
+                    BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(0, 4), 24);
+                    "ftypM4A "u8.CopyTo(bytes.AsSpan(4, 8));
+                    "M4A mp42"u8.CopyTo(bytes.AsSpan(16, 8));
+                    return bytes;
+                }
 
             case "mp3-id3":
                 return [.. "ID3"u8, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
