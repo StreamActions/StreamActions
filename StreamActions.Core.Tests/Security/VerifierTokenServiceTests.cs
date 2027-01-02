@@ -408,6 +408,174 @@ public sealed class VerifierTokenServiceTests
 
     #endregion
 
+    #region RootTokens
+
+    /// <summary>
+    /// Verifies that root-only scopes remain excluded from <see cref="VerifierTokenScopes.All"/>
+    /// and are validated exclusively by <see cref="VerifierTokenScopes.IsValidRootScope"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "IsValidRootScope")]
+    public void VerifierTokenScopesKeepsRootScopesStrictlySeparateFromWorkspaceScopes()
+    {
+        _ = VerifierTokenScopes.RootScopes.Should().BeEquivalentTo([
+            VerifierTokenScopes.RootWorkspacesRead,
+            VerifierTokenScopes.RootBackupsRead,
+            VerifierTokenScopes.RootBackupsWrite,
+        ]);
+
+        foreach (string rootScope in VerifierTokenScopes.RootScopes)
+        {
+            _ = VerifierTokenScopes.All.Should().NotContain(rootScope);
+            _ = VerifierTokenScopes.IsValid(rootScope).Should().BeFalse();
+            _ = VerifierTokenScopes.IsValidRootScope(rootScope).Should().BeTrue();
+        }
+
+        foreach (string workspaceScope in VerifierTokenScopes.All)
+        {
+            _ = VerifierTokenScopes.RootScopes.Should().NotContain(workspaceScope);
+            _ = VerifierTokenScopes.IsValidRootScope(workspaceScope).Should().BeFalse();
+        }
+
+        _ = VerifierTokenScopes.IsValidRootScope(null).Should().BeFalse();
+        _ = VerifierTokenScopes.IsValidRootScope(" ").Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Verifies root PAT issuance (<c>sa_rt_</c> prefix), strict domain isolation against workspace validation,
+    /// rejection of cross-domain scopes, expiry policy enforcement, rotation, and revocation.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ValidateRootTokenAsync")]
+    public async Task RootTokensEnforceDomainIsolationScopesPolicyRotationAndRevocation()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        TestHarness harness = new();
+        harness.InstanceSettings.RequireVerifierTokenExpiry = true;
+        harness.InstanceSettings.MaxVerifierTokenLifetimeDays = 30;
+        DateTimeOffset t0 = harness.TimeProvider.GetUtcNow();
+        Guid creatorId = Guid.NewGuid();
+
+        // Workspace token creation must reject root scopes.
+        Func<Task> workspaceWithRootScope = async () => _ = await harness.Service.CreateTokenAsync(
+            new CreateVerifierTokenRequest(
+                harness.Workspace.Id,
+                "BadWorkspace",
+                [VerifierTokenScopes.RootBackupsRead],
+                ExpiresAtUtc: t0.AddDays(10)),
+            ct).ConfigureAwait(false);
+        _ = await workspaceWithRootScope.Should().ThrowAsync<ArgumentException>();
+
+        // Root token creation must reject workspace scopes.
+        Func<Task> rootWithWorkspaceScope = async () => _ = await harness.Service.CreateRootTokenAsync(
+            new CreateRootVerifierTokenRequest(
+                "BadRoot",
+                [VerifierTokenScopes.ApiCommandsRead],
+                ExpiresAtUtc: t0.AddDays(10)),
+            ct).ConfigureAwait(false);
+        _ = await rootWithWorkspaceScope.Should().ThrowAsync<ArgumentException>();
+
+        // Root token creation must enforce instance expiry policy.
+        Func<Task> missingExpiry = async () => _ = await harness.Service.CreateRootTokenAsync(
+            new CreateRootVerifierTokenRequest(
+                "NoExpiry",
+                [VerifierTokenScopes.RootBackupsRead]),
+            ct).ConfigureAwait(false);
+        _ = await missingExpiry.Should().ThrowAsync<InvalidOperationException>();
+
+        Func<Task> exceedingLifetime = async () => _ = await harness.Service.CreateRootTokenAsync(
+            new CreateRootVerifierTokenRequest(
+                "TooLong",
+                [VerifierTokenScopes.RootBackupsRead],
+                ExpiresAtUtc: t0.AddDays(31)),
+            ct).ConfigureAwait(false);
+        _ = await exceedingLifetime.Should().ThrowAsync<ArgumentOutOfRangeException>();
+
+        RootVerifierTokenCreationResult rootCreated = await harness.Service.CreateRootTokenAsync(
+            new CreateRootVerifierTokenRequest(
+                "Backup Runner",
+                [VerifierTokenScopes.RootBackupsRead, VerifierTokenScopes.RootBackupsRead],
+                CreatedByUserId: creatorId,
+                ExpiresAtUtc: t0.AddDays(14)),
+            ct);
+        _ = rootCreated.RawToken.Should().StartWith("sa_rt_");
+        _ = rootCreated.Token.Scopes.Should().Equal([VerifierTokenScopes.RootBackupsRead]);
+        _ = rootCreated.Token.CreatedByUserId.Should().Be(creatorId);
+
+        VerifierTokenCreationResult workspaceCreated = await harness.Service.CreateTokenAsync(
+            new CreateVerifierTokenRequest(
+                harness.Workspace.Id,
+                "Overlay",
+                [VerifierTokenScopes.OverlayView],
+                ExpiresAtUtc: t0.AddDays(14)),
+            ct);
+        _ = workspaceCreated.RawToken.Should().StartWith("sa_vt_");
+
+        // Workspace validator must reject root tokens; root validator must reject workspace tokens.
+        _ = (await harness.Service.ValidateTokenAsync(
+            harness.Workspace.Id,
+            rootCreated.RawToken,
+            VerifierTokenScopes.OverlayView,
+            cancellationToken: ct)).Status.Should().Be(VerifierTokenValidationStatus.MissingOrInvalid);
+
+        _ = (await harness.Service.ValidateRootTokenAsync(
+            workspaceCreated.RawToken,
+            VerifierTokenScopes.RootBackupsRead,
+            ct)).Status.Should().Be(VerifierTokenValidationStatus.MissingOrInvalid);
+
+        // Valid root token passes with matching root scope and fails with missing or non-root scope.
+        RootVerifierTokenValidationResult validRoot = await harness.Service.ValidateRootTokenAsync(
+            rootCreated.RawToken,
+            VerifierTokenScopes.RootBackupsRead,
+            ct);
+        _ = validRoot.IsValid.Should().BeTrue();
+        _ = validRoot.Token!.Id.Should().Be(rootCreated.Token.Id);
+
+        _ = (await harness.Service.ValidateRootTokenAsync(
+            rootCreated.RawToken,
+            VerifierTokenScopes.RootBackupsWrite,
+            ct)).Status.Should().Be(VerifierTokenValidationStatus.InsufficientScope);
+
+        _ = (await harness.Service.ValidateRootTokenAsync(
+            rootCreated.RawToken,
+            VerifierTokenScopes.OverlayView,
+            ct)).Status.Should().Be(VerifierTokenValidationStatus.InsufficientScope);
+
+        // Listing must isolate domains.
+        _ = (await harness.Service.ListTokensAsync(harness.Workspace.Id, ct))
+            .Should().ContainSingle(t => t.Id == workspaceCreated.Token.Id);
+        _ = (await harness.Service.ListRootTokensAsync(ct))
+            .Should().ContainSingle(t => t.Id == rootCreated.Token.Id);
+
+        // Rotate invalidates old root token and issues a new sa_rt_ token.
+        RootVerifierTokenCreationResult rotated = await harness.Service.RotateRootTokenAsync(
+            new RotateRootVerifierTokenRequest(rootCreated.Token.Id, ExpiresAtUtc: t0.AddDays(20)),
+            ct);
+        _ = rotated.RawToken.Should().StartWith("sa_rt_").And.NotBe(rootCreated.RawToken);
+        _ = (await harness.Service.ValidateRootTokenAsync(
+            rootCreated.RawToken,
+            VerifierTokenScopes.RootBackupsRead,
+            ct)).Status.Should().Be(VerifierTokenValidationStatus.MissingOrInvalid);
+        _ = (await harness.Service.ValidateRootTokenAsync(
+            rotated.RawToken,
+            VerifierTokenScopes.RootBackupsRead,
+            ct)).IsValid.Should().BeTrue();
+
+        // Advance past expiry -> Expired.
+        harness.TimeProvider.Advance(TimeSpan.FromDays(21));
+        _ = (await harness.Service.ValidateRootTokenAsync(
+            rotated.RawToken,
+            VerifierTokenScopes.RootBackupsRead,
+            ct)).Status.Should().Be(VerifierTokenValidationStatus.Expired);
+
+        // Revoke removes root token without touching workspace token.
+        _ = (await harness.Service.RevokeRootTokenAsync(rootCreated.Token.Id, ct)).Should().BeTrue();
+        _ = (await harness.Service.ListRootTokensAsync(ct)).Should().BeEmpty();
+        _ = (await harness.Service.ListTokensAsync(harness.Workspace.Id, ct)).Should().ContainSingle();
+    }
+
+    #endregion
+
     /// <summary>
     /// Self-contained test harness for <see cref="VerifierTokenService"/> unit tests.
     /// </summary>
@@ -482,7 +650,9 @@ public sealed class VerifierTokenServiceTests
         /// <inheritdoc/>
         public ValueTask<WorkspaceVerifierToken?> GetByIdAsync(Guid workspaceId, Guid tokenId, CancellationToken cancellationToken = default)
         {
-            WorkspaceVerifierToken? found = this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t) && t.WorkspaceId == workspaceId
+            WorkspaceVerifierToken? found = this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t)
+                && t.ScopeLevel == VerifierTokenOwnerScope.Workspace
+                && t.WorkspaceId == workspaceId
                 ? Clone(t)
                 : null;
             return ValueTask.FromResult(found);
@@ -500,7 +670,7 @@ public sealed class VerifierTokenServiceTests
         public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListByWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
         {
             IReadOnlyList<WorkspaceVerifierToken> list = [.. this._tokens.Values
-                .Where(t => t.WorkspaceId == workspaceId)
+                .Where(t => t.ScopeLevel == VerifierTokenOwnerScope.Workspace && t.WorkspaceId == workspaceId)
                 .OrderByDescending(static t => t.CreatedAtUtc)
                 .Select(Clone)];
             return ValueTask.FromResult(list);
@@ -520,7 +690,9 @@ public sealed class VerifierTokenServiceTests
         /// <inheritdoc/>
         public ValueTask<bool> RevokeAsync(Guid workspaceId, Guid tokenId, CancellationToken cancellationToken = default)
         {
-            if (this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token) && token.WorkspaceId == workspaceId)
+            if (this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token)
+                && token.ScopeLevel == VerifierTokenOwnerScope.Workspace
+                && token.WorkspaceId == workspaceId)
             {
                 _ = this._tokens.Remove(tokenId);
                 return ValueTask.FromResult(true);
@@ -537,7 +709,64 @@ public sealed class VerifierTokenServiceTests
             DateTimeOffset? newExpiresAtUtc,
             CancellationToken cancellationToken = default)
         {
-            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token) || token.WorkspaceId != workspaceId)
+            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token)
+                || token.ScopeLevel != VerifierTokenOwnerScope.Workspace
+                || token.WorkspaceId != workspaceId)
+            {
+                return ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+            }
+
+            token.TokenHashSha256 = newTokenHashSha256;
+            token.ExpiresAtUtc = newExpiresAtUtc;
+            token.LastUsedAtUtc = null;
+            return ValueTask.FromResult<WorkspaceVerifierToken?>(Clone(token));
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default)
+        {
+            WorkspaceVerifierToken? found = this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t)
+                && t.ScopeLevel == VerifierTokenOwnerScope.Root
+                && t.WorkspaceId is null
+                ? Clone(t)
+                : null;
+            return ValueTask.FromResult(found);
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<WorkspaceVerifierToken> list = [.. this._tokens.Values
+                .Where(static t => t.ScopeLevel == VerifierTokenOwnerScope.Root && t.WorkspaceId is null)
+                .OrderByDescending(static t => t.CreatedAtUtc)
+                .Select(Clone)];
+            return ValueTask.FromResult(list);
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default)
+        {
+            if (this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token)
+                && token.ScopeLevel == VerifierTokenOwnerScope.Root
+                && token.WorkspaceId is null)
+            {
+                _ = this._tokens.Remove(tokenId);
+                return ValueTask.FromResult(true);
+            }
+
+            return ValueTask.FromResult(false);
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(
+            Guid tokenId,
+            string newTokenHashSha256,
+            DateTimeOffset? newExpiresAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token)
+                || token.ScopeLevel != VerifierTokenOwnerScope.Root
+                || token.WorkspaceId is not null)
             {
                 return ValueTask.FromResult<WorkspaceVerifierToken?>(null);
             }
@@ -556,7 +785,9 @@ public sealed class VerifierTokenServiceTests
         private static WorkspaceVerifierToken Clone(WorkspaceVerifierToken source) => new()
         {
             Id = source.Id,
+            ScopeLevel = source.ScopeLevel,
             WorkspaceId = source.WorkspaceId,
+            CreatedByUserId = source.CreatedByUserId,
             Name = source.Name,
             TokenHashSha256 = source.TokenHashSha256,
             ScopesJson = source.ScopesJson,
@@ -599,6 +830,22 @@ public sealed class VerifierTokenServiceTests
 
         /// <inheritdoc/>
         public ValueTask<WorkspaceVerifierToken?> RotateAsync(Guid workspaceId, Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceVerifierToken>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<WorkspaceVerifierToken?>(null);
     }
 

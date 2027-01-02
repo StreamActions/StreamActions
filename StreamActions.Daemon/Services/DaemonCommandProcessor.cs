@@ -40,7 +40,7 @@ internal sealed class DaemonCommandProcessor
     /// Available command usage summary returned on empty input, <c>help</c>, or unknown verbs.
     /// </summary>
     private const string _availableCommandsSummary =
-        "Available commands: status, bootstrap-token, backup, unlock-user <username>, backup-root-key <output-path> [passphrase], restore-root-key <input-path> [passphrase], rotate-root-key";
+        "Available commands: status, bootstrap-token, backup, lift-lockout <username>, unlock-user <username>, backup-root-key <output-path> [passphrase], restore-root-key <input-path> [passphrase], rotate-root-key";
 
     /// <summary>
     /// Environment variable inspected when a passphrase argument is omitted from root key commands.
@@ -111,7 +111,7 @@ internal sealed class DaemonCommandProcessor
     /// <summary>
     /// Executes a single administrative command line and returns the human-readable response.
     /// </summary>
-    /// <param name="commandLine">The raw command line (for example <c>status</c>, <c>bootstrap-token</c>, <c>backup</c>, <c>unlock-user &lt;username&gt;</c>, <c>backup-root-key</c>, <c>restore-root-key</c>, or <c>rotate-root-key</c>).</param>
+    /// <param name="commandLine">The raw command line (for example <c>status</c>, <c>bootstrap-token</c>, <c>backup</c>, <c>lift-lockout &lt;username&gt;</c>, <c>unlock-user &lt;username&gt;</c>, <c>backup-root-key</c>, <c>restore-root-key</c>, or <c>rotate-root-key</c>).</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>The command output text.</returns>
     public async ValueTask<string> ExecuteCommandAsync(
@@ -132,6 +132,7 @@ internal sealed class DaemonCommandProcessor
             "STATUS" => await this.GetStatusAsync(cancellationToken).ConfigureAwait(false),
             "BOOTSTRAP-TOKEN" => this.IssueBootstrapToken(),
             "BACKUP" => await this.TriggerBackupAsync(cancellationToken).ConfigureAwait(false),
+            "LIFT-LOCKOUT" => await this.LiftLockoutAsync(argument, cancellationToken).ConfigureAwait(false),
             "UNLOCK-USER" => await this.UnlockUserAsync(argument, cancellationToken).ConfigureAwait(false),
             "BACKUP-ROOT-KEY" => await this.BackupRootKeyAsync(argument, cancellationToken).ConfigureAwait(false),
             "RESTORE-ROOT-KEY" => await this.RestoreRootKeyAsync(argument, cancellationToken).ConfigureAwait(false),
@@ -271,7 +272,44 @@ internal sealed class DaemonCommandProcessor
     }
 
     /// <summary>
-    /// Removes all MFA credentials for the specified panel user to restore account access.
+    /// Clears persisted account lockout counters and lockout expiration for the specified panel user without wiping MFA credentials.
+    /// </summary>
+    /// <param name="username">The display name or provider username of the user whose lockout should be lifted.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A human-readable result message.</returns>
+    private async ValueTask<string> LiftLockoutAsync(string? username, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return "Usage: lift-lockout <username>";
+        }
+
+        string normalized = username.Trim();
+        StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            PanelUser? user = await FindPanelUserAsync(dbContext, normalized, cancellationToken).ConfigureAwait(false);
+            if (user is null)
+            {
+                return $"User '{normalized}' not found.";
+            }
+
+            _ = await dbContext.PanelUsers
+                .Where(u => u.Id == user.Id)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(static u => u.FailedAuthAttemptCount, 0)
+                        .SetProperty(static u => u.LastFailedAuthAtUtc, (DateTimeOffset?)null)
+                        .SetProperty(static u => u.LockedOutUntilUtc, (DateTimeOffset?)null),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return $"Lifted account lockout for user '{user.DisplayName}' (MFA credentials preserved).";
+        }
+    }
+
+    /// <summary>
+    /// Removes all MFA credentials and clears any active account lockout for the specified panel user to restore account access.
     /// </summary>
     /// <param name="username">The display name or provider username of the user to unlock.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
@@ -287,19 +325,7 @@ internal sealed class DaemonCommandProcessor
         StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (dbContext.ConfigureAwait(false))
         {
-            List<PanelUser> users = await dbContext.PanelUsers.ToListAsync(cancellationToken).ConfigureAwait(false);
-            PanelUser? user = users.FirstOrDefault(u => string.Equals(u.DisplayName, normalized, StringComparison.OrdinalIgnoreCase));
-
-            if (user is null)
-            {
-                List<UserLoginIdentity> identities = await dbContext.UserLoginIdentities.ToListAsync(cancellationToken).ConfigureAwait(false);
-                UserLoginIdentity? identity = identities.FirstOrDefault(i => string.Equals(i.ProviderUsername, normalized, StringComparison.OrdinalIgnoreCase));
-                if (identity is not null)
-                {
-                    user = users.FirstOrDefault(u => u.Id == identity.PanelUserId);
-                }
-            }
-
+            PanelUser? user = await FindPanelUserAsync(dbContext, normalized, cancellationToken).ConfigureAwait(false);
             if (user is null)
             {
                 return $"User '{normalized}' not found.";
@@ -316,8 +342,44 @@ internal sealed class DaemonCommandProcessor
                 _ = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            return $"Unlocked user '{user.DisplayName}' (cleared {credentials.Count} MFA credential(s)).";
+            _ = await dbContext.PanelUsers
+                .Where(u => u.Id == user.Id)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(static u => u.FailedAuthAttemptCount, 0)
+                        .SetProperty(static u => u.LastFailedAuthAtUtc, (DateTimeOffset?)null)
+                        .SetProperty(static u => u.LockedOutUntilUtc, (DateTimeOffset?)null),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return $"Unlocked user '{user.DisplayName}' (cleared {credentials.Count} MFA credential(s) and lifted account lockout).";
         }
+    }
+
+    /// <summary>
+    /// Resolves a <see cref="PanelUser"/> case-insensitively by display name or linked provider username.
+    /// </summary>
+    /// <param name="dbContext">The active database context.</param>
+    /// <param name="normalized">The trimmed username lookup string.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The matching <see cref="PanelUser"/>, or <see langword="null"/> if not found.</returns>
+    private static async ValueTask<PanelUser?> FindPanelUserAsync(
+        StreamActionsDbContext dbContext,
+        string normalized,
+        CancellationToken cancellationToken)
+    {
+        List<PanelUser> users = await dbContext.PanelUsers.ToListAsync(cancellationToken).ConfigureAwait(false);
+        PanelUser? user = users.FirstOrDefault(u => string.Equals(u.DisplayName, normalized, StringComparison.OrdinalIgnoreCase));
+        if (user is not null)
+        {
+            return user;
+        }
+
+        List<UserLoginIdentity> identities = await dbContext.UserLoginIdentities.ToListAsync(cancellationToken).ConfigureAwait(false);
+        UserLoginIdentity? identity = identities.FirstOrDefault(i => string.Equals(i.ProviderUsername, normalized, StringComparison.OrdinalIgnoreCase));
+        return identity is not null
+            ? users.FirstOrDefault(u => u.Id == identity.PanelUserId)
+            : null;
     }
 
     /// <summary>

@@ -100,9 +100,20 @@ public partial class Program
         {
             WebApplicationBuilder builder = WebApplication.CreateBuilder([.. cliOptions.RemainingArgs]);
             DaemonBootstrapConfiguration.ApplyToConfigurationBuilder(builder.Configuration, cliOptions);
-            _ = builder.WebHost.ConfigureKestrel(static kestrelOptions =>
+            _ = builder.WebHost.ConfigureKestrel(kestrelOptions =>
+            {
+                BootstrapOptions serverBootstrap = new();
+                builder.Configuration.GetSection(BootstrapOptions.SectionName).Bind(serverBootstrap);
+                ServerBootstrapOptions serverLimits = serverBootstrap.Server;
+
+                kestrelOptions.Limits.MaxRequestBodySize = Math.Max(1024L, serverLimits.MaxRequestBodySizeBytes);
+                kestrelOptions.Limits.MaxConcurrentConnections = Math.Max(1L, serverLimits.MaxConcurrentConnections);
+                kestrelOptions.Limits.MaxConcurrentUpgradedConnections = Math.Max(1L, serverLimits.MaxConcurrentUpgradedConnections);
+                kestrelOptions.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(Math.Max(1, serverLimits.RequestHeadersTimeoutSeconds));
+                kestrelOptions.Limits.MaxRequestHeaderCount = Math.Max(1, serverLimits.MaxRequestHeaderCount);
                 kestrelOptions.ConfigureHttpsDefaults(static httpsOptions =>
-                    httpsOptions.SslProtocols = SslProtocols.None));
+                    httpsOptions.SslProtocols = SslProtocols.None);
+            });
 
             _ = builder.Host.UseWindowsService();
             _ = builder.Host.UseSystemd();

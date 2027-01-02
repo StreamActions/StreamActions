@@ -306,6 +306,72 @@
       "importedLabel": "Imported",
       "skippedLabel": "Skipped"
     },
+    "workspace": {
+      "backup": {
+        "title": "Workspace Backup & Export",
+        "secretWarningTitle": "Secrets and Encryption Keys Excluded",
+        "secretWarningBody": "$secret.NAME values, OAuth/bot tokens, webhook secrets, OBS passwords, custom OAuth/OIDC client secrets, verifier tokens, Root API tokens, and Data Protection Root Keys are never included in .sabackup archives. Re-enter credentials after restore, and back up your Data Protection Root Key separately via exec backup-root-key.",
+        "tabActiveWorkspace": "Active Workspace",
+        "tabAllWorkspaces": "All Workspaces",
+        "tabGlobalInstance": "Global Instance",
+        "createHeading": "Create Backup",
+        "createButton": "Create Backup",
+        "includeAutomation": "Include automation and scripts",
+        "includeOverlays": "Include overlays",
+        "includeEngagement": "Include engagement and loyalty",
+        "includeMediaAssets": "Include uploaded media assets",
+        "includeAllWorkspaces": "Include all workspaces",
+        "bypassCooldown": "Bypass cooldown",
+        "readyFallback": "Backup ready — click to download if it didn't start automatically",
+        "restoreHeading": "Restore / Import .sabackup Archive",
+        "restoreButton": "Restore Backup",
+        "conflictSkipExisting": "Skip Existing",
+        "conflictOverwriteExisting": "Overwrite Existing",
+        "checklistHeading": "Post-Restore Secret Re-Entry Checklist",
+        "markReviewed": "Mark Reviewed",
+        "reviewed": "Reviewed",
+        "downloadBackup": "Download backup",
+        "viewBackups": "View Backups",
+        "bannerReadyTitle": "Backup Ready",
+        "bannerReadyMessage": "Your backup archive is ready to download.",
+        "bannerFailedTitle": "Backup Failed",
+        "bannerFailedMessage": "Your backup job failed.",
+        "stages": {
+          "queued": "Queued",
+          "exporting_database": "Exporting workspace data",
+          "exporting_global": "Exporting global instance data",
+          "packaging_media": "Packaging media assets",
+          "finalizing": "Finalizing archive",
+          "ready": "Ready"
+        }
+      }
+    },
+    "admin": {
+      "auth": {
+        "lockout": {
+          "thresholdLabel": "Account Lockout Failure Threshold (3–20)",
+          "baseDurationLabel": "Account Lockout Base Duration (seconds, 10–3600)",
+          "maxDurationLabel": "Account Lockout Max Duration (seconds, 60–86400)",
+          "failureWindowLabel": "Account Lockout Failure Window (minutes, 15–10080)",
+          "statusLocked": "Locked ({0}s remaining)",
+          "statusUnlocked": "Unlocked",
+          "liftLockout": "Lift Lockout"
+        }
+      },
+      "root_tokens": {
+        "heading": "Root API Tokens",
+        "description": "Issue root-scoped personal access tokens (sa_rt_...) for automated backup scheduling and download. Tokens are shown once and never grant restore access.",
+        "createButton": "Create Root API Token",
+        "nameLabel": "Token Name",
+        "scopesLabel": "Granted Root Scopes",
+        "expiryLabel": "Expiration (days from now)",
+        "revealTitle": "New Root API Token: {0}",
+        "revealWarning": "Copy this Root API token now. For your security, it will never be shown again.",
+        "rotate": "Rotate",
+        "revoke": "Revoke",
+        "empty": "No Root API tokens have been created yet."
+      }
+    },
     "adminSettings": {
       "sharding": {
         "sectionTitle": "Distributed Ingress & Platform Sharding",

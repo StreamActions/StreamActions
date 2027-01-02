@@ -52,5 +52,15 @@ internal sealed class InstanceSettingsConfiguration : IEntityTypeConfiguration<I
         _ = builder.Property(static x => x.PublicWebhookBaseUrl).HasMaxLength(512);
         _ = builder.Property(static x => x.PlatformShardingWorkspaceThreshold);
         _ = builder.Property(static x => x.TwitchEventSubTransportMode).HasMaxLength(32).IsRequired();
+        _ = builder.Property(static x => x.MaxConcurrentGlobalBackups);
+        _ = builder.Property(static x => x.MaxQueuedGlobalBackups);
+        _ = builder.Property(static x => x.MaxGlobalBackupStorageBytes);
+        _ = builder.Property(static x => x.WorkspaceBackupJobTimeoutMinutes);
+        _ = builder.Property(static x => x.MaxDatabaseBackupStorageBytes);
+        _ = builder.Property(static x => x.AuditLogRetentionDays);
+        _ = builder.Property(static x => x.AccountLockoutThreshold);
+        _ = builder.Property(static x => x.AccountLockoutBaseSeconds);
+        _ = builder.Property(static x => x.AccountLockoutMaxSeconds);
+        _ = builder.Property(static x => x.AccountLockoutFailureWindowMinutes);
     }
 }

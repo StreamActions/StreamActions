@@ -29,6 +29,7 @@ using StreamActions.Integrations.UI.Services;
 using StreamActions.Integrations.UI.Tests.TestDoubles;
 using System.Net;
 using System.Text;
+using System.Threading.RateLimiting;
 using Xunit;
 using XunitTestContext = Xunit.TestContext;
 
@@ -280,7 +281,10 @@ public sealed class IntegrationWebhookEndpointTests
         {
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
             _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
+            _ = builder.Services.AddRateLimiter(static options =>
+                _ = options.AddPolicy(IntegrationWebhookEndpointMapper.WebhookRateLimitPolicyName, static _ => RateLimitPartition.GetNoLimiter("test")));
             WebApplication app = builder.Build();
+            _ = app.UseRateLimiter();
 
             IntegrationWebhookEndpointMapper mapper = new(handlers, dispatcher);
             mapper.MapWebhookEndpoints(app.MapGroup($"/webhooks/{mapper.PluginId}"));

@@ -23,6 +23,7 @@
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Auth
 @using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Security
 @using StreamActions.Core.Workspaces
 @using System.Security.Claims
 @using System.Text.Json
@@ -161,6 +162,46 @@
                    placeholder="Optional (1–3650 days)"
                    data-admin-max-token-lifetime-days="true"
                    @bind="_maxVerifierTokenLifetimeDays" />
+        </div>
+        <div class="sa-form-field">
+            <label for="account-lockout-threshold">Account Lockout Failure Threshold (3–20)</label>
+            <input id="account-lockout-threshold"
+                   class="sa-input"
+                   type="number"
+                   min="3"
+                   max="20"
+                   data-admin-lockout-threshold="true"
+                   @bind="_accountLockoutThreshold" />
+        </div>
+        <div class="sa-form-field">
+            <label for="account-lockout-base-seconds">Account Lockout Base Duration (seconds, 10–3600)</label>
+            <input id="account-lockout-base-seconds"
+                   class="sa-input"
+                   type="number"
+                   min="10"
+                   max="3600"
+                   data-admin-lockout-base-seconds="true"
+                   @bind="_accountLockoutBaseSeconds" />
+        </div>
+        <div class="sa-form-field">
+            <label for="account-lockout-max-seconds">Account Lockout Max Duration (seconds, 60–86400)</label>
+            <input id="account-lockout-max-seconds"
+                   class="sa-input"
+                   type="number"
+                   min="60"
+                   max="86400"
+                   data-admin-lockout-max-seconds="true"
+                   @bind="_accountLockoutMaxSeconds" />
+        </div>
+        <div class="sa-form-field">
+            <label for="account-lockout-failure-window-minutes">Account Lockout Failure Window (minutes, 15–10080)</label>
+            <input id="account-lockout-failure-window-minutes"
+                   class="sa-input"
+                   type="number"
+                   min="15"
+                   max="10080"
+                   data-admin-lockout-window-minutes="true"
+                   @bind="_accountLockoutFailureWindowMinutes" />
         </div>
         <div class="sa-form-actions">
             <button type="button" class="sa-btn sa-btn-primary sa-touch-target" @onclick="SavePoliciesAsync">Save Policies</button>
@@ -319,6 +360,7 @@
                     <th>User</th>
                     <th class="sa-col-hide-sm">Roles</th>
                     <th>MFA Status</th>
+                    <th>Lockout Status</th>
                     <th>Actions</th>
                 </tr>
             </HeaderContent>
@@ -328,7 +370,21 @@
                     <td class="sa-col-hide-sm">@FormatUserRoles(entry.User)</td>
                     <td>@(entry.CredentialCount > 0 ? $"Enrolled ({entry.CredentialCount})" : "Not Enrolled")</td>
                     <td>
+                        <span class="sa-badge @GetLockoutBadgeClass(entry)" data-admin-lockout-status="@entry.User.Id.ToString("D")">
+                            @FormatLockoutStatus(entry)
+                        </span>
+                    </td>
+                    <td>
                         <div class="sa-form-actions">
+                            @if ((IsCurrentlyLockedOut(entry) || entry.FailedAuthAttemptCount > 0) && (!entry.User.IsRoot || _currentUserIsRoot) && entry.User.Id != _currentUserId)
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                        data-admin-lift-lockout="@entry.User.Id.ToString("D")"
+                                        @onclick="() => LiftUserLockoutAsync(entry.User.Id)">
+                                    Lift Lockout
+                                </button>
+                            }
                             @if (entry.CredentialCount > 0 && (!entry.User.IsRoot || _currentUserIsRoot))
                             {
                                 <button type="button"
@@ -361,8 +417,20 @@
                     </div>
                     <div class="sa-mobile-card-meta">
                         <span>Roles: @FormatUserRoles(entry.User)</span>
+                        <span class="sa-badge @GetLockoutBadgeClass(entry)" data-mobile-admin-lockout-status="@entry.User.Id.ToString("D")">
+                            @FormatLockoutStatus(entry)
+                        </span>
                     </div>
                     <div class="sa-mobile-card-actions">
+                        @if ((IsCurrentlyLockedOut(entry) || entry.FailedAuthAttemptCount > 0) && (!entry.User.IsRoot || _currentUserIsRoot) && entry.User.Id != _currentUserId)
+                        {
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-touch-target"
+                                    data-mobile-admin-lift-lockout="@entry.User.Id.ToString("D")"
+                                    @onclick="() => LiftUserLockoutAsync(entry.User.Id)">
+                                Lift Lockout
+                            </button>
+                        }
                         @if (entry.CredentialCount > 0 && (!entry.User.IsRoot || _currentUserIsRoot))
                         {
                             <button type="button"
@@ -381,6 +449,208 @@
                                 Force Logout All Sessions
                             </button>
                         }
+                    </div>
+                </div>
+            </MobileCardTemplate>
+        </DataTableGrid>
+    </section>
+}
+@if (_currentUserIsRoot && _hasVerifierTokenService)
+{
+    <section class="sa-card sa-page-section" aria-labelledby="root-tokens-heading" data-admin-root-tokens-section="true">
+        <h2 id="root-tokens-heading">Root API Tokens</h2>
+        <p class="sa-form-help">
+            Issue root-scoped personal access tokens (<code>sa_rt_...</code>) for automated backup scheduling and download.
+            Tokens are shown once and never grant restore access.
+        </p>
+
+        @if (!string.IsNullOrWhiteSpace(_revealedRootRawToken))
+        {
+            <section class="sa-banner sa-banner-warning sa-page-section" role="status" aria-labelledby="root-token-reveal-heading" data-root-token-reveal-banner="true">
+                <div class="sa-banner-content">
+                    <div class="sa-token-reveal-body">
+                        <h3 id="root-token-reveal-heading">New Root API Token: @_revealedRootTokenName</h3>
+                        <p>Copy this Root API token now. For your security, it will never be shown again.</p>
+                        <code class="sa-code-wrap sa-token-reveal-code" data-root-token-reveal-value="true">@_revealedRootRawToken</code>
+                    </div>
+                </div>
+                <div class="sa-banner-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-secondary sa-touch-target"
+                            data-root-token-reveal-dismiss="true"
+                            @onclick="DismissRevealedRootToken">
+                        Dismiss
+                    </button>
+                </div>
+            </section>
+        }
+
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="root-token-name-input">Token Name</label>
+                <input id="root-token-name-input"
+                       class="sa-input"
+                       type="text"
+                       maxlength="128"
+                       placeholder="Nightly Backup Cron"
+                       data-root-token-name-input="true"
+                       @bind="_draftRootTokenName" />
+            </div>
+
+            <fieldset class="sa-fieldset" data-root-token-scopes-fieldset="true">
+                <legend>Granted Root Scopes</legend>
+                <div class="sa-checkbox-grid">
+                    @foreach (string scope in VerifierTokenScopes.RootScopes)
+                    {
+                        <label class="sa-toggle-switch" for="root-token-scope-@scope">
+                            <input id="root-token-scope-@scope"
+                                   type="checkbox"
+                                   data-root-token-scope="@scope"
+                                   checked="@_selectedRootTokenScopes.Contains(scope)"
+                                   @onchange="(ChangeEventArgs args) => OnRootTokenScopeToggled(scope, args)" />
+                            <span><code>@scope</code></span>
+                        </label>
+                    }
+                </div>
+            </fieldset>
+
+            <div class="sa-form-field">
+                <label for="root-token-expiry-days-input">
+                    Expiration (days from now)
+                    <span>@(_requireVerifierTokenExpiry ? "(required)" : "(optional)")</span>
+                </label>
+                <input id="root-token-expiry-days-input"
+                       class="sa-input"
+                       type="number"
+                       min="1"
+                       max="@(_maxVerifierTokenLifetimeDays ?? VerifierTokenService.MaxAllowedLifetimeDays)"
+                       placeholder="@(_requireVerifierTokenExpiry ? "Enter lifetime in days" : "Leave blank for non-expiring token")"
+                       data-root-token-expiry-days-input="true"
+                       @bind="_draftRootTokenExpiresInDays" />
+                @if (_maxVerifierTokenLifetimeDays is int maxRootTokenDays)
+                {
+                    <span class="sa-form-help">Maximum allowed lifetime under instance policy: @maxRootTokenDays day(s).</span>
+                }
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        disabled="@_isMutatingRootTokens"
+                        data-root-token-create-submit="true"
+                        @onclick="CreateRootTokenAsync">
+                    Create Root API Token
+                </button>
+            </div>
+        </div>
+
+        <DataTableGrid TItem="RootVerifierTokenSummary"
+                       GridId="admin-root-tokens-grid"
+                       Items="@_rootTokens"
+                       FilterPredicate="MatchesRootTokenSearch"
+                       SearchPlaceholder="Filter Root API tokens by name or scope…">
+            <EmptyContent>
+                <p>No Root API tokens have been created yet.</p>
+            </EmptyContent>
+            <HeaderContent>
+                <tr>
+                    <th>Name</th>
+                    <th>Scopes</th>
+                    <th class="sa-col-hide-md">Created</th>
+                    <th class="sa-col-hide-md">Last Used</th>
+                    <th>Expires</th>
+                    <th>Actions</th>
+                </tr>
+            </HeaderContent>
+            <RowTemplate Context="token">
+                <tr @key="token.Id" data-root-token-row="@token.Id.ToString("D")">
+                    <td><strong>@token.Name</strong></td>
+                    <td>
+                        <div class="sa-token-scopes-list">
+                            @foreach (string scope in token.Scopes)
+                            {
+                                <span class="sa-badge sa-badge-neutral">@scope</span>
+                            }
+                        </div>
+                    </td>
+                    <td class="sa-col-hide-md">@token.CreatedAtUtc.ToString("u", System.Globalization.CultureInfo.InvariantCulture)</td>
+                    <td class="sa-col-hide-md">@(token.LastUsedAtUtc.HasValue ? token.LastUsedAtUtc.Value.ToString("u", System.Globalization.CultureInfo.InvariantCulture) : "Never")</td>
+                    <td>
+                        @if (token.IsExpired)
+                        {
+                            <span class="sa-badge sa-badge-danger">Expired</span>
+                        }
+                        else if (token.ExpiresAtUtc.HasValue)
+                        {
+                            <span>@token.ExpiresAtUtc.Value.ToString("u", System.Globalization.CultureInfo.InvariantCulture)</span>
+                        }
+                        else
+                        {
+                            <span class="sa-badge sa-badge-success">Never</span>
+                        }
+                    </td>
+                    <td>
+                        <div class="sa-form-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                    disabled="@_isMutatingRootTokens"
+                                    data-root-token-rotate="@token.Id.ToString("D")"
+                                    @onclick="() => RotateRootTokenAsync(token)">
+                                Rotate
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                    disabled="@_isMutatingRootTokens"
+                                    data-root-token-revoke="@token.Id.ToString("D")"
+                                    @onclick="() => RevokeRootTokenAsync(token)">
+                                Revoke
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            </RowTemplate>
+            <MobileCardTemplate Context="token">
+                <div data-mobile-root-token-card="@token.Id.ToString("D")">
+                    <div class="sa-mobile-card-header">
+                        <strong>@token.Name</strong>
+                        @if (token.IsExpired)
+                        {
+                            <span class="sa-badge sa-badge-danger">Expired</span>
+                        }
+                        else if (token.ExpiresAtUtc.HasValue)
+                        {
+                            <span class="sa-badge sa-badge-info">@token.ExpiresAtUtc.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)</span>
+                        }
+                        else
+                        {
+                            <span class="sa-badge sa-badge-success">Never</span>
+                        }
+                    </div>
+                    <div class="sa-token-scopes-list">
+                        @foreach (string scope in token.Scopes)
+                        {
+                            <span class="sa-badge sa-badge-neutral">@scope</span>
+                        }
+                    </div>
+                    <div class="sa-mobile-card-meta">
+                        <span>Created: @token.CreatedAtUtc.ToString("u", System.Globalization.CultureInfo.InvariantCulture)</span>
+                        <span>Last used: @(token.LastUsedAtUtc.HasValue ? token.LastUsedAtUtc.Value.ToString("u", System.Globalization.CultureInfo.InvariantCulture) : "Never")</span>
+                    </div>
+                    <div class="sa-mobile-card-actions">
+                        <button type="button"
+                                class="sa-btn sa-btn-secondary sa-touch-target"
+                                disabled="@_isMutatingRootTokens"
+                                data-mobile-root-token-rotate="@token.Id.ToString("D")"
+                                @onclick="() => RotateRootTokenAsync(token)">
+                            Rotate
+                        </button>
+                        <button type="button"
+                                class="sa-btn sa-btn-danger sa-touch-target"
+                                disabled="@_isMutatingRootTokens"
+                                data-mobile-root-token-revoke="@token.Id.ToString("D")"
+                                @onclick="() => RevokeRootTokenAsync(token)">
+                            Revoke
+                        </button>
                     </div>
                 </div>
             </MobileCardTemplate>
@@ -469,6 +739,26 @@
     /// Current instance-wide maximum allowed verifier token lifetime in days, if any.
     /// </summary>
     private int? _maxVerifierTokenLifetimeDays;
+
+    /// <summary>
+    /// Consecutive failed verification attempts required to trigger account lockout.
+    /// </summary>
+    private int _accountLockoutThreshold = 5;
+
+    /// <summary>
+    /// Initial lockout duration in seconds applied when the failure threshold is reached.
+    /// </summary>
+    private int _accountLockoutBaseSeconds = 60;
+
+    /// <summary>
+    /// Maximum capped lockout duration in seconds for repeated lockouts.
+    /// </summary>
+    private int _accountLockoutMaxSeconds = 3600;
+
+    /// <summary>
+    /// Sliding window in minutes after which prior failed verification attempts decay.
+    /// </summary>
+    private int _accountLockoutFailureWindowMinutes = 1440;
 
     /// <summary>
     /// Platform OAuth client identifier input.
@@ -571,9 +861,54 @@
     private bool _currentUserIsGlobalAdmin;
 
     /// <summary>
+    /// Identifier of the current signed-in operator, used to prevent self-lift of account lockouts.
+    /// </summary>
+    private Guid? _currentUserId;
+
+    /// <summary>
     /// Loaded panel users paired with their enrolled MFA credential counts.
     /// </summary>
     private List<PanelUserMfaEntry> _panelUserMfaEntries = [];
+
+    /// <summary>
+    /// Indicates whether <see cref="IVerifierTokenService"/> is registered in DI for Root API token management.
+    /// </summary>
+    private bool _hasVerifierTokenService;
+
+    /// <summary>
+    /// Loaded non-secret summaries of Root API personal access tokens.
+    /// </summary>
+    private IReadOnlyList<RootVerifierTokenSummary> _rootTokens = [];
+
+    /// <summary>
+    /// Draft human-readable name for a new Root API token.
+    /// </summary>
+    private string _draftRootTokenName = string.Empty;
+
+    /// <summary>
+    /// Selected root scopes for a new Root API token.
+    /// </summary>
+    private readonly HashSet<string> _selectedRootTokenScopes = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Optional expiration duration in days from now for a new Root API token.
+    /// </summary>
+    private int? _draftRootTokenExpiresInDays;
+
+    /// <summary>
+    /// One-time raw <c>sa_rt_...</c> token revealed immediately after create or rotate.
+    /// </summary>
+    private string? _revealedRootRawToken;
+
+    /// <summary>
+    /// Name of the token associated with <see cref="_revealedRootRawToken"/>.
+    /// </summary>
+    private string? _revealedRootTokenName;
+
+    /// <summary>
+    /// Indicates whether a Root API token create, rotate, or revoke operation is currently executing.
+    /// </summary>
+    private bool _isMutatingRootTokens;
 
     /// <summary>
     /// Loads current instance authentication policies, platform OAuth metadata, and OIDC providers.
@@ -616,10 +951,16 @@
         _stepUpSudoPolicy = settings.StepUpSudoPolicy;
         _requireVerifierTokenExpiry = settings.RequireVerifierTokenExpiry;
         _maxVerifierTokenLifetimeDays = settings.MaxVerifierTokenLifetimeDays;
+        _accountLockoutThreshold = settings.AccountLockoutThreshold;
+        _accountLockoutBaseSeconds = settings.AccountLockoutBaseSeconds;
+        _accountLockoutMaxSeconds = settings.AccountLockoutMaxSeconds;
+        _accountLockoutFailureWindowMinutes = settings.AccountLockoutFailureWindowMinutes;
 
         await LoadSelectedPlatformOAuthAsync();
         await ReloadOidcProvidersAsync();
+        await ReloadCurrentOperatorClaimsAsync();
         await ReloadPanelUsersMfaAsync();
+        await ReloadRootTokensAsync();
     }
 
     /// <summary>
@@ -632,6 +973,30 @@
         if (_maxVerifierTokenLifetimeDays is < 1 or > 3650)
         {
             _errorMessage = "Max verifier token lifetime must be between 1 and 3650 days.";
+            return;
+        }
+
+        if (_accountLockoutThreshold is < 3 or > 20)
+        {
+            _errorMessage = "Account lockout threshold must be between 3 and 20 attempts.";
+            return;
+        }
+
+        if (_accountLockoutBaseSeconds is < 10 or > 3600)
+        {
+            _errorMessage = "Account lockout base duration must be between 10 and 3600 seconds.";
+            return;
+        }
+
+        if (_accountLockoutMaxSeconds is < 60 or > 86400 || _accountLockoutMaxSeconds < _accountLockoutBaseSeconds)
+        {
+            _errorMessage = "Account lockout max duration must be between 60 and 86400 seconds and at least the base duration.";
+            return;
+        }
+
+        if (_accountLockoutFailureWindowMinutes is < 15 or > 10080)
+        {
+            _errorMessage = "Account lockout failure window must be between 15 and 10080 minutes.";
             return;
         }
 
@@ -658,6 +1023,10 @@
         settings.StepUpSudoPolicy = _stepUpSudoPolicy;
         settings.RequireVerifierTokenExpiry = _requireVerifierTokenExpiry;
         settings.MaxVerifierTokenLifetimeDays = _maxVerifierTokenLifetimeDays;
+        settings.AccountLockoutThreshold = _accountLockoutThreshold;
+        settings.AccountLockoutBaseSeconds = _accountLockoutBaseSeconds;
+        settings.AccountLockoutMaxSeconds = _accountLockoutMaxSeconds;
+        settings.AccountLockoutFailureWindowMinutes = _accountLockoutFailureWindowMinutes;
 
         await InstanceSettingsService.UpdateAsync(settings);
         _instanceName = AuthPolicyParser.ResolveInstanceName(settings);
@@ -911,6 +1280,7 @@
             _currentUserIsGlobalAdmin = AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
 
             Guid? currentUserId = AuthClaims.GetPanelUserId(principal);
+            _currentUserId = currentUserId;
             if (currentUserId.HasValue)
             {
                 PanelUser? currentUser = await panelUserStore.GetByIdAsync(currentUserId.Value);
@@ -928,7 +1298,7 @@
         {
             IReadOnlyList<MfaCredentialSummary> summaries = await mfaCredentialStore
                 .GetSummariesAsync(user.Id);
-            entries.Add(new PanelUserMfaEntry(user, summaries.Count));
+            entries.Add(new PanelUserMfaEntry(user, summaries.Count, user.FailedAuthAttemptCount, user.LockedOutUntilUtc));
         }
 
         _panelUserMfaEntries = entries;
@@ -1019,6 +1389,336 @@
     }
 
     /// <summary>
+    /// Administratively lifts an account lockout and resets failure counters for the specified user without wiping MFA credentials.
+    /// </summary>
+    /// <param name="targetUserId">The target panel user identifier.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous lift operation.</returns>
+    private async Task LiftUserLockoutAsync(Guid targetUserId)
+    {
+        ClearMessages();
+        IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
+        if (panelUserStore is null)
+        {
+            return;
+        }
+
+        if (!_currentUserIsRoot && !_currentUserIsGlobalAdmin)
+        {
+            _errorMessage = "Administrator privileges are required to lift account lockouts.";
+            return;
+        }
+
+        if (_currentUserId.HasValue && targetUserId == _currentUserId.Value)
+        {
+            _errorMessage = "You cannot lift your own account lockout.";
+            return;
+        }
+
+        PanelUser? targetUser = await panelUserStore.GetByIdAsync(targetUserId);
+        if (targetUser is null)
+        {
+            _errorMessage = "Target panel user was not found.";
+            return;
+        }
+
+        if (targetUser.IsRoot && !_currentUserIsRoot)
+        {
+            _errorMessage = "Only the root operator may lift an account lockout for a root account.";
+            return;
+        }
+
+        IAccountLockoutService? lockoutService = ServiceProvider.GetService<IAccountLockoutService>();
+        if (lockoutService is not null)
+        {
+            _ = await lockoutService.LiftLockoutAsync(targetUser.Id, _currentUserId, "AdminAuth");
+        }
+        else
+        {
+            _ = await panelUserStore.ClearLockoutAsync(targetUser.Id);
+        }
+
+        await ReloadPanelUsersMfaAsync();
+        _statusMessage = $"Lifted account lockout for {targetUser.DisplayName}.";
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="entry"/> currently has an active lockout expiration timestamp.
+    /// </summary>
+    /// <param name="entry">The panel user MFA and lockout entry.</param>
+    /// <returns><see langword="true"/> when locked out; otherwise, <see langword="false"/>.</returns>
+    private bool IsCurrentlyLockedOut(PanelUserMfaEntry entry)
+    {
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        return entry.LockedOutUntilUtc.HasValue && entry.LockedOutUntilUtc.Value > timeProvider.GetUtcNow();
+    }
+
+    /// <summary>
+    /// Resolves the CSS badge class corresponding to <paramref name="entry"/>'s lockout state.
+    /// </summary>
+    /// <param name="entry">The panel user MFA and lockout entry.</param>
+    /// <returns>The badge CSS class name.</returns>
+    private string GetLockoutBadgeClass(PanelUserMfaEntry entry) =>
+        IsCurrentlyLockedOut(entry)
+            ? "sa-badge-danger"
+            : entry.FailedAuthAttemptCount > 0
+                ? "sa-badge-warning"
+                : "sa-badge-neutral";
+
+    /// <summary>
+    /// Formats a human-readable lockout status label for <paramref name="entry"/>.
+    /// </summary>
+    /// <param name="entry">The panel user MFA and lockout entry.</param>
+    /// <returns>The formatted status label.</returns>
+    private string FormatLockoutStatus(PanelUserMfaEntry entry)
+    {
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        DateTimeOffset nowUtc = timeProvider.GetUtcNow();
+        if (entry.LockedOutUntilUtc is DateTimeOffset lockedUntil && lockedUntil > nowUtc)
+        {
+            int remainingSeconds = Math.Max(1, (int)Math.Ceiling((lockedUntil - nowUtc).TotalSeconds));
+            return $"Locked ({remainingSeconds}s remaining)";
+        }
+
+        return entry.FailedAuthAttemptCount > 0
+            ? $"{entry.FailedAuthAttemptCount} failed attempt(s)"
+            : "Unlocked";
+    }
+
+    /// <summary>
+    /// Resolves Root and Global Admin claims from <see cref="AuthenticationStateProvider"/> independently of optional MFA stores.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous identity lookup.</returns>
+    private async Task ReloadCurrentOperatorClaimsAsync()
+    {
+        AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+        if (authStateProvider is null)
+        {
+            return;
+        }
+
+        AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
+        ClaimsPrincipal principal = authState.User;
+        _currentUserIsRoot = _currentUserIsRoot || AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+        _currentUserIsGlobalAdmin = _currentUserIsGlobalAdmin || AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+        _currentUserId ??= AuthClaims.GetPanelUserId(principal);
+    }
+
+    /// <summary>
+    /// Loads Root API token summaries when the signed-in operator holds Root privileges and <see cref="IVerifierTokenService"/> is registered.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
+    private async Task ReloadRootTokensAsync()
+    {
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        _hasVerifierTokenService = tokenService is not null;
+        if (!_currentUserIsRoot || tokenService is null)
+        {
+            _rootTokens = [];
+            return;
+        }
+
+        _rootTokens = await tokenService.ListRootTokensAsync();
+        if (_requireVerifierTokenExpiry && !_draftRootTokenExpiresInDays.HasValue)
+        {
+            _draftRootTokenExpiresInDays = _maxVerifierTokenLifetimeDays ?? 30;
+        }
+    }
+
+    /// <summary>
+    /// Toggles selection of a root-only personal access token scope checkbox.
+    /// </summary>
+    /// <param name="scope">The root scope identifier.</param>
+    /// <param name="args">The checkbox change event arguments.</param>
+    private void OnRootTokenScopeToggled(string scope, ChangeEventArgs args)
+    {
+        bool isSelected = args.Value is bool b && b;
+        if (isSelected)
+        {
+            _ = _selectedRootTokenScopes.Add(scope);
+        }
+        else
+        {
+            _ = _selectedRootTokenScopes.Remove(scope);
+        }
+    }
+
+    /// <summary>
+    /// Issues a new Root API token (<c>sa_rt_...</c>) and reveals the plaintext secret once.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous create operation.</returns>
+    private async Task CreateRootTokenAsync()
+    {
+        ClearMessages();
+        if (!_currentUserIsRoot)
+        {
+            _errorMessage = "Root privileges are required to create Root API tokens.";
+            return;
+        }
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null)
+        {
+            _errorMessage = "Verifier token service is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_draftRootTokenName))
+        {
+            _errorMessage = "Root API token name is required.";
+            return;
+        }
+
+        if (_selectedRootTokenScopes.Count == 0)
+        {
+            _errorMessage = "Select at least one root scope.";
+            return;
+        }
+
+        DateTimeOffset? expiresAtUtc = null;
+        if (_draftRootTokenExpiresInDays.HasValue)
+        {
+            if (_draftRootTokenExpiresInDays.Value < 1)
+            {
+                _errorMessage = "Expiration lifetime must be at least 1 day.";
+                return;
+            }
+
+            TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+            expiresAtUtc = timeProvider.GetUtcNow().AddDays(_draftRootTokenExpiresInDays.Value);
+        }
+        else if (_requireVerifierTokenExpiry)
+        {
+            _errorMessage = "An expiration lifetime is required by instance token policy.";
+            return;
+        }
+
+        _isMutatingRootTokens = true;
+        try
+        {
+            RootVerifierTokenCreationResult created = await tokenService.CreateRootTokenAsync(
+                new CreateRootVerifierTokenRequest(
+                    _draftRootTokenName.Trim(),
+                    [.. _selectedRootTokenScopes],
+                    _currentUserId,
+                    expiresAtUtc));
+
+            _revealedRootRawToken = created.RawToken;
+            _revealedRootTokenName = created.Token.Name;
+            _draftRootTokenName = string.Empty;
+            _selectedRootTokenScopes.Clear();
+            _draftRootTokenExpiresInDays = _requireVerifierTokenExpiry ? (_maxVerifierTokenLifetimeDays ?? 30) : null;
+            await ReloadRootTokensAsync();
+            _statusMessage = $"Created Root API token '{created.Token.Name}'.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isMutatingRootTokens = false;
+        }
+    }
+
+    /// <summary>
+    /// Rotates an existing Root API token and reveals the new one-time secret.
+    /// </summary>
+    /// <param name="token">The root token summary to rotate.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous rotate operation.</returns>
+    private async Task RotateRootTokenAsync(RootVerifierTokenSummary token)
+    {
+        ClearMessages();
+        if (!_currentUserIsRoot)
+        {
+            return;
+        }
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null)
+        {
+            return;
+        }
+
+        _isMutatingRootTokens = true;
+        try
+        {
+            RootVerifierTokenCreationResult rotated = await tokenService.RotateRootTokenAsync(
+                new RotateRootVerifierTokenRequest(token.Id));
+            _revealedRootRawToken = rotated.RawToken;
+            _revealedRootTokenName = rotated.Token.Name;
+            await ReloadRootTokensAsync();
+            _statusMessage = $"Rotated Root API token '{rotated.Token.Name}'.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or InvalidOperationException)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isMutatingRootTokens = false;
+        }
+    }
+
+    /// <summary>
+    /// Revokes an existing Root API token immediately.
+    /// </summary>
+    /// <param name="token">The root token summary to revoke.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous revoke operation.</returns>
+    private async Task RevokeRootTokenAsync(RootVerifierTokenSummary token)
+    {
+        ClearMessages();
+        if (!_currentUserIsRoot)
+        {
+            return;
+        }
+
+        IVerifierTokenService? tokenService = ServiceProvider.GetService<IVerifierTokenService>();
+        if (tokenService is null)
+        {
+            return;
+        }
+
+        _isMutatingRootTokens = true;
+        try
+        {
+            _ = await tokenService.RevokeRootTokenAsync(token.Id);
+            await ReloadRootTokensAsync();
+            _statusMessage = $"Revoked Root API token '{token.Name}'.";
+        }
+        finally
+        {
+            _isMutatingRootTokens = false;
+        }
+    }
+
+    /// <summary>
+    /// Clears the one-time revealed Root API token from component state.
+    /// </summary>
+    private void DismissRevealedRootToken()
+    {
+        _revealedRootRawToken = null;
+        _revealedRootTokenName = null;
+    }
+
+    /// <summary>
+    /// Filters Root API token grid rows by token name or granted scope.
+    /// </summary>
+    /// <param name="token">The root token summary.</param>
+    /// <param name="query">The search query text.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private static bool MatchesRootTokenSearch(RootVerifierTokenSummary token, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return token.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || token.Scopes.Any(s => s.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Evaluates whether a <see cref="PanelUserMfaEntry"/> matches the user table search query.
     /// </summary>
     /// <param name="entry">The panel user MFA entry.</param>
@@ -1058,9 +1758,15 @@
     }
 
     /// <summary>
-    /// Pairs a <see cref="PanelUser"/> with its count of enrolled MFA credentials.
+    /// Pairs a <see cref="PanelUser"/> with its enrolled MFA credential count and persisted account lockout metadata.
     /// </summary>
     /// <param name="User">The panel user.</param>
     /// <param name="CredentialCount">The number of enrolled MFA credentials.</param>
-    private sealed record PanelUserMfaEntry(PanelUser User, int CredentialCount);
+    /// <param name="FailedAuthAttemptCount">The current failed authentication attempt count.</param>
+    /// <param name="LockedOutUntilUtc">The optional UTC timestamp when an active lockout expires.</param>
+    private sealed record PanelUserMfaEntry(
+        PanelUser User,
+        int CredentialCount,
+        int FailedAuthAttemptCount,
+        DateTimeOffset? LockedOutUntilUtc);
 }

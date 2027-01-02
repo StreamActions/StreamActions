@@ -37,5 +37,8 @@ internal sealed class PanelUserConfiguration : IEntityTypeConfiguration<PanelUse
         _ = builder.Property(static x => x.MfaResetByAdminNoticePending);
         _ = builder.Property(static x => x.PreferredTheme);
         _ = builder.Property(static x => x.PreferredCulture).HasMaxLength(32);
+        _ = builder.Property(static x => x.FailedAuthAttemptCount);
+        _ = builder.Property(static x => x.LastFailedAuthAtUtc);
+        _ = builder.Property(static x => x.LockedOutUntilUtc);
     }
 }

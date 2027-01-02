@@ -37,6 +37,12 @@ internal sealed class PermissionGroupConfiguration : IEntityTypeConfiguration<Pe
         _ = builder.Property(static x => x.Name).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.MappedPlatformDesignation).HasMaxLength(128);
         _ = builder.Property(static x => x.MappedOidcGroupClaim).HasMaxLength(256);
+        _ = builder.Property(static x => x.WorkspaceBackupCooldownMinutes);
+        _ = builder.Property(static x => x.MaxReadyBackupsPerWorkspace);
+        _ = builder.Property(static x => x.MaxWorkspaceBackupStorageBytes);
+        _ = builder.Property(static x => x.WorkspaceBackupRetentionHours);
+        _ = builder.Property(static x => x.MaxKeyValueEntries);
+        _ = builder.Property(static x => x.MaxKeyValueBytes);
 
         _ = builder.HasOne<Workspace>()
             .WithMany()

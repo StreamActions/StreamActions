@@ -48,6 +48,11 @@ namespace StreamActions.Web.Endpoints;
 internal static class OverlayEndpoints
 {
     /// <summary>
+    /// Maximum accepted byte length for overlay import JSON request bodies (4 MiB).
+    /// </summary>
+    private const int _maxImportJsonBytes = 4 * 1024 * 1024;
+
+    /// <summary>
     /// Synthetic viewer names used when generating randomized test alerts.
     /// </summary>
     private static readonly string[] _testActorNames =
@@ -80,17 +85,21 @@ internal static class OverlayEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
 
         _ = endpoints.MapGet("/overlay/{overlayId:guid}", HandleRenderPageAsync)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(RateLimitPolicyNames.PublicOverlay);
 
         _ = endpoints.MapPost("/overlay/{overlayId:guid}/session", HandleExchangeSessionAsync)
             .AllowAnonymous()
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .RequireRateLimiting(RateLimitPolicyNames.PublicOverlay);
 
         _ = endpoints.MapGet("/overlay/{overlayId:guid}/media/{assetId:guid}", HandleGetOverlayMediaAsync)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(RateLimitPolicyNames.PublicOverlay);
 
         _ = endpoints.MapGet("/overlay/{overlayId:guid}/styles.css", HandleGetOverlayStylesAsync)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(RateLimitPolicyNames.PublicOverlay);
 
         _ = endpoints.MapGet("/api/workspaces/{workspaceId:guid}/overlays", HandleListAsync)
             .RequireAuthorization(AuthClaims.PanelAuthenticatedPolicy);
@@ -760,10 +769,14 @@ internal static class OverlayEndpoints
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        string rawBody;
-        using (StreamReader reader = new(httpContext.Request.Body, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true))
+        (bool tooLarge, string rawBody) = await BoundedHttpBodyReader
+            .ReadUtf8Async(httpContext.Request, _maxImportJsonBytes, cancellationToken)
+            .ConfigureAwait(false);
+        if (tooLarge)
         {
-            rawBody = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+            return Results.Json(
+                new { error = "Import JSON body exceeds the 4 MiB limit." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         if (string.IsNullOrWhiteSpace(rawBody))

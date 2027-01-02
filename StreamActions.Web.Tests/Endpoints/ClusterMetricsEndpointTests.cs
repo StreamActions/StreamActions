@@ -28,7 +28,9 @@ using StreamActions.Core.Plugins;
 using StreamActions.Web.Cluster;
 using StreamActions.Web.Endpoints;
 using StreamActions.Web.Overlays;
+using StreamActions.Web.Security;
 using System.Net;
+using System.Threading.RateLimiting;
 using Xunit;
 using XunitTestContext = Xunit.TestContext;
 
@@ -87,8 +89,11 @@ public sealed class ClusterMetricsEndpointTests
         _ = builder.Services.AddSingleton<IPlatformShardMetricsProvider>(shardMetricsProvider);
         _ = builder.Services.AddSingleton<INodeLoadScoreProvider>(loadScoreProvider);
         _ = builder.Services.AddSingleton(Options.Create(new BootstrapOptions { Node = nodeOptions }));
+        _ = builder.Services.AddRateLimiter(static options =>
+            _ = options.AddPolicy(RateLimitPolicyNames.PublicPortalRead, static _ => RateLimitPartition.GetNoLimiter("test")));
 
         await using WebApplication app = builder.Build();
+        _ = app.UseRateLimiter();
         _ = app.MapClusterMetrics();
         await app.StartAsync(ct);
 

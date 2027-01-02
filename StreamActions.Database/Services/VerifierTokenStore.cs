@@ -74,7 +74,11 @@ public sealed class VerifierTokenStore : IVerifierTokenStore
         {
             return await db.WorkspaceVerifierTokens
                 .AsNoTracking()
-                .FirstOrDefaultAsync(x => x.WorkspaceId == workspaceId && x.Id == tokenId, cancellationToken)
+                .FirstOrDefaultAsync(
+                    x => x.ScopeLevel == VerifierTokenOwnerScope.Workspace
+                        && x.WorkspaceId == workspaceId
+                        && x.Id == tokenId,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
     }
@@ -109,7 +113,7 @@ public sealed class VerifierTokenStore : IVerifierTokenStore
         {
             List<WorkspaceVerifierToken> tokens = await db.WorkspaceVerifierTokens
                 .AsNoTracking()
-                .Where(x => x.WorkspaceId == workspaceId)
+                .Where(x => x.ScopeLevel == VerifierTokenOwnerScope.Workspace && x.WorkspaceId == workspaceId)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 
@@ -147,7 +151,9 @@ public sealed class VerifierTokenStore : IVerifierTokenStore
         await using (db.ConfigureAwait(false))
         {
             int deleted = await db.WorkspaceVerifierTokens
-                .Where(x => x.WorkspaceId == workspaceId && x.Id == tokenId)
+                .Where(x => x.ScopeLevel == VerifierTokenOwnerScope.Workspace
+                    && x.WorkspaceId == workspaceId
+                    && x.Id == tokenId)
                 .ExecuteDeleteAsync(cancellationToken)
                 .ConfigureAwait(false);
             return deleted > 0;
@@ -169,7 +175,101 @@ public sealed class VerifierTokenStore : IVerifierTokenStore
         {
             WorkspaceVerifierToken? existing = await db.WorkspaceVerifierTokens
                 .AsTracking()
-                .FirstOrDefaultAsync(x => x.WorkspaceId == workspaceId && x.Id == tokenId, cancellationToken)
+                .FirstOrDefaultAsync(
+                    x => x.ScopeLevel == VerifierTokenOwnerScope.Workspace
+                        && x.WorkspaceId == workspaceId
+                        && x.Id == tokenId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (existing is null)
+            {
+                return null;
+            }
+
+            existing.TokenHashSha256 = newTokenHashSha256;
+            existing.ExpiresAtUtc = newExpiresAtUtc;
+            existing.LastUsedAtUtc = null;
+
+            _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return existing;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(
+        Guid tokenId,
+        CancellationToken cancellationToken = default)
+    {
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            return await db.WorkspaceVerifierTokens
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.ScopeLevel == VerifierTokenOwnerScope.Root
+                        && x.WorkspaceId == null
+                        && x.Id == tokenId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(
+        CancellationToken cancellationToken = default)
+    {
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            List<WorkspaceVerifierToken> tokens = await db.WorkspaceVerifierTokens
+                .AsNoTracking()
+                .Where(x => x.ScopeLevel == VerifierTokenOwnerScope.Root && x.WorkspaceId == null)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return [.. tokens
+                .OrderByDescending(static x => x.CreatedAtUtc)
+                .ThenBy(static x => x.Name, StringComparer.OrdinalIgnoreCase)];
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<bool> RevokeRootAsync(
+        Guid tokenId,
+        CancellationToken cancellationToken = default)
+    {
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            int deleted = await db.WorkspaceVerifierTokens
+                .Where(x => x.ScopeLevel == VerifierTokenOwnerScope.Root
+                    && x.WorkspaceId == null
+                    && x.Id == tokenId)
+                .ExecuteDeleteAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return deleted > 0;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<WorkspaceVerifierToken?> RotateRootAsync(
+        Guid tokenId,
+        string newTokenHashSha256,
+        DateTimeOffset? newExpiresAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newTokenHashSha256);
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            WorkspaceVerifierToken? existing = await db.WorkspaceVerifierTokens
+                .AsTracking()
+                .FirstOrDefaultAsync(
+                    x => x.ScopeLevel == VerifierTokenOwnerScope.Root
+                        && x.WorkspaceId == null
+                        && x.Id == tokenId,
+                    cancellationToken)
                 .ConfigureAwait(false);
             if (existing is null)
             {

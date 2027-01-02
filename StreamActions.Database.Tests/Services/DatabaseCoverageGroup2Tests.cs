@@ -620,24 +620,28 @@ public sealed class DatabaseCoverageGroup2Tests
             }
 
             WorkspacePortableArchiveService service = new(factory, clock, blobStore, permissionStore, settingsService);
-            WorkspacePortableArchive exported = await service.ExportAsync(sourceWsId, includeMediaAssets: true, ct);
-            _ = exported.MediaBlobs.Should().NotBeNull().And.BeEmpty();
+            WorkspacePortableArchive exported = await service.ExportAsync(sourceWsId, new WorkspaceBackupOptions { IncludeMediaAssets = true }, ct);
+            _ = exported.ArchiveScope.Should().Be(BackupArchiveScope.Workspace);
 
             Func<Task> missingWorkspaceImport = async () => await service.ImportAsync(Guid.CreateVersion7(), exported, ct).ConfigureAwait(false);
             _ = await missingWorkspaceImport.Should().ThrowAsync<KeyNotFoundException>();
 
-            // Null payload inside gzip archive.
-            using MemoryStream nullGzip = new();
-            GZipStream gz = new(nullGzip, CompressionLevel.Fastest, leaveOpen: true);
-            await using (gz)
+            // Null manifest payload inside ZIP archive.
+            using MemoryStream nullZip = new();
+            using (ZipArchive z = new(nullZip, ZipArchiveMode.Create, leaveOpen: true))
             {
-                byte[] nullJson = Encoding.UTF8.GetBytes("null");
-                await gz.WriteAsync(nullJson, ct);
+                ZipArchiveEntry e = z.CreateEntry(WorkspacePortableArchiveService.WorkspaceManifestEntryName);
+                Stream s = await e.OpenAsync(ct).ConfigureAwait(true);
+                await using (s.ConfigureAwait(false))
+                {
+                    byte[] nullJson = Encoding.UTF8.GetBytes("null");
+                    await s.WriteAsync(nullJson, ct);
+                }
             }
 
-            nullGzip.Position = 0;
-            Func<Task> nullGzipImport = async () => _ = await service.ImportGzipWithSummaryAsync(targetWsId, nullGzip, ct).ConfigureAwait(false);
-            _ = await nullGzipImport.Should().ThrowAsync<InvalidDataException>();
+            nullZip.Position = 0;
+            Func<Task> nullZipImport = async () => _ = await service.ImportWorkspaceZipAsync(targetWsId, nullZip, cancellationToken: ct).ConfigureAwait(false);
+            _ = await nullZipImport.Should().ThrowAsync<InvalidDataException>();
 
             // Invalid VFS path.
             Func<Task> invalidPathImport = async () => await service.ImportAsync(targetWsId, new WorkspacePortableArchive
@@ -647,28 +651,51 @@ public sealed class DatabaseCoverageGroup2Tests
             }, ct).ConfigureAwait(false);
             _ = await invalidPathImport.Should().ThrowAsync<InvalidDataException>();
 
+            static MemoryStream BuildMediaZip(WorkspacePortableArchive manifest, string shaKey, byte[] blobBytes)
+            {
+                MemoryStream ms = new();
+                using (ZipArchive zip = new(ms, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    ZipArchiveEntry manifestEntry = zip.CreateEntry(WorkspacePortableArchiveService.WorkspaceManifestEntryName);
+                    using (Stream entryStream = manifestEntry.Open())
+                    {
+                        System.Text.Json.JsonSerializer.Serialize(entryStream, manifest, System.Text.Json.JsonSerializerOptions.Web);
+                    }
+
+                    ZipArchiveEntry blobEntry = zip.CreateEntry($"blobs/{shaKey}");
+                    using Stream blobStream = blobEntry.Open();
+                    blobStream.Write(blobBytes, 0, blobBytes.Length);
+                }
+
+                ms.Position = 0;
+                return ms;
+            }
+
             // SHA-256 mismatch.
             byte[] pngBytes = CreatePngPayload(80, 16, 16);
             string pngSha = Convert.ToHexStringLower(SHA256.HashData(pngBytes));
-            string pngBase64 = Convert.ToBase64String(pngBytes);
-            Func<Task> badHashImport = async () => await service.ImportAsync(targetWsId, new WorkspacePortableArchive
+            using (MemoryStream badHashZip = BuildMediaZip(new WorkspacePortableArchive
             {
                 SourceWorkspaceId = sourceWsId,
                 MediaAssets = [new PortableMediaAssetDto { OriginalAssetId = Guid.CreateVersion7(), VfsPath = "bad/hash.png", MimeType = "image/png", Sha256 = new string('d', 64) }],
-                MediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal) { [new string('d', 64)] = pngBase64 },
-            }, ct).ConfigureAwait(false);
-            _ = await badHashImport.Should().ThrowAsync<InvalidDataException>();
+            }, new string('d', 64), pngBytes))
+            {
+                Func<Task> badHashImport = async () => _ = await service.ImportWorkspaceZipAsync(targetWsId, badHashZip, cancellationToken: ct).ConfigureAwait(false);
+                _ = await badHashImport.Should().ThrowAsync<InvalidDataException>();
+            }
 
             // Invalid media format sniff.
             byte[] invalidBytes = Encoding.UTF8.GetBytes("not-a-valid-png-header-at-all");
             string invalidSha = Convert.ToHexStringLower(SHA256.HashData(invalidBytes));
-            Func<Task> badFormatImport = async () => await service.ImportAsync(targetWsId, new WorkspacePortableArchive
+            using (MemoryStream badFmtZip = BuildMediaZip(new WorkspacePortableArchive
             {
                 SourceWorkspaceId = sourceWsId,
                 MediaAssets = [new PortableMediaAssetDto { OriginalAssetId = Guid.CreateVersion7(), VfsPath = "bad/fmt.png", MimeType = "image/png", Sha256 = invalidSha }],
-                MediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal) { [invalidSha] = Convert.ToBase64String(invalidBytes) },
-            }, ct).ConfigureAwait(false);
-            _ = await badFormatImport.Should().ThrowAsync<InvalidDataException>();
+            }, invalidSha, invalidBytes))
+            {
+                Func<Task> badFormatImport = async () => _ = await service.ImportWorkspaceZipAsync(targetWsId, badFmtZip, cancellationToken: ct).ConfigureAwait(false);
+                _ = await badFormatImport.Should().ThrowAsync<InvalidDataException>();
+            }
 
             // Quota checks: file size, workspace quota, and global quota.
             PermissionGroup tightGroup = await permissionStore.UpsertGroupAsync(new PermissionGroup
@@ -680,37 +707,43 @@ public sealed class DatabaseCoverageGroup2Tests
             }, ct);
             await permissionStore.AssignWorkspaceToGlobalGroupAsync(targetWsId, tightGroup.Id, ct);
 
-            Func<Task> fileTooLargeImport = async () => await service.ImportAsync(targetWsId, new WorkspacePortableArchive
+            using (MemoryStream tooLargeZip = BuildMediaZip(new WorkspacePortableArchive
             {
                 SourceWorkspaceId = sourceWsId,
                 MediaAssets = [new PortableMediaAssetDto { OriginalAssetId = Guid.CreateVersion7(), VfsPath = "quota/file.png", MimeType = "image/png", Sha256 = pngSha }],
-                MediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal) { [pngSha] = pngBase64 },
-            }, ct).ConfigureAwait(false);
-            _ = await fileTooLargeImport.Should().ThrowAsync<InvalidOperationException>();
+            }, pngSha, pngBytes))
+            {
+                Func<Task> fileTooLargeImport = async () => _ = await service.ImportWorkspaceZipAsync(targetWsId, tooLargeZip, cancellationToken: ct).ConfigureAwait(false);
+                _ = await fileTooLargeImport.Should().ThrowAsync<InvalidOperationException>();
+            }
 
             tightGroup.MaxMediaFileSizeBytes = 500;
             tightGroup.MaxWorkspaceMediaStorageBytes = 100;
             _ = await permissionStore.UpsertGroupAsync(tightGroup, ct);
-            Func<Task> wsQuotaImport = async () => await service.ImportAsync(targetWsId, new WorkspacePortableArchive
+            using (MemoryStream wsQuotaZip = BuildMediaZip(new WorkspacePortableArchive
             {
                 SourceWorkspaceId = sourceWsId,
                 MediaAssets = [new PortableMediaAssetDto { OriginalAssetId = Guid.CreateVersion7(), VfsPath = "quota/ws.png", MimeType = "image/png", Sha256 = pngSha }],
-                MediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal) { [pngSha] = pngBase64 },
-            }, ct).ConfigureAwait(false);
-            _ = await wsQuotaImport.Should().ThrowAsync<InvalidOperationException>();
+            }, pngSha, pngBytes))
+            {
+                Func<Task> wsQuotaImport = async () => _ = await service.ImportWorkspaceZipAsync(targetWsId, wsQuotaZip, cancellationToken: ct).ConfigureAwait(false);
+                _ = await wsQuotaImport.Should().ThrowAsync<InvalidOperationException>();
+            }
 
             tightGroup.MaxWorkspaceMediaStorageBytes = 500;
             _ = await permissionStore.UpsertGroupAsync(tightGroup, ct);
             InstanceSettings settings = await settingsService.GetAsync(ct);
             settings.MaxGlobalMediaStorageBytes = 100;
             await settingsService.UpdateAsync(settings, ct);
-            Func<Task> globalQuotaImport = async () => await service.ImportAsync(targetWsId, new WorkspacePortableArchive
+            using (MemoryStream globalQuotaZip = BuildMediaZip(new WorkspacePortableArchive
             {
                 SourceWorkspaceId = sourceWsId,
                 MediaAssets = [new PortableMediaAssetDto { OriginalAssetId = Guid.CreateVersion7(), VfsPath = "quota/global.png", MimeType = "image/png", Sha256 = pngSha }],
-                MediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal) { [pngSha] = pngBase64 },
-            }, ct).ConfigureAwait(false);
-            _ = await globalQuotaImport.Should().ThrowAsync<InvalidOperationException>();
+            }, pngSha, pngBytes))
+            {
+                Func<Task> globalQuotaImport = async () => _ = await service.ImportWorkspaceZipAsync(targetWsId, globalQuotaZip, cancellationToken: ct).ConfigureAwait(false);
+                _ = await globalQuotaImport.Should().ThrowAsync<InvalidOperationException>();
+            }
 
             // Restore ample quotas and import counters, key-value entries, unmapped identity, existing asset path, and complex overlay JSON/CSS remapping.
             tightGroup.MaxWorkspaceMediaStorageBytes = 10_000;
@@ -801,7 +834,7 @@ public sealed class DatabaseCoverageGroup2Tests
                 ],
             };
 
-            await service.ImportAsync(targetWsId, new WorkspacePortableArchive
+            using MemoryStream importZip = BuildMediaZip(new WorkspacePortableArchive
             {
                 SourceWorkspaceId = sourceWsId,
                 Counters =
@@ -826,7 +859,6 @@ public sealed class DatabaseCoverageGroup2Tests
                     new PortableMediaAssetDto { OriginalAssetId = Guid.CreateVersion7(), VfsPath = "existing/same.png", MimeType = "image/png", Sha256 = new string('c', 64) },
                     new PortableMediaAssetDto { OriginalAssetId = remappedSourceAssetId, VfsPath = "imported/alert.png", DisplayName = "   ", MimeType = "   ", SizeBytes = pngBytes.Length, Sha256 = pngSha },
                 ],
-                MediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal) { [pngSha] = pngBase64 },
                 Overlays =
                 [
                     new PortableOverlayDto
@@ -856,7 +888,8 @@ public sealed class DatabaseCoverageGroup2Tests
                         DefinitionJson = "{corrupt",
                     },
                 ],
-            }, ct);
+            }, pngSha, pngBytes);
+            _ = await service.ImportWorkspaceZipAsync(targetWsId, importZip, cancellationToken: ct);
 
             // Also cover same-workspace overlay import with empty asset map.
             await service.ImportAsync(targetWsId, new WorkspacePortableArchive

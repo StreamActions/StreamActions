@@ -19,19 +19,21 @@
 using AngleSharp.Dom;
 using Bunit;
 using FluentAssertions;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Entities.Auth;
+using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Entities.Features;
 using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Overlays;
@@ -217,7 +219,7 @@ public sealed class MediaVfsAndLibraryTests
     #region MapWorkspaceExportEndpoints
 
     /// <summary>
-    /// Verifies that <c>GET /workspace/backup/export</c> forwards the opt-in <c>includeMediaAssets</c> query parameter.
+    /// Verifies that <c>POST /workspace/backup/jobs</c> forwards the opt-in <c>includeMediaAssets</c> option.
     /// </summary>
     [Fact]
     [Trait("Member", "MapWorkspaceExportEndpoints")]
@@ -234,7 +236,7 @@ public sealed class MediaVfsAndLibraryTests
             PrimaryPlatformId = "twitch",
         };
         AccessibleWorkspace accessible = new(workspace, IsOwner: true, Platforms: [], WorkspaceSessionAuthStatus.Ready);
-        CapturingPortableArchiveService archiveService = new();
+        CapturingWorkspaceBackupService backupService = new();
         MutablePermissionService permissions = new();
         permissions.Allow(BuiltInPermissionKeys.UiWorkspaceBackup);
 
@@ -245,15 +247,22 @@ public sealed class MediaVfsAndLibraryTests
         _ = builder.Services.AddAuthorization(static options =>
             options.AddPolicy(AuthClaims.PanelAuthenticatedPolicy, static policy =>
                 _ = policy.RequireAuthenticatedUser()));
+        _ = builder.Services.AddAntiforgery();
         _ = builder.Services.AddSingleton<IWorkspaceSessionContext>(new FixedWorkspaceSessionContext(accessible));
         _ = builder.Services.AddSingleton<IPanelUserStore>(new FixedPanelUserStore(user));
         _ = builder.Services.AddSingleton<IWorkspaceAccessService>(new FixedWorkspaceAccessService(accessible));
         _ = builder.Services.AddSingleton<IPermissionService>(permissions);
-        _ = builder.Services.AddSingleton<IWorkspacePortableArchiveService>(archiveService);
+        _ = builder.Services.AddSingleton<IWorkspaceBackupService>(backupService);
 
         WebApplication app = builder.Build();
         _ = app.UseAuthentication();
         _ = app.UseAuthorization();
+        _ = app.UseAntiforgery();
+        _ = app.MapGet("/__af", (IAntiforgery antiforgery, HttpContext ctx) =>
+        {
+            AntiforgeryTokenSet tokens = antiforgery.GetAndStoreTokens(ctx);
+            return Results.Ok(new { token = tokens.RequestToken });
+        });
         _ = app.MapWorkspaceExportEndpoints();
 
         await app.StartAsync(ct);
@@ -264,16 +273,28 @@ public sealed class MediaVfsAndLibraryTests
                 .Addresses
                 .First());
 
-            using HttpClient client = new() { BaseAddress = baseUri };
+            CookieContainer cookies = new();
+            using HttpClientHandler handler = new() { CookieContainer = cookies, CheckCertificateRevocationList = true };
+            using HttpClient client = new(handler) { BaseAddress = baseUri };
             client.DefaultRequestHeaders.Add("X-Test-UserId", user.Id.ToString("D"));
 
-            HttpResponseMessage defaultResp = await client.GetAsync(new Uri("/workspace/backup/export", UriKind.Relative), ct);
-            _ = defaultResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            using JsonDocument afDoc = JsonDocument.Parse(
+                await client.GetStringAsync(new Uri("/__af", UriKind.Relative), ct));
+            string afToken = afDoc.RootElement.GetProperty("token").GetString()!;
 
-            HttpResponseMessage optInResp = await client.GetAsync(new Uri("/workspace/backup/export?includeMediaAssets=true", UriKind.Relative), ct);
-            _ = optInResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            using HttpRequestMessage defaultReq = new(HttpMethod.Post, "/workspace/backup/jobs");
+            defaultReq.Headers.Add("RequestVerificationToken", afToken);
+            defaultReq.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+            HttpResponseMessage defaultResp = await client.SendAsync(defaultReq, ct);
+            _ = defaultResp.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
-            _ = archiveService.ExportIncludeMediaFlags.Should().Equal(false, true);
+            using HttpRequestMessage optInReq = new(HttpMethod.Post, "/workspace/backup/jobs");
+            optInReq.Headers.Add("RequestVerificationToken", afToken);
+            optInReq.Content = new StringContent("{\"includeMediaAssets\":true}", Encoding.UTF8, "application/json");
+            HttpResponseMessage optInResp = await client.SendAsync(optInReq, ct);
+            _ = optInResp.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+            _ = backupService.RequestedIncludeMediaFlags.Should().Equal(false, true);
         }
         finally
         {
@@ -368,7 +389,7 @@ public sealed class MediaVfsAndLibraryTests
     }
 
     /// <summary>
-    /// Verifies that <see cref="WorkspaceBackup"/> defaults opt-in media bundling to unchecked and updates the export link when checked.
+    /// Verifies that <see cref="WorkspaceBackup"/> defaults opt-in media bundling to unchecked and forwards it when creating a backup job.
     /// </summary>
     [Fact]
     [Trait("Member", "WorkspaceBackup")]
@@ -383,23 +404,27 @@ public sealed class MediaVfsAndLibraryTests
             PrimaryPlatformId = "twitch",
         };
         AccessibleWorkspace accessible = new(workspace, IsOwner: true, Platforms: [], WorkspaceSessionAuthStatus.Ready);
+        CapturingWorkspaceBackupService backupService = new();
 
         using BunitContext ctx = new();
         _ = ctx.Services.AddSingleton<IWorkspaceSessionContext>(new FixedWorkspaceSessionContext(accessible));
         _ = ctx.Services.AddSingleton<AuthenticationStateProvider>(new FixedAuthStateProvider("Owner"));
+        _ = ctx.Services.AddSingleton<IWorkspaceBackupService>(backupService);
+        _ = ctx.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+        _ = ctx.Services.AddSingleton<IMfaPolicyService>(new OptionalMfaPolicyService());
 
         IRenderedComponent<WorkspaceBackup> cut = ctx.Render<WorkspaceBackup>();
 
         cut.WaitForAssertion(() =>
         {
-            IElement link = cut.Find("[data-backup-export-link='true']");
-            _ = link.GetAttribute("href").Should().Be("/workspace/backup/export");
+            IElement checkbox = cut.Find("[data-backup-include-media='true']");
+            _ = checkbox.HasAttribute("checked").Should().BeFalse();
         });
 
         await cut.Find("[data-backup-include-media='true']").ChangeAsync(true);
+        await cut.Find("[data-backup-create-button='true']").ClickAsync();
 
-        _ = cut.Find("[data-backup-export-link='true']").GetAttribute("href")
-            .Should().Be("/workspace/backup/export?includeMediaAssets=true");
+        _ = backupService.RequestedIncludeMediaFlags.Should().Equal(true);
     }
 
     /// <summary>
@@ -712,6 +737,14 @@ public sealed class MediaVfsAndLibraryTests
         /// <inheritdoc />
         public ValueTask<IReadOnlyList<PanelUser>> GetAllUsersAsync(CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<PanelUser>>([user]);
+
+        /// <inheritdoc />
+        public ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(Guid userId, DateTimeOffset nowUtc, AccountLockoutPolicy policy, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new AccountLockoutState(false, 0, null, 0));
+
+        /// <inheritdoc />
+        public ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
     }
 
     /// <summary>
@@ -812,36 +845,95 @@ public sealed class MediaVfsAndLibraryTests
     }
 
     /// <summary>
-    /// Capturing <see cref="IWorkspacePortableArchiveService"/> tracking opt-in media bundling flags.
+    /// Capturing <see cref="IWorkspaceBackupService"/> tracking opt-in media bundling flags for managed backup jobs.
     /// </summary>
-    private sealed class CapturingPortableArchiveService : IWorkspacePortableArchiveService
+    private sealed class CapturingWorkspaceBackupService : IWorkspaceBackupService
     {
         /// <summary>
-        /// Gets the captured <c>includeMediaAssets</c> flags passed to <see cref="ExportAsync(Guid, bool, CancellationToken)"/>.
+        /// Gets the captured <c>IncludeMediaAssets</c> flags.
         /// </summary>
-        public List<bool> ExportIncludeMediaFlags { get; } = [];
+        public List<bool> RequestedIncludeMediaFlags { get; } = [];
 
         /// <inheritdoc />
-        public ValueTask<WorkspacePortableArchive> ExportAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
-            this.ExportAsync(workspaceId, includeMediaAssets: false, cancellationToken);
-
-        /// <inheritdoc />
-        public ValueTask<WorkspacePortableArchive> ExportAsync(Guid workspaceId, bool includeMediaAssets, CancellationToken cancellationToken = default)
+        public ValueTask<WorkspaceBackupRequestResult> RequestWorkspaceBackupAsync(
+            Guid workspaceId,
+            WorkspaceBackupOptions? options = null,
+            Guid? initiatedByUserId = null,
+            string? initiatedByDisplayName = null,
+            bool bypassCooldown = false,
+            bool isPersonalAccessToken = false,
+            CancellationToken cancellationToken = default)
         {
-            this.ExportIncludeMediaFlags.Add(includeMediaAssets);
-            return ValueTask.FromResult(new WorkspacePortableArchive
-            {
-                FormatVersion = 1,
-                ExportedAtUtc = DateTimeOffset.UtcNow,
-                SourceWorkspaceId = workspaceId,
-                WorkspaceName = "BackupStudio",
-                PrimaryPlatformId = "twitch",
-            });
+            this.RequestedIncludeMediaFlags.Add(options?.IncludeMediaAssets ?? false);
+            return ValueTask.FromResult(new WorkspaceBackupRequestResult(
+                BackupJobCreateOutcome.Created,
+                Job: new WorkspaceBackupJob
+                {
+                    Id = Guid.CreateVersion7(),
+                    Scope = BackupArchiveScope.Workspace,
+                    WorkspaceId = workspaceId,
+                    Status = WorkspaceBackupJobStatus.Queued,
+                    CreatedAtUtc = DateTimeOffset.UtcNow,
+                }));
         }
 
         /// <inheritdoc />
-        public ValueTask ImportAsync(Guid workspaceId, WorkspacePortableArchive archive, CancellationToken cancellationToken = default) =>
+        public ValueTask<WorkspaceBackupRequestResult> RequestGlobalBackupAsync(
+            GlobalInstanceBackupOptions? options = null,
+            Guid? initiatedByUserId = null,
+            string? initiatedByDisplayName = null,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public ValueTask<WorkspaceBackupJob?> GetJobAsync(Guid jobId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceBackupJob?>(null);
+
+        /// <inheritdoc />
+        public ValueTask<IReadOnlyList<WorkspaceBackupJob>> ListWorkspaceJobsAsync(Guid workspaceId, int limit = 50, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceBackupJob>>([]);
+
+        /// <inheritdoc />
+        public ValueTask<BackupJobPagedResult> ListAllJobsAsync(BackupJobQueryFilter filter, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new BackupJobPagedResult([], 0));
+
+        /// <inheritdoc />
+        public ValueTask<BackupDownloadHandle?> OpenDownloadStreamAsync(Guid jobId, Guid? expectedWorkspaceId = null, Guid? actorUserId = null, string? actorDisplayName = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<BackupDownloadHandle?>(null);
+
+        /// <inheritdoc />
+        public ValueTask<bool> DeleteBackupAsync(Guid jobId, Guid? expectedWorkspaceId = null, Guid? actorUserId = null, string? actorDisplayName = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        /// <inheritdoc />
+        public ValueTask<BackupStorageReport> GetStorageSummaryAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new BackupStorageReport(new BackupJobStorageSummary(0, 0, 0, 0, 0), null, 512L * 1024 * 1024, 4L * 1024 * 1024 * 1024, 3, 10, 24));
+
+        /// <inheritdoc />
+        public ValueTask RecordRestoreAuditAsync(BackupArchiveScope scope, Guid? workspaceId, Guid? actorUserId = null, string? actorDisplayName = null, string? sourceSummary = null, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Minimal <see cref="IMfaPolicyService"/> treating step-up MFA as optional in bUnit tests.
+    /// </summary>
+    private sealed class OptionalMfaPolicyService : IMfaPolicyService
+    {
+        /// <inheritdoc />
+        public EffectiveMfaPolicy ComputeEffectivePolicy(InstanceSettings instanceSettings, Workspace? workspace = null) =>
+            new(MfaMethodAvailability.Allowed, MfaMethodAvailability.Allowed, PanelLoginMfaRequirement.Optional, StepUpSudoPolicy.Optional);
+
+        /// <inheritdoc />
+        public ValueTask<EffectiveMfaPolicy> GetEffectivePolicyAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new EffectiveMfaPolicy(MfaMethodAvailability.Allowed, MfaMethodAvailability.Allowed, PanelLoginMfaRequirement.Optional, StepUpSudoPolicy.Optional));
+
+        /// <inheritdoc />
+        public ValueTask<EffectiveMfaPolicy> GetEffectivePolicyForUserAsync(PanelUser user, IReadOnlyList<UserLoginIdentity> identities, IReadOnlyCollection<string>? oidcGroupClaims = null, Guid? workspaceId = null, CancellationToken cancellationToken = default) =>
+            this.GetEffectivePolicyAsync(workspaceId, cancellationToken);
+
+        /// <inheritdoc />
+        public ValueTask<bool> IsLoginMfaRequiredAsync(PanelUser user, IReadOnlyList<UserLoginIdentity> identities, IReadOnlyCollection<string>? oidcGroupClaims = null, Guid? workspaceId = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
     }
 
     /// <summary>

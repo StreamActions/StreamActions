@@ -142,3 +142,74 @@ public sealed record RotateVerifierTokenRequest(
     Guid TokenId,
     DateTimeOffset? ExpiresAtUtc = null,
     bool ClearExpiry = false);
+
+/// <summary>
+/// Non-secret summary metadata for a persisted root-scoped personal access token.
+/// </summary>
+/// <param name="Id">The unique token identifier.</param>
+/// <param name="Name">The human-readable token name.</param>
+/// <param name="Scopes">The granted root-only scope strings.</param>
+/// <param name="CreatedByUserId">The optional identifier of the root operator who issued the token.</param>
+/// <param name="ExpiresAtUtc">The optional UTC expiration timestamp.</param>
+/// <param name="CreatedAtUtc">The UTC creation timestamp.</param>
+/// <param name="LastUsedAtUtc">The optional UTC timestamp when the token was last validated.</param>
+/// <param name="IsExpired">Whether the token is expired as of evaluation time.</param>
+public sealed record RootVerifierTokenSummary(
+    Guid Id,
+    string Name,
+    IReadOnlyList<string> Scopes,
+    Guid? CreatedByUserId,
+    DateTimeOffset? ExpiresAtUtc,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? LastUsedAtUtc,
+    bool IsExpired);
+
+/// <summary>
+/// Result of creating or rotating a root-scoped personal access token, containing the one-time raw secret token.
+/// </summary>
+/// <param name="Token">Non-secret root token summary metadata.</param>
+/// <param name="RawToken">The one-time raw root personal access token secret. Never persisted or returned again.</param>
+public sealed record RootVerifierTokenCreationResult(
+    RootVerifierTokenSummary Token,
+    string RawToken);
+
+/// <summary>
+/// Result of validating a candidate raw root personal access token against a required root scope.
+/// </summary>
+/// <param name="Status">The validation outcome status.</param>
+/// <param name="Token">Non-secret root token summary metadata when <paramref name="Status"/> is <see cref="VerifierTokenValidationStatus.Valid"/>.</param>
+/// <param name="ErrorMessage">An optional descriptive failure reason when validation fails.</param>
+public sealed record RootVerifierTokenValidationResult(
+    VerifierTokenValidationStatus Status,
+    RootVerifierTokenSummary? Token = null,
+    string? ErrorMessage = null)
+{
+    /// <summary>
+    /// Gets a value indicating whether validation succeeded.
+    /// </summary>
+    public bool IsValid => this.Status == VerifierTokenValidationStatus.Valid;
+}
+
+/// <summary>
+/// Request parameters for creating a new root-scoped personal access token.
+/// </summary>
+/// <param name="Name">The human-readable token name.</param>
+/// <param name="Scopes">The non-empty collection of valid root-only verifier token scopes.</param>
+/// <param name="CreatedByUserId">The optional identifier of the root operator creating the token.</param>
+/// <param name="ExpiresAtUtc">An optional UTC expiration timestamp.</param>
+public sealed record CreateRootVerifierTokenRequest(
+    string Name,
+    IReadOnlyCollection<string> Scopes,
+    Guid? CreatedByUserId = null,
+    DateTimeOffset? ExpiresAtUtc = null);
+
+/// <summary>
+/// Request parameters for rotating an existing root-scoped personal access token secret.
+/// </summary>
+/// <param name="TokenId">The identifier of the root token to rotate.</param>
+/// <param name="ExpiresAtUtc">An optional updated UTC expiration timestamp; when <see langword="null"/> and <paramref name="ClearExpiry"/> is <see langword="false"/>, preserves the existing expiration.</param>
+/// <param name="ClearExpiry">Whether to clear the existing expiration timestamp when allowed by instance policy.</param>
+public sealed record RotateRootVerifierTokenRequest(
+    Guid TokenId,
+    DateTimeOffset? ExpiresAtUtc = null,
+    bool ClearExpiry = false);

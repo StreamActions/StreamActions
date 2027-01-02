@@ -252,7 +252,13 @@ public sealed class PermissionService : IPermissionService
             g.Group.MaxWorkspaceMediaStorageBytes,
             g.Group.MaxOverlaysPerWorkspace,
             g.Group.MaxComponentsPerOverlay,
-            g.Group.MaxQueuedAnnouncementsPerWorkspace)));
+            g.Group.MaxQueuedAnnouncementsPerWorkspace,
+            WorkspaceBackupCooldownMinutes: g.Group.WorkspaceBackupCooldownMinutes,
+            MaxReadyBackupsPerWorkspace: g.Group.MaxReadyBackupsPerWorkspace,
+            MaxWorkspaceBackupStorageBytes: g.Group.MaxWorkspaceBackupStorageBytes,
+            WorkspaceBackupRetentionHours: g.Group.WorkspaceBackupRetentionHours,
+            MaxKeyValueEntries: g.Group.MaxKeyValueEntries,
+            MaxKeyValueBytes: g.Group.MaxKeyValueBytes)));
     }
 
     /// <inheritdoc />

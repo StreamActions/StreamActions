@@ -91,4 +91,41 @@ public interface IVerifierTokenStore
         string newTokenHashSha256,
         DateTimeOffset? newExpiresAtUtc,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves a root-scoped personal access token by token identifier.
+    /// </summary>
+    /// <param name="tokenId">The root token identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The matching root <see cref="WorkspaceVerifierToken"/>, or <see langword="null"/> if not found.</returns>
+    ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lists all root-scoped personal access tokens ordered by creation time descending.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A read-only list of root <see cref="WorkspaceVerifierToken"/> records.</returns>
+    ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Revokes and removes a root-scoped personal access token.
+    /// </summary>
+    /// <param name="tokenId">The root token identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the root token existed and was revoked; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces the stored SHA-256 hash and expiration timestamp for an existing root-scoped personal access token and resets <see cref="WorkspaceVerifierToken.LastUsedAtUtc"/>.
+    /// </summary>
+    /// <param name="tokenId">The root token identifier.</param>
+    /// <param name="newTokenHashSha256">The new lowercase 64-character SHA-256 hex digest.</param>
+    /// <param name="newExpiresAtUtc">The updated optional UTC expiration timestamp.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The updated root <see cref="WorkspaceVerifierToken"/>, or <see langword="null"/> if not found.</returns>
+    ValueTask<WorkspaceVerifierToken?> RotateRootAsync(
+        Guid tokenId,
+        string newTokenHashSha256,
+        DateTimeOffset? newExpiresAtUtc,
+        CancellationToken cancellationToken = default);
 }

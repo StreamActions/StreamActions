@@ -36,6 +36,7 @@ using StreamActions.Core.Workspaces;
 using StreamActions.Web.Security;
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -52,7 +53,12 @@ internal static class AuthEndpoints
     /// <summary>
     /// Name of the rate-limiter policy protecting login initiation and passkey-first sign-in endpoints.
     /// </summary>
-    public const string LoginRateLimitPolicyName = "auth-login";
+    public const string LoginRateLimitPolicyName = RateLimitPolicyNames.AuthLogin;
+
+    /// <summary>
+    /// Maximum accepted byte length for raw WebAuthn passkey login JSON request bodies (64 KiB).
+    /// </summary>
+    private const int _maxPasskeyJsonBytes = 64 * 1024;
 
     /// <summary>
     /// Lifetime of the protected <c>StreamActions.AuthFlow</c> state cookie.
@@ -68,7 +74,8 @@ internal static class AuthEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        _ = endpoints.MapGet("/auth/{platform}/login", HandlePlatformLoginAsync);
+        _ = endpoints.MapGet("/auth/{platform}/login", HandlePlatformLoginAsync)
+            .RequireRateLimiting(LoginRateLimitPolicyName);
         _ = endpoints.MapPost("/auth/{platform}/login", HandlePlatformLoginAsync)
             .RequireRateLimiting(LoginRateLimitPolicyName);
         _ = endpoints.MapGet("/auth/{platform}/callback", HandlePlatformCallbackAsync);
@@ -78,7 +85,8 @@ internal static class AuthEndpoints
         _ = endpoints.MapPost("/auth/passkey/login", HandlePasskeyLoginAsync)
             .RequireRateLimiting(LoginRateLimitPolicyName);
 
-        _ = endpoints.MapGet("/auth/oidc/{slug}/login", HandleOidcLoginAsync);
+        _ = endpoints.MapGet("/auth/oidc/{slug}/login", HandleOidcLoginAsync)
+            .RequireRateLimiting(LoginRateLimitPolicyName);
         _ = endpoints.MapGet("/auth/oidc/{slug}/callback", HandleOidcCallbackAsync);
 
         _ = endpoints.MapPost("/auth/login-hint/clear", HandleClearLoginHintAsync);
@@ -1282,6 +1290,16 @@ internal static class AuthEndpoints
             }
         }
 
+        if (isRootRecovery)
+        {
+            IAccountLockoutService? lockoutService = httpContext.RequestServices.GetService<IAccountLockoutService>();
+            _ = lockoutService is not null
+                ? await lockoutService
+                    .LiftLockoutAsync(rootUser.Id, rootUser.Id, "ConsoleBootstrapRecovery", cancellationToken)
+                    .ConfigureAwait(false)
+                : await panelUserStore.ClearLockoutAsync(rootUser.Id, cancellationToken).ConfigureAwait(false);
+        }
+
         IReadOnlyList<Workspace> ownedWorkspaces = await workspaceStore.GetByOwnerAsync(rootUser.Id, cancellationToken).ConfigureAwait(false);
         Workspace targetWorkspace;
 
@@ -1351,7 +1369,8 @@ internal static class AuthEndpoints
                 mfaPolicyService,
                 mfaCredentialStore,
                 dataProtectionProvider,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                bypassLockout: isRootRecovery).ConfigureAwait(false);
         }
 
         AuthClaims.WriteLoginHintCookie(
@@ -1793,7 +1812,8 @@ internal static class AuthEndpoints
     /// <param name="mfaCredentialStore">The MFA credential persistence store.</param>
     /// <param name="dataProtectionProvider">The data protection provider.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>A redirect to <c>/auth/mfa</c>, <c>/account/mfa?enrollRequired=true</c>, or the safe return URL.</returns>
+    /// <param name="bypassLockout">When <see langword="true"/>, bypasses the account lockout gate for validated console-token root recovery.</param>
+    /// <returns>A redirect to <c>/auth/mfa</c>, <c>/account/mfa?enrollRequired=true</c>, <c>/login?error=account_locked</c>, or the safe return URL.</returns>
     private static async Task<IResult> CompleteInteractiveLoginSignInAsync(
         HttpContext httpContext,
         PanelUser user,
@@ -1807,8 +1827,19 @@ internal static class AuthEndpoints
         IMfaPolicyService mfaPolicyService,
         IMfaCredentialStore mfaCredentialStore,
         IDataProtectionProvider dataProtectionProvider,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool bypassLockout = false)
     {
+        if (!bypassLockout)
+        {
+            IAccountLockoutService? lockoutService = httpContext.RequestServices.GetService<IAccountLockoutService>();
+            AccountLockoutState lockoutState = await CheckLockoutStateAsync(httpContext, lockoutService, user, cancellationToken).ConfigureAwait(false);
+            if (lockoutState.IsLockedOut)
+            {
+                return Results.Redirect($"/login?error=account_locked&retryAfter={Math.Max(1, lockoutState.RetryAfterSeconds)}");
+            }
+        }
+
         IReadOnlyList<UserLoginIdentity> identities = await panelUserStore
             .GetLoginIdentitiesAsync(user.Id, cancellationToken)
             .ConfigureAwait(false);
@@ -2147,6 +2178,27 @@ internal static class AuthEndpoints
         }
 
         PanelUser user = assertionResult.User;
+        IAccountLockoutService? lockoutService = httpContext.RequestServices.GetService<IAccountLockoutService>();
+        AccountLockoutState lockoutState = await CheckLockoutStateAsync(httpContext, lockoutService, user, cancellationToken).ConfigureAwait(false);
+        if (lockoutState.IsLockedOut)
+        {
+            int retryAfterSeconds = Math.Max(1, lockoutState.RetryAfterSeconds);
+            httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Results.Json(
+                new
+                {
+                    error = "account_locked",
+                    retryAfterSeconds,
+                    lockedOutUntilUtc = lockoutState.LockedOutUntilUtc,
+                },
+                statusCode: StatusCodes.Status423Locked);
+        }
+
+        if (lockoutService is not null)
+        {
+            await lockoutService.ResetOnSuccessAsync(user.Id, cancellationToken).ConfigureAwait(false);
+        }
+
         UserPasskeyInfo? existingPasskey = await userManager
             .GetPasskeyAsync(user, assertionResult.Passkey.CredentialId)
             .ConfigureAwait(false);
@@ -2807,8 +2859,14 @@ internal static class AuthEndpoints
 
         if (httpContext.Request.HasJsonContentType())
         {
-            using StreamReader reader = new(httpContext.Request.Body);
-            string rawBody = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+            (bool tooLarge, string rawBody) = await BoundedHttpBodyReader
+                .ReadUtf8Async(httpContext.Request, _maxPasskeyJsonBytes, cancellationToken)
+                .ConfigureAwait(false);
+            if (tooLarge)
+            {
+                return (false, Results.StatusCode(StatusCodes.Status413PayloadTooLarge), null);
+            }
+
             if (string.IsNullOrWhiteSpace(rawBody))
             {
                 return (false, Results.BadRequest(), null);
@@ -3196,6 +3254,35 @@ internal static class AuthEndpoints
     /// <returns>The resolved <see cref="TimeProvider"/>.</returns>
     private static TimeProvider GetTimeProvider(HttpContext httpContext) =>
         httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+
+    /// <summary>
+    /// Performs a non-mutating lockout check using <see cref="IAccountLockoutService"/> when registered, or the loaded <see cref="PanelUser"/> timestamps otherwise.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <param name="lockoutService">The optional account lockout service.</param>
+    /// <param name="user">The authenticated panel user.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The evaluated <see cref="AccountLockoutState"/>.</returns>
+    private static ValueTask<AccountLockoutState> CheckLockoutStateAsync(
+        HttpContext httpContext,
+        IAccountLockoutService? lockoutService,
+        PanelUser user,
+        CancellationToken cancellationToken)
+    {
+        if (lockoutService is not null)
+        {
+            return lockoutService.CheckLockoutAsync(user.Id, cancellationToken);
+        }
+
+        DateTimeOffset nowUtc = GetTimeProvider(httpContext).GetUtcNow();
+        if (user.LockedOutUntilUtc.HasValue && user.LockedOutUntilUtc.Value > nowUtc)
+        {
+            int retryAfter = Math.Max(1, (int)Math.Ceiling((user.LockedOutUntilUtc.Value - nowUtc).TotalSeconds));
+            return ValueTask.FromResult(new AccountLockoutState(true, user.FailedAuthAttemptCount, user.LockedOutUntilUtc, retryAfter));
+        }
+
+        return ValueTask.FromResult(new AccountLockoutState(false, user.FailedAuthAttemptCount, null, 0));
+    }
 
     /// <summary>
     /// Creates and persists a new <see cref="PanelUserSession"/> when <see cref="IPanelSessionService"/> is registered in request services.

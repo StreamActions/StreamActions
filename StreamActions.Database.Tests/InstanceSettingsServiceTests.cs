@@ -281,5 +281,54 @@ public sealed class InstanceSettingsServiceTests
         _ = persisted.PlatformShardingWorkspaceThreshold.Should().Be(2);
         _ = persisted.TwitchEventSubTransportMode.Should().Be("Auto");
     }
+
+    [Fact]
+    [Trait("Member", "UpdateAsync")]
+    public async Task UpdateAsync_ClampsBackupRetentionAndAccountLockoutSettings()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        using InstanceSettingsService service = new(factory, timeProvider);
+
+        InstanceSettings defaults = await service.GetAsync(ct);
+        _ = defaults.MaxConcurrentGlobalBackups.Should().Be(2);
+        _ = defaults.MaxQueuedGlobalBackups.Should().Be(16);
+        _ = defaults.MaxGlobalBackupStorageBytes.Should().Be(InstanceSettings.DefaultMaxGlobalBackupStorageBytes);
+        _ = defaults.WorkspaceBackupJobTimeoutMinutes.Should().Be(15);
+        _ = defaults.MaxDatabaseBackupStorageBytes.Should().Be(InstanceSettings.DefaultMaxDatabaseBackupStorageBytes);
+        _ = defaults.AuditLogRetentionDays.Should().Be(90);
+        _ = defaults.AccountLockoutThreshold.Should().Be(5);
+        _ = defaults.AccountLockoutBaseSeconds.Should().Be(60);
+        _ = defaults.AccountLockoutMaxSeconds.Should().Be(3600);
+        _ = defaults.AccountLockoutFailureWindowMinutes.Should().Be(1440);
+
+        defaults.MaxBackupFiles = 0;
+        defaults.MaxConcurrentGlobalBackups = 99;
+        defaults.MaxQueuedGlobalBackups = 500;
+        defaults.MaxGlobalBackupStorageBytes = 1024;
+        defaults.WorkspaceBackupJobTimeoutMinutes = 0;
+        defaults.MaxDatabaseBackupStorageBytes = 512;
+        defaults.AuditLogRetentionDays = 2;
+        defaults.AccountLockoutThreshold = 1;
+        defaults.AccountLockoutBaseSeconds = 1800;
+        defaults.AccountLockoutMaxSeconds = 120;
+        defaults.AccountLockoutFailureWindowMinutes = 5;
+        await service.UpdateAsync(defaults, ct);
+
+        using InstanceSettingsService reloadedService = new(factory, timeProvider);
+        InstanceSettings clamped = await reloadedService.GetAsync(ct);
+        _ = clamped.MaxBackupFiles.Should().Be(1);
+        _ = clamped.MaxConcurrentGlobalBackups.Should().Be(16);
+        _ = clamped.MaxQueuedGlobalBackups.Should().Be(128);
+        _ = clamped.MaxGlobalBackupStorageBytes.Should().Be(InstanceSettings.MinMaxGlobalBackupStorageBytes);
+        _ = clamped.WorkspaceBackupJobTimeoutMinutes.Should().Be(1);
+        _ = clamped.MaxDatabaseBackupStorageBytes.Should().Be(InstanceSettings.MinMaxDatabaseBackupStorageBytes);
+        _ = clamped.AuditLogRetentionDays.Should().Be(7);
+        _ = clamped.AccountLockoutThreshold.Should().Be(3);
+        _ = clamped.AccountLockoutBaseSeconds.Should().Be(1800);
+        _ = clamped.AccountLockoutMaxSeconds.Should().Be(1800);
+        _ = clamped.AccountLockoutFailureWindowMinutes.Should().Be(15);
+    }
     #endregion
 }

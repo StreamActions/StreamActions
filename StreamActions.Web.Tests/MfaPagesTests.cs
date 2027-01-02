@@ -657,6 +657,14 @@ public sealed class MfaPagesTests
         /// <inheritdoc />
         public ValueTask<bool> UnlinkLoginIdentityAsync(Guid panelUserId, string providerId, string providerUserId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(false);
+
+        /// <inheritdoc />
+        public ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(Guid userId, DateTimeOffset nowUtc, AccountLockoutPolicy policy, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new AccountLockoutState(false, 0, null, 0));
+
+        /// <inheritdoc />
+        public ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
     }
 
     private sealed class StubInstanceSettingsService(InstanceSettings settings) : IInstanceSettingsService

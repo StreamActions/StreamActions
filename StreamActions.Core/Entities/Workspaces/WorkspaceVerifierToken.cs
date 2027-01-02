@@ -19,7 +19,23 @@
 namespace StreamActions.Core.Entities.Workspaces;
 
 /// <summary>
-/// Represents a hashed verifier token for browser-source overlays and external integrations within a <see cref="Workspace"/>.
+/// Distinguishes workspace-scoped verifier tokens from root-scoped personal access tokens.
+/// </summary>
+public enum VerifierTokenOwnerScope
+{
+    /// <summary>
+    /// Scoped to a single <see cref="Workspace"/> (requires non-null <see cref="WorkspaceVerifierToken.WorkspaceId"/> and <c>sa_vt_</c> prefix).
+    /// </summary>
+    Workspace = 0,
+
+    /// <summary>
+    /// Scoped to root instance-level operations (requires <see langword="null"/> <see cref="WorkspaceVerifierToken.WorkspaceId"/> and <c>sa_rt_</c> prefix).
+    /// </summary>
+    Root = 1,
+}
+
+/// <summary>
+/// Represents a hashed verifier token for browser-source overlays, workspace external integrations, or root-level instance operations.
 /// </summary>
 public sealed class WorkspaceVerifierToken
 {
@@ -29,9 +45,19 @@ public sealed class WorkspaceVerifierToken
     public Guid Id { get; set; }
 
     /// <summary>
-    /// Gets or sets the parent <see cref="Workspace"/> identifier.
+    /// Gets or sets the token ownership domain (<see cref="VerifierTokenOwnerScope.Workspace"/> or <see cref="VerifierTokenOwnerScope.Root"/>).
     /// </summary>
-    public Guid WorkspaceId { get; set; }
+    public VerifierTokenOwnerScope ScopeLevel { get; set; } = VerifierTokenOwnerScope.Workspace;
+
+    /// <summary>
+    /// Gets or sets the parent <see cref="Workspace"/> identifier for workspace-scoped tokens, or <see langword="null"/> for root-scoped tokens.
+    /// </summary>
+    public Guid? WorkspaceId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional panel user identifier of the operator who issued this token.
+    /// </summary>
+    public Guid? CreatedByUserId { get; set; }
 
     /// <summary>
     /// Gets or sets the human-readable token name.

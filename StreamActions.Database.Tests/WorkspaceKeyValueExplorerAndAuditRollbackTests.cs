@@ -29,7 +29,7 @@ namespace StreamActions.Database.Tests;
 /// <summary>
 /// Integration tests for <see cref="WorkspaceKeyValueStore"/> explorer enumeration,
 /// <see cref="AuditLogService.GetByIdAsync"/>, <see cref="AuditLogRollbackService"/>, and
-/// <see cref="WorkspacePortableArchiveService.ImportGzipWithSummaryAsync"/>.
+/// <see cref="WorkspacePortableArchiveService.ImportWorkspaceZipAsync"/>.
 /// </summary>
 public sealed class WorkspaceKeyValueExplorerAndAuditRollbackTests
 {
@@ -118,15 +118,15 @@ public sealed class WorkspaceKeyValueExplorerAndAuditRollbackTests
 
     #endregion
 
-    #region ImportGzipWithSummaryAsync
+    #region ImportWorkspaceZipAsync
 
     /// <summary>
-    /// Verifies that <see cref="WorkspacePortableArchiveService.ImportGzipWithSummaryAsync"/> imports the archive
-    /// and returns referenced <see cref="WorkspacePortableArchive.SecretMetadata"/> names.
+    /// Verifies that <see cref="WorkspacePortableArchiveService.ImportWorkspaceZipAsync"/> imports the archive
+    /// and returns referenced <see cref="WorkspaceArchiveImportSummary.SecretMetadata"/> names.
     /// </summary>
     [Fact]
-    [Trait("Member", "ImportGzipWithSummaryAsync")]
-    public async Task ImportGzipWithSummaryAsync_ReturnsArchiveWithSecretMetadataNames()
+    [Trait("Member", "ImportWorkspaceZipAsync")]
+    public async Task ImportWorkspaceZipAsync_ReturnsSummaryWithSecretMetadataNames()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         using TestSqliteContextFactory factory = new();
@@ -150,10 +150,10 @@ public sealed class WorkspaceKeyValueExplorerAndAuditRollbackTests
 
         WorkspacePortableArchiveService service = new(factory, TimeProvider.System);
         using MemoryStream ms = new();
-        await service.ExportGzipAsync(sourceWs, ms, ct);
+        await service.ExportWorkspaceZipAsync(sourceWs, ms, cancellationToken: ct);
         ms.Position = 0;
 
-        WorkspacePortableArchive summary = await service.ImportGzipWithSummaryAsync(targetWs, ms, ct);
+        WorkspaceArchiveImportSummary summary = await service.ImportWorkspaceZipAsync(targetWs, ms, cancellationToken: ct);
 
         _ = summary.SecretMetadata.Should().ContainSingle(s => s.SecretName == "webhook_bearer");
     }

@@ -44,7 +44,8 @@ internal static class ExternalTimerTriggerEndpoints
         _ = endpoints.MapPost(
                 "/api/v1/workspaces/{workspaceId:guid}/timers/{timerSlug}/trigger",
                 HandleTriggerAsync)
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .RequireRateLimiting(RateLimitPolicyNames.ApiVerifier);
 
         return endpoints;
     }

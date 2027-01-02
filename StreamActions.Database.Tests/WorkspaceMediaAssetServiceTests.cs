@@ -17,7 +17,6 @@
  */
 
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -30,6 +29,7 @@ using StreamActions.Core.Overlays;
 using StreamActions.Core.Workspaces;
 using StreamActions.Database.Services;
 using System.Buffers.Binary;
+using System.IO.Compression;
 using Xunit;
 
 namespace StreamActions.Database.Tests;
@@ -303,34 +303,57 @@ public sealed class WorkspaceMediaAssetServiceTests
                 settingsService);
 
             // Default export omits blobs while preserving metadata.
-            WorkspacePortableArchive metadataOnly = await archiveService.ExportAsync(sourceWsId, includeMediaAssets: false, ct);
-            _ = metadataOnly.MediaAssets.Should().ContainSingle(static m => m.VfsPath == "alerts/cheer.png");
-            _ = metadataOnly.MediaBlobs.Should().BeNull();
+            using MemoryStream metadataOnlyZip = new();
+            await archiveService.ExportWorkspaceZipAsync(sourceWsId, metadataOnlyZip, new WorkspaceBackupOptions { IncludeMediaAssets = false }, ct);
+            metadataOnlyZip.Position = 0;
+            using (ZipArchive metadataZip = new(metadataOnlyZip, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                _ = metadataZip.Entries.Should().ContainSingle(static e => e.FullName == WorkspacePortableArchiveService.WorkspaceManifestEntryName);
+                _ = metadataZip.Entries.Should().NotContain(static e => e.FullName.StartsWith("blobs/", StringComparison.Ordinal));
+            }
 
-            // Opt-in export bundles base64 blobs and restores into target workspace.
-            using MemoryStream gzipStream = new();
-            await archiveService.ExportGzipAsync(sourceWsId, gzipStream, includeMediaAssets: true, ct);
-            gzipStream.Position = 0;
+            // Opt-in export streams raw blobs into blobs/<sha256> and restores into target workspace.
+            using MemoryStream zipStream = new();
+            await archiveService.ExportWorkspaceZipAsync(sourceWsId, zipStream, new WorkspaceBackupOptions { IncludeMediaAssets = true }, ct);
+            zipStream.Position = 0;
+            using (ZipArchive exportedZip = new(zipStream, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                _ = exportedZip.GetEntry($"blobs/{uploaded.Asset!.Sha256}").Should().NotBeNull();
+            }
 
-            WorkspacePortableArchive imported = await archiveService.ImportGzipWithSummaryAsync(targetWsId, gzipStream, ct);
-            _ = imported.MediaBlobs.Should().NotBeNull();
-            _ = imported.MediaBlobs!.Should().ContainKey(uploaded.Asset!.Sha256);
+            zipStream.Position = 0;
+            WorkspaceArchiveImportSummary imported = await archiveService.ImportWorkspaceZipAsync(targetWsId, zipStream, cancellationToken: ct);
+            _ = imported.RestoredMediaBlobCount.Should().Be(1);
 
             WorkspaceMediaAsset? restoredAsset = await mediaService.GetByPathAsync(targetWsId, "alerts/cheer.png", ct);
             _ = restoredAsset.Should().NotBeNull();
             _ = restoredAsset!.Sha256.Should().Be(uploaded.Asset.Sha256);
             _ = (await blobStore.ExistsAsync(targetWsId, restoredAsset.Sha256, ct)).Should().BeTrue();
 
-            // Tampered blob fails SHA-256 verification on import.
-            WorkspacePortableArchive tampered = await archiveService.ExportAsync(sourceWsId, includeMediaAssets: true, ct);
+            // Tampered blob inside ZIP fails SHA-256 verification on import.
+            WorkspacePortableArchive manifest = await archiveService.ExportAsync(sourceWsId, new WorkspaceBackupOptions { IncludeMediaAssets = true }, ct);
             byte[] corruptedBytes = CreatePngPayload(128, 999, 999);
-            tampered.MediaBlobs = new Dictionary<string, string>(StringComparer.Ordinal)
+            using MemoryStream tamperedZip = new();
+            using (ZipArchive zip = new(tamperedZip, ZipArchiveMode.Create, leaveOpen: true))
             {
-                [uploaded.Asset.Sha256] = Convert.ToBase64String(corruptedBytes),
-            };
+                ZipArchiveEntry manifestEntry = zip.CreateEntry(WorkspacePortableArchiveService.WorkspaceManifestEntryName);
+                Stream ms = await manifestEntry.OpenAsync(ct).ConfigureAwait(true);
+                await using (ms.ConfigureAwait(false))
+                {
+                    await System.Text.Json.JsonSerializer.SerializeAsync(ms, manifest, System.Text.Json.JsonSerializerOptions.Web, ct);
+                }
 
+                ZipArchiveEntry blobEntry = zip.CreateEntry($"blobs/{uploaded.Asset.Sha256}");
+                Stream bs = await blobEntry.OpenAsync(ct).ConfigureAwait(true);
+                await using (bs.ConfigureAwait(false))
+                {
+                    await bs.WriteAsync(corruptedBytes, ct);
+                }
+            }
+
+            tamperedZip.Position = 0;
             (_, Guid thirdWsId) = await factory.SeedWorkspaceAsync(ct);
-            Func<Task> tamperedImport = async () => await archiveService.ImportAsync(thirdWsId, tampered, ct).ConfigureAwait(true);
+            Func<Task> tamperedImport = async () => _ = await archiveService.ImportWorkspaceZipAsync(thirdWsId, tamperedZip, cancellationToken: ct).ConfigureAwait(true);
             _ = await tamperedImport.Should().ThrowAsync<InvalidDataException>();
         }
         finally

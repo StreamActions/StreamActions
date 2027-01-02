@@ -23,6 +23,7 @@ using StreamActions.Core.Betting;
 using StreamActions.Core.Configuration;
 using StreamActions.Core.Engagement;
 using StreamActions.Core.Entities.Configuration;
+using StreamActions.Core.Entities.Workspaces;
 using StreamActions.Core.Events;
 using StreamActions.Core.Plugins;
 using StreamActions.Core.Polls;
@@ -157,6 +158,7 @@ public sealed class ClusterEventSerializerTests
             (new ViewerLevelUpEvent(ws, "twitch", "u1", "Viewer", 2, 3, 1500, "VIP", null, now), ClusterRoutingTarget.BroadcastAll, ws),
             (new ChannelPointRedemptionRequestedEvent(ws, "twitch", "ch1", "r1", "rew1", "Hydrate", 100, null, "u1", "viewer", "Viewer", null, now), ClusterRoutingTarget.OwningSinkShard, ws),
             (new InstanceBroadcastUpdatedEvent("Maintenance", InstanceBroadcastSeverity.Warning, now.AddHours(1), now), ClusterRoutingTarget.BroadcastAll, null),
+            (new WorkspaceBackupUpdatedEvent(Guid.NewGuid(), BackupArchiveScope.Workspace, ws, WorkspaceBackupJobStatus.Running, 50, "stage.export", null, null, null, now), ClusterRoutingTarget.AllWebNodes, ws),
             (new UserSessionsRevokedEvent(Guid.NewGuid(), Guid.NewGuid()), ClusterRoutingTarget.BroadcastAll, null),
             (new BettingPoolUpdatedEvent(ws, Guid.NewGuid(), "Opened", BettingPoolStatus.Open, BettingPayoutMode.Parimutuel, "Win?", "win", 0, 0, null, [], now), ClusterRoutingTarget.BroadcastAll, ws),
             (new PollUpdatedEvent(ws, Guid.NewGuid(), "Opened", EngagementInstanceStatus.Open, PollResultsVisibility.Live, PollDisplayType.BarChart, true, true, 0, 0, [], now), ClusterRoutingTarget.BroadcastAll, ws),

@@ -24,8 +24,6 @@ using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -48,7 +46,11 @@ using StreamActions.Web.Portal;
 using StreamActions.Web.Search;
 using StreamActions.Web.Security;
 using StreamActions.Web.Services;
+using System.Globalization;
+using System.Net;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.RateLimiting;
 
 namespace StreamActions.Web;
@@ -196,7 +198,12 @@ public static class WebServiceCollectionExtensions
         services.TryAddSingleton<SignalREventBus>();
         _ = services.Replace(ServiceDescriptor.Singleton<IEventBus>(static sp => sp.GetRequiredService<SignalREventBus>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OverlayClusterBridgeHostedService>());
-        _ = services.AddSignalR(static options => options.MaximumReceiveMessageSize = 32 * 1024);
+        _ = services.AddSignalR(static options =>
+        {
+            options.MaximumReceiveMessageSize = 32 * 1024;
+            options.MaximumParallelInvocationsPerClient = 4;
+            options.HandshakeTimeout = TimeSpan.FromSeconds(15);
+        });
         _ = services.Configure<HubOptions<ClusterEventBusHub>>(static options => options.MaximumReceiveMessageSize = 256 * 1024);
         services.TryAddScoped<IGlobalSearchService, GlobalSearchService>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSearchProvider, NavigationSearchProvider>());
@@ -214,32 +221,78 @@ public static class WebServiceCollectionExtensions
         _ = services.AddRateLimiter(static options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            _ = options.AddFixedWindowLimiter(SetupEndpoints.RateLimitPolicyName, static limiterOptions =>
+            options.OnRejected = static (context, cancellationToken) =>
             {
-                limiterOptions.PermitLimit = 5;
-                limiterOptions.Window = TimeSpan.FromMinutes(1);
-                limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                limiterOptions.QueueLimit = 0;
-            });
-            _ = options.AddFixedWindowLimiter(AuthEndpoints.LoginRateLimitPolicyName, static limiterOptions =>
+                _ = cancellationToken;
+                int retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter)
+                    ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                    : 10;
+                context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+                return ValueTask.CompletedTask;
+            };
+
+            PartitionedRateLimiter<HttpContext> setupPerIpLimiter = PartitionedRateLimiter.Create<HttpContext, string>(static httpContext =>
+                IsSetupRateLimitedPath(httpContext.Request.Path)
+                    ? CreateSlidingWindowPartition(ResolveClientIp(httpContext), permitLimit: 5)
+                    : RateLimitPartition.GetNoLimiter("not-setup"));
+            PartitionedRateLimiter<HttpContext> setupGlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(static httpContext =>
+                IsSetupRateLimitedPath(httpContext.Request.Path)
+                    ? CreateSlidingWindowPartition("setup-verify-global", permitLimit: 30)
+                    : RateLimitPartition.GetNoLimiter("not-setup"));
+            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(setupPerIpLimiter, setupGlobalLimiter);
+
+            _ = options.AddPolicy(RateLimitPolicyNames.SetupVerify, static httpContext =>
+                CreateSlidingWindowPartition(ResolveClientIp(httpContext), permitLimit: 5));
+
+            _ = options.AddPolicy(RateLimitPolicyNames.AuthLogin, static httpContext =>
+                CreateSlidingWindowPartition(ResolveClientIp(httpContext), permitLimit: 30));
+
+            _ = options.AddPolicy(RateLimitPolicyNames.AuthMfa, static httpContext =>
             {
-                limiterOptions.PermitLimit = 30;
-                limiterOptions.Window = TimeSpan.FromMinutes(1);
-                limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-                limiterOptions.QueueLimit = 0;
+                string userKey = AuthClaims.GetPanelUserId(httpContext.User)?.ToString("D") ?? "anon";
+                string clientIp = ResolveClientIp(httpContext);
+                return CreateSlidingWindowPartition($"{userKey}|{clientIp}", permitLimit: 10);
             });
+
+            _ = options.AddPolicy(RateLimitPolicyNames.ApiVerifier, static httpContext =>
+            {
+                string workspaceKey = ResolveWorkspaceOrConduitKey(httpContext);
+                string clientIp = ResolveClientIp(httpContext);
+                return CreateSlidingWindowPartition($"{workspaceKey}|{clientIp}", permitLimit: 60);
+            });
+
+            _ = options.AddPolicy(RateLimitPolicyNames.WebhookIngress, static httpContext =>
+                CreateWebhookIngressPartition(httpContext));
+
             _ = options.AddPolicy(PluginWebhookEndpointExtensions.WebhookRateLimitPolicyName, static httpContext =>
+                CreateWebhookIngressPartition(httpContext));
+
+            _ = options.AddPolicy(RateLimitPolicyNames.PublicOverlay, static httpContext =>
+                CreateSlidingWindowPartition(ResolveClientIp(httpContext), permitLimit: 120));
+
+            _ = options.AddPolicy(RateLimitPolicyNames.PublicPortalRead, static httpContext =>
+                CreateSlidingWindowPartition(ResolveClientIp(httpContext), permitLimit: 120));
+
+            _ = options.AddPolicy(RateLimitPolicyNames.WorkspaceExport, static httpContext =>
             {
-                string remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-                string routePattern = (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "/webhooks";
-                string partitionKey = $"{remoteIp}|{routePattern}";
-                return RateLimitPartition.GetFixedWindowLimiter(partitionKey, static _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 600,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                    QueueLimit = 0,
-                });
+                string userKey = AuthClaims.GetPanelUserId(httpContext.User)?.ToString("D") ?? ResolveClientIp(httpContext);
+                string workspaceKey = ResolveWorkspaceQueryOrCookieKey(httpContext);
+                return CreateSlidingWindowPartition($"{userKey}|{workspaceKey}", permitLimit: 10);
+            });
+
+            _ = options.AddPolicy(RateLimitPolicyNames.ApiRootBackupsRead, static httpContext =>
+            {
+                string authKey = ResolveAuthPartitionKey(httpContext);
+                string clientIp = ResolveClientIp(httpContext);
+                return CreateSlidingWindowPartition($"{authKey}|{clientIp}", permitLimit: 60);
+            });
+
+            _ = options.AddPolicy(RateLimitPolicyNames.ApiRootBackupsWrite, static httpContext =>
+            {
+                string authKey = ResolveAuthPartitionKey(httpContext);
+                string clientIp = ResolveClientIp(httpContext);
+                return CreateSlidingWindowPartition($"{authKey}|{clientIp}", permitLimit: 10);
             });
         });
         _ = services.AddHealthChecks()
@@ -259,8 +312,8 @@ public static class WebServiceCollectionExtensions
 
         _ = app.UseMiddleware<SecurityHeadersMiddleware>();
         _ = app.UseClusterEventBusAuthentication();
-        _ = app.UseRateLimiter();
         _ = app.UseAuthentication();
+        _ = app.UseRateLimiter();
         _ = app.UseMiddleware<UiCultureResolutionMiddleware>();
         _ = app.UseAuthorization();
         _ = app.UseAntiforgery();
@@ -290,6 +343,7 @@ public static class WebServiceCollectionExtensions
         _ = app.MapMfaEndpoints();
         _ = app.MapUiPreferenceEndpoints();
         _ = app.MapWorkspaceExportEndpoints();
+        _ = app.MapRootBackupApiEndpoints();
         _ = app.MapMediaVfsEndpoints();
         _ = app.MapOverlayEndpoints();
         _ = app.MapOverlayCupEndpoints();
@@ -356,5 +410,138 @@ public static class WebServiceCollectionExtensions
         }
 
         return app;
+    }
+
+    /// <summary>
+    /// Creates a 1-minute sliding-window rate-limit partition with 6 segments and zero queueing.
+    /// </summary>
+    /// <param name="partitionKey">The normalized partition key.</param>
+    /// <param name="permitLimit">The maximum requests permitted per 1-minute window.</param>
+    /// <returns>The configured <see cref="RateLimitPartition{TKey}"/>.</returns>
+    private static RateLimitPartition<string> CreateSlidingWindowPartition(string partitionKey, int permitLimit) =>
+        RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromMinutes(1),
+            SegmentsPerWindow = 6,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0,
+        });
+
+    /// <summary>
+    /// Creates the shared webhook ingress partition keyed by <c>(WorkspaceId, IP)</c> (120/min).
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <returns>The configured <see cref="RateLimitPartition{TKey}"/>.</returns>
+    private static RateLimitPartition<string> CreateWebhookIngressPartition(HttpContext httpContext)
+    {
+        string workspaceKey = ResolveWorkspaceOrConduitKey(httpContext);
+        string clientIp = ResolveClientIp(httpContext);
+        return CreateSlidingWindowPartition($"{workspaceKey}|{clientIp}", permitLimit: 120);
+    }
+
+    /// <summary>
+    /// Determines whether the request path targets the setup verification or bootstrap-token request endpoints.
+    /// </summary>
+    /// <param name="path">The incoming request path.</param>
+    /// <returns><see langword="true"/> when the path is <c>/setup/verify</c> or <c>/setup/request-token</c>; otherwise, <see langword="false"/>.</returns>
+    private static bool IsSetupRateLimitedPath(PathString path) =>
+        path.Equals("/setup/verify", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/setup/request-token", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Resolves a normalized remote client IP string, unwrapping IPv4-mapped IPv6 addresses and falling back to <c>unknown</c>.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <returns>The normalized client IP partition key.</returns>
+    private static string ResolveClientIp(HttpContext httpContext)
+    {
+        IPAddress? remoteIp = httpContext.Connection.RemoteIpAddress;
+        if (remoteIp is null)
+        {
+            return "unknown";
+        }
+
+        if (remoteIp.IsIPv4MappedToIPv6)
+        {
+            remoteIp = remoteIp.MapToIPv4();
+        }
+
+        return remoteIp.ToString();
+    }
+
+    /// <summary>
+    /// Resolves the lowercase workspace or conduit route partition key for API verifier and webhook endpoints.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <returns>The workspace or conduit identifier key, or <c>global</c> if absent.</returns>
+    private static string ResolveWorkspaceOrConduitKey(HttpContext httpContext)
+    {
+        if (httpContext.Request.RouteValues.TryGetValue("workspaceId", out object? rawWorkspaceId)
+            && rawWorkspaceId is not null)
+        {
+            string? value = rawWorkspaceId.ToString()?.Trim();
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value.ToUpperInvariant();
+            }
+        }
+
+        if (httpContext.Request.RouteValues.TryGetValue("conduitId", out object? rawConduitId)
+            && rawConduitId is not null)
+        {
+            string? value = rawConduitId.ToString()?.Trim();
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return $"CONDUIT:{value.ToUpperInvariant()}";
+            }
+        }
+
+        return "global";
+    }
+
+    /// <summary>
+    /// Resolves the workspace partition key from query string, route values, or workspace selection cookie.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <returns>The normalized workspace identifier key, or <c>default</c> when unavailable.</returns>
+    private static string ResolveWorkspaceQueryOrCookieKey(HttpContext httpContext)
+    {
+        string? rawWorkspaceId = httpContext.Request.Query["workspaceId"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(rawWorkspaceId)
+            && httpContext.Request.RouteValues.TryGetValue("workspaceId", out object? routeWorkspaceId))
+        {
+            rawWorkspaceId = routeWorkspaceId?.ToString();
+        }
+
+        if (string.IsNullOrWhiteSpace(rawWorkspaceId))
+        {
+            _ = httpContext.Request.Cookies.TryGetValue(AuthClaims.WorkspaceCookieName, out rawWorkspaceId);
+        }
+
+        return string.IsNullOrWhiteSpace(rawWorkspaceId) ? "default" : rawWorkspaceId.Trim().ToUpperInvariant();
+    }
+
+    /// <summary>
+    /// Resolves a non-secret rate-limit partition key representing the authenticated user or hashed authorization header.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <returns>A safe partition key that never stores raw credentials.</returns>
+    private static string ResolveAuthPartitionKey(HttpContext httpContext)
+    {
+        Guid? userId = AuthClaims.GetPanelUserId(httpContext.User);
+        if (userId.HasValue)
+        {
+            return $"user:{userId.Value:D}";
+        }
+
+        string? authHeader = httpContext.Request.Headers.Authorization.FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(authHeader))
+        {
+            byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(authHeader));
+            return $"auth:{Convert.ToHexString(digest.AsSpan(0, 8))}";
+        }
+
+        return "anon";
     }
 }

@@ -43,7 +43,8 @@ internal static class ExternalTriggerEndpoints
         _ = endpoints.MapPost(
                 "/api/v1/workspaces/{workspaceId:guid}/triggers/{triggerSlug}",
                 HandleInvokeAsync)
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .RequireRateLimiting(RateLimitPolicyNames.ApiVerifier);
 
         return endpoints;
     }

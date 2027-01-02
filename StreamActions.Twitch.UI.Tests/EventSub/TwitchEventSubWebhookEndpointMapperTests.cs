@@ -32,6 +32,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.RateLimiting;
 using Xunit;
 
 namespace StreamActions.Twitch.UI.Tests.EventSub;
@@ -501,8 +502,11 @@ public sealed class TwitchEventSubWebhookEndpointMapperTests
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
             _ = builder.Logging.ClearProviders();
             _ = builder.WebHost.UseUrls("http://127.0.0.1:0");
+            _ = builder.Services.AddRateLimiter(static options =>
+                _ = options.AddPolicy(TwitchEventSubWebhookEndpointMapper.WebhookRateLimitPolicyName, static _ => RateLimitPartition.GetNoLimiter("test")));
 
             WebApplication app = builder.Build();
+            _ = app.UseRateLimiter();
             RouteGroupBuilder webhookGroup = app.MapGroup($"/webhooks/{mapper.PluginId}");
             mapper.MapWebhookEndpoints(webhookGroup);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);

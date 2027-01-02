@@ -48,9 +48,14 @@ public sealed class VerifierTokenService : IVerifierTokenService
     public const int MaxAllowedLifetimeDays = 3650;
 
     /// <summary>
-    /// Canonical prefix prepended to generated raw verifier tokens.
+    /// Canonical prefix prepended to generated raw workspace verifier tokens.
     /// </summary>
     private const string _rawTokenPrefix = "sa_vt_";
+
+    /// <summary>
+    /// Canonical prefix prepended to generated raw root-scoped personal access tokens.
+    /// </summary>
+    private const string _rawRootTokenPrefix = "sa_rt_";
 
     /// <summary>
     /// Maximum length of a human-readable verifier token name.
@@ -185,6 +190,7 @@ public sealed class VerifierTokenService : IVerifierTokenService
         WorkspaceVerifierToken entity = new()
         {
             Id = Guid.CreateVersion7(),
+            ScopeLevel = VerifierTokenOwnerScope.Workspace,
             WorkspaceId = request.WorkspaceId,
             Name = normalizedName,
             TokenHashSha256 = tokenHashHex,
@@ -306,7 +312,7 @@ public sealed class VerifierTokenService : IVerifierTokenService
                 ErrorMessage: "Verifier token is invalid.");
         }
 
-        if (token.WorkspaceId != workspaceId)
+        if (token.ScopeLevel != VerifierTokenOwnerScope.Workspace || token.WorkspaceId != workspaceId)
         {
             return new VerifierTokenValidationResult(
                 VerifierTokenValidationStatus.MissingOrInvalid,
@@ -367,14 +373,214 @@ public sealed class VerifierTokenService : IVerifierTokenService
         return ComputeEffectivePolicy(instanceSettings, workspace);
     }
 
+    /// <inheritdoc/>
+    public async ValueTask<RootVerifierTokenCreationResult> CreateRootTokenAsync(
+        CreateRootVerifierTokenRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Name);
+
+        string normalizedName = request.Name.Trim();
+        if (normalizedName.Length > _maxNameLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(request),
+                normalizedName.Length,
+                $"Verifier token name must be {_maxNameLength} characters or fewer.");
+        }
+
+        if (request.CreatedByUserId.HasValue && request.CreatedByUserId.Value == Guid.Empty)
+        {
+            throw new ArgumentException("Creator user identifier must not be an empty GUID.", nameof(request));
+        }
+
+        List<string> normalizedScopes = NormalizeAndValidateScopes(request.Scopes, allowRootScopesOnly: true);
+
+        InstanceSettings instanceSettings = await this._instanceSettingsService
+            .GetAsync(cancellationToken)
+            .ConfigureAwait(false);
+        EffectiveVerifierTokenPolicy policy = ComputeRootPolicy(instanceSettings);
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        ValidateExpiryAgainstPolicy(request.ExpiresAtUtc, now, policy);
+
+        string rawToken = GenerateRawToken(_rawRootTokenPrefix);
+        string tokenHashHex = ComputeSha256Hex(rawToken);
+
+        WorkspaceVerifierToken entity = new()
+        {
+            Id = Guid.CreateVersion7(),
+            ScopeLevel = VerifierTokenOwnerScope.Root,
+            WorkspaceId = null,
+            CreatedByUserId = request.CreatedByUserId,
+            Name = normalizedName,
+            TokenHashSha256 = tokenHashHex,
+            ScopesJson = JsonSerializer.Serialize(normalizedScopes, _jsonOptions),
+            OverlayId = null,
+            ExpiresAtUtc = request.ExpiresAtUtc,
+            CreatedAtUtc = now,
+            LastUsedAtUtc = null,
+        };
+
+        WorkspaceVerifierToken persisted = await this._tokenStore.CreateAsync(entity, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new RootVerifierTokenCreationResult(ToRootSummary(persisted, now), rawToken);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<RootVerifierTokenSummary>> ListRootTokensAsync(
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<WorkspaceVerifierToken> tokens = await this._tokenStore
+            .ListRootTokensAsync(cancellationToken)
+            .ConfigureAwait(false);
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+
+        return [.. tokens.Select(t => ToRootSummary(t, now))];
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<bool> RevokeRootTokenAsync(
+        Guid tokenId,
+        CancellationToken cancellationToken = default) =>
+        tokenId != Guid.Empty && await this._tokenStore.RevokeRootAsync(tokenId, cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc/>
+    public async ValueTask<RootVerifierTokenCreationResult> RotateRootTokenAsync(
+        RotateRootVerifierTokenRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.TokenId == Guid.Empty)
+        {
+            throw new ArgumentException("Token identifier must not be empty.", nameof(request));
+        }
+
+        WorkspaceVerifierToken existing = await this._tokenStore
+            .GetRootByIdAsync(request.TokenId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Root verifier token '{request.TokenId}' was not found.");
+
+        InstanceSettings instanceSettings = await this._instanceSettingsService
+            .GetAsync(cancellationToken)
+            .ConfigureAwait(false);
+        EffectiveVerifierTokenPolicy policy = ComputeRootPolicy(instanceSettings);
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+
+        DateTimeOffset? targetExpiresAtUtc = request.ClearExpiry
+            ? null
+            : request.ExpiresAtUtc ?? existing.ExpiresAtUtc;
+        ValidateExpiryAgainstPolicy(targetExpiresAtUtc, now, policy);
+
+        string newRawToken = GenerateRawToken(_rawRootTokenPrefix);
+        string newHashHex = ComputeSha256Hex(newRawToken);
+
+        WorkspaceVerifierToken updated = await this._tokenStore
+            .RotateRootAsync(request.TokenId, newHashHex, targetExpiresAtUtc, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Root verifier token '{request.TokenId}' was not found.");
+
+        return new RootVerifierTokenCreationResult(ToRootSummary(updated, now), newRawToken);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<RootVerifierTokenValidationResult> ValidateRootTokenAsync(
+        string? rawToken,
+        string requiredScope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requiredScope);
+
+        if (string.IsNullOrWhiteSpace(rawToken))
+        {
+            return new RootVerifierTokenValidationResult(
+                VerifierTokenValidationStatus.MissingOrInvalid,
+                ErrorMessage: "Root verifier token is missing or invalid.");
+        }
+
+        string trimmedToken = rawToken.Trim();
+        byte[] candidateHashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(trimmedToken));
+        string candidateHashHex = Convert.ToHexStringLower(candidateHashBytes);
+
+        WorkspaceVerifierToken? token = await this._tokenStore
+            .GetByHashAsync(candidateHashHex, cancellationToken)
+            .ConfigureAwait(false);
+        if (token is null)
+        {
+            return new RootVerifierTokenValidationResult(
+                VerifierTokenValidationStatus.MissingOrInvalid,
+                ErrorMessage: "Root verifier token is invalid.");
+        }
+
+        byte[]? storedHashBytes = TryDecodeSha256Hex(token.TokenHashSha256);
+        if (storedHashBytes is null || !CryptographicOperations.FixedTimeEquals(candidateHashBytes, storedHashBytes))
+        {
+            return new RootVerifierTokenValidationResult(
+                VerifierTokenValidationStatus.MissingOrInvalid,
+                ErrorMessage: "Root verifier token is invalid.");
+        }
+
+        if (token.ScopeLevel != VerifierTokenOwnerScope.Root || token.WorkspaceId is not null)
+        {
+            return new RootVerifierTokenValidationResult(
+                VerifierTokenValidationStatus.MissingOrInvalid,
+                ErrorMessage: "Root verifier token is invalid.");
+        }
+
+        DateTimeOffset now = this._timeProvider.GetUtcNow();
+        if (token.ExpiresAtUtc.HasValue && token.ExpiresAtUtc.Value <= now)
+        {
+            return new RootVerifierTokenValidationResult(
+                VerifierTokenValidationStatus.Expired,
+                ErrorMessage: "Root verifier token has expired.");
+        }
+
+        IReadOnlyList<string> scopes = ParseScopes(token.ScopesJson);
+        if (!VerifierTokenScopes.IsValidRootScope(requiredScope) || !scopes.Contains(requiredScope, StringComparer.Ordinal))
+        {
+            return new RootVerifierTokenValidationResult(
+                VerifierTokenValidationStatus.InsufficientScope,
+                ErrorMessage: $"Root verifier token lacks required scope '{requiredScope}'.");
+        }
+
+        await this._tokenStore.TouchLastUsedAsync(token.Id, now, cancellationToken).ConfigureAwait(false);
+        RootVerifierTokenSummary summary = ToRootSummary(token, now) with { LastUsedAtUtc = now };
+
+        return new RootVerifierTokenValidationResult(
+            VerifierTokenValidationStatus.Valid,
+            Token: summary);
+    }
+
+    /// <summary>
+    /// Computes the expiration policy applied to root-scoped personal access tokens from instance settings.
+    /// </summary>
+    /// <param name="instanceSettings">The root instance settings.</param>
+    /// <returns>An <see cref="EffectiveVerifierTokenPolicy"/> containing the instance-level requirements.</returns>
+    private static EffectiveVerifierTokenPolicy ComputeRootPolicy(InstanceSettings instanceSettings)
+    {
+        int? rootMax = instanceSettings.MaxVerifierTokenLifetimeDays is > 0
+            ? instanceSettings.MaxVerifierTokenLifetimeDays
+            : null;
+
+        return new EffectiveVerifierTokenPolicy(
+            EffectiveRequireExpiry: instanceSettings.RequireVerifierTokenExpiry,
+            EffectiveMaxLifetimeDays: rootMax,
+            RootRequireExpiry: instanceSettings.RequireVerifierTokenExpiry,
+            WorkspaceRequireExpiry: false,
+            RootMaxLifetimeDays: rootMax,
+            WorkspaceMaxLifetimeDays: null);
+    }
+
     /// <summary>
     /// Generates a new URL-safe verifier token with 256 bits of CSPRNG entropy.
     /// </summary>
+    /// <param name="prefix">The prefix identifying the token domain.</param>
     /// <returns>The raw verifier token string.</returns>
-    private static string GenerateRawToken()
+    private static string GenerateRawToken(string prefix = _rawTokenPrefix)
     {
         byte[] entropy = RandomNumberGenerator.GetBytes(TokenEntropyByteCount);
-        return string.Concat(_rawTokenPrefix, Base64Url.EncodeToString(entropy));
+        return string.Concat(prefix, Base64Url.EncodeToString(entropy));
     }
 
     /// <summary>
@@ -411,8 +617,14 @@ public sealed class VerifierTokenService : IVerifierTokenService
     /// Validates and deduplicates the requested verifier token scopes.
     /// </summary>
     /// <param name="scopes">The candidate scope collection.</param>
+    /// <param name="allowRootScopesOnly">
+    /// When <see langword="true"/>, requires every scope to pass <see cref="VerifierTokenScopes.IsValidRootScope"/>;
+    /// otherwise requires every scope to pass <see cref="VerifierTokenScopes.IsValid"/>.
+    /// </param>
     /// <returns>A deduplicated list of valid scopes.</returns>
-    private static List<string> NormalizeAndValidateScopes(IReadOnlyCollection<string> scopes)
+    private static List<string> NormalizeAndValidateScopes(
+        IReadOnlyCollection<string> scopes,
+        bool allowRootScopesOnly = false)
     {
         ArgumentNullException.ThrowIfNull(scopes);
         List<string> normalized = [];
@@ -426,9 +638,16 @@ public sealed class VerifierTokenService : IVerifierTokenService
             }
 
             string scope = rawScope.Trim();
-            if (!VerifierTokenScopes.IsValid(scope))
+            bool valid = allowRootScopesOnly
+                ? VerifierTokenScopes.IsValidRootScope(scope)
+                : VerifierTokenScopes.IsValid(scope);
+            if (!valid)
             {
-                throw new ArgumentException($"Unknown verifier token scope '{scope}'.", nameof(scopes));
+                throw new ArgumentException(
+                    allowRootScopesOnly
+                        ? $"Unknown or non-root verifier token scope '{scope}'."
+                        : $"Unknown verifier token scope '{scope}'.",
+                    nameof(scopes));
             }
 
             if (seen.Add(scope))
@@ -506,18 +725,35 @@ public sealed class VerifierTokenService : IVerifierTokenService
     }
 
     /// <summary>
-    /// Maps a <see cref="WorkspaceVerifierToken"/> entity to a non-secret <see cref="VerifierTokenSummary"/>.
+    /// Maps a workspace-scoped <see cref="WorkspaceVerifierToken"/> entity to a non-secret <see cref="VerifierTokenSummary"/>.
     /// </summary>
-    /// <param name="entity">The persisted token entity.</param>
+    /// <param name="entity">The persisted workspace token entity.</param>
     /// <param name="now">The current UTC timestamp.</param>
     /// <returns>A non-secret <see cref="VerifierTokenSummary"/>.</returns>
     private static VerifierTokenSummary ToSummary(WorkspaceVerifierToken entity, DateTimeOffset now) =>
         new(
             Id: entity.Id,
-            WorkspaceId: entity.WorkspaceId,
+            WorkspaceId: entity.WorkspaceId ?? throw new InvalidOperationException($"Workspace verifier token '{entity.Id}' is missing a WorkspaceId."),
             Name: entity.Name,
             Scopes: ParseScopes(entity.ScopesJson),
             OverlayId: entity.OverlayId,
+            ExpiresAtUtc: entity.ExpiresAtUtc,
+            CreatedAtUtc: entity.CreatedAtUtc,
+            LastUsedAtUtc: entity.LastUsedAtUtc,
+            IsExpired: entity.ExpiresAtUtc.HasValue && entity.ExpiresAtUtc.Value <= now);
+
+    /// <summary>
+    /// Maps a root-scoped <see cref="WorkspaceVerifierToken"/> entity to a non-secret <see cref="RootVerifierTokenSummary"/>.
+    /// </summary>
+    /// <param name="entity">The persisted root token entity.</param>
+    /// <param name="now">The current UTC timestamp.</param>
+    /// <returns>A non-secret <see cref="RootVerifierTokenSummary"/>.</returns>
+    private static RootVerifierTokenSummary ToRootSummary(WorkspaceVerifierToken entity, DateTimeOffset now) =>
+        new(
+            Id: entity.Id,
+            Name: entity.Name,
+            Scopes: ParseScopes(entity.ScopesJson),
+            CreatedByUserId: entity.CreatedByUserId,
             ExpiresAtUtc: entity.ExpiresAtUtc,
             CreatedAtUtc: entity.CreatedAtUtc,
             LastUsedAtUtc: entity.LastUsedAtUtc,

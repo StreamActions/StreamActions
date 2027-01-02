@@ -64,6 +64,16 @@ public sealed class ViewerPortalRateLimiter : IViewerPortalRateLimiter
     private const string _unknownIpKey = "unknown";
 
     /// <summary>
+    /// Minimum cooldown between full dictionary stale-entry prune sweeps.
+    /// </summary>
+    private static readonly long _pruneCooldownTicks = TimeSpan.FromSeconds(5).Ticks;
+
+    /// <summary>
+    /// Retry-after delay returned when the bucket dictionary remains at capacity after pruning.
+    /// </summary>
+    private static readonly TimeSpan _capacityRetryAfter = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// Time provider supplying UTC timestamps for sliding-window evaluation.
     /// </summary>
     private readonly TimeProvider _timeProvider;
@@ -87,6 +97,11 @@ public sealed class ViewerPortalRateLimiter : IViewerPortalRateLimiter
     /// Monotonic request counter used to trigger periodic stale-key sweeps.
     /// </summary>
     private long _consumeCount;
+
+    /// <summary>
+    /// UTC timestamp in ticks of the most recent prune sweep.
+    /// </summary>
+    private long _lastPruneUtcTicks;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ViewerPortalRateLimiter"/> class.
@@ -121,14 +136,41 @@ public sealed class ViewerPortalRateLimiter : IViewerPortalRateLimiter
     {
         long nowTicks = this._timeProvider.GetUtcNow().UtcTicks;
         string normalizedIp = string.IsNullOrWhiteSpace(clientIp) ? _unknownIpKey : clientIp.Trim();
-
-        SlidingWindowBucket ipBucket = this._ipBuckets.GetOrAdd(normalizedIp, static _ => new SlidingWindowBucket());
-        SlidingWindowBucket? viewerBucket = viewerProfileId.HasValue && viewerProfileId.Value != Guid.Empty
-            ? this._viewerBuckets.GetOrAdd((workspaceId, viewerProfileId.Value), static _ => new SlidingWindowBucket())
-            : null;
-
         long ipWindowTicks = this._options.IpWindow.Ticks;
         long viewerWindowTicks = this._options.ViewerWindow.Ticks;
+
+        if (!this._ipBuckets.TryGetValue(normalizedIp, out SlidingWindowBucket? ipBucket))
+        {
+            if (this._ipBuckets.Count >= this._options.MaxTrackedKeys)
+            {
+                this.TryPruneWithCooldown(nowTicks, viewerWindowTicks, ipWindowTicks);
+                if (this._ipBuckets.Count >= this._options.MaxTrackedKeys)
+                {
+                    return new ViewerPortalRateLimitResult(IsAllowed: false, RetryAfter: _capacityRetryAfter);
+                }
+            }
+
+            ipBucket = this._ipBuckets.GetOrAdd(normalizedIp, static _ => new SlidingWindowBucket());
+        }
+
+        SlidingWindowBucket? viewerBucket = null;
+        if (viewerProfileId.HasValue && viewerProfileId.Value != Guid.Empty)
+        {
+            (Guid WorkspaceId, Guid ViewerProfileId) viewerKey = (workspaceId, viewerProfileId.Value);
+            if (!this._viewerBuckets.TryGetValue(viewerKey, out viewerBucket))
+            {
+                if (this._viewerBuckets.Count >= this._options.MaxTrackedKeys)
+                {
+                    this.TryPruneWithCooldown(nowTicks, viewerWindowTicks, ipWindowTicks);
+                    if (this._viewerBuckets.Count >= this._options.MaxTrackedKeys)
+                    {
+                        return new ViewerPortalRateLimitResult(IsAllowed: false, RetryAfter: _capacityRetryAfter);
+                    }
+                }
+
+                viewerBucket = this._viewerBuckets.GetOrAdd(viewerKey, static _ => new SlidingWindowBucket());
+            }
+        }
 
         TimeSpan? retryAfter = null;
         if (viewerBucket is not null)
@@ -173,13 +215,35 @@ public sealed class ViewerPortalRateLimiter : IViewerPortalRateLimiter
             || this._viewerBuckets.Count > this._options.MaxTrackedKeys
             || this._ipBuckets.Count > this._options.MaxTrackedKeys)
         {
-            PruneStaleEntries(this._viewerBuckets, nowTicks, viewerWindowTicks, this._options.MaxTrackedKeys);
-            PruneStaleEntries(this._ipBuckets, nowTicks, ipWindowTicks, this._options.MaxTrackedKeys);
+            this.TryPruneWithCooldown(nowTicks, viewerWindowTicks, ipWindowTicks);
         }
 
         return retryAfter.HasValue
             ? new ViewerPortalRateLimitResult(IsAllowed: false, RetryAfter: retryAfter.Value)
             : new ViewerPortalRateLimitResult(IsAllowed: true, RetryAfter: null);
+    }
+
+    /// <summary>
+    /// Attempts to run <see cref="PruneStaleEntries{TKey}"/> at most once per <see cref="_pruneCooldownTicks"/> interval.
+    /// </summary>
+    /// <param name="nowTicks">The current UTC timestamp in ticks.</param>
+    /// <param name="viewerWindowTicks">The viewer sliding window duration in ticks.</param>
+    /// <param name="ipWindowTicks">The IP sliding window duration in ticks.</param>
+    private void TryPruneWithCooldown(long nowTicks, long viewerWindowTicks, long ipWindowTicks)
+    {
+        long lastPrune = Volatile.Read(ref this._lastPruneUtcTicks);
+        if (lastPrune != 0 && nowTicks >= lastPrune && (nowTicks - lastPrune) < _pruneCooldownTicks)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref this._lastPruneUtcTicks, nowTicks, lastPrune) != lastPrune)
+        {
+            return;
+        }
+
+        PruneStaleEntries(this._viewerBuckets, nowTicks, viewerWindowTicks, this._options.MaxTrackedKeys);
+        PruneStaleEntries(this._ipBuckets, nowTicks, ipWindowTicks, this._options.MaxTrackedKeys);
     }
 
     /// <summary>

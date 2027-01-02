@@ -54,7 +54,22 @@ public static class VerifierTokenScopes
     public const string ApiTriggersInvoke = "api:triggers:invoke";
 
     /// <summary>
-    /// Gets all built-in verifier token scope constants.
+    /// Grants read-only access to instance-wide workspace metadata over root-scoped personal access tokens.
+    /// </summary>
+    public const string RootWorkspacesRead = "root:workspaces:read";
+
+    /// <summary>
+    /// Grants read-only access to instance-wide and workspace backup job metadata and downloads over root-scoped personal access tokens.
+    /// </summary>
+    public const string RootBackupsRead = "root:backups:read";
+
+    /// <summary>
+    /// Grants permission to trigger, manage, and delete instance-wide and workspace backups over root-scoped personal access tokens.
+    /// </summary>
+    public const string RootBackupsWrite = "root:backups:write";
+
+    /// <summary>
+    /// Gets all built-in workspace-scoped verifier token scope constants.
     /// </summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -67,18 +82,48 @@ public static class VerifierTokenScopes
     ];
 
     /// <summary>
-    /// Determines whether <paramref name="scope"/> matches one of the built-in verifier token scopes.
+    /// Gets all built-in root-only personal access token scope constants.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// These scopes are intentionally excluded from <see cref="All"/> so workspace-scoped token forms never expose root privileges.
+    /// </para>
+    /// </remarks>
+    public static IReadOnlyList<string> RootScopes { get; } =
+    [
+        RootWorkspacesRead,
+        RootBackupsRead,
+        RootBackupsWrite,
+    ];
+
+    /// <summary>
+    /// Determines whether <paramref name="scope"/> matches one of the built-in workspace-scoped verifier token scopes.
     /// </summary>
     /// <param name="scope">The candidate scope string.</param>
-    /// <returns><see langword="true"/> if <paramref name="scope"/> is a recognized built-in scope; otherwise, <see langword="false"/>.</returns>
-    public static bool IsValid(string? scope)
+    /// <returns><see langword="true"/> if <paramref name="scope"/> is a recognized workspace scope; otherwise, <see langword="false"/>.</returns>
+    public static bool IsValid(string? scope) => ContainsExactScope(All, scope);
+
+    /// <summary>
+    /// Determines whether <paramref name="scope"/> matches one of the built-in root-only personal access token scopes.
+    /// </summary>
+    /// <param name="scope">The candidate scope string.</param>
+    /// <returns><see langword="true"/> if <paramref name="scope"/> is a recognized root scope; otherwise, <see langword="false"/>.</returns>
+    public static bool IsValidRootScope(string? scope) => ContainsExactScope(RootScopes, scope);
+
+    /// <summary>
+    /// Performs an ordinal exact-match lookup of <paramref name="scope"/> within <paramref name="allowedScopes"/>.
+    /// </summary>
+    /// <param name="allowedScopes">The list of permitted scope constants.</param>
+    /// <param name="scope">The candidate scope string.</param>
+    /// <returns><see langword="true"/> if an exact match exists; otherwise, <see langword="false"/>.</returns>
+    private static bool ContainsExactScope(IReadOnlyList<string> allowedScopes, string? scope)
     {
         if (string.IsNullOrWhiteSpace(scope))
         {
             return false;
         }
 
-        foreach (string candidate in All)
+        foreach (string candidate in allowedScopes)
         {
             if (string.Equals(candidate, scope, StringComparison.Ordinal))
             {

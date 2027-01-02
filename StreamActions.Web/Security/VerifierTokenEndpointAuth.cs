@@ -35,6 +35,17 @@ public sealed record VerifierTokenAuthResult(
     IResult? FailureResult);
 
 /// <summary>
+/// Result of authenticating an HTTP request with a root-scoped personal access token against <see cref="IVerifierTokenService"/>.
+/// </summary>
+/// <param name="IsAuthenticated">Whether the request was authorized for the required root-only scope.</param>
+/// <param name="ValidationResult">The underlying validation result returned by <see cref="IVerifierTokenService"/>.</param>
+/// <param name="FailureResult">The structured HTTP 401, 403, or 503 <see cref="IResult"/> when <paramref name="IsAuthenticated"/> is <see langword="false"/>.</param>
+public sealed record RootVerifierTokenAuthResult(
+    bool IsAuthenticated,
+    RootVerifierTokenValidationResult ValidationResult,
+    IResult? FailureResult);
+
+/// <summary>
 /// Minimal API helper for extracting and validating scoped workspace verifier tokens from HTTP requests.
 /// </summary>
 public static class VerifierTokenEndpointAuth
@@ -169,6 +180,52 @@ public static class VerifierTokenEndpointAuth
     }
 
     /// <summary>
+    /// Authenticates an HTTP request using a root-scoped personal access token (<c>sa_rt_...</c>)
+    /// from <c>Authorization: Bearer</c> or <see cref="TokenHeaderName"/>.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <param name="tokenService">The verifier token service, or <see langword="null"/> when unavailable.</param>
+    /// <param name="requiredScope">The required root-only scope constant.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="RootVerifierTokenAuthResult"/> containing either the validated root token summary or a structured HTTP 401, 403, or 503 <see cref="IResult"/>.</returns>
+    public static async ValueTask<RootVerifierTokenAuthResult> AuthenticateRootAsync(
+        HttpContext httpContext,
+        IVerifierTokenService? tokenService,
+        string requiredScope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requiredScope);
+
+        if (tokenService is null)
+        {
+            RootVerifierTokenValidationResult unavailable = new(
+                VerifierTokenValidationStatus.MissingOrInvalid,
+                ErrorMessage: "Verifier token service is unavailable.");
+            IResult unavailableResult = Results.Json(
+                new VerifierTokenAuthErrorResponse(
+                    Error: "service_unavailable",
+                    Code: "verifier_token_service_unavailable",
+                    Message: unavailable.ErrorMessage!),
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+            return new RootVerifierTokenAuthResult(false, unavailable, unavailableResult);
+        }
+
+        string? rawToken = ExtractToken(httpContext.Request);
+        RootVerifierTokenValidationResult validation = await tokenService
+            .ValidateRootTokenAsync(rawToken, requiredScope, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (validation.IsValid)
+        {
+            return new RootVerifierTokenAuthResult(true, validation, null);
+        }
+
+        IResult failureResult = BuildFailureResult(validation.Status, validation.ErrorMessage, requiredScope, "Root API token");
+        return new RootVerifierTokenAuthResult(false, validation, failureResult);
+    }
+
+    /// <summary>
     /// Maps a failed <see cref="VerifierTokenValidationResult"/> to a structured HTTP 401 or 403 <see cref="IResult"/>.
     /// </summary>
     /// <param name="validation">The failed validation result.</param>
@@ -177,38 +234,52 @@ public static class VerifierTokenEndpointAuth
     public static IResult ToFailureResult(VerifierTokenValidationResult validation, string requiredScope)
     {
         ArgumentNullException.ThrowIfNull(validation);
+        return BuildFailureResult(validation.Status, validation.ErrorMessage, requiredScope, "Verifier token");
+    }
 
-        return validation.Status switch
+    /// <summary>
+    /// Maps a non-valid <see cref="VerifierTokenValidationStatus"/> to a structured JSON HTTP 401 or 403 <see cref="IResult"/>.
+    /// </summary>
+    /// <param name="status">The validation outcome status.</param>
+    /// <param name="errorMessage">Optional error message from token validation.</param>
+    /// <param name="requiredScope">The required scope string for diagnostic context.</param>
+    /// <param name="tokenLabel">The human-readable token kind used in fallback messages.</param>
+    /// <returns>A structured JSON HTTP error <see cref="IResult"/>.</returns>
+    private static IResult BuildFailureResult(
+        VerifierTokenValidationStatus status,
+        string? errorMessage,
+        string requiredScope,
+        string tokenLabel) =>
+        status switch
         {
             VerifierTokenValidationStatus.Expired => Results.Json(
                 new VerifierTokenAuthErrorResponse(
                     Error: "unauthorized",
                     Code: "token_expired",
-                    Message: validation.ErrorMessage ?? "Verifier token has expired."),
+                    Message: errorMessage ?? $"{tokenLabel} has expired."),
                 statusCode: StatusCodes.Status401Unauthorized),
 
             VerifierTokenValidationStatus.InsufficientScope => Results.Json(
                 new VerifierTokenAuthErrorResponse(
                     Error: "forbidden",
                     Code: "insufficient_scope",
-                    Message: validation.ErrorMessage ?? $"Verifier token lacks required scope '{requiredScope}'."),
+                    Message: errorMessage ?? $"{tokenLabel} lacks required scope '{requiredScope}'."),
                 statusCode: StatusCodes.Status403Forbidden),
 
             VerifierTokenValidationStatus.OverlayMismatch => Results.Json(
                 new VerifierTokenAuthErrorResponse(
                     Error: "forbidden",
                     Code: "overlay_mismatch",
-                    Message: validation.ErrorMessage ?? "Verifier token is bound to a different overlay."),
+                    Message: errorMessage ?? $"{tokenLabel} is bound to a different overlay."),
                 statusCode: StatusCodes.Status403Forbidden),
-            VerifierTokenValidationStatus.Valid => throw new ArgumentException("Cannot create failure result for a valid validation result.", nameof(validation)),
+            VerifierTokenValidationStatus.Valid => throw new ArgumentException("Cannot create failure result for a valid validation result.", nameof(status)),
             VerifierTokenValidationStatus.MissingOrInvalid or _ => Results.Json(
                 new VerifierTokenAuthErrorResponse(
                     Error: "unauthorized",
                     Code: "missing_or_invalid_token",
-                    Message: validation.ErrorMessage ?? "Verifier token is missing or invalid."),
+                    Message: errorMessage ?? $"{tokenLabel} is missing or invalid."),
                 statusCode: StatusCodes.Status401Unauthorized),
         };
-    }
 
     /// <summary>
     /// Structured JSON error payload returned on verifier token authentication or authorization failure.

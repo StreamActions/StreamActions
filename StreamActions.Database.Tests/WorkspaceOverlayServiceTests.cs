@@ -424,9 +424,9 @@ public sealed class WorkspaceOverlayServiceTests
                 harness.SettingsService);
 
             using MemoryStream ms = new();
-            await archiveService.ExportGzipAsync(sourceWs, ms, includeMediaAssets: true, ct);
+            await archiveService.ExportWorkspaceZipAsync(sourceWs, ms, new WorkspaceBackupOptions { IncludeMediaAssets = true }, ct);
             ms.Position = 0;
-            await archiveService.ImportGzipAsync(targetWs, ms, ct);
+            _ = await archiveService.ImportWorkspaceZipAsync(targetWs, ms, cancellationToken: ct);
 
             WorkspaceMediaAsset? targetAsset = await harness.MediaService.GetByPathAsync(targetWs, "alerts/sparkle.png", ct);
             _ = targetAsset.Should().NotBeNull();

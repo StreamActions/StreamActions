@@ -145,6 +145,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IWorkspaceAccessService, WorkspaceAccessService>();
         services.TryAddSingleton<ITotpService, TotpService>();
         services.TryAddScoped<IMfaPolicyService, MfaPolicyService>();
+        services.TryAddScoped<IAccountLockoutService, AccountLockoutService>();
         services.TryAddSingleton<IVerifierTokenService, VerifierTokenService>();
         services.TryAddSingleton<IStreamActionsLocalizer>(static sp => new StreamActionsLocalizer(
             sp.GetRequiredService<HybridCache>(),
@@ -158,6 +159,36 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IStringLocalizer>(static sp => sp.GetRequiredService<IStreamActionsLocalizer>());
         services.TryAddSingleton<ILocalizationCatalogExplorer>(static sp => (ILocalizationCatalogExplorer)sp.GetRequiredService<IStreamActionsLocalizer>());
         services.TryAddSingleton<IWorkspaceLocalizationArchiveService, WorkspaceLocalizationArchiveService>();
+        services.TryAddSingleton<IWorkspaceBackupBlobStore>(static sp =>
+        {
+            IOptions<BootstrapOptions> bootstrapOptions = sp.GetRequiredService<IOptions<BootstrapOptions>>();
+            return bootstrapOptions.Value.MediaStorage.Provider == MediaStorageProvider.S3
+                ? new S3WorkspaceBackupBlobStore(
+                    bootstrapOptions,
+                    sp.GetService<HttpClient>(),
+                    sp.GetService<TimeProvider>())
+                : new LocalFileSystemWorkspaceBackupBlobStore(bootstrapOptions);
+        });
+        services.TryAddSingleton<WorkspaceBackupService>(static sp => new WorkspaceBackupService(
+            sp.GetRequiredService<IWorkspaceBackupBlobStore>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<WorkspaceBackupService>>(),
+            sp.GetService<IWorkspaceBackupJobStore>(),
+            sp.GetService<IWorkspaceStore>(),
+            sp.GetService<IPermissionStore>(),
+            sp.GetService<IInstanceSettingsService>(),
+            sp.GetService<IEventBus>(),
+            sp.GetService<IAuditLogService>()));
+        services.TryAddSingleton<IWorkspaceBackupService>(static sp => sp.GetRequiredService<WorkspaceBackupService>());
+        services.TryAddSingleton<WorkspaceBackupWorkerHostedService>(static sp => new WorkspaceBackupWorkerHostedService(
+            sp.GetRequiredService<WorkspaceBackupService>(),
+            sp.GetRequiredService<IWorkspaceBackupBlobStore>(),
+            sp.GetRequiredService<IOptions<BootstrapOptions>>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<WorkspaceBackupWorkerHostedService>>(),
+            sp.GetService<IWorkspaceBackupJobStore>(),
+            sp.GetService<IWorkspacePortableArchiveService>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, WorkspaceBackupWorkerHostedService>(static sp => sp.GetRequiredService<WorkspaceBackupWorkerHostedService>()));
         services.TryAddSingleton<IHostBoundPortsProvider>(EmptyHostBoundPortsProvider.Instance);
         services.TryAddSingleton<ISafeExternalHttpClient, SafeExternalHttpClient>();
         services.TryAddSingleton<IAuditLogRollbackService, AuditLogRollbackService>();

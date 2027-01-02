@@ -94,4 +94,34 @@ public sealed class PermissionGroup
     /// Gets or sets the optional Tier 1 maximum number of queued announcements per workspace for workspaces assigned to this global group.
     /// </summary>
     public int? MaxQueuedAnnouncementsPerWorkspace { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 minimum cooldown in minutes between workspace backup jobs for workspaces assigned to this global group.
+    /// </summary>
+    public int? WorkspaceBackupCooldownMinutes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum number of ready workspace backup archives retained per workspace for workspaces assigned to this global group.
+    /// </summary>
+    public int? MaxReadyBackupsPerWorkspace { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum total storage in bytes consumed by ready backup archives per workspace for workspaces assigned to this global group.
+    /// </summary>
+    public long? MaxWorkspaceBackupStorageBytes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 retention lifetime in hours for ready workspace backup archives for workspaces assigned to this global group.
+    /// </summary>
+    public int? WorkspaceBackupRetentionHours { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum number of key-value datastore entries permitted per workspace for workspaces assigned to this global group.
+    /// </summary>
+    public int? MaxKeyValueEntries { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional Tier 1 maximum serialized byte size allowed per workspace key-value entry for workspaces assigned to this global group.
+    /// </summary>
+    public int? MaxKeyValueBytes { get; set; }
 }

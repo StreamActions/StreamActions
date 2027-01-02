@@ -343,10 +343,10 @@ public sealed class AuthClusterMessagingCoverageTests
         _ = settingsEvt.Settings.Should().NotBeNull();
 
         IWorkspacePortableArchiveService archiveIface = new StubPortableArchiveService();
-        using MemoryStream gzStream = new();
-        await archiveIface.ExportGzipAsync(wsId, gzStream, ct);
-        gzStream.Position = 0;
-        await archiveIface.ImportGzipAsync(wsId, gzStream, ct);
+        using MemoryStream zipStream = new();
+        await archiveIface.ExportWorkspaceZipAsync(wsId, zipStream, new WorkspaceBackupOptions(), ct);
+        zipStream.Position = 0;
+        _ = await archiveIface.ImportWorkspaceZipAsync(wsId, zipStream, WorkspaceArchiveConflictMode.SkipExisting, ct);
 
         // Security models & CryptoPostureService.
         RootKeyBackupResult backup = new([1, 2], "fp", now);
@@ -786,7 +786,7 @@ public sealed class AuthClusterMessagingCoverageTests
     }
 
     /// <summary>
-    /// Stub <see cref="IWorkspacePortableArchiveService"/> relying on default GZip helpers.
+    /// Stub <see cref="IWorkspacePortableArchiveService"/> implementing streaming ZIP helpers.
     /// </summary>
     private sealed class StubPortableArchiveService : IWorkspacePortableArchiveService
     {
@@ -797,6 +797,37 @@ public sealed class AuthClusterMessagingCoverageTests
         /// <inheritdoc/>
         public ValueTask ImportAsync(Guid workspaceId, WorkspacePortableArchive archive, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask ExportWorkspaceZipAsync(
+            Guid workspaceId,
+            Stream destination,
+            WorkspaceBackupOptions? options = null,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceArchiveImportSummary> ImportWorkspaceZipAsync(
+            Guid workspaceId,
+            Stream source,
+            WorkspaceArchiveConflictMode conflictMode = WorkspaceArchiveConflictMode.SkipExisting,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new WorkspaceArchiveImportSummary { TargetWorkspaceId = workspaceId, ConflictMode = conflictMode });
+
+        /// <inheritdoc/>
+        public ValueTask ExportGlobalZipAsync(
+            Stream destination,
+            GlobalInstanceBackupOptions? options = null,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+
+        /// <inheritdoc/>
+        public ValueTask<GlobalInstanceArchiveImportSummary> ImportGlobalZipAsync(
+            Stream source,
+            WorkspaceArchiveConflictMode conflictMode = WorkspaceArchiveConflictMode.SkipExisting,
+            Guid? fallbackOwnerUserId = null,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new GlobalInstanceArchiveImportSummary { ConflictMode = conflictMode });
     }
 
     /// <summary>
@@ -878,7 +909,32 @@ public sealed class AuthClusterMessagingCoverageTests
         /// <inheritdoc/>
         public ValueTask<WorkspaceVerifierToken?> RotateAsync(Guid workspaceId, Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default)
         {
-            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t) || t.WorkspaceId != workspaceId)
+            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t) || t.ScopeLevel != VerifierTokenOwnerScope.Workspace || t.WorkspaceId != workspaceId)
+            {
+                return ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+            }
+
+            t.TokenHashSha256 = newTokenHashSha256;
+            t.ExpiresAtUtc = newExpiresAtUtc;
+            return ValueTask.FromResult<WorkspaceVerifierToken?>(t);
+        }
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t) && t.ScopeLevel == VerifierTokenOwnerScope.Root && t.WorkspaceId is null ? t : null);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceVerifierToken>>([.. this._tokens.Values.Where(static t => t.ScopeLevel == VerifierTokenOwnerScope.Root && t.WorkspaceId is null)]);
+
+        /// <inheritdoc/>
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t) && t.ScopeLevel == VerifierTokenOwnerScope.Root && t.WorkspaceId is null && this._tokens.Remove(tokenId));
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default)
+        {
+            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? t) || t.ScopeLevel != VerifierTokenOwnerScope.Root || t.WorkspaceId is not null)
             {
                 return ValueTask.FromResult<WorkspaceVerifierToken?>(null);
             }

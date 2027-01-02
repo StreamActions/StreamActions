@@ -90,4 +90,54 @@ public interface IVerifierTokenService
     ValueTask<EffectiveVerifierTokenPolicy> GetEffectivePolicyAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Generates and persists a new root-scoped personal access token under the instance expiry policy.
+    /// </summary>
+    /// <param name="request">The root token creation parameters.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="RootVerifierTokenCreationResult"/> containing the non-secret summary and one-time raw token.</returns>
+    ValueTask<RootVerifierTokenCreationResult> CreateRootTokenAsync(
+        CreateRootVerifierTokenRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lists non-secret summaries for all root-scoped personal access tokens.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A read-only list of <see cref="RootVerifierTokenSummary"/> items.</returns>
+    ValueTask<IReadOnlyList<RootVerifierTokenSummary>> ListRootTokensAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Revokes a root-scoped personal access token.
+    /// </summary>
+    /// <param name="tokenId">The root token identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if the root token was found and revoked; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> RevokeRootTokenAsync(
+        Guid tokenId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Rotates an existing root-scoped personal access token secret, invalidating the prior secret and honoring instance expiry policy.
+    /// </summary>
+    /// <param name="request">The root token rotation parameters.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="RootVerifierTokenCreationResult"/> containing the updated summary and new one-time raw token.</returns>
+    ValueTask<RootVerifierTokenCreationResult> RotateRootTokenAsync(
+        RotateRootVerifierTokenRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates a raw root personal access token against a required root-only scope using fixed-time hash comparison.
+    /// </summary>
+    /// <param name="rawToken">The candidate raw token presented by the caller.</param>
+    /// <param name="requiredScope">The root scope required for the requested operation.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="RootVerifierTokenValidationResult"/> describing whether access is granted or the specific failure reason.</returns>
+    ValueTask<RootVerifierTokenValidationResult> ValidateRootTokenAsync(
+        string? rawToken,
+        string requiredScope,
+        CancellationToken cancellationToken = default);
 }

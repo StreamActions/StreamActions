@@ -284,6 +284,7 @@ public static class ClusterEventSerializer
         Register<ViewerLevelUpEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),
         Register<ChannelPointRedemptionRequestedEvent>(ClusterRoutingTarget.OwningSinkShard, static e => e.WorkspaceId),
         Register<InstanceBroadcastUpdatedEvent>(ClusterRoutingTarget.BroadcastAll, static _ => null),
+        Register<WorkspaceBackupUpdatedEvent>(ClusterRoutingTarget.AllWebNodes, static e => e.WorkspaceId),
         Register<UserSessionsRevokedEvent>(ClusterRoutingTarget.BroadcastAll, static _ => null),
         Register<BettingPoolUpdatedEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),
         Register<PollUpdatedEvent>(ClusterRoutingTarget.BroadcastAll, static e => e.WorkspaceId),

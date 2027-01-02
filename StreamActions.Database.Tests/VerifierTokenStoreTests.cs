@@ -148,6 +148,58 @@ public sealed class VerifierTokenStoreTests
         _ = (await store.ListByWorkspaceAsync(workspaceId, ct)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Verifies root-scoped personal access token CRUD isolation from workspace queries
+    /// and <c>SetNull</c> handling when the issuing panel user is deleted.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "ListRootTokensAsync")]
+    public async Task VerifierTokenStore_RootTokensRemainIsolatedAndNullCreatorOnUserDelete()
+    {
+        CancellationToken ct = XunitTestContext.Current.CancellationToken;
+        using TestSqliteContextFactory factory = new();
+        (Guid userId, Guid workspaceId) = await factory.SeedWorkspaceAsync(ct);
+        VerifierTokenStore store = new(factory);
+        DateTimeOffset createdAt = new(2026, 6, 1, 10, 0, 0, TimeSpan.Zero);
+
+        WorkspaceVerifierToken rootToken = await store.CreateAsync(new WorkspaceVerifierToken
+        {
+            Id = Guid.CreateVersion7(),
+            ScopeLevel = VerifierTokenOwnerScope.Root,
+            WorkspaceId = null,
+            CreatedByUserId = userId,
+            Name = "Root Automation",
+            TokenHashSha256 = new string('d', 64),
+            ScopesJson = "[\"root:backups:read\"]",
+            CreatedAtUtc = createdAt,
+        }, ct);
+
+        _ = (await store.ListByWorkspaceAsync(workspaceId, ct)).Should().BeEmpty();
+        _ = (await store.GetByIdAsync(workspaceId, rootToken.Id, ct)).Should().BeNull();
+        _ = (await store.ListRootTokensAsync(ct)).Should().ContainSingle(t => t.Id == rootToken.Id);
+        _ = (await store.GetRootByIdAsync(rootToken.Id, ct))!.CreatedByUserId.Should().Be(userId);
+
+        string rotatedHash = new('e', 64);
+        WorkspaceVerifierToken? rotated = await store.RotateRootAsync(rootToken.Id, rotatedHash, createdAt.AddDays(7), ct);
+        _ = rotated.Should().NotBeNull();
+        _ = rotated!.TokenHashSha256.Should().Be(rotatedHash);
+
+        // Delete creator user -> CreatedByUserId must be nulled instead of deleting the root token.
+        StreamActionsDbContext db = factory.CreateDbContext();
+        await using (db.ConfigureAwait(false))
+        {
+            _ = await db.Workspaces.Where(w => w.Id == workspaceId).ExecuteDeleteAsync(ct);
+            _ = await db.PanelUsers.Where(u => u.Id == userId).ExecuteDeleteAsync(ct);
+        }
+
+        WorkspaceVerifierToken? afterUserDelete = await store.GetRootByIdAsync(rootToken.Id, ct);
+        _ = afterUserDelete.Should().NotBeNull();
+        _ = afterUserDelete!.CreatedByUserId.Should().BeNull();
+
+        _ = (await store.RevokeRootAsync(rootToken.Id, ct)).Should().BeTrue();
+        _ = (await store.ListRootTokensAsync(ct)).Should().BeEmpty();
+    }
+
     #endregion
 
     #region PolicyPersistence

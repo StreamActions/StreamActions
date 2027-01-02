@@ -18,6 +18,7 @@
 
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
+using StreamActions.Core.Auth;
 using StreamActions.Core.Entities.Auth;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Database.Services;
@@ -311,6 +312,106 @@ public sealed class PanelUserStoreTests
         _ = removedAgain.Should().BeFalse();
         _ = (await store.GetLoginIdentitiesAsync(user.Id, ct)).Should().BeEmpty();
         _ = (await store.GetByLoginIdentityAsync("twitch", "1001", ct)).Should().BeNull();
+    }
+    #endregion
+
+    #region RecordFailedAuthAttemptAsync
+    [Fact]
+    [Trait("Member", "RecordFailedAuthAttemptAsync")]
+    public async Task RecordFailedAuthAttemptAsync_EnforcesThresholdExponentialBackoffNoExtensionAndWindowDecay()
+    {
+        using TestSqliteContextFactory factory = new();
+        DateTimeOffset now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider timeProvider = new(now);
+        PanelUserStore store = new(factory, timeProvider);
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        PanelUser user = await store.CreateUserAsync(
+            new PanelUser { DisplayName = "Operator" },
+            cancellationToken: ct);
+
+        AccountLockoutPolicy policy = new(Threshold: 3, BaseSeconds: 60, MaxSeconds: 150, FailureWindowMinutes: 30);
+
+        AccountLockoutState attempt1 = await store.RecordFailedAuthAttemptAsync(user.Id, now, policy, ct);
+        _ = attempt1.IsLockedOut.Should().BeFalse();
+        _ = attempt1.FailedAttemptCount.Should().Be(1);
+        _ = attempt1.LockedOutUntilUtc.Should().BeNull();
+        _ = attempt1.RetryAfterSeconds.Should().Be(0);
+
+        AccountLockoutState attempt2 = await store.RecordFailedAuthAttemptAsync(user.Id, now.AddSeconds(10), policy, ct);
+        _ = attempt2.IsLockedOut.Should().BeFalse();
+        _ = attempt2.FailedAttemptCount.Should().Be(2);
+
+        DateTimeOffset thirdAt = now.AddSeconds(20);
+        AccountLockoutState attempt3 = await store.RecordFailedAuthAttemptAsync(user.Id, thirdAt, policy, ct);
+        _ = attempt3.IsLockedOut.Should().BeTrue();
+        _ = attempt3.FailedAttemptCount.Should().Be(3);
+        _ = attempt3.LockedOutUntilUtc.Should().Be(thirdAt.AddSeconds(60));
+        _ = attempt3.RetryAfterSeconds.Should().Be(60);
+
+        // Additional attempts during an active lockout must not extend LockedOutUntilUtc.
+        AccountLockoutState duringLock = await store.RecordFailedAuthAttemptAsync(user.Id, thirdAt.AddSeconds(15), policy, ct);
+        _ = duringLock.IsLockedOut.Should().BeTrue();
+        _ = duringLock.FailedAttemptCount.Should().Be(3);
+        _ = duringLock.LockedOutUntilUtc.Should().Be(thirdAt.AddSeconds(60));
+        _ = duringLock.RetryAfterSeconds.Should().Be(45);
+
+        // After lockout expires within the failure window, backoff doubles (120s).
+        DateTimeOffset fourthAt = thirdAt.AddSeconds(61);
+        AccountLockoutState attempt4 = await store.RecordFailedAuthAttemptAsync(user.Id, fourthAt, policy, ct);
+        _ = attempt4.IsLockedOut.Should().BeTrue();
+        _ = attempt4.FailedAttemptCount.Should().Be(4);
+        _ = attempt4.LockedOutUntilUtc.Should().Be(fourthAt.AddSeconds(120));
+        _ = attempt4.RetryAfterSeconds.Should().Be(120);
+
+        // Next lockout after expiry is capped at MaxSeconds (150s instead of 240s).
+        DateTimeOffset fifthAt = fourthAt.AddSeconds(121);
+        AccountLockoutState attempt5 = await store.RecordFailedAuthAttemptAsync(user.Id, fifthAt, policy, ct);
+        _ = attempt5.IsLockedOut.Should().BeTrue();
+        _ = attempt5.FailedAttemptCount.Should().Be(5);
+        _ = attempt5.LockedOutUntilUtc.Should().Be(fifthAt.AddSeconds(150));
+        _ = attempt5.RetryAfterSeconds.Should().Be(150);
+
+        // After sliding failure window expires, counter decays back to 1.
+        DateTimeOffset afterWindow = fifthAt.AddMinutes(31);
+        AccountLockoutState decayed = await store.RecordFailedAuthAttemptAsync(user.Id, afterWindow, policy, ct);
+        _ = decayed.IsLockedOut.Should().BeFalse();
+        _ = decayed.FailedAttemptCount.Should().Be(1);
+        _ = decayed.LockedOutUntilUtc.Should().BeNull();
+        _ = decayed.RetryAfterSeconds.Should().Be(0);
+    }
+
+    [Fact]
+    [Trait("Member", "ClearLockoutAsync")]
+    public async Task ClearLockoutAsync_ResetsPersistedLockoutFieldsAndReturnsExpectedFlag()
+    {
+        using TestSqliteContextFactory factory = new();
+        DateTimeOffset now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        FakeTimeProvider timeProvider = new(now);
+        PanelUserStore store = new(factory, timeProvider);
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        PanelUser user = await store.CreateUserAsync(
+            new PanelUser
+            {
+                DisplayName = "LockedUser",
+                FailedAuthAttemptCount = 5,
+                LastFailedAuthAtUtc = now,
+                LockedOutUntilUtc = now.AddMinutes(5),
+            },
+            cancellationToken: ct);
+
+        PanelUser? reloaded = await store.GetByIdAsync(user.Id, ct);
+        _ = reloaded!.FailedAuthAttemptCount.Should().Be(5);
+        _ = reloaded.LockedOutUntilUtc.Should().Be(now.AddMinutes(5));
+
+        _ = (await store.ClearLockoutAsync(user.Id, ct)).Should().BeTrue();
+        _ = (await store.ClearLockoutAsync(user.Id, ct)).Should().BeFalse();
+
+        PanelUser? cleared = await store.GetByIdAsync(user.Id, ct);
+        _ = cleared!.FailedAuthAttemptCount.Should().Be(0);
+        _ = cleared.LastFailedAuthAtUtc.Should().BeNull();
+        _ = cleared.LockedOutUntilUtc.Should().BeNull();
     }
     #endregion
 }

@@ -1109,7 +1109,7 @@ public sealed class OverlaysCoverageTests
         using HttpClient client = new();
         HttpResponseMessage response = await client.GetAsync(new Uri($"{baseUrl}/present"), HttpCompletionOption.ResponseHeadersRead, ct);
         Stream inner = await response.Content.ReadAsStreamAsync(ct);
-        Type wrapperType = typeof(S3MediaBlobStore).GetNestedType("HttpResponseStreamWrapper", System.Reflection.BindingFlags.NonPublic)!;
+        Type wrapperType = typeof(StreamActions.Core.Storage.S3SigV4ClientHelper).GetNestedType("HttpResponseStreamWrapper", System.Reflection.BindingFlags.NonPublic)!;
         using Stream wrapper = (Stream)Activator.CreateInstance(wrapperType, response, inner)!;
         byte[] buf = new byte[5];
         AssertSyncStreamOverrides(wrapper, buf);

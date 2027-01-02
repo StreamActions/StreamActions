@@ -39,10 +39,12 @@ using StreamActions.Database.Providers;
 using StreamActions.Database.Services;
 using StreamActions.Web.Endpoints;
 using StreamActions.Web.Overlays;
+using StreamActions.Web.Security;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Threading.RateLimiting;
 using System.Text.Json;
 using Xunit;
 using XunitTestContext = Xunit.TestContext;
@@ -141,8 +143,11 @@ public sealed class OverlayCupEndpointTests
             _ = builder.Services.AddSingleton<IOverlayCupService>(cupService);
             _ = builder.Services.AddSingleton<IEventBus>(eventBus);
             _ = builder.Services.AddSingleton<TimeProvider>(fakeTime);
+            _ = builder.Services.AddRateLimiter(static options =>
+                _ = options.AddPolicy(RateLimitPolicyNames.ApiVerifier, static _ => RateLimitPartition.GetNoLimiter("test")));
 
             await using WebApplication app = builder.Build();
+            _ = app.UseRateLimiter();
             _ = app.MapOverlayCupEndpoints();
             await app.StartAsync(ct);
 
@@ -304,8 +309,11 @@ public sealed class OverlayCupEndpointTests
             _ = builder.Services.AddSingleton<IWorkspaceStore>(new StubWorkspaceStore(workspace));
             _ = builder.Services.AddSingleton<IWorkspaceOverlayService>(new SingleOverlayServiceStub(overlay));
             _ = builder.Services.AddSingleton<OverlayCspBuilder>();
+            _ = builder.Services.AddRateLimiter(static options =>
+                _ = options.AddPolicy(RateLimitPolicyNames.PublicOverlay, static _ => RateLimitPartition.GetNoLimiter("test")));
 
             await using WebApplication app = builder.Build();
+            _ = app.UseRateLimiter();
             _ = app.MapOverlayEndpoints();
             await app.StartAsync(ct);
 
@@ -404,6 +412,22 @@ public sealed class OverlayCupEndpointTests
 
             return ValueTask.CompletedTask;
         }
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceVerifierToken>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
     }
 
     /// <summary>

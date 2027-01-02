@@ -59,9 +59,14 @@ public sealed partial class DatabaseBackupService : BackgroundService, IDatabase
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
-    /// The logger instance.
+    /// Logger instance.
     /// </summary>
     private readonly ILogger<DatabaseBackupService> _logger;
+
+    /// <summary>
+    /// Serializes concurrent <c>VACUUM INTO</c> backup invocations.
+    /// </summary>
+    private readonly SemaphoreSlim _backupLock = new(1, 1);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DatabaseBackupService"/> class.
@@ -95,56 +100,70 @@ public sealed partial class DatabaseBackupService : BackgroundService, IDatabase
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "SQLite VACUUM INTO does not support bound parameters for the destination path; single quotes are escaped.")]
     public async ValueTask<string> TriggerBackupAsync(CancellationToken cancellationToken = default)
     {
-        BootstrapOptions options = this._bootstrapOptions.Value;
-        if (options.Database.Provider != DatabaseProvider.Sqlite)
+        await this._backupLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            throw new NotSupportedException($"Online VACUUM INTO backups are only supported for SQLite, not {options.Database.Provider}.");
-        }
-
-        string backupDir = options.Paths.BackupDir;
-        _ = Directory.CreateDirectory(backupDir);
-
-        DateTimeOffset now = this._timeProvider.GetUtcNow();
-        string fileName = $"streamactions-backup-{now:yyyyMMdd-HHmmss-fff}.db";
-        string backupPath = Path.Combine(backupDir, fileName);
-        string escapedPath = backupPath.Replace("'", "''", StringComparison.Ordinal);
-
-        StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using (dbContext.ConfigureAwait(false))
-        {
-            await dbContext.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            try
+            BootstrapOptions options = this._bootstrapOptions.Value;
+            if (options.Database.Provider != DatabaseProvider.Sqlite)
             {
-                DbConnection connection = dbContext.Database.GetDbConnection();
-                DbCommand checkpointCommand = connection.CreateCommand();
-                await using (checkpointCommand.ConfigureAwait(false))
-                {
-                    checkpointCommand.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
-                    _ = await checkpointCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                }
+                throw new NotSupportedException($"Online VACUUM INTO backups are only supported for SQLite, not {options.Database.Provider}.");
+            }
 
-                DbCommand vacuumCommand = connection.CreateCommand();
-                await using (vacuumCommand.ConfigureAwait(false))
+            string backupDir = options.Paths.BackupDir;
+            _ = Directory.CreateDirectory(backupDir);
+
+            DateTimeOffset now = this._timeProvider.GetUtcNow();
+            string backupPath = ResolveUniqueBackupPath(backupDir, now);
+            string escapedPath = backupPath.Replace("'", "''", StringComparison.Ordinal);
+
+            StreamActionsDbContext dbContext = await this._contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            await using (dbContext.ConfigureAwait(false))
+            {
+                await dbContext.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+                try
                 {
-                    vacuumCommand.CommandText = $"VACUUM INTO '{escapedPath}';";
-                    _ = await vacuumCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                    DbConnection connection = dbContext.Database.GetDbConnection();
+                    DbCommand checkpointCommand = connection.CreateCommand();
+                    await using (checkpointCommand.ConfigureAwait(false))
+                    {
+                        checkpointCommand.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                        _ = await checkpointCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                    }
+
+                    DbCommand vacuumCommand = connection.CreateCommand();
+                    await using (vacuumCommand.ConfigureAwait(false))
+                    {
+                        vacuumCommand.CommandText = $"VACUUM INTO '{escapedPath}';";
+                        _ = await vacuumCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    await dbContext.Database.CloseConnectionAsync().ConfigureAwait(false);
                 }
             }
-            finally
-            {
-                await dbContext.Database.CloseConnectionAsync().ConfigureAwait(false);
-            }
-        }
 
-        InstanceSettings settings = await this._instanceSettingsService.GetAsync(cancellationToken).ConfigureAwait(false);
-        int maxFiles = settings.MaxBackupFiles;
-        if (maxFiles > 0)
+            InstanceSettings settings = await this._instanceSettingsService.GetAsync(cancellationToken).ConfigureAwait(false);
+            int maxFiles = Math.Max(1, settings.MaxBackupFiles);
+            long maxStorageBytes = settings.MaxDatabaseBackupStorageBytes > 0
+                ? settings.MaxDatabaseBackupStorageBytes
+                : InstanceSettings.DefaultMaxDatabaseBackupStorageBytes;
+            PruneOldBackups(backupDir, maxFiles, maxStorageBytes);
+
+            LogBackupCreated(this._logger, backupPath);
+            return backupPath;
+        }
+        finally
         {
-            PruneOldBackups(backupDir, maxFiles);
+            _ = this._backupLock.Release();
         }
+    }
 
-        LogBackupCreated(this._logger, backupPath);
-        return backupPath;
+    /// <inheritdoc/>
+    public override void Dispose()
+    {
+        this._backupLock.Dispose();
+        base.Dispose();
     }
 
     /// <inheritdoc/>
@@ -175,19 +194,57 @@ public sealed partial class DatabaseBackupService : BackgroundService, IDatabase
     }
 
     /// <summary>
-    /// Deletes backup files beyond the configured rolling retention count, keeping the newest files by filename order.
+    /// Resolves a collision-free SQLite backup file path inside <paramref name="backupDir"/> for <paramref name="now"/>.
+    /// </summary>
+    /// <param name="backupDir">The target backup directory.</param>
+    /// <param name="now">The UTC backup timestamp.</param>
+    /// <returns>A unique file path that does not yet exist on disk.</returns>
+    private static string ResolveUniqueBackupPath(string backupDir, DateTimeOffset now)
+    {
+        string baseName = $"streamactions-backup-{now:yyyyMMdd-HHmmss-fff}";
+        string candidate = Path.Combine(backupDir, $"{baseName}.db");
+        if (!File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        int suffix = 1;
+        while (true)
+        {
+            candidate = Path.Combine(backupDir, $"{baseName}-{suffix}.db");
+            if (!File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            suffix++;
+        }
+    }
+
+    /// <summary>
+    /// Deletes backup files beyond the configured rolling count and byte storage ceiling, always preserving the single newest backup file.
     /// </summary>
     /// <param name="backupDir">The directory containing backup files.</param>
-    /// <param name="maxBackupFiles">The maximum number of backup files to retain.</param>
-    private static void PruneOldBackups(string backupDir, int maxBackupFiles)
+    /// <param name="maxBackupFiles">The maximum number of backup files to retain (clamped to at least 1).</param>
+    /// <param name="maxStorageBytes">The maximum combined byte size allowed across retained backups.</param>
+    private static void PruneOldBackups(string backupDir, int maxBackupFiles, long maxStorageBytes)
     {
+        int clampedMaxFiles = Math.Max(1, maxBackupFiles);
         List<FileInfo> files = [.. new DirectoryInfo(backupDir)
             .GetFiles(_backupFileSearchPattern, SearchOption.TopDirectoryOnly)
             .OrderByDescending(static f => f.Name, StringComparer.Ordinal)];
 
-        for (int i = maxBackupFiles; i < files.Count; i++)
+        for (int i = clampedMaxFiles; i < files.Count; i++)
         {
             files[i].Delete();
+        }
+
+        List<FileInfo> retained = [.. files.Take(clampedMaxFiles)];
+        long totalBytes = retained.Sum(static f => f.Length);
+        for (int i = retained.Count - 1; i >= 1 && totalBytes > maxStorageBytes; i--)
+        {
+            totalBytes -= retained[i].Length;
+            retained[i].Delete();
         }
     }
 

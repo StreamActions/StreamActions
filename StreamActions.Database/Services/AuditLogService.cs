@@ -28,6 +28,21 @@ namespace StreamActions.Database.Services;
 public sealed class AuditLogService : IAuditLogService
 {
     /// <summary>
+    /// Maximum length in characters retained for redacted before/after audit JSON snapshots.
+    /// </summary>
+    public const int MaxJsonPayloadLength = 32_768;
+
+    /// <summary>
+    /// Maximum number of entries returned by a single <see cref="GetRecentAsync"/> call.
+    /// </summary>
+    public const int MaxRecentCount = 500;
+
+    /// <summary>
+    /// Suffix appended when a redacted audit JSON snapshot is truncated to <see cref="MaxJsonPayloadLength"/>.
+    /// </summary>
+    private const string _truncationMarker = "...[truncated]";
+
+    /// <summary>
     /// The database context factory.
     /// </summary>
     private readonly IDbContextFactory<StreamActionsDbContext> _dbContextFactory;
@@ -70,12 +85,14 @@ public sealed class AuditLogService : IAuditLogService
             ? this._timeProvider.GetUtcNow()
             : entry.TimestampUtc;
 
-        string? beforeJson = entry.BeforeJsonRedacted is not null && this._secretRedactor is not null
-            ? this._secretRedactor.Redact(entry.BeforeJsonRedacted)
-            : entry.BeforeJsonRedacted;
-        string? afterJson = entry.AfterJsonRedacted is not null && this._secretRedactor is not null
-            ? this._secretRedactor.Redact(entry.AfterJsonRedacted)
-            : entry.AfterJsonRedacted;
+        string? beforeJson = TruncateSnapshot(
+            entry.BeforeJsonRedacted is not null && this._secretRedactor is not null
+                ? this._secretRedactor.Redact(entry.BeforeJsonRedacted)
+                : entry.BeforeJsonRedacted);
+        string? afterJson = TruncateSnapshot(
+            entry.AfterJsonRedacted is not null && this._secretRedactor is not null
+                ? this._secretRedactor.Redact(entry.AfterJsonRedacted)
+                : entry.AfterJsonRedacted);
 
         WorkspaceAuditLog persisted = new()
         {
@@ -112,23 +129,29 @@ public sealed class AuditLogService : IAuditLogService
             return [];
         }
 
+        int clampedCount = Math.Min(count, MaxRecentCount);
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false))
         {
-            List<WorkspaceAuditLog> entries = await db.WorkspaceAuditLogs
+            return await db.WorkspaceAuditLogs
                 .Where(x => x.WorkspaceId == workspaceId)
+                .OrderByDescending(static x => x.TimestampUtc)
+                .ThenByDescending(static x => x.Id)
+                .Take(clampedCount)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
-
-            return
-            [
-                .. entries
-                    .OrderByDescending(static x => x.TimestampUtc)
-                    .ThenByDescending(static x => x.Id)
-                    .Take(count),
-            ];
         }
     }
+
+    /// <summary>
+    /// Truncates an optional redacted JSON snapshot so persisted payloads never exceed <see cref="MaxJsonPayloadLength"/> characters.
+    /// </summary>
+    /// <param name="json">The redacted JSON snapshot text.</param>
+    /// <returns>The original text when within limits, or a truncated string ending with <see cref="_truncationMarker"/>.</returns>
+    private static string? TruncateSnapshot(string? json) =>
+        json is null || json.Length <= MaxJsonPayloadLength
+            ? json
+            : string.Concat(json.AsSpan(0, MaxJsonPayloadLength - _truncationMarker.Length), _truncationMarker);
 
     /// <inheritdoc/>
     public async ValueTask<WorkspaceAuditLog?> GetByIdAsync(

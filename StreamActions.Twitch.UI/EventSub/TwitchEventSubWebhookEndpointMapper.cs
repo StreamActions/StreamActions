@@ -72,6 +72,11 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginWebhook
     /// </summary>
     public const string WorkspacePlatformOriginSettingKey = "platform_origin";
 
+    /// <summary>
+    /// Name of the partitioned webhook ingress rate-limiting policy registered by the web host.
+    /// </summary>
+    public const string WebhookRateLimitPolicyName = "webhook-ingress";
+
     #endregion Public Constants
 
     #region Private Constants
@@ -189,11 +194,13 @@ public sealed partial class TwitchEventSubWebhookEndpointMapper : IPluginWebhook
 
         _ = endpoints
             .MapPost(RelativeEventSubRoutePattern, this.HandleWebhookAsync)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(WebhookRateLimitPolicyName);
 
         _ = endpoints
             .MapPost(RelativeConduitRoutePattern, this.HandleConduitWebhookAsync)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(WebhookRateLimitPolicyName);
     }
 
     #endregion Public Methods

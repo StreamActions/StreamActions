@@ -30,6 +30,7 @@ using StreamActions.Core.Entities.Auth;
 using StreamActions.Core.Entities.Configuration;
 using StreamActions.Core.Workspaces;
 using StreamActions.Web.Security;
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -67,6 +68,11 @@ internal static class MfaEndpoints
     private const int _recoveryCodeCount = 10;
 
     /// <summary>
+    /// Maximum accepted byte length for raw WebAuthn passkey JSON request bodies (64 KiB).
+    /// </summary>
+    private const int _maxPasskeyJsonBytes = 64 * 1024;
+
+    /// <summary>
     /// Maps <c>/auth/mfa/*</c> endpoints under <see cref="AuthClaims.MfaPendingPolicy"/> and <see cref="AuthClaims.PanelAuthenticatedPolicy"/>.
     /// </summary>
     /// <param name="endpoints">The endpoint route builder.</param>
@@ -76,7 +82,8 @@ internal static class MfaEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
 
         RouteGroupBuilder mfaPendingGroup = endpoints.MapGroup(string.Empty)
-            .RequireAuthorization(AuthClaims.MfaPendingPolicy);
+            .RequireAuthorization(AuthClaims.MfaPendingPolicy)
+            .RequireRateLimiting(RateLimitPolicyNames.AuthMfa);
 
         _ = mfaPendingGroup.MapPost("/auth/mfa/passkey/create-options", HandlePasskeyCreateOptionsAsync);
         _ = mfaPendingGroup.MapPost("/auth/mfa/passkey/register", HandlePasskeyRegisterAsync);
@@ -368,6 +375,13 @@ internal static class MfaEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        IAccountLockoutService? lockoutService = httpContext.RequestServices.GetService<IAccountLockoutService>();
+        AccountLockoutState initialLockout = await CheckLockoutStateAsync(httpContext, lockoutService, user, cancellationToken).ConfigureAwait(false);
+        if (initialLockout.IsLockedOut)
+        {
+            return CreateAccountLockedResult(httpContext, initialLockout);
+        }
+
         MfaStateCookiePayload? statePayload = ReadAndDeleteMfaStateCookie(httpContext, dataProtectionProvider);
         if (statePayload is null
             || statePayload.PanelUserId != user.Id
@@ -391,8 +405,15 @@ internal static class MfaEndpoints
             || assertionResult.User is null
             || assertionResult.User.Id != user.Id)
         {
-            return Results.Unauthorized();
+            return await RecordFailureAndCreateResultAsync(
+                httpContext,
+                lockoutService,
+                user.Id,
+                "mfa_passkey_failed",
+                cancellationToken).ConfigureAwait(false);
         }
+
+        await ResetLockoutOnSuccessAsync(lockoutService, user.Id, cancellationToken).ConfigureAwait(false);
 
         UserPasskeyInfo? existingPasskey = await userManager
             .GetPasskeyAsync(assertionResult.User, assertionResult.Passkey.CredentialId)
@@ -646,6 +667,13 @@ internal static class MfaEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
+        IAccountLockoutService? lockoutService = httpContext.RequestServices.GetService<IAccountLockoutService>();
+        AccountLockoutState initialLockout = await CheckLockoutStateAsync(httpContext, lockoutService, user, cancellationToken).ConfigureAwait(false);
+        if (initialLockout.IsLockedOut)
+        {
+            return CreateAccountLockedResult(httpContext, initialLockout);
+        }
+
         TotpSecretPayload? totpPayload = await mfaCredentialStore
             .GetTotpAsync(user.Id, cancellationToken)
             .ConfigureAwait(false);
@@ -654,8 +682,15 @@ internal static class MfaEndpoints
             || string.IsNullOrWhiteSpace(request.Code)
             || !totpService.VerifyCode(totpPayload.SecretBase32, request.Code))
         {
-            return Results.Unauthorized();
+            return await RecordFailureAndCreateResultAsync(
+                httpContext,
+                lockoutService,
+                user.Id,
+                "mfa_totp_failed",
+                cancellationToken).ConfigureAwait(false);
         }
+
+        await ResetLockoutOnSuccessAsync(lockoutService, user.Id, cancellationToken).ConfigureAwait(false);
 
         await SignInElevatedAsync(
             httpContext,
@@ -712,9 +747,21 @@ internal static class MfaEndpoints
             return errorResult ?? Results.BadRequest();
         }
 
+        IAccountLockoutService? lockoutService = httpContext.RequestServices.GetService<IAccountLockoutService>();
+        AccountLockoutState initialLockout = await CheckLockoutStateAsync(httpContext, lockoutService, user, cancellationToken).ConfigureAwait(false);
+        if (initialLockout.IsLockedOut)
+        {
+            return CreateAccountLockedResult(httpContext, initialLockout);
+        }
+
         if (string.IsNullOrWhiteSpace(request.Code))
         {
-            return Results.Unauthorized();
+            return await RecordFailureAndCreateResultAsync(
+                httpContext,
+                lockoutService,
+                user.Id,
+                "mfa_recovery_failed",
+                cancellationToken).ConfigureAwait(false);
         }
 
         bool consumed = await mfaCredentialStore
@@ -722,8 +769,15 @@ internal static class MfaEndpoints
             .ConfigureAwait(false);
         if (!consumed)
         {
-            return Results.Unauthorized();
+            return await RecordFailureAndCreateResultAsync(
+                httpContext,
+                lockoutService,
+                user.Id,
+                "mfa_recovery_failed",
+                cancellationToken).ConfigureAwait(false);
         }
+
+        await ResetLockoutOnSuccessAsync(lockoutService, user.Id, cancellationToken).ConfigureAwait(false);
 
         Guid? workspaceId = ParseOptionalWorkspaceId(request.WorkspaceId);
         await SignInElevatedAsync(
@@ -978,8 +1032,14 @@ internal static class MfaEndpoints
 
         if (httpContext.Request.HasJsonContentType())
         {
-            using StreamReader reader = new(httpContext.Request.Body);
-            string rawBody = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+            (bool tooLarge, string rawBody) = await BoundedHttpBodyReader
+                .ReadUtf8Async(httpContext.Request, _maxPasskeyJsonBytes, cancellationToken)
+                .ConfigureAwait(false);
+            if (tooLarge)
+            {
+                return (false, Results.StatusCode(StatusCodes.Status413PayloadTooLarge), null);
+            }
+
             if (string.IsNullOrWhiteSpace(rawBody))
             {
                 return (false, Results.BadRequest(), null);
@@ -1274,6 +1334,100 @@ internal static class MfaEndpoints
     /// <returns>The resolved <see cref="TimeProvider"/>.</returns>
     private static TimeProvider GetTimeProvider(HttpContext httpContext) =>
         httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+
+    /// <summary>
+    /// Performs a non-mutating lockout check using <see cref="IAccountLockoutService"/> when registered, or the loaded <see cref="PanelUser"/> timestamps otherwise.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <param name="lockoutService">The optional account lockout service.</param>
+    /// <param name="user">The authenticated panel user.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The evaluated <see cref="AccountLockoutState"/>.</returns>
+    private static ValueTask<AccountLockoutState> CheckLockoutStateAsync(
+        HttpContext httpContext,
+        IAccountLockoutService? lockoutService,
+        PanelUser user,
+        CancellationToken cancellationToken)
+    {
+        if (lockoutService is not null)
+        {
+            return lockoutService.CheckLockoutAsync(user.Id, cancellationToken);
+        }
+
+        DateTimeOffset nowUtc = GetTimeProvider(httpContext).GetUtcNow();
+        if (user.LockedOutUntilUtc.HasValue && user.LockedOutUntilUtc.Value > nowUtc)
+        {
+            int retryAfter = Math.Max(1, (int)Math.Ceiling((user.LockedOutUntilUtc.Value - nowUtc).TotalSeconds));
+            return ValueTask.FromResult(new AccountLockoutState(true, user.FailedAuthAttemptCount, user.LockedOutUntilUtc, retryAfter));
+        }
+
+        return ValueTask.FromResult(new AccountLockoutState(false, user.FailedAuthAttemptCount, null, 0));
+    }
+
+    /// <summary>
+    /// Records a failed MFA verification attempt and returns <c>423 Locked</c> if the attempt locked the account, or <c>401 Unauthorized</c> otherwise.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <param name="lockoutService">The optional account lockout service.</param>
+    /// <param name="userId">The panel user identifier.</param>
+    /// <param name="reason">The diagnostic reason identifying the failed factor.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <c>423 Locked</c> or <c>401 Unauthorized</c> result.</returns>
+    private static async ValueTask<IResult> RecordFailureAndCreateResultAsync(
+        HttpContext httpContext,
+        IAccountLockoutService? lockoutService,
+        Guid userId,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (lockoutService is not null)
+        {
+            AccountLockoutState state = await lockoutService
+                .RecordFailureAsync(userId, reason, cancellationToken)
+                .ConfigureAwait(false);
+            if (state.IsLockedOut)
+            {
+                return CreateAccountLockedResult(httpContext, state);
+            }
+        }
+
+        return Results.Unauthorized();
+    }
+
+    /// <summary>
+    /// Resets failure counters after successful MFA verification without revoking active sessions.
+    /// </summary>
+    /// <param name="lockoutService">The optional account lockout service.</param>
+    /// <param name="userId">The panel user identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous reset operation.</returns>
+    private static ValueTask ResetLockoutOnSuccessAsync(
+        IAccountLockoutService? lockoutService,
+        Guid userId,
+        CancellationToken cancellationToken) =>
+        lockoutService is not null
+            ? lockoutService.ResetOnSuccessAsync(userId, cancellationToken)
+            : ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Formats a <c>423 Locked</c> JSON response with the <c>Retry-After</c> header.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <param name="lockoutState">The active lockout state.</param>
+    /// <returns>The HTTP <c>423 Locked</c> result.</returns>
+    private static IResult CreateAccountLockedResult(HttpContext httpContext, AccountLockoutState lockoutState)
+    {
+        int retryAfterSeconds = Math.Max(1, lockoutState.RetryAfterSeconds);
+        httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+        return Results.Json(
+            new
+            {
+                error = "account_locked",
+                retryAfterSeconds,
+                lockedOutUntilUtc = lockoutState.LockedOutUntilUtc,
+            },
+            statusCode: StatusCodes.Status423Locked);
+    }
 }
 
 /// <summary>

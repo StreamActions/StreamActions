@@ -18,6 +18,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using StreamActions.Core.Entities.Auth;
 using StreamActions.Core.Entities.Workspaces;
 
 namespace StreamActions.Database.Configurations.Workspaces;
@@ -33,6 +34,9 @@ internal sealed class WorkspaceVerifierTokenConfiguration : IEntityTypeConfigura
         ArgumentNullException.ThrowIfNull(builder);
 
         _ = builder.HasKey(static x => x.Id);
+        _ = builder.Property(static x => x.ScopeLevel);
+        _ = builder.Property(static x => x.WorkspaceId);
+        _ = builder.Property(static x => x.CreatedByUserId);
         _ = builder.Property(static x => x.Name).HasMaxLength(128).IsRequired();
         _ = builder.Property(static x => x.TokenHashSha256).HasMaxLength(64).IsRequired();
         _ = builder.Property(static x => x.ScopesJson).IsRequired();
@@ -44,7 +48,13 @@ internal sealed class WorkspaceVerifierTokenConfiguration : IEntityTypeConfigura
             .HasForeignKey(static x => x.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        _ = builder.HasOne<PanelUser>()
+            .WithMany()
+            .HasForeignKey(static x => x.CreatedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         _ = builder.HasIndex(static x => x.TokenHashSha256).IsUnique();
+        _ = builder.HasIndex(static x => new { x.ScopeLevel, x.WorkspaceId });
         _ = builder.HasIndex(static x => x.WorkspaceId);
         _ = builder.HasIndex(static x => new { x.WorkspaceId, x.OverlayId });
     }

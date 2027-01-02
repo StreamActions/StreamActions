@@ -562,8 +562,14 @@ public sealed class AbstractionsCoverageTests
         _ = empty.EffectiveMaxDiscordRestRequestsPerMinute.Should().Be(WorkspaceResourceQuotas.DefaultMaxDiscordRestRequestsPerMinute);
         _ = empty.EffectiveMaxDiscordCachedMessages.Should().Be(WorkspaceResourceQuotas.DefaultMaxDiscordCachedMessages);
         _ = empty.EffectiveDiscordMessageCacheTtlSeconds.Should().Be(WorkspaceResourceQuotas.DefaultDiscordMessageCacheTtlSeconds);
+        _ = empty.EffectiveWorkspaceBackupCooldownMinutes.Should().Be(WorkspaceResourceQuotas.DefaultWorkspaceBackupCooldownMinutes);
+        _ = empty.EffectiveMaxReadyBackupsPerWorkspace.Should().Be(WorkspaceResourceQuotas.DefaultMaxReadyBackupsPerWorkspace);
+        _ = empty.EffectiveMaxWorkspaceBackupStorageBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxWorkspaceBackupStorageBytes);
+        _ = empty.EffectiveWorkspaceBackupRetentionHours.Should().Be(WorkspaceResourceQuotas.DefaultWorkspaceBackupRetentionHours);
+        _ = empty.EffectiveMaxKeyValueEntries.Should().Be(WorkspaceResourceQuotas.DefaultMaxKeyValueEntries);
+        _ = empty.EffectiveMaxKeyValueBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxKeyValueBytes);
 
-        WorkspaceResourceQuotas custom = new(100, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+        WorkspaceResourceQuotas custom = new(100, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18);
         _ = custom.EffectiveMaxClearScriptTotalRamBytes.Should().Be(100);
         _ = custom.EffectiveMaxActionBlocksPerFlow.Should().Be(2);
         _ = custom.EffectiveMaxActionBlockFlowRuntimeSeconds.Should().Be(3);
@@ -576,6 +582,39 @@ public sealed class AbstractionsCoverageTests
         _ = custom.EffectiveMaxDiscordRestRequestsPerMinute.Should().Be(10);
         _ = custom.EffectiveMaxDiscordCachedMessages.Should().Be(11);
         _ = custom.EffectiveDiscordMessageCacheTtlSeconds.Should().Be(12);
+        _ = custom.EffectiveWorkspaceBackupCooldownMinutes.Should().Be(13);
+        _ = custom.EffectiveMaxReadyBackupsPerWorkspace.Should().Be(14);
+        _ = custom.EffectiveMaxWorkspaceBackupStorageBytes.Should().Be(15);
+        _ = custom.EffectiveWorkspaceBackupRetentionHours.Should().Be(16);
+        _ = custom.EffectiveMaxKeyValueEntries.Should().Be(17);
+        _ = custom.EffectiveMaxKeyValueBytes.Should().Be(18);
+
+        WorkspaceResourceQuotas resolved = WorkspaceResourceQuotas.ResolveEffective([
+            new WorkspaceResourceQuotas(
+                WorkspaceBackupCooldownMinutes: 5,
+                MaxReadyBackupsPerWorkspace: 2,
+                MaxWorkspaceBackupStorageBytes: 1024,
+                WorkspaceBackupRetentionHours: 12,
+                MaxKeyValueEntries: 500,
+                MaxKeyValueBytes: 1024),
+            new WorkspaceResourceQuotas(
+                WorkspaceBackupCooldownMinutes: 20,
+                MaxReadyBackupsPerWorkspace: 8,
+                MaxWorkspaceBackupStorageBytes: 4096,
+                WorkspaceBackupRetentionHours: 72,
+                MaxKeyValueEntries: 20_000,
+                MaxKeyValueBytes: 512 * 1024),
+        ]);
+        _ = resolved.WorkspaceBackupCooldownMinutes.Should().Be(20);
+        _ = resolved.MaxReadyBackupsPerWorkspace.Should().Be(8);
+        _ = resolved.MaxWorkspaceBackupStorageBytes.Should().Be(4096);
+        _ = resolved.WorkspaceBackupRetentionHours.Should().Be(72);
+        _ = resolved.MaxKeyValueEntries.Should().Be(20_000);
+        _ = resolved.MaxKeyValueBytes.Should().Be(512 * 1024);
+
+        WorkspaceResourceQuotas compatPositional = new(100, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+        _ = compatPositional.EffectiveWorkspaceBackupCooldownMinutes.Should().Be(WorkspaceResourceQuotas.DefaultWorkspaceBackupCooldownMinutes);
+        _ = compatPositional.EffectiveMaxKeyValueBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxKeyValueBytes);
     }
 
     #endregion

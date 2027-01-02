@@ -444,15 +444,19 @@ public sealed class EventPipelineStoreTests
             }
             """;
         using MemoryStream ms = new();
-        GZipStream gz = new(ms, CompressionMode.Compress, leaveOpen: true);
-        await using (gz.ConfigureAwait(false))
+        using (ZipArchive zip = new(ms, ZipArchiveMode.Create, leaveOpen: true))
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(legacyJson);
-            await gz.WriteAsync(bytes, ct);
+            ZipArchiveEntry manifestEntry = zip.CreateEntry(WorkspacePortableArchiveService.WorkspaceManifestEntryName, CompressionLevel.Fastest);
+            Stream entryStream = await manifestEntry.OpenAsync(ct).ConfigureAwait(true);
+            await using (entryStream.ConfigureAwait(false))
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(legacyJson);
+                await entryStream.WriteAsync(bytes, ct);
+            }
         }
 
         ms.Position = 0;
-        await archiveService.ImportGzipAsync(legacyTargetWorkspaceId, ms, ct);
+        _ = await archiveService.ImportWorkspaceZipAsync(legacyTargetWorkspaceId, ms, cancellationToken: ct);
         WorkspaceTimer legacyImported = (await timerRepo.GetTimersAsync(legacyTargetWorkspaceId, ct)).Should().ContainSingle().Subject;
         _ = legacyImported.CommandTrigger.Should().BeNull();
         _ = legacyImported.IsCommandEnabled.Should().BeTrue();

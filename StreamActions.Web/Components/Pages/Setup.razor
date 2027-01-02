@@ -44,7 +44,7 @@
 
         @if (_isRootRecovery)
         {
-            <p class="sa-banner sa-banner-info" data-setup-mode="recovery">Root Recovery mode: enter the bootstrap token printed to the daemon console to recover root operator access.</p>
+            <p class="sa-banner sa-banner-info" data-setup-mode="recovery">Root Recovery mode: enter the bootstrap token printed to the daemon console to recover root operator access and automatically lift any Root account lockout.</p>
         }
         else
         {
@@ -107,7 +107,7 @@
                             <input id="reset-mfa" name="resetMfa" type="checkbox" value="true" checked />
                             Reset Root MFA credentials during recovery
                         </label>
-                        <p class="sa-form-help">Recommended if you lost access to your passkey or authenticator app. Uncheck to keep existing MFA credentials and require an MFA challenge after OAuth verification.</p>
+                        <p class="sa-form-help">Recommended if you lost access to your passkey or authenticator app. Uncheck to keep existing MFA credentials and require an MFA challenge after OAuth verification. Completing console-token recovery automatically lifts any Root account lockout even if &quot;Reset MFA&quot; is unchecked.</p>
                     </div>
                 }
                 else

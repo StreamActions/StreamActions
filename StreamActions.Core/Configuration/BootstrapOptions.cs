@@ -66,6 +66,11 @@ public sealed class BootstrapOptions
     public MediaStorageBootstrapOptions MediaStorage { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the Kestrel HTTP server limit bootstrap options.
+    /// </summary>
+    public ServerBootstrapOptions Server { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the bootstrap log level used before runtime log levels load from the database.
     /// </summary>
     public string BootstrapLogLevel { get; set; } = "Information";
@@ -384,4 +389,35 @@ public sealed class MediaStorageBootstrapOptions
     /// Gets or sets a value indicating whether path-style S3 URLs (<c>{endpoint}/{bucket}/{key}</c>) should be used instead of virtual-host-style URLs.
     /// </summary>
     public bool ForcePathStyle { get; set; } = true;
+}
+
+/// <summary>
+/// Pre-database Kestrel server connection, header, and request body limits.
+/// </summary>
+public sealed class ServerBootstrapOptions
+{
+    /// <summary>
+    /// Gets or sets the default maximum HTTP request body size in bytes (defaults to 32 MiB).
+    /// </summary>
+    public long MaxRequestBodySizeBytes { get; set; } = 32L * 1024L * 1024L;
+
+    /// <summary>
+    /// Gets or sets the maximum number of concurrent open HTTP connections (defaults to 2000).
+    /// </summary>
+    public long MaxConcurrentConnections { get; set; } = 2000;
+
+    /// <summary>
+    /// Gets or sets the maximum number of concurrent upgraded connections such as WebSockets (defaults to 1000).
+    /// </summary>
+    public long MaxConcurrentUpgradedConnections { get; set; } = 1000;
+
+    /// <summary>
+    /// Gets or sets the maximum time in seconds to receive HTTP request headers (defaults to 15).
+    /// </summary>
+    public int RequestHeadersTimeoutSeconds { get; set; } = 15;
+
+    /// <summary>
+    /// Gets or sets the maximum number of headers allowed per HTTP request (defaults to 64).
+    /// </summary>
+    public int MaxRequestHeaderCount { get; set; } = 64;
 }

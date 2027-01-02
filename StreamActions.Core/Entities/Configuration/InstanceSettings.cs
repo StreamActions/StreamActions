@@ -167,6 +167,26 @@ public sealed class InstanceSettings
     public const long DefaultMaxGlobalMediaStorageBytes = 5L * 1024L * 1024L * 1024L;
 
     /// <summary>
+    /// Default instance-wide ceiling in bytes for total stored backup archive jobs (4 GiB).
+    /// </summary>
+    public const long DefaultMaxGlobalBackupStorageBytes = 4L * 1024L * 1024L * 1024L;
+
+    /// <summary>
+    /// Minimum allowed instance-wide ceiling in bytes for total stored backup archive jobs (512 MiB).
+    /// </summary>
+    public const long MinMaxGlobalBackupStorageBytes = 512L * 1024L * 1024L;
+
+    /// <summary>
+    /// Default instance-wide ceiling in bytes for rolling database backups (2 GiB).
+    /// </summary>
+    public const long DefaultMaxDatabaseBackupStorageBytes = 2L * 1024L * 1024L * 1024L;
+
+    /// <summary>
+    /// Minimum allowed instance-wide ceiling in bytes for rolling database backups (64 MiB).
+    /// </summary>
+    public const long MinMaxDatabaseBackupStorageBytes = 64L * 1024L * 1024L;
+
+    /// <summary>
     /// Gets or sets the optional global ClearScript V8 RAM cap across all workspaces in bytes; <see langword="null"/> derives the cap from <see cref="MaxGlobalClearScriptRamPercent"/>.
     /// </summary>
     public long? MaxGlobalClearScriptRamBytes { get; set; }
@@ -246,6 +266,56 @@ public sealed class InstanceSettings
     /// Gets or sets the transport selection mode for Twitch EventSub (<c>Auto</c>, <c>WebSocket</c>, <c>Webhook</c>, <c>ConduitWebSocket</c>, or <c>ConduitWebhook</c>).
     /// </summary>
     public string TwitchEventSubTransportMode { get; set; } = "Auto";
+
+    /// <summary>
+    /// Gets or sets the maximum number of backup jobs allowed to execute concurrently across the instance (1 to 16).
+    /// </summary>
+    public int MaxConcurrentGlobalBackups { get; set; } = 2;
+
+    /// <summary>
+    /// Gets or sets the maximum number of queued backup jobs permitted across the instance (1 to 128).
+    /// </summary>
+    public int MaxQueuedGlobalBackups { get; set; } = 16;
+
+    /// <summary>
+    /// Gets or sets the instance-wide ceiling in bytes for total stored backup archive jobs (minimum 512 MiB).
+    /// </summary>
+    public long MaxGlobalBackupStorageBytes { get; set; } = DefaultMaxGlobalBackupStorageBytes;
+
+    /// <summary>
+    /// Gets or sets the execution timeout in minutes before an in-flight workspace backup job is marked failed (1 to 120).
+    /// </summary>
+    public int WorkspaceBackupJobTimeoutMinutes { get; set; } = 15;
+
+    /// <summary>
+    /// Gets or sets the instance-wide ceiling in bytes for rolling database backup storage (minimum 64 MiB).
+    /// </summary>
+    public long MaxDatabaseBackupStorageBytes { get; set; } = DefaultMaxDatabaseBackupStorageBytes;
+
+    /// <summary>
+    /// Gets or sets the number of days to retain workspace audit log entries before pruning (7 to 3650).
+    /// </summary>
+    public int AuditLogRetentionDays { get; set; } = 90;
+
+    /// <summary>
+    /// Gets or sets the number of consecutive failed authentication attempts required to lock a panel account (3 to 20).
+    /// </summary>
+    public int AccountLockoutThreshold { get; set; } = 5;
+
+    /// <summary>
+    /// Gets or sets the initial lockout duration in seconds applied when the failure threshold is reached (10 to 3600).
+    /// </summary>
+    public int AccountLockoutBaseSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Gets or sets the maximum capped lockout duration in seconds for repeated lockouts (60 to 86400, and at least <see cref="AccountLockoutBaseSeconds"/>).
+    /// </summary>
+    public int AccountLockoutMaxSeconds { get; set; } = 3600;
+
+    /// <summary>
+    /// Gets or sets the sliding failure window in minutes after which prior failed authentication attempts decay (15 to 10080).
+    /// </summary>
+    public int AccountLockoutFailureWindowMinutes { get; set; } = 1440;
 
     /// <summary>
     /// Gets or sets the UTC timestamp when settings were last updated.

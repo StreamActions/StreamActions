@@ -251,6 +251,11 @@ public class StreamActionsDbContext : DbContext
     public DbSet<WorkspaceVerifierToken> WorkspaceVerifierTokens => this.Set<WorkspaceVerifierToken>();
 
     /// <summary>
+    /// Gets the asynchronous workspace and global instance backup jobs table.
+    /// </summary>
+    public DbSet<WorkspaceBackupJob> WorkspaceBackupJobs => this.Set<WorkspaceBackupJob>();
+
+    /// <summary>
     /// Gets the panel users table.
     /// </summary>
     public DbSet<PanelUser> PanelUsers => this.Set<PanelUser>();
@@ -451,6 +456,16 @@ public class StreamActionsDbContext : DbContext
         ArgumentNullException.ThrowIfNull(modelBuilder);
 
         _ = modelBuilder.ApplyConfigurationsFromAssembly(typeof(StreamActionsDbContext).Assembly);
+        if (this.Database.IsSqlite())
+        {
+            // Store audit log timestamps as UTC ticks on SQLite so ORDER BY and retention DELETE execute in SQL.
+            _ = modelBuilder.Entity<WorkspaceAuditLog>()
+                .Property(static x => x.TimestampUtc)
+                .HasConversion(
+                    static value => value.UtcDateTime.Ticks,
+                    static ticks => new DateTimeOffset(ticks, TimeSpan.Zero));
+        }
+
         base.OnModelCreating(modelBuilder);
     }
 }

@@ -749,6 +749,8 @@ public sealed partial class ResponsiveShellAndLocalizationTests
         public ValueTask<PanelUser> UpdateUserAsync(PanelUser user, CancellationToken cancellationToken = default) => ValueTask.FromResult(user);
         public ValueTask<UserLoginIdentity> LinkLoginIdentityAsync(UserLoginIdentity identity, CancellationToken cancellationToken = default) => ValueTask.FromResult(identity);
         public ValueTask<bool> UnlinkLoginIdentityAsync(Guid panelUserId, string providerId, string providerUserId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
+        public ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(Guid userId, DateTimeOffset nowUtc, AccountLockoutPolicy policy, CancellationToken cancellationToken = default) => ValueTask.FromResult(new AccountLockoutState(false, 0, null, 0));
+        public ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
     }
 
     private sealed class StubWorkspaceStore(IReadOnlyList<Workspace> workspaces) : IWorkspaceStore

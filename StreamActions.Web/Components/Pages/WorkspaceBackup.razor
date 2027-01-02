@@ -27,8 +27,10 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.Extensions.DependencyInjection
+@using Microsoft.JSInterop
 @using StreamActions.Core.Auth
 @using StreamActions.Core.Entities.Configuration
+@using StreamActions.Core.Entities.Workspaces
 @using StreamActions.Core.Workspaces
 
 @inject IWorkspaceSessionContext WorkspaceSession
@@ -41,6 +43,18 @@
         <h1 id="backup-page-heading">Workspace Backup &amp; Export (<code>.sabackup</code>)</h1>
     </div>
 </section>
+
+<div class="sa-banner sa-banner-warning sa-page-section" role="note" data-backup-secret-notice="true">
+    <div class="sa-banner-content">
+        <span>
+            <strong>Secrets &amp; Encryption Keys Excluded:</strong>
+            Plaintext <code>$secret.NAME</code> values, OAuth/bot tokens, webhook secrets, OBS passwords,
+            custom OAuth/OIDC client secrets, verifier tokens, Root API tokens, and Data Protection Root Keys
+            are <strong>never</strong> included in <code>.sabackup</code> archives. Re-enter credentials after restore,
+            and back up your Data Protection Root Key separately via <code>exec backup-root-key</code>.
+        </span>
+    </div>
+</div>
 
 @if (!string.IsNullOrWhiteSpace(_statusMessage))
 {
@@ -56,17 +70,35 @@
     </div>
 }
 
+@if (_readyDownloadFallbackJobId is Guid fallbackJobId)
+{
+    <div class="sa-banner sa-banner-success sa-page-section" role="status" data-backup-ready-banner="true">
+        <div class="sa-banner-content">
+            <strong>Backup Ready:</strong>
+            <span>@(string.IsNullOrWhiteSpace(_readyDownloadFallbackFileName) ? "Your backup archive is ready." : _readyDownloadFallbackFileName)</span>
+        </div>
+        <div class="sa-banner-actions">
+            <a class="sa-btn sa-btn-primary sa-touch-target"
+               href="@($"/workspace/backup/jobs/{fallbackJobId:D}/download")"
+               download
+               data-backup-auto-download-fallback="@fallbackJobId.ToString("D")">
+                Backup ready — click to download if it didn't start automatically
+            </a>
+        </div>
+    </div>
+}
+
 @if (!_loaded)
 {
     <p class="sa-policy-notice">Loading workspace backup tools…</p>
 }
-else if (_workspaceId is null)
+else if (_workspaceId is null && !_isRootOrGlobalAdmin)
 {
     <div class="sa-banner sa-banner-info sa-page-section" data-backup-no-workspace="true">
         <div class="sa-banner-content">No accessible workspace is currently selected.</div>
     </div>
 }
-else if (!_canBackup)
+else if (!_canBackup && !_isRootOrGlobalAdmin)
 {
     <div class="sa-banner sa-banner-danger sa-page-section" role="alert" data-backup-unauthorized="true">
         <div class="sa-banner-content">
@@ -79,205 +111,77 @@ else if (!_canBackup)
 }
 else
 {
-    <section class="sa-card sa-page-section" aria-labelledby="backup-export-heading" data-backup-export-section="true">
-        <div class="sa-mobile-card-header">
-            <div>
-                <h2 id="backup-export-heading">Export Portable Backup (<code>.sabackup</code>)</h2>
-                @if (_activeWorkspace is not null)
-                {
-                    <p class="sa-form-help">
-                        Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong>
-                        (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)
-                    </p>
-                }
-            </div>
-            <div class="sa-form-actions">
-                <label class="sa-checkbox-row sa-touch-target" for="backup-include-media-assets">
-                    <input id="backup-include-media-assets"
-                           type="checkbox"
-                           data-backup-include-media="true"
-                           @bind="_includeMediaAssets" />
-                    <span>Include uploaded media assets</span>
-                </label>
-                <a class="sa-btn sa-btn-primary sa-touch-target"
-                   href="@ExportDownloadUrl"
-                   download
-                   data-backup-export-link="true">
-                    Download .sabackup Archive
-                </a>
-            </div>
-        </div>
-
-        <div class="sa-banner sa-banner-warning" role="note" data-backup-secret-notice="true">
-            <div class="sa-banner-content">
-                <span>
-                    <strong>Secret Hygiene:</strong> Plaintext <code>$secret.NAME</code> values and OAuth tokens are stripped during export.
-                    Only secret names, allowed host patterns, and expiration timestamps are recorded so you can re-enter secrets after restore.
-                </span>
-            </div>
-        </div>
-
-        <div class="sa-subcard">
-            <h3>Included Workspace Data</h3>
-            <ul class="sa-compact-list">
-                <li>Custom commands, aliases, cooldowns, and action routines</li>
-                <li>Scheduled timers and intervals</li>
-                <li>Workspace permission groups and tri-state permission grants</li>
-                <li>Counters, viewer loyalty profiles, and linked platform identities</li>
-                <li>Key-value datastore tables, localization overrides, and virtual text files</li>
-                <li>Write-only <code>$secret.NAME</code> metadata (names and host allowlists only; zero secret values)</li>
-            </ul>
-        </div>
-    </section>
-
-    <section class="sa-card sa-page-section" aria-labelledby="backup-import-heading" data-backup-import-section="true">
-        <h2 id="backup-import-heading">Restore / Import <code>.sabackup</code> Archive</h2>
-        <p class="sa-form-help">
-            Upload a GZip-compressed <code>.sabackup</code> archive (maximum 16 MB). Imported items merge into the active workspace.
-        </p>
-
-        <div class="sa-form-field">
-            <label for="backup-import-file">Select .sabackup Archive File (max 16 MB)</label>
-            <InputFile id="backup-import-file"
-                       class="sa-input"
-                       data-backup-import-input="true"
-                       accept=".sabackup,.gz"
-                       OnChange="HandleImportBackupAsync" />
-        </div>
-
-        @if (_isImporting)
+    <div class="sa-tabs sa-page-section" role="tablist" aria-label="Backup scope tabs" data-backup-scope-tabs="true">
+        @if (_workspaceId.HasValue && _canBackup)
         {
-            <p class="sa-policy-notice">Importing portable workspace archive…</p>
+            <button type="button"
+                    role="tab"
+                    class="sa-tab sa-touch-target @(_activeScopeTab == BackupScopeTab.ActiveWorkspace ? "sa-tab-active" : null)"
+                    aria-selected="@(_activeScopeTab == BackupScopeTab.ActiveWorkspace ? "true" : "false")"
+                    data-backup-tab="active-workspace"
+                    @onclick="() => SelectScopeTabAsync(BackupScopeTab.ActiveWorkspace)">
+                Active Workspace
+            </button>
         }
 
-        @if (_importedArchive is not null)
+        @if (_isRootOrGlobalAdmin)
         {
-            <div class="sa-subcard" data-backup-import-summary="true">
-                <h3>Import Summary</h3>
-                <p class="sa-form-help">
-                    Source workspace: <strong>@(_importedArchive.WorkspaceName.Length > 0 ? _importedArchive.WorkspaceName : _importedArchive.SourceWorkspaceId.ToString("D"))</strong>
-                    (Exported @_importedArchive.ExportedAtUtc.ToString("g", CultureInfo.CurrentCulture) UTC)
-                </p>
-                <div class="sa-metric-grid">
-                    <div class="sa-metric-card">
-                        <span class="sa-form-help">Commands</span>
-                        <strong data-backup-count-commands="true">@_importedArchive.Commands.Count</strong>
-                    </div>
-                    <div class="sa-metric-card">
-                        <span class="sa-form-help">Timers</span>
-                        <strong data-backup-count-timers="true">@_importedArchive.Timers.Count</strong>
-                    </div>
-                    <div class="sa-metric-card">
-                        <span class="sa-form-help">Permission Groups / Grants</span>
-                        <strong data-backup-count-permissions="true">@_importedArchive.PermissionGroups.Count / @_importedArchive.PermissionGrants.Count</strong>
-                    </div>
-                    <div class="sa-metric-card">
-                        <span class="sa-form-help">Counters</span>
-                        <strong data-backup-count-counters="true">@_importedArchive.Counters.Count</strong>
-                    </div>
-                    <div class="sa-metric-card">
-                        <span class="sa-form-help">Viewer Profiles / Identities</span>
-                        <strong data-backup-count-viewers="true">@_importedArchive.ViewerProfiles.Count / @_importedArchive.ViewerIdentities.Count</strong>
-                    </div>
-                    <div class="sa-metric-card">
-                        <span class="sa-form-help">Key-Value Entries</span>
-                        <strong data-backup-count-kv="true">@_importedArchive.KeyValueEntries.Count</strong>
-                    </div>
-                </div>
-            </div>
-
-            <div class="sa-subcard" data-backup-secrets-reentry="true">
-                <h3>Write-Only <code>$secret.NAME</code> Re-Entry</h3>
-                @if (_secretEntries.Count == 0)
-                {
-                    <p class="sa-form-help">This archive did not reference any workspace custom secrets.</p>
-                }
-                else if (!_hasSecretVault)
-                {
-                    <p class="sa-policy-notice">Secrets vault service is unavailable in this host.</p>
-                }
-                else
-                {
-                    <p class="sa-form-help">
-                        Enter plaintext values below for each referenced secret. Values are encrypted immediately via <code>ISecretVault</code> and never stored in browser or circuit state.
-                    </p>
-                    <ul class="sa-credential-list">
-                        @foreach (SecretReentryState item in _secretEntries)
-                        {
-                            string inputId = $"backup-secret-input-{item.Index}";
-                            <li @key="item.SecretName" class="sa-session-card" data-backup-secret-card="@item.SecretName">
-                                <div class="sa-mobile-card-header">
-                                    <div>
-                                        <code class="sa-code-wrap">$secret.@item.SecretName</code>
-                                        @if (item.ExpiresAtUtc.HasValue)
-                                        {
-                                            <span class="sa-form-help"> (Expires @item.ExpiresAtUtc.Value.UtcDateTime.ToString("g", CultureInfo.InvariantCulture) UTC)</span>
-                                        }
-                                    </div>
-                                    @if (item.IsSaved)
-                                    {
-                                        <span class="sa-badge sa-badge-success" data-backup-secret-saved="@item.SecretName">Configured</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="sa-badge sa-badge-warning">Needs Value</span>
-                                    }
-                                </div>
-
-                                @if (item.AllowedHostPatterns.Count > 0)
-                                {
-                                    <div class="sa-chip-list">
-                                        @foreach (string hostPattern in item.AllowedHostPatterns)
-                                        {
-                                            <span class="sa-badge sa-badge-neutral">@hostPattern</span>
-                                        }
-                                    </div>
-                                }
-
-                                <div class="sa-form-row">
-                                    <div class="sa-form-field">
-                                        <label for="@inputId">Write-only value for <code>$secret.@item.SecretName</code></label>
-                                        <input id="@inputId"
-                                               class="sa-input"
-                                               type="password"
-                                               autocomplete="off"
-                                               data-backup-secret-input="@item.SecretName"
-                                               @bind="item.DraftPlaintext" />
-                                    </div>
-                                    <button type="button"
-                                            class="sa-btn sa-btn-primary sa-touch-target"
-                                            data-backup-save-secret="@item.SecretName"
-                                            disabled="@_isSavingSecret"
-                                            @onclick="() => SaveReenteredSecretAsync(item)">
-                                        Save Secret
-                                    </button>
-                                </div>
-                            </li>
-                        }
-                    </ul>
-                }
-            </div>
+            <button type="button"
+                    role="tab"
+                    class="sa-tab sa-touch-target @(_activeScopeTab == BackupScopeTab.AllWorkspaces ? "sa-tab-active" : null)"
+                    aria-selected="@(_activeScopeTab == BackupScopeTab.AllWorkspaces ? "true" : "false")"
+                    data-backup-tab="all-workspaces"
+                    @onclick="() => SelectScopeTabAsync(BackupScopeTab.AllWorkspaces)">
+                All Workspaces
+            </button>
         }
-    </section>
+
+        @if (_isRoot)
+        {
+            <button type="button"
+                    role="tab"
+                    class="sa-tab sa-touch-target @(_activeScopeTab == BackupScopeTab.GlobalInstance ? "sa-tab-active" : null)"
+                    aria-selected="@(_activeScopeTab == BackupScopeTab.GlobalInstance ? "true" : "false")"
+                    data-backup-tab="global-instance"
+                    @onclick="() => SelectScopeTabAsync(BackupScopeTab.GlobalInstance)">
+                Global Instance
+            </button>
+        }
+    </div>
+
+    @if (_activeScopeTab == BackupScopeTab.GlobalInstance && _isRoot)
+    {
+        <StepUpMfaGuard OperationDescription="Confirm MFA verification to create, download, delete, or restore global instance backups.">
+            @RenderCreateAndListContent(isGlobalScope: true)
+            @RenderRestoreCard(isGlobalScope: true)
+        </StepUpMfaGuard>
+    }
+    else
+    {
+        @RenderCreateAndListContent(isGlobalScope: false)
+
+        <StepUpMfaGuard WorkspaceId="@SelectedTargetWorkspaceId"
+                        OperationDescription="Confirm MFA verification to restore a .sabackup archive into the target workspace.">
+            @RenderRestoreCard(isGlobalScope: false)
+        </StepUpMfaGuard>
+    }
 }
 
 @code {
     /// <summary>
-    /// Whether to bundle uploaded workspace media asset blobs into the exported <c>.sabackup</c> archive.
+    /// JSON serializer options matching Web API camelCase formatting.
     /// </summary>
-    private bool _includeMediaAssets;
+    private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// Gets the backup archive download URL reflecting the opt-in media bundling toggle.
+    /// Maximum file size permitted during bUnit/non-JS fallback upload (16 MiB).
     /// </summary>
-    private string ExportDownloadUrl => _includeMediaAssets
-        ? "/workspace/backup/export?includeMediaAssets=true"
-        : "/workspace/backup/export";
+    private const long _fallbackMaxUploadBytes = 16L * 1024L * 1024L;
 
     /// <summary>
-    /// Maximum allowed size for uploaded <c>.sabackup</c> archives (16 MiB).
+    /// Active UI scope tab.
     /// </summary>
-    private const long _maxBackupUploadBytes = 16 * 1024 * 1024;
+    private BackupScopeTab _activeScopeTab = BackupScopeTab.ActiveWorkspace;
 
     /// <summary>
     /// Instance display name shown in the page title.
@@ -290,6 +194,101 @@ else
     private bool _loaded;
 
     /// <summary>
+    /// Indicates whether <see cref="AntiforgeryStateProvider"/> is registered in DI.
+    /// </summary>
+    private bool _hasAntiforgery;
+
+    /// <summary>
+    /// Indicates whether the current operator holds Root privileges.
+    /// </summary>
+    private bool _isRoot;
+
+    /// <summary>
+    /// Indicates whether the current operator holds Root or Global Admin privileges.
+    /// </summary>
+    private bool _isRootOrGlobalAdmin;
+
+    /// <summary>
+    /// Indicates whether the current user holds <see cref="BuiltInPermissionKeys.UiWorkspaceBackup"/> for the active workspace.
+    /// </summary>
+    private bool _canBackup;
+
+    /// <summary>
+    /// Current panel user identifier used for audit attribution.
+    /// </summary>
+    private Guid? _currentUserId;
+
+    /// <summary>
+    /// Current panel user display name used for audit attribution.
+    /// </summary>
+    private string _currentUserDisplayName = "panel-user";
+
+    /// <summary>
+    /// Active workspace identifier, if selected.
+    /// </summary>
+    private Guid? _workspaceId;
+
+    /// <summary>
+    /// Active accessible workspace metadata.
+    /// </summary>
+    private AccessibleWorkspace? _activeWorkspace;
+
+    /// <summary>
+    /// Active workspace timezone used for localized timestamp rendering.
+    /// </summary>
+    private TimeZoneInfo _activeTimeZone = TimeZoneInfo.Utc;
+
+    /// <summary>
+    /// All known workspaces available for Root/Global Admin workspace selection.
+    /// </summary>
+    private IReadOnlyList<Workspace> _allWorkspaces = [];
+
+    /// <summary>
+    /// Explicitly selected target workspace identifier in All Workspaces mode.
+    /// </summary>
+    private Guid? _adminTargetWorkspaceId;
+
+    /// <summary>
+    /// Option toggle to include Action Blocks, triggers, and scripts.
+    /// </summary>
+    private bool _includeAutomationAndScripts = true;
+
+    /// <summary>
+    /// Option toggle to include overlays, announcement queue policy, timers, and media metadata.
+    /// </summary>
+    private bool _includeOverlays = true;
+
+    /// <summary>
+    /// Option toggle to include engagement, loyalty, and moderation records.
+    /// </summary>
+    private bool _includeEngagementAndLoyalty = true;
+
+    /// <summary>
+    /// Opt-in toggle to bundle raw binary media asset blobs.
+    /// </summary>
+    private bool _includeMediaAssets;
+
+    /// <summary>
+    /// Global Instance mode toggle to include all workspaces inside the global archive.
+    /// </summary>
+    private bool _globalIncludeAllWorkspaces;
+
+    /// <summary>
+    /// Root/Global Admin toggle to bypass the workspace backup cooldown window.
+    /// </summary>
+    private bool _bypassCooldown;
+
+    /// <summary>
+    /// Indicates whether a backup creation request is currently in flight.
+    /// </summary>
+    private bool _isCreatingBackup;
+
+    /// <summary>
+    /// Indicates whether a backup delete request is currently in flight.
+    /// </summary>
+    private bool _isDeletingBackup;
+
+    /// <summary>
     /// Indicates whether a backup archive import is currently executing.
     /// </summary>
     private bool _isImporting;
@@ -300,49 +299,738 @@ else
     private bool _isSavingSecret;
 
     /// <summary>
-    /// Active workspace identifier.
-    /// </summary>
-    private Guid? _workspaceId;
-
-    /// <summary>
-    /// Active accessible workspace metadata.
-    /// </summary>
-    private AccessibleWorkspace? _activeWorkspace;
-
-    /// <summary>
-    /// Whether the current user holds <c>ui.workspace.backup</c>.
-    /// </summary>
-    private bool _canBackup;
-
-    /// <summary>
-    /// Whether <see cref="ISecretVault"/> is registered in DI.
+    /// Indicates whether <see cref="ISecretVault"/> is registered in DI.
     /// </summary>
     private bool _hasSecretVault;
 
     /// <summary>
-    /// Summary of the most recently imported <see cref="WorkspacePortableArchive"/>.
+    /// Current streaming multipart upload progress percentage (0–100).
     /// </summary>
-    private WorkspacePortableArchive? _importedArchive;
+    private int _uploadProgressPercent;
 
     /// <summary>
-    /// Guided write-only secret re-entry models built from <see cref="_importedArchive"/>.
+    /// Selected conflict resolution mode for backup restores.
     /// </summary>
-    private List<SecretReentryState> _secretEntries = [];
+    private WorkspaceArchiveConflictMode _conflictMode = WorkspaceArchiveConflictMode.SkipExisting;
 
     /// <summary>
-    /// Status banner message.
+    /// Browser file captured from <see cref="InputFile"/> for fallback non-JS restore execution.
+    /// </summary>
+    private IBrowserFile? _selectedBrowserFile;
+
+    /// <summary>
+    /// Name of the currently selected backup archive file.
+    /// </summary>
+    private string? _selectedFileName;
+
+    /// <summary>
+    /// Size in bytes of the currently selected backup archive file.
+    /// </summary>
+    private long _selectedFileSize;
+
+    /// <summary>
+    /// Loaded backup jobs displayed in the managed backups grid.
+    /// </summary>
+    private List<WorkspaceBackupJob> _jobs = [];
+
+    /// <summary>
+    /// Loaded backup storage and quota summary.
+    /// </summary>
+    private BackupStorageReport? _storageReport;
+
+    /// <summary>
+    /// Job identifiers initiated by this circuit so completion triggers auto-download and fallback banner.
+    /// </summary>
+    private readonly HashSet<Guid> _triggeredJobIds = [];
+
+    /// <summary>
+    /// Job identifiers for which auto-download has already been triggered in this circuit.
+    /// </summary>
+    private readonly HashSet<Guid> _autoDownloadedJobIds = [];
+
+    /// <summary>
+    /// Most recent triggered job that reached <see cref="WorkspaceBackupJobStatus.Ready"/> for the fallback download button.
+    /// </summary>
+    private Guid? _readyDownloadFallbackJobId;
+
+    /// <summary>
+    /// Download filename associated with <see cref="_readyDownloadFallbackJobId"/>.
+    /// </summary>
+    private string? _readyDownloadFallbackFileName;
+
+    /// <summary>
+    /// Workspace import summary from the most recent workspace restore.
+    /// </summary>
+    private WorkspaceArchiveImportSummary? _importedWorkspaceSummary;
+
+    /// <summary>
+    /// Global import summary from the most recent global instance restore.
+    /// </summary>
+    private GlobalInstanceArchiveImportSummary? _importedGlobalSummary;
+
+    /// <summary>
+    /// Interactive post-restore excluded credential checklist items grouped by category.
+    /// </summary>
+    private List<ChecklistSecretItem> _checklistItems = [];
+
+    /// <summary>
+    /// Active subscription handle for <see cref="WorkspaceBackupUpdatedEvent"/> notifications.
+    /// </summary>
+    private IDisposable? _backupEventSubscription;
+
+    /// <summary>
+    /// DotNet object reference passed to JS streaming upload helpers for progress callbacks.
+    /// </summary>
+    private DotNetObjectReference<WorkspaceBackup>? _dotNetRef;
+
+    /// <summary>
+    /// Transient informational status banner text.
     /// </summary>
     private string? _statusMessage;
 
     /// <summary>
-    /// Error banner message.
+    /// Transient error banner text.
     /// </summary>
     private string? _errorMessage;
+
+    /// <summary>
+    /// Pending job identifier requiring step-up MFA confirmation before deletion.
+    /// </summary>
+    private Guid? _pendingSudoDeleteJobId;
+
+    /// <summary>
+    /// Gets the currently targeted workspace identifier for workspace-scoped backup creation and restore.
+    /// </summary>
+    private Guid? SelectedTargetWorkspaceId =>
+        _activeScopeTab == BackupScopeTab.AllWorkspaces && _adminTargetWorkspaceId.HasValue
+            ? _adminTargetWorkspaceId
+            : _workspaceId;
+
+    /// <summary>
+    /// Renders the create backup card, live progress indicators, and managed backups <see cref="DataTableGrid{TItem}"/>.
+    /// </summary>
+    /// <param name="isGlobalScope">Whether rendering for the Root-only Global Instance scope.</param>
+    /// <returns>The rendered <see cref="RenderFragment"/>.</returns>
+    private RenderFragment RenderCreateAndListContent(bool isGlobalScope) => __builder =>
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="backup-create-heading" data-backup-export-section="true">
+            <div class="sa-mobile-card-header">
+                <div>
+                    <h2 id="backup-create-heading">@(isGlobalScope ? "Create Global Instance Backup" : "Create Backup")</h2>
+                    @if (!isGlobalScope && _activeWorkspace is not null && _activeScopeTab == BackupScopeTab.ActiveWorkspace)
+                    {
+                        <p class="sa-form-help">
+                            Active workspace: <strong>@_activeWorkspace.Workspace.Name</strong>
+                            (<code>@_activeWorkspace.Workspace.PrimaryPlatformId</code>)
+                        </p>
+                    }
+                    else if (isGlobalScope)
+                    {
+                        <p class="sa-form-help">
+                            Exports global instance configuration, Tier-1 groups, OIDC metadata, and plugin repository metadata.
+                            Optionally bundle all workspaces into a single archive.
+                        </p>
+                    }
+                </div>
+            </div>
+
+            <div class="sa-banner sa-banner-warning sa-page-section" role="note" data-backup-create-secret-reminder="true">
+                <div class="sa-banner-content">
+                    <span>
+                        Secrets, OAuth/bot tokens, webhook secrets, OBS passwords, client secrets, API tokens, and Data Protection Root Keys are stripped from every generated archive.
+                    </span>
+                </div>
+            </div>
+
+            <div class="sa-form-grid">
+                @if (!isGlobalScope && _activeScopeTab == BackupScopeTab.AllWorkspaces && _isRootOrGlobalAdmin)
+                {
+                    <div class="sa-form-field">
+                        <label for="backup-target-workspace-select">Target Workspace</label>
+                        <select id="backup-target-workspace-select"
+                                class="sa-select"
+                                data-backup-target-workspace="true"
+                                value="@(_adminTargetWorkspaceId?.ToString("D") ?? string.Empty)"
+                                @onchange="OnAdminTargetWorkspaceChanged">
+                            @foreach (Workspace ws in _allWorkspaces)
+                            {
+                                <option value="@ws.Id.ToString("D")">@($"{ws.Name} ({ws.PrimaryPlatformId})")</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                @if (isGlobalScope)
+                {
+                    <div>
+                        <label class="sa-checkbox-row sa-touch-target" for="backup-global-include-all">
+                            <input id="backup-global-include-all"
+                                   type="checkbox"
+                                   data-backup-include-all-workspaces="true"
+                                   @bind="_globalIncludeAllWorkspaces" />
+                            <span>Include all workspaces</span>
+                        </label>
+                    </div>
+                }
+
+                @if (!isGlobalScope || _globalIncludeAllWorkspaces)
+                {
+                    <div>
+                        <label class="sa-checkbox-row sa-touch-target" for="backup-include-automation">
+                            <input id="backup-include-automation"
+                                   type="checkbox"
+                                   data-backup-include-automation="true"
+                                   @bind="_includeAutomationAndScripts" />
+                            <span>Include automation and scripts</span>
+                        </label>
+                    </div>
+                    <div>
+                        <label class="sa-checkbox-row sa-touch-target" for="backup-include-overlays">
+                            <input id="backup-include-overlays"
+                                   type="checkbox"
+                                   data-backup-include-overlays="true"
+                                   @bind="_includeOverlays" />
+                            <span>Include overlays</span>
+                        </label>
+                    </div>
+                    <div>
+                        <label class="sa-checkbox-row sa-touch-target" for="backup-include-engagement">
+                            <input id="backup-include-engagement"
+                                   type="checkbox"
+                                   data-backup-include-engagement="true"
+                                   @bind="_includeEngagementAndLoyalty" />
+                            <span>Include engagement and loyalty</span>
+                        </label>
+                    </div>
+                    <div>
+                        <label class="sa-checkbox-row sa-touch-target" for="backup-include-media-assets">
+                            <input id="backup-include-media-assets"
+                                   type="checkbox"
+                                   data-backup-include-media="true"
+                                   @bind="_includeMediaAssets" />
+                            <span>Include uploaded media assets</span>
+                        </label>
+                    </div>
+                }
+
+                @if (!isGlobalScope && _isRootOrGlobalAdmin)
+                {
+                    <div>
+                        <label class="sa-checkbox-row sa-touch-target" for="backup-bypass-cooldown">
+                            <input id="backup-bypass-cooldown"
+                                   type="checkbox"
+                                   data-backup-bypass-cooldown="true"
+                                   @bind="_bypassCooldown" />
+                            <span>Bypass cooldown</span>
+                        </label>
+                    </div>
+                }
+            </div>
+
+            @if (_storageReport is not null)
+            {
+                <div class="sa-metric-grid sa-page-section" data-backup-quota-summary="true">
+                    @if (!isGlobalScope && _activeScopeTab == BackupScopeTab.ActiveWorkspace)
+                    {
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Workspace Ready Backups</span>
+                            <strong>@_storageReport.Jobs.WorkspaceReadyJobCount / @_storageReport.MaxReadyBackupsPerWorkspace</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Workspace Storage Used</span>
+                            <strong>@FormatBytes(_storageReport.Jobs.WorkspaceReadyStorageBytes) / @FormatBytes(_storageReport.WorkspaceQuotaBytes)</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Cooldown / Retention</span>
+                            <strong>@_storageReport.CooldownMinutes min / @_storageReport.RetentionHours h</strong>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Global Ready Backups</span>
+                            <strong>@_storageReport.Jobs.ReadyJobCount</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Global Storage Used</span>
+                            <strong data-backup-global-storage-usage="true">@FormatBytes(_storageReport.Jobs.ReadyStorageBytes) / @FormatBytes(_storageReport.GlobalQuotaBytes)</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">In-Flight Jobs</span>
+                            <strong>@_storageReport.Jobs.InFlightJobCount</strong>
+                        </div>
+                    }
+
+                    @if (_storageReport.DiskSpace is BackupDiskSpaceInfo disk)
+                    {
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Local Disk Free</span>
+                            <strong data-backup-disk-free="true">@FormatBytes(disk.AvailableBytes) (@disk.FreeRatio.ToString("P1", CultureInfo.InvariantCulture))</strong>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        disabled="@(_isCreatingBackup || (!isGlobalScope && !SelectedTargetWorkspaceId.HasValue))"
+                        data-backup-create-button="true"
+                        @onclick="() => CreateBackupJobAsync(isGlobalScope)">
+                    @(_isCreatingBackup ? "Queueing Backup…" : "Create Backup")
+                </button>
+            </div>
+
+            @{
+                List<WorkspaceBackupJob> activeJobs = [.. _jobs.Where(static j => j.Status is WorkspaceBackupJobStatus.Queued or WorkspaceBackupJobStatus.Running)];
+            }
+            @if (activeJobs.Count > 0)
+            {
+                <div class="sa-subcard sa-page-section" data-backup-progress-section="true">
+                    <h3>Active Backup Progress</h3>
+                    @foreach (WorkspaceBackupJob activeJob in activeJobs)
+                    {
+                        int clampedPercent = Math.Clamp(activeJob.ProgressPercent, 0, 100);
+                        string stageText = FormatStageLabel(activeJob.StageKey, activeJob.Status);
+                        <div @key="activeJob.Id" class="sa-form-field" data-backup-progress-job="@activeJob.Id.ToString("D")">
+                            <div class="sa-mobile-card-header">
+                                <span data-backup-progress-stage="@activeJob.Id.ToString("D")">@stageText</span>
+                                <strong>@clampedPercent%</strong>
+                            </div>
+                            <progress class="sa-backup-progress"
+                                      max="100"
+                                      value="@clampedPercent"
+                                      aria-label="@($"Backup progress: {stageText} ({clampedPercent}%)")"
+                                      data-backup-progress-bar="@activeJob.Id.ToString("D")"></progress>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+
+        @if (_pendingSudoDeleteJobId is Guid pendingDeleteId)
+        {
+            <div class="sa-page-section" data-backup-delete-sudo-prompt="true">
+                <StepUpMfaGuard WorkspaceId="@SelectedTargetWorkspaceId"
+                                RequireEvenIfPolicyOptional="true"
+                                OperationDescription="Confirm step-up MFA verification (Sudo Mode) to delete a staged backup archive.">
+                    <div class="sa-banner sa-banner-warning" role="status">
+                        <div class="sa-banner-content">
+                            <span>Step-up verification is active. Confirm deletion of backup job <code>@pendingDeleteId.ToString("D")</code>.</span>
+                        </div>
+                        <div class="sa-banner-actions">
+                            <button type="button"
+                                    class="sa-btn sa-btn-danger sa-touch-target"
+                                    data-backup-confirm-delete="true"
+                                    @onclick="() => DeleteBackupJobAsync(pendingDeleteId, skipGuardCheck: true)">
+                                Confirm Delete
+                            </button>
+                            <button type="button"
+                                    class="sa-btn sa-btn-ghost sa-touch-target"
+                                    @onclick="() => _pendingSudoDeleteJobId = null">
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                </StepUpMfaGuard>
+            </div>
+        }
+
+        <section class="sa-card sa-page-section" aria-labelledby="backup-list-heading" data-backup-list-section="true">
+            <h2 id="backup-list-heading">Managed Backups</h2>
+            <DataTableGrid TItem="WorkspaceBackupJob"
+                           GridId="managed-backups-grid"
+                           Items="@_jobs"
+                           FilterPredicate="MatchesJobSearch"
+                           SearchPlaceholder="Filter backups by status, workspace, filename, or initiator…">
+                <EmptyContent>
+                    <p>No managed backup jobs found for this scope yet.</p>
+                </EmptyContent>
+                <HeaderContent>
+                    <tr>
+                        <th>Created</th>
+                        <th>Scope / Workspace</th>
+                        <th class="sa-col-hide-md">Options</th>
+                        <th>Status</th>
+                        <th class="sa-col-hide-sm">Size</th>
+                        <th class="sa-col-hide-md">Expires</th>
+                        <th class="sa-col-hide-md">Initiated By</th>
+                        <th>Actions</th>
+                    </tr>
+                </HeaderContent>
+                <RowTemplate Context="job">
+                    <tr @key="job.Id" data-backup-job-row="@job.Id.ToString("D")">
+                        <td>@FormatTimestamp(job.CreatedAtUtc)</td>
+                        <td>@FormatScopeLabel(job)</td>
+                        <td class="sa-col-hide-md">
+                            <div class="sa-backup-options-list">
+                                @foreach (string badge in GetOptionBadges(job))
+                                {
+                                    <span class="sa-badge sa-badge-neutral">@badge</span>
+                                }
+                            </div>
+                        </td>
+                        <td>
+                            <span class="sa-badge @GetStatusBadgeClass(job.Status)" data-backup-job-status="@job.Id.ToString("D")">
+                                @job.Status
+                            </span>
+                        </td>
+                        <td class="sa-col-hide-sm">@(job.SizeBytes.HasValue ? FormatBytes(job.SizeBytes.Value) : "—")</td>
+                        <td class="sa-col-hide-md">@FormatExpiration(job)</td>
+                        <td class="sa-col-hide-md">@(string.IsNullOrWhiteSpace(job.InitiatedByDisplayName) ? "System" : job.InitiatedByDisplayName)</td>
+                        <td>
+                            <div class="sa-form-actions">
+                                @if (CanDownloadJob(job))
+                                {
+                                    <a class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                       href="@($"/workspace/backup/jobs/{job.Id:D}/download")"
+                                       download
+                                       data-backup-job-download="@job.Id.ToString("D")">
+                                        Download
+                                    </a>
+                                }
+                                @if (job.Status is not (WorkspaceBackupJobStatus.Queued or WorkspaceBackupJobStatus.Running or WorkspaceBackupJobStatus.Deleted))
+                                {
+                                    <button type="button"
+                                            class="sa-btn sa-btn-danger sa-btn-sm sa-touch-target"
+                                            disabled="@_isDeletingBackup"
+                                            data-backup-job-delete="@job.Id.ToString("D")"
+                                            @onclick="() => DeleteBackupJobAsync(job.Id, skipGuardCheck: false)">
+                                        Delete
+                                    </button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                </RowTemplate>
+                <MobileCardTemplate Context="job">
+                    <div data-mobile-backup-job-card="@job.Id.ToString("D")">
+                        <div class="sa-mobile-card-header">
+                            <strong>@FormatScopeLabel(job)</strong>
+                            <span class="sa-badge @GetStatusBadgeClass(job.Status)">@job.Status</span>
+                        </div>
+                        <div class="sa-mobile-card-meta">
+                            <span>@FormatTimestamp(job.CreatedAtUtc)</span>
+                            <span>@(job.SizeBytes.HasValue ? FormatBytes(job.SizeBytes.Value) : "—")</span>
+                            <span>@FormatExpiration(job)</span>
+                        </div>
+                        <div class="sa-backup-options-list">
+                            @foreach (string badge in GetOptionBadges(job))
+                            {
+                                <span class="sa-badge sa-badge-neutral">@badge</span>
+                            }
+                        </div>
+                        <div class="sa-mobile-card-actions">
+                            @if (CanDownloadJob(job))
+                            {
+                                <a class="sa-btn sa-btn-primary sa-touch-target"
+                                   href="@($"/workspace/backup/jobs/{job.Id:D}/download")"
+                                   download
+                                   data-mobile-backup-job-download="@job.Id.ToString("D")">
+                                    Download
+                                </a>
+                            }
+                            @if (job.Status is not (WorkspaceBackupJobStatus.Queued or WorkspaceBackupJobStatus.Running or WorkspaceBackupJobStatus.Deleted))
+                            {
+                                <button type="button"
+                                        class="sa-btn sa-btn-danger sa-touch-target"
+                                        disabled="@_isDeletingBackup"
+                                        data-mobile-backup-job-delete="@job.Id.ToString("D")"
+                                        @onclick="() => DeleteBackupJobAsync(job.Id, skipGuardCheck: false)">
+                                    Delete
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </MobileCardTemplate>
+            </DataTableGrid>
+        </section>
+    };
+
+    /// <summary>
+    /// Renders the restore card and interactive Post-Restore Secret Re-Entry Checklist.
+    /// </summary>
+    /// <param name="isGlobalScope">Whether restoring a global instance archive.</param>
+    /// <returns>The rendered <see cref="RenderFragment"/>.</returns>
+    private RenderFragment RenderRestoreCard(bool isGlobalScope) => __builder =>
+    {
+        <section class="sa-card sa-page-section" aria-labelledby="backup-import-heading" data-backup-import-section="true">
+            <h2 id="backup-import-heading">@(isGlobalScope ? "Restore Global Instance .sabackup Archive" : "Restore / Import .sabackup Archive")</h2>
+            <p class="sa-form-help">
+                @(isGlobalScope
+                    ? "Upload a global .sabackup archive (streaming up to 512 MiB)."
+                    : "Upload a workspace .sabackup archive (streaming up to 300 MiB).")
+            </p>
+
+            <div class="sa-banner sa-banner-warning sa-page-section" role="note" data-backup-restore-secret-reminder="true">
+                <div class="sa-banner-content">
+                    <span>
+                        Restoring an archive never restores secrets, OAuth/bot tokens, passwords, client secrets, API tokens, or Data Protection Root Keys.
+                        Review the post-restore checklist below immediately after import.
+                    </span>
+                </div>
+            </div>
+
+            <form id="backup-restore-form" class="sa-form-grid" @onsubmit:preventDefault="true">
+                @if (_hasAntiforgery)
+                {
+                    <AntiforgeryToken />
+                }
+
+                <div class="sa-form-field">
+                    <label for="backup-conflict-mode">Conflict Mode</label>
+                    <select id="backup-conflict-mode"
+                            class="sa-select"
+                            data-backup-conflict-mode="true"
+                            @bind="_conflictMode">
+                        <option value="@WorkspaceArchiveConflictMode.SkipExisting">Skip Existing</option>
+                        <option value="@WorkspaceArchiveConflictMode.OverwriteExisting">Overwrite Existing</option>
+                    </select>
+                </div>
+
+                <div class="sa-form-field">
+                    <label for="backup-import-file">Select .sabackup Archive File</label>
+                    <InputFile id="backup-import-file"
+                               class="sa-input"
+                               data-backup-import-input="true"
+                               accept=".sabackup,.zip"
+                               OnChange="HandleFileSelectedAsync" />
+                    @if (!string.IsNullOrWhiteSpace(_selectedFileName))
+                    {
+                        <span class="sa-form-help">Selected: @_selectedFileName (@FormatBytes(_selectedFileSize))</span>
+                    }
+                </div>
+
+                <div class="sa-form-actions">
+                    <button type="button"
+                            class="sa-btn sa-btn-primary sa-touch-target"
+                            disabled="@_isImporting"
+                            data-backup-restore-submit="true"
+                            @onclick="() => ExecuteRestoreAsync(isGlobalScope)">
+                        @(_isImporting ? "Restoring…" : "Restore Backup")
+                    </button>
+                </div>
+            </form>
+
+            @if (_isImporting)
+            {
+                <div class="sa-form-field sa-page-section" data-backup-upload-progress="true">
+                    <span>Uploading &amp; restoring archive (@_uploadProgressPercent%)…</span>
+                    <progress class="sa-backup-progress"
+                              max="100"
+                              value="@Math.Clamp(_uploadProgressPercent, 0, 100)"
+                              aria-label="Backup upload progress"></progress>
+                </div>
+            }
+
+            @if (_importedWorkspaceSummary is not null)
+            {
+                <div class="sa-subcard sa-page-section" data-backup-import-summary="true">
+                    <h3>Import Summary</h3>
+                    <p class="sa-form-help">
+                        Source workspace: <strong>@(_importedWorkspaceSummary.SourceWorkspaceName.Length > 0 ? _importedWorkspaceSummary.SourceWorkspaceName : _importedWorkspaceSummary.SourceWorkspaceId.ToString("D"))</strong>
+                        (Exported @FormatTimestamp(_importedWorkspaceSummary.ExportedAtUtc), Mode: @_importedWorkspaceSummary.ConflictMode)
+                    </p>
+                    <div class="sa-metric-grid">
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Commands</span>
+                            <strong data-backup-count-commands="true">@GetWorkspaceSummaryCount("commands")</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Timers</span>
+                            <strong data-backup-count-timers="true">@GetWorkspaceSummaryCount("timers")</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Permission Groups / Grants</span>
+                            <strong data-backup-count-permissions="true">@GetWorkspaceSummaryCount("permissionGroups") / @GetWorkspaceSummaryCount("permissionGrants")</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Counters</span>
+                            <strong data-backup-count-counters="true">@GetWorkspaceSummaryCount("counters")</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Viewer Profiles / Identities</span>
+                            <strong data-backup-count-viewers="true">@GetWorkspaceSummaryCount("viewerProfiles") / @GetWorkspaceSummaryCount("viewerIdentities")</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Key-Value Entries</span>
+                            <strong data-backup-count-kv="true">@GetWorkspaceSummaryCount("keyValueEntries")</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Media Blobs Restored</span>
+                            <strong data-backup-count-blobs="true">@_importedWorkspaceSummary.RestoredMediaBlobCount</strong>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_importedGlobalSummary is not null)
+            {
+                <div class="sa-subcard sa-page-section" data-backup-import-summary="true">
+                    <h3>Global Instance Import Summary</h3>
+                    <p class="sa-form-help">
+                        Exported @FormatTimestamp(_importedGlobalSummary.ExportedAtUtc)
+                        | Conflict Mode: @_importedGlobalSummary.ConflictMode
+                        | Bundled Workspaces: @(_importedGlobalSummary.IncludedWorkspaces ? _importedGlobalSummary.WorkspaceSummaries.Count.ToString(CultureInfo.InvariantCulture) : "None")
+                    </p>
+                    <div class="sa-metric-grid">
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Global Inserted</span>
+                            <strong>@_importedGlobalSummary.ImportedCounts.Values.Sum()</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Global Updated</span>
+                            <strong>@_importedGlobalSummary.UpdatedCounts.Values.Sum()</strong>
+                        </div>
+                        <div class="sa-metric-card">
+                            <span class="sa-form-help">Global Skipped</span>
+                            <strong>@_importedGlobalSummary.SkippedCounts.Values.Sum()</strong>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (_importedWorkspaceSummary is not null || _importedGlobalSummary is not null)
+            {
+                <div class="sa-subcard sa-page-section" data-backup-secrets-reentry="true">
+                    <h3>Post-Restore Secret Re-Entry Checklist</h3>
+                    @if (_checklistItems.Count == 0)
+                    {
+                        <p class="sa-form-help">No excluded secrets or credentials were listed in this archive.</p>
+                    }
+                    else
+                    {
+                        <p class="sa-form-help">
+                            Re-enter excluded <code>$secret.NAME</code> values inline (encrypted immediately via <code>ISecretVault</code>) and review every excluded credential category below.
+                        </p>
+                        @foreach (IGrouping<ExcludedSecretCategory, ChecklistSecretItem> group in _checklistItems.GroupBy(static i => i.Category))
+                        {
+                            (string safeHref, string safeLinkLabel) = ResolveSafeNavigationLink(group.Key);
+                            <div @key="group.Key" class="sa-backup-checklist-group" data-backup-checklist-group="@group.Key">
+                                <div class="sa-mobile-card-header">
+                                    <h4>@FormatCategoryHeading(group.Key)</h4>
+                                    @if (group.Key != ExcludedSecretCategory.WorkspaceSecret)
+                                    {
+                                        <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                           href="@safeHref"
+                                           data-backup-checklist-link="@group.Key">
+                                            @safeLinkLabel
+                                        </a>
+                                    }
+                                </div>
+                                <ul class="sa-credential-list">
+                                    @foreach (ChecklistSecretItem item in group)
+                                    {
+                                        string inputId = $"backup-secret-input-{item.Index}";
+                                        <li @key="item.Key" class="sa-session-card" data-backup-secret-card="@item.Identifier">
+                                            <div class="sa-mobile-card-header">
+                                                <div>
+                                                    @if (item.Category == ExcludedSecretCategory.WorkspaceSecret)
+                                                    {
+                                                        <code class="sa-code-wrap">$secret.@item.Identifier</code>
+                                                    }
+                                                    else
+                                                    {
+                                                        <strong>@item.DisplayLabel</strong>
+                                                        <code class="sa-code-wrap"> (@item.Identifier)</code>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(item.ScopeLabel))
+                                                    {
+                                                        <span class="sa-badge sa-badge-neutral">@item.ScopeLabel</span>
+                                                    }
+                                                    @if (item.ExpiresAtUtc.HasValue)
+                                                    {
+                                                        <span class="sa-form-help"> (Expires @item.ExpiresAtUtc.Value.UtcDateTime.ToString("g", CultureInfo.InvariantCulture) UTC)</span>
+                                                    }
+                                                </div>
+                                                @if (item.IsResolved)
+                                                {
+                                                    <span class="sa-badge sa-badge-success" data-backup-secret-saved="@item.Identifier">
+                                                        @(item.Category == ExcludedSecretCategory.WorkspaceSecret ? "Configured" : "Reviewed")
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="sa-badge sa-badge-warning">
+                                                        @(item.Category == ExcludedSecretCategory.WorkspaceSecret ? "Needs Value" : "Needs Review")
+                                                    </span>
+                                                }
+                                            </div>
+
+                                            @if (item.Category == ExcludedSecretCategory.WorkspaceSecret)
+                                            {
+                                                @if (item.AllowedHostPatterns.Count > 0)
+                                                {
+                                                    <div class="sa-chip-list">
+                                                        @foreach (string hostPattern in item.AllowedHostPatterns)
+                                                        {
+                                                            <span class="sa-badge sa-badge-neutral">@hostPattern</span>
+                                                        }
+                                                    </div>
+                                                }
+
+                                                @if (!_hasSecretVault)
+                                                {
+                                                    <p class="sa-policy-notice">Secrets vault service is unavailable in this host.</p>
+                                                }
+                                                else
+                                                {
+                                                    <div class="sa-form-row">
+                                                        <div class="sa-form-field">
+                                                            <label for="@inputId">Write-only value for <code>$secret.@item.Identifier</code></label>
+                                                            <input id="@inputId"
+                                                                   class="sa-input"
+                                                                   type="password"
+                                                                   autocomplete="off"
+                                                                   data-backup-secret-input="@item.Identifier"
+                                                                   @bind="item.DraftPlaintext" />
+                                                        </div>
+                                                        <button type="button"
+                                                                class="sa-btn sa-btn-primary sa-touch-target"
+                                                                data-backup-save-secret="@item.Identifier"
+                                                                disabled="@_isSavingSecret"
+                                                                @onclick="() => SaveReenteredSecretAsync(item)">
+                                                            Save Secret
+                                                        </button>
+                                                    </div>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <div class="sa-form-actions">
+                                                    <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                                       href="@safeHref">
+                                                        @safeLinkLabel
+                                                    </a>
+                                                    <button type="button"
+                                                            class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                                            data-backup-mark-reviewed="@item.Identifier"
+                                                            @onclick="() => ToggleItemReviewed(item)">
+                                                        @(item.IsResolved ? "Reviewed" : "Mark Reviewed")
+                                                    </button>
+                                                </div>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                    }
+                </div>
+            }
+        </section>
+    };
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
         WorkspaceSession.WorkspaceChanged += OnWorkspaceChanged;
+        _hasAntiforgery = ServiceProvider.GetService<AntiforgeryStateProvider>() is not null;
+
+        IEventBus? eventBus = ServiceProvider.GetService<IEventBus>();
+        if (eventBus is not null)
+        {
+            _backupEventSubscription = eventBus.Subscribe<WorkspaceBackupUpdatedEvent>(HandleBackupUpdatedEventAsync);
+        }
 
         IInstanceSettingsService? settingsService = ServiceProvider.GetService<IInstanceSettingsService>();
         if (settingsService is not null)
@@ -356,67 +1044,604 @@ else
     }
 
     /// <inheritdoc />
-    public void Dispose() =>
+    public void Dispose()
+    {
         WorkspaceSession.WorkspaceChanged -= OnWorkspaceChanged;
+        _backupEventSubscription?.Dispose();
+        _backupEventSubscription = null;
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
 
     /// <summary>
-    /// Reloads active workspace metadata and backup permissions.
+    /// Receives live streaming upload progress percentages from <c>workspace-backup.js</c>.
+    /// </summary>
+    /// <param name="percent">The upload completion percentage (0–100).</param>
+    [JSInvokable]
+    public void OnUploadProgress(int percent)
+    {
+        _uploadProgressPercent = Math.Clamp(percent, 0, 100);
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Reloads user privileges, workspace metadata, backup job list, and storage summary into local buffers before updating state.
     /// </summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous load operation.</returns>
     private async Task LoadWorkspaceDataAsync()
     {
-        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
-        if (accessible is null)
-        {
-            _workspaceId = null;
-            _activeWorkspace = null;
-            _canBackup = false;
-            _importedArchive = null;
-            _secretEntries = [];
-            _loaded = true;
-            return;
-        }
-
-        Guid workspaceId = accessible.Workspace.Id;
         AuthenticationStateProvider? authStateProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
         IPanelUserStore? panelUserStore = ServiceProvider.GetService<IPanelUserStore>();
         IPermissionService? permissionService = ServiceProvider.GetService<IPermissionService>();
 
-        bool canBackup = accessible.IsOwner;
+        bool isRoot = false;
+        bool isRootOrGlobalAdmin = false;
+        Guid? currentUserId = null;
+        string currentUserDisplayName = "panel-user";
+        ClaimsPrincipal? principal = null;
+
         if (authStateProvider is not null)
         {
             AuthenticationState authState = await authStateProvider.GetAuthenticationStateAsync();
-            ClaimsPrincipal principal = authState.User;
-            IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
-                principal,
-                accessible,
-                panelUserStore);
-
-            if (permissionService is not null)
+            principal = authState.User;
+            isRoot = AuthClaims.HasTrueClaim(principal, AuthClaims.IsRootClaimType);
+            isRootOrGlobalAdmin = isRoot || AuthClaims.HasTrueClaim(principal, AuthClaims.IsGlobalAdminClaimType);
+            currentUserId = AuthClaims.GetPanelUserId(principal);
+            if (!string.IsNullOrWhiteSpace(principal.Identity?.Name))
             {
-                canBackup = await PanelActorResolver.IsAnyActorAllowedAsync(
-                    permissionService,
-                    workspaceId,
-                    actors,
-                    BuiltInPermissionKeys.UiWorkspaceBackup);
-            }
-            else if (actors.Any(static a => a.IsRoot || a.IsGlobalAdmin))
-            {
-                canBackup = true;
+                currentUserDisplayName = principal.Identity.Name;
             }
         }
 
+        AccessibleWorkspace? accessible = WorkspaceSession.ActiveWorkspace;
+        Guid? workspaceId = accessible?.Workspace.Id;
+        bool canBackup = accessible?.IsOwner == true;
+        TimeZoneInfo activeTimeZone = TimeZoneInfo.Utc;
+
+        if (accessible is not null)
+        {
+            activeTimeZone = ResolveTimeZone(accessible.Workspace.TimeZoneId);
+            if (principal is not null)
+            {
+                IReadOnlyList<PlatformUserIdentity> actors = await PanelActorResolver.ResolveActorsAsync(
+                    principal,
+                    accessible,
+                    panelUserStore);
+
+                if (permissionService is not null)
+                {
+                    canBackup = await PanelActorResolver.IsAnyActorAllowedAsync(
+                        permissionService,
+                        accessible.Workspace.Id,
+                        actors,
+                        BuiltInPermissionKeys.UiWorkspaceBackup);
+                }
+                else if (actors.Any(static a => a.IsRoot || a.IsGlobalAdmin))
+                {
+                    canBackup = true;
+                }
+            }
+        }
+
+        IReadOnlyList<Workspace> allWorkspaces = [];
+        if (isRootOrGlobalAdmin)
+        {
+            IWorkspaceStore? workspaceStore = ServiceProvider.GetService<IWorkspaceStore>();
+            if (workspaceStore is not null)
+            {
+                allWorkspaces = await workspaceStore.GetAllAsync();
+            }
+        }
+
+        BackupScopeTab effectiveTab = _activeScopeTab;
+        if (effectiveTab == BackupScopeTab.GlobalInstance && !isRoot)
+        {
+            effectiveTab = BackupScopeTab.ActiveWorkspace;
+        }
+        else if (effectiveTab == BackupScopeTab.AllWorkspaces && !isRootOrGlobalAdmin)
+        {
+            effectiveTab = BackupScopeTab.ActiveWorkspace;
+        }
+        else if (effectiveTab == BackupScopeTab.ActiveWorkspace && (!workspaceId.HasValue || !canBackup) && isRootOrGlobalAdmin)
+        {
+            effectiveTab = BackupScopeTab.AllWorkspaces;
+        }
+
+        Guid? adminTarget = _adminTargetWorkspaceId;
+        if (isRootOrGlobalAdmin && !adminTarget.HasValue)
+        {
+            adminTarget = workspaceId ?? allWorkspaces.FirstOrDefault()?.Id;
+        }
+
+        bool hasSecretVault = ServiceProvider.GetService<ISecretVault>() is not null;
+
+        _isRoot = isRoot;
+        _isRootOrGlobalAdmin = isRootOrGlobalAdmin;
+        _currentUserId = currentUserId;
+        _currentUserDisplayName = currentUserDisplayName;
         _workspaceId = workspaceId;
         _activeWorkspace = accessible;
+        _activeTimeZone = activeTimeZone;
         _canBackup = canBackup;
-        _hasSecretVault = ServiceProvider.GetService<ISecretVault>() is not null;
-        _importedArchive = null;
-        _secretEntries = [];
+        _allWorkspaces = allWorkspaces;
+        _adminTargetWorkspaceId = adminTarget;
+        _activeScopeTab = effectiveTab;
+        _hasSecretVault = hasSecretVault;
         _loaded = true;
+
+        await ReloadJobsAndStorageAsync();
     }
 
     /// <summary>
-    /// Handles workspace selection changes from <see cref="IWorkspaceSessionContext"/>.
+    /// Switches the active backup scope tab and reloads jobs and storage metrics.
+    /// </summary>
+    /// <param name="tab">The selected scope tab.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task SelectScopeTabAsync(BackupScopeTab tab)
+    {
+        ClearMessages();
+        _activeScopeTab = tab;
+        _pendingSudoDeleteJobId = null;
+        await ReloadJobsAndStorageAsync();
+    }
+
+    /// <summary>
+    /// Reloads managed backup job rows and storage/quota metrics for the active scope tab.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous refresh.</returns>
+    private async Task ReloadJobsAndStorageAsync()
+    {
+        IWorkspaceBackupService? backupService = ServiceProvider.GetService<IWorkspaceBackupService>();
+        if (backupService is null)
+        {
+            _jobs = [];
+            _storageReport = null;
+            return;
+        }
+
+        List<WorkspaceBackupJob> loadedJobs;
+        BackupStorageReport? loadedStorage;
+
+        if (_activeScopeTab == BackupScopeTab.GlobalInstance && _isRoot)
+        {
+            BackupJobPagedResult paged = await backupService.ListAllJobsAsync(
+                new BackupJobQueryFilter(Scope: BackupArchiveScope.GlobalInstance, Skip: 0, Take: 50));
+            loadedJobs = [.. paged.Items];
+            loadedStorage = await backupService.GetStorageSummaryAsync(workspaceId: null);
+        }
+        else if (_activeScopeTab == BackupScopeTab.AllWorkspaces && _isRootOrGlobalAdmin)
+        {
+            BackupArchiveScope? scopeFilter = _isRoot ? null : BackupArchiveScope.Workspace;
+            BackupJobPagedResult paged = await backupService.ListAllJobsAsync(
+                new BackupJobQueryFilter(Scope: scopeFilter, Skip: 0, Take: 50));
+            loadedJobs = [.. paged.Items];
+            loadedStorage = await backupService.GetStorageSummaryAsync(workspaceId: null);
+        }
+        else if (_workspaceId.HasValue && _canBackup)
+        {
+            IReadOnlyList<WorkspaceBackupJob> wsJobs = await backupService.ListWorkspaceJobsAsync(_workspaceId.Value, limit: 50);
+            loadedJobs = [.. wsJobs];
+            loadedStorage = await backupService.GetStorageSummaryAsync(_workspaceId.Value);
+        }
+        else
+        {
+            loadedJobs = [];
+            loadedStorage = null;
+        }
+
+        _jobs = loadedJobs;
+        _storageReport = loadedStorage;
+    }
+
+    /// <summary>
+    /// Updates the selected target workspace in All Workspaces mode.
+    /// </summary>
+    /// <param name="args">The select change event arguments.</param>
+    private void OnAdminTargetWorkspaceChanged(ChangeEventArgs args)
+    {
+        if (Guid.TryParse(args.Value?.ToString(), out Guid parsed) && parsed != Guid.Empty)
+        {
+            _adminTargetWorkspaceId = parsed;
+        }
+    }
+
+    /// <summary>
+    /// Queues a managed workspace or global instance backup job via <see cref="IWorkspaceBackupService"/>.
+    /// </summary>
+    /// <param name="isGlobalScope">Whether to request a root-only global instance backup.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous request operation.</returns>
+    private async Task CreateBackupJobAsync(bool isGlobalScope)
+    {
+        ClearMessages();
+        IWorkspaceBackupService? backupService = ServiceProvider.GetService<IWorkspaceBackupService>();
+        if (backupService is null)
+        {
+            _errorMessage = "Managed backup service is unavailable.";
+            return;
+        }
+
+        _isCreatingBackup = true;
+        try
+        {
+            WorkspaceBackupOptions workspaceOptions = new()
+            {
+                IncludeAutomationAndScripts = _includeAutomationAndScripts,
+                IncludeOverlays = _includeOverlays,
+                IncludeEngagementAndLoyalty = _includeEngagementAndLoyalty,
+                IncludeMediaAssets = _includeMediaAssets,
+            };
+
+            WorkspaceBackupRequestResult result;
+            if (isGlobalScope)
+            {
+                if (!_isRoot)
+                {
+                    _errorMessage = "Root operator privileges are required for global instance backups.";
+                    return;
+                }
+
+                GlobalInstanceBackupOptions globalOptions = new()
+                {
+                    IncludeAllWorkspaces = _globalIncludeAllWorkspaces,
+                    WorkspaceOptions = workspaceOptions,
+                };
+                result = await backupService.RequestGlobalBackupAsync(globalOptions, _currentUserId, _currentUserDisplayName);
+            }
+            else
+            {
+                Guid? targetWorkspaceId = SelectedTargetWorkspaceId;
+                if (!targetWorkspaceId.HasValue)
+                {
+                    _errorMessage = "Select a target workspace before creating a backup.";
+                    return;
+                }
+
+                bool effectiveBypass = _bypassCooldown && _isRootOrGlobalAdmin;
+                result = await backupService.RequestWorkspaceBackupAsync(
+                    targetWorkspaceId.Value,
+                    workspaceOptions,
+                    _currentUserId,
+                    _currentUserDisplayName,
+                    effectiveBypass,
+                    isPersonalAccessToken: false);
+            }
+
+            if (!result.IsAccepted || result.Job is null)
+            {
+                _errorMessage = FormatBackupRejection(result);
+                return;
+            }
+
+            _ = _triggeredJobIds.Add(result.Job.Id);
+            _statusMessage = $"Queued backup job {result.Job.Id:D}.";
+            await ReloadJobsAndStorageAsync();
+        }
+        finally
+        {
+            _isCreatingBackup = false;
+        }
+    }
+
+    /// <summary>
+    /// Deletes a staged backup archive after confirming step-up MFA elevation when required.
+    /// </summary>
+    /// <param name="jobId">The backup job identifier to delete.</param>
+    /// <param name="skipGuardCheck">Whether the inline sudo confirmation prompt has already elevated the operator.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous delete operation.</returns>
+    private async Task DeleteBackupJobAsync(Guid jobId, bool skipGuardCheck)
+    {
+        ClearMessages();
+        IWorkspaceBackupService? backupService = ServiceProvider.GetService<IWorkspaceBackupService>();
+        if (backupService is null)
+        {
+            _errorMessage = "Managed backup service is unavailable.";
+            return;
+        }
+
+        if (!skipGuardCheck)
+        {
+            TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+            AuthenticationStateProvider? authProvider = ServiceProvider.GetService<AuthenticationStateProvider>();
+            ClaimsPrincipal? user = authProvider is not null ? (await authProvider.GetAuthenticationStateAsync()).User : null;
+            if (!AuthClaims.IsStepUpElevated(user, timeProvider))
+            {
+                _pendingSudoDeleteJobId = jobId;
+                return;
+            }
+        }
+
+        _isDeletingBackup = true;
+        try
+        {
+            WorkspaceBackupJob? target = _jobs.FirstOrDefault(j => j.Id == jobId);
+            Guid? expectedWorkspaceId = target?.Scope == BackupArchiveScope.Workspace && !_isRootOrGlobalAdmin
+                ? _workspaceId
+                : null;
+
+            bool deleted = await backupService.DeleteBackupAsync(
+                jobId,
+                expectedWorkspaceId,
+                _currentUserId,
+                _currentUserDisplayName);
+
+            _pendingSudoDeleteJobId = null;
+            if (!deleted)
+            {
+                _errorMessage = "Backup archive could not be deleted (it may be missing or still running).";
+                return;
+            }
+
+            _statusMessage = "Deleted backup archive.";
+            if (_readyDownloadFallbackJobId == jobId)
+            {
+                _readyDownloadFallbackJobId = null;
+                _readyDownloadFallbackFileName = null;
+            }
+
+            await ReloadJobsAndStorageAsync();
+        }
+        finally
+        {
+            _isDeletingBackup = false;
+        }
+    }
+
+    /// <summary>
+    /// Captures the selected file metadata from <see cref="InputFile"/> without transferring large archives over SignalR.
+    /// </summary>
+    /// <param name="args">The file change event arguments.</param>
+    private void HandleFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        ClearMessages();
+        if (args.FileCount == 0)
+        {
+            _selectedBrowserFile = null;
+            _selectedFileName = null;
+            _selectedFileSize = 0;
+            return;
+        }
+
+        _selectedBrowserFile = args.File;
+        _selectedFileName = args.File.Name;
+        _selectedFileSize = args.File.Size;
+    }
+
+    /// <summary>
+    /// Executes a streaming multipart backup restore via <c>workspace-backup.js</c>, falling back to
+    /// <see cref="IWorkspacePortableArchiveService"/> when JS interop is unavailable (such as in bUnit tests).
+    /// </summary>
+    /// <param name="isGlobalScope">Whether restoring a global instance archive.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous restore operation.</returns>
+    private async Task ExecuteRestoreAsync(bool isGlobalScope)
+    {
+        ClearMessages();
+        _isImporting = true;
+        _uploadProgressPercent = 0;
+
+        try
+        {
+            string endpoint = isGlobalScope ? "/admin/backup/global/import" : "/workspace/backup/import";
+            IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+            if (jsRuntime is not null)
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                UploadJsResult? jsResult = null;
+                try
+                {
+                    jsResult = await jsRuntime.InvokeAsync<UploadJsResult?>(
+                        "streamActionsBackup.uploadBackup",
+                        endpoint,
+                        "backup-import-file",
+                        "backup-restore-form",
+                        _conflictMode.ToString(),
+                        _dotNetRef);
+                }
+                catch (Exception ex) when (ex is JSException or InvalidOperationException)
+                {
+                    jsResult = null;
+                }
+
+                if (jsResult is not null)
+                {
+                    if (!jsResult.Ok)
+                    {
+                        _errorMessage = string.IsNullOrWhiteSpace(jsResult.Error)
+                            ? "Backup restore failed."
+                            : jsResult.Error;
+                        return;
+                    }
+
+                    ApplySerializedImportResult(isGlobalScope, jsResult.Json);
+                    return;
+                }
+            }
+
+            await ExecuteFallbackBrowserFileRestoreAsync(isGlobalScope);
+        }
+        finally
+        {
+            _isImporting = false;
+        }
+    }
+
+    /// <summary>
+    /// Applies a JSON import summary returned from the streaming HTTP upload endpoint.
+    /// </summary>
+    /// <param name="isGlobalScope">Whether the summary represents a global instance import.</param>
+    /// <param name="rawJson">The JSON payload text.</param>
+    private void ApplySerializedImportResult(bool isGlobalScope, string? rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            _errorMessage = "Restore endpoint returned an empty response.";
+            return;
+        }
+
+        if (isGlobalScope)
+        {
+            GlobalInstanceArchiveImportSummary? globalSummary =
+                JsonSerializer.Deserialize<GlobalInstanceArchiveImportSummary>(rawJson, _jsonOptions);
+            if (globalSummary is null)
+            {
+                _errorMessage = "Failed to parse global import summary.";
+                return;
+            }
+
+            _importedWorkspaceSummary = null;
+            _importedGlobalSummary = globalSummary;
+            _checklistItems = BuildChecklistItems(globalSummary.ExcludedSecrets, []);
+            _statusMessage = "Restored global instance backup archive.";
+            return;
+        }
+
+        WorkspaceArchiveImportSummary? wsSummary =
+            JsonSerializer.Deserialize<WorkspaceArchiveImportSummary>(rawJson, _jsonOptions);
+        if (wsSummary is null)
+        {
+            _errorMessage = "Failed to parse workspace import summary.";
+            return;
+        }
+
+        _importedGlobalSummary = null;
+        _importedWorkspaceSummary = wsSummary;
+        _checklistItems = BuildChecklistItems(wsSummary.ExcludedSecrets, wsSummary.SecretMetadata);
+        _hasSecretVault = ServiceProvider.GetService<ISecretVault>() is not null;
+        _statusMessage = $"Imported workspace backup '{_selectedFileName ?? "archive.sabackup"}'.";
+    }
+
+    /// <summary>
+    /// Fallback restore path used when JS streaming upload is unavailable (for example, bUnit component tests).
+    /// </summary>
+    /// <param name="isGlobalScope">Whether restoring a global instance archive.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous import.</returns>
+    private async Task ExecuteFallbackBrowserFileRestoreAsync(bool isGlobalScope)
+    {
+        if (_selectedBrowserFile is null)
+        {
+            _errorMessage = "Select a .sabackup archive file before restoring.";
+            return;
+        }
+
+        if (_selectedBrowserFile.Size <= 0)
+        {
+            _errorMessage = "Selected backup file is empty.";
+            return;
+        }
+
+        if (_selectedBrowserFile.Size > _fallbackMaxUploadBytes)
+        {
+            _errorMessage = $"Backup upload exceeds the {_fallbackMaxUploadBytes / (1024 * 1024)} MB fallback limit.";
+            return;
+        }
+
+        IWorkspacePortableArchiveService? portableArchiveService = ServiceProvider.GetService<IWorkspacePortableArchiveService>();
+        if (portableArchiveService is null)
+        {
+            _errorMessage = "Portable backup archive service is unavailable.";
+            return;
+        }
+
+        try
+        {
+            using MemoryStream buffer = await ReadBoundedBrowserFileAsync(_selectedBrowserFile, _fallbackMaxUploadBytes);
+            if (isGlobalScope)
+            {
+                GlobalInstanceArchiveImportSummary globalSummary = await portableArchiveService
+                    .ImportGlobalZipAsync(buffer, _conflictMode, _currentUserId);
+                _importedWorkspaceSummary = null;
+                _importedGlobalSummary = globalSummary;
+                _checklistItems = BuildChecklistItems(globalSummary.ExcludedSecrets, []);
+                _statusMessage = $"Restored global backup '{_selectedBrowserFile.Name}'.";
+                return;
+            }
+
+            Guid? targetWorkspaceId = SelectedTargetWorkspaceId;
+            if (!targetWorkspaceId.HasValue)
+            {
+                _errorMessage = "No target workspace is currently selected.";
+                return;
+            }
+
+            WorkspaceArchiveImportSummary summary = await portableArchiveService
+                .ImportWorkspaceZipAsync(targetWorkspaceId.Value, buffer, _conflictMode);
+            _importedGlobalSummary = null;
+            _importedWorkspaceSummary = summary;
+            _checklistItems = BuildChecklistItems(summary.ExcludedSecrets, summary.SecretMetadata);
+            _hasSecretVault = ServiceProvider.GetService<ISecretVault>() is not null;
+            _statusMessage = $"Imported workspace backup '{_selectedBrowserFile.Name}'.";
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or ArgumentException)
+        {
+            _errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Handles live <see cref="WorkspaceBackupUpdatedEvent"/> notifications, updating progress bars,
+    /// refreshing job rows, and triggering auto-download when a job started in this circuit becomes ready.
+    /// </summary>
+    /// <param name="evt">The backup status update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous UI update.</returns>
+    private async ValueTask HandleBackupUpdatedEventAsync(
+        WorkspaceBackupUpdatedEvent evt,
+        CancellationToken cancellationToken)
+    {
+        _ = cancellationToken;
+        bool isRelevant = evt.Scope == BackupArchiveScope.GlobalInstance
+            ? _activeScopeTab == BackupScopeTab.GlobalInstance || (_activeScopeTab == BackupScopeTab.AllWorkspaces && _isRoot)
+            : _activeScopeTab == BackupScopeTab.AllWorkspaces || evt.WorkspaceId == _workspaceId;
+
+        if (!isRelevant && !_triggeredJobIds.Contains(evt.JobId))
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            WorkspaceBackupJob? existing = _jobs.FirstOrDefault(j => j.Id == evt.JobId);
+            if (existing is not null)
+            {
+                existing.Status = evt.Status;
+                existing.ProgressPercent = evt.ProgressPercent;
+                existing.StageKey = evt.StageKey;
+                existing.FileName = evt.FileName ?? existing.FileName;
+                existing.SizeBytes = evt.SizeBytes ?? existing.SizeBytes;
+                existing.ErrorMessage = evt.ErrorMessage ?? existing.ErrorMessage;
+            }
+            else if (isRelevant)
+            {
+                await ReloadJobsAndStorageAsync();
+            }
+
+            if (evt.Status == WorkspaceBackupJobStatus.Ready
+                && _triggeredJobIds.Contains(evt.JobId)
+                && _autoDownloadedJobIds.Add(evt.JobId))
+            {
+                _readyDownloadFallbackJobId = evt.JobId;
+                _readyDownloadFallbackFileName = evt.FileName;
+                IJSRuntime? jsRuntime = ServiceProvider.GetService<IJSRuntime>();
+                if (jsRuntime is not null)
+                {
+                    try
+                    {
+                        _ = await jsRuntime.InvokeAsync<bool>(
+                            "streamActionsBackup.triggerDownload",
+                            $"/workspace/backup/jobs/{evt.JobId:D}/download");
+                    }
+                    catch (Exception ex) when (ex is JSException or InvalidOperationException)
+                    {
+                        // Fallback download button remains visible when JS auto-download is blocked or unavailable.
+                    }
+                }
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Handles active workspace selection changes from <see cref="IWorkspaceSessionContext"/>.
     /// </summary>
     /// <param name="sender">The event sender.</param>
     /// <param name="args">The event arguments.</param>
@@ -428,86 +1653,16 @@ else
         });
 
     /// <summary>
-    /// Imports a GZip-compressed <c>.sabackup</c> archive up to 16 MB via
-    /// <see cref="IWorkspacePortableArchiveService.ImportGzipWithSummaryAsync"/>.
+    /// Encrypts and stores a re-entered write-only <c>$secret.NAME</c> value via <see cref="ISecretVault.SetSecretAsync"/>
+    /// and clears the plaintext draft immediately.
     /// </summary>
-    /// <param name="args">The file change event arguments.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous import operation.</returns>
-    private async Task HandleImportBackupAsync(InputFileChangeEventArgs args)
-    {
-        ClearMessages();
-        if (!_canBackup || !_workspaceId.HasValue || args.FileCount == 0)
-        {
-            return;
-        }
-
-        IWorkspacePortableArchiveService? portableArchiveService = ServiceProvider.GetService<IWorkspacePortableArchiveService>();
-        if (portableArchiveService is null)
-        {
-            _errorMessage = "Portable backup archive service is unavailable.";
-            return;
-        }
-
-        IBrowserFile file = args.File;
-        if (file.Size <= 0)
-        {
-            _errorMessage = "Selected backup file is empty.";
-            return;
-        }
-
-        if (file.Size > _maxBackupUploadBytes)
-        {
-            _errorMessage = $"Backup upload exceeds the {_maxBackupUploadBytes / (1024 * 1024)} MB limit.";
-            return;
-        }
-
-        _isImporting = true;
-        try
-        {
-            using MemoryStream buffer = await ReadBoundedBrowserFileAsync(file, _maxBackupUploadBytes);
-            WorkspacePortableArchive summary = await portableArchiveService.ImportGzipWithSummaryAsync(_workspaceId.Value, buffer);
-
-            List<SecretReentryState> secrets = new(summary.SecretMetadata.Count);
-            for (int i = 0; i < summary.SecretMetadata.Count; i++)
-            {
-                PortableSecretMetadataDto meta = summary.SecretMetadata[i];
-                if (string.IsNullOrWhiteSpace(meta.SecretName))
-                {
-                    continue;
-                }
-
-                secrets.Add(new SecretReentryState(
-                    i,
-                    meta.SecretName.Trim(),
-                    ParseAllowedHosts(meta.AllowedHostPatternsJson),
-                    meta.ExpiresAtUtc));
-            }
-
-            _importedArchive = summary;
-            _secretEntries = secrets;
-            _hasSecretVault = ServiceProvider.GetService<ISecretVault>() is not null;
-            _statusMessage = $"Imported workspace backup '{file.Name}'.";
-        }
-        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or ArgumentException)
-        {
-            _errorMessage = ex.Message;
-        }
-        finally
-        {
-            _isImporting = false;
-        }
-    }
-
-    /// <summary>
-    /// Encrypts and stores a re-entered write-only secret value via <see cref="ISecretVault.SetSecretAsync"/>
-    /// and clears the plaintext input immediately.
-    /// </summary>
-    /// <param name="entry">The guided secret re-entry item.</param>
+    /// <param name="entry">The checklist secret item.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous secret write operation.</returns>
-    private async Task SaveReenteredSecretAsync(SecretReentryState entry)
+    private async Task SaveReenteredSecretAsync(ChecklistSecretItem entry)
     {
         ClearMessages();
-        if (!_canBackup || !_workspaceId.HasValue)
+        Guid? targetWorkspaceId = SelectedTargetWorkspaceId;
+        if (!targetWorkspaceId.HasValue)
         {
             return;
         }
@@ -524,7 +1679,7 @@ else
 
         if (string.IsNullOrWhiteSpace(plaintext))
         {
-            _errorMessage = $"Enter a secret value for $secret.{entry.SecretName}.";
+            _errorMessage = $"Enter a secret value for $secret.{entry.Identifier}.";
             return;
         }
 
@@ -532,14 +1687,14 @@ else
         try
         {
             await secretVault.SetSecretAsync(
-                _workspaceId.Value,
-                entry.SecretName,
+                targetWorkspaceId.Value,
+                entry.Identifier,
                 plaintext,
                 entry.AllowedHostPatterns,
                 entry.ExpiresAtUtc);
 
-            entry.IsSaved = true;
-            _statusMessage = $"Saved write-only secret $secret.{entry.SecretName}.";
+            entry.IsResolved = true;
+            _statusMessage = $"Saved write-only secret $secret.{entry.Identifier}.";
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -552,7 +1707,438 @@ else
     }
 
     /// <summary>
-    /// Reads a <see cref="IBrowserFile"/> stream into memory while enforcing a hard byte ceiling.
+    /// Toggles the operator-reviewed state for a non-vault excluded credential checklist item.
+    /// </summary>
+    /// <param name="item">The checklist item.</param>
+    private static void ToggleItemReviewed(ChecklistSecretItem item) =>
+        item.IsResolved = !item.IsResolved;
+
+    /// <summary>
+    /// Computes the combined imported, updated, and skipped count for a workspace summary key.
+    /// </summary>
+    /// <param name="key">The entity category key.</param>
+    /// <returns>The total affected record count.</returns>
+    private int GetWorkspaceSummaryCount(string key)
+    {
+        if (_importedWorkspaceSummary is null)
+        {
+            return 0;
+        }
+
+        int imported = _importedWorkspaceSummary.ImportedCounts.TryGetValue(key, out int i) ? i : 0;
+        int updated = _importedWorkspaceSummary.UpdatedCounts.TryGetValue(key, out int u) ? u : 0;
+        int skipped = _importedWorkspaceSummary.SkippedCounts.TryGetValue(key, out int s) ? s : 0;
+        return imported + updated + skipped;
+    }
+
+    /// <summary>
+    /// Builds post-restore checklist entries combining <see cref="ExcludedSecretDescriptor"/> entries
+    /// and any legacy <see cref="PortableSecretMetadataDto"/> entries not already represented.
+    /// </summary>
+    /// <param name="excluded">The excluded secret descriptors from the import summary.</param>
+    /// <param name="legacyMetadata">The legacy <c>$secret.NAME</c> metadata entries.</param>
+    /// <returns>The list of checklist UI items.</returns>
+    private static List<ChecklistSecretItem> BuildChecklistItems(
+        IReadOnlyList<ExcludedSecretDescriptor> excluded,
+        IReadOnlyList<PortableSecretMetadataDto> legacyMetadata)
+    {
+        List<ChecklistSecretItem> items = [];
+        HashSet<string> seenWorkspaceSecrets = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, PortableSecretMetadataDto> metadataByName = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (PortableSecretMetadataDto meta in legacyMetadata)
+        {
+            if (!string.IsNullOrWhiteSpace(meta.SecretName))
+            {
+                metadataByName[meta.SecretName.Trim()] = meta;
+            }
+        }
+
+        int index = 0;
+        foreach (ExcludedSecretDescriptor descriptor in excluded)
+        {
+            string id = string.IsNullOrWhiteSpace(descriptor.Identifier) ? "unknown" : descriptor.Identifier.Trim();
+            IReadOnlyList<string> allowedHosts = [];
+            DateTimeOffset? expiresAtUtc = null;
+
+            if (descriptor.Category == ExcludedSecretCategory.WorkspaceSecret)
+            {
+                _ = seenWorkspaceSecrets.Add(id);
+                if (metadataByName.TryGetValue(id, out PortableSecretMetadataDto? meta))
+                {
+                    allowedHosts = ParseAllowedHosts(meta.AllowedHostPatternsJson);
+                    expiresAtUtc = meta.ExpiresAtUtc;
+                }
+            }
+
+            items.Add(new ChecklistSecretItem(
+                index++,
+                $"{descriptor.Category}:{descriptor.ScopeLabel}:{id}:{index}",
+                descriptor.Category,
+                id,
+                string.IsNullOrWhiteSpace(descriptor.DisplayLabel) ? id : descriptor.DisplayLabel,
+                descriptor.ScopeLabel,
+                allowedHosts,
+                expiresAtUtc));
+        }
+
+        foreach (PortableSecretMetadataDto meta in legacyMetadata)
+        {
+            if (string.IsNullOrWhiteSpace(meta.SecretName))
+            {
+                continue;
+            }
+
+            string name = meta.SecretName.Trim();
+            if (!seenWorkspaceSecrets.Add(name))
+            {
+                continue;
+            }
+
+            items.Add(new ChecklistSecretItem(
+                index++,
+                $"{ExcludedSecretCategory.WorkspaceSecret}:workspace:{name}:{index}",
+                ExcludedSecretCategory.WorkspaceSecret,
+                name,
+                $"$secret.{name}",
+                "workspace",
+                ParseAllowedHosts(meta.AllowedHostPatternsJson),
+                meta.ExpiresAtUtc));
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// Maps an <see cref="ExcludedSecretCategory"/> strictly to a trusted internal application route and link label.
+    /// Never accepts or renders URLs supplied inside archive JSON metadata.
+    /// </summary>
+    /// <param name="category">The excluded credential category.</param>
+    /// <returns>A safe relative route and human-readable link label.</returns>
+    private static (string Href, string Label) ResolveSafeNavigationLink(ExcludedSecretCategory category) =>
+        category switch
+        {
+            ExcludedSecretCategory.PlatformOAuthToken => ("/workspace/platforms", "Reconnect platforms"),
+            ExcludedSecretCategory.WorkspaceCustomPlatformOAuthSecret => ("/workspace/platforms", "Configure custom OAuth"),
+            ExcludedSecretCategory.ObsWebSocketPassword => ("/workspace/settings", "Open Workspace Settings"),
+            ExcludedSecretCategory.WorkspaceOidcClientSecret => ("/workspace/settings", "Configure workspace OIDC"),
+            ExcludedSecretCategory.WorkspaceVerifierToken => ("/tokens", "Manage Verifier Tokens"),
+            ExcludedSecretCategory.InstancePlatformOAuthSecret => ("/admin/auth", "Open Auth Administration"),
+            ExcludedSecretCategory.InstanceBotOAuthToken => ("/admin/auth", "Reconnect instance bot"),
+            ExcludedSecretCategory.GlobalOidcClientSecret => ("/admin/auth", "Configure global OIDC"),
+            ExcludedSecretCategory.RootApiToken => ("/admin/auth", "Manage Root API Tokens"),
+            ExcludedSecretCategory.DataProtectionRootKey => ("/admin/settings#crypto-posture", "Review Root Key Posture"),
+            _ => ("/workspace/settings", "Open Settings"),
+        };
+
+    /// <summary>
+    /// Formats a heading label for an <see cref="ExcludedSecretCategory"/> checklist group.
+    /// </summary>
+    /// <param name="category">The excluded credential category.</param>
+    /// <returns>The human-readable heading.</returns>
+    private static string FormatCategoryHeading(ExcludedSecretCategory category) => category switch
+    {
+        ExcludedSecretCategory.WorkspaceSecret => "Workspace Secrets ($secret.NAME)",
+        ExcludedSecretCategory.PlatformOAuthToken => "Platform OAuth Tokens",
+        ExcludedSecretCategory.WorkspaceCustomPlatformOAuthSecret => "Custom Platform OAuth Client Secrets",
+        ExcludedSecretCategory.ObsWebSocketPassword => "OBS WebSocket Passwords",
+        ExcludedSecretCategory.WorkspaceOidcClientSecret => "Workspace OIDC Client Secrets",
+        ExcludedSecretCategory.WorkspaceVerifierToken => "Workspace Verifier Tokens",
+        ExcludedSecretCategory.InstancePlatformOAuthSecret => "Instance Platform OAuth Secrets",
+        ExcludedSecretCategory.InstanceBotOAuthToken => "Instance Bot OAuth Tokens",
+        ExcludedSecretCategory.GlobalOidcClientSecret => "Global OIDC Client Secrets",
+        ExcludedSecretCategory.RootApiToken => "Root API Tokens",
+        ExcludedSecretCategory.DataProtectionRootKey => "Data Protection Root Key",
+        _ => category.ToString(),
+    };
+
+    /// <summary>
+    /// Formats a backup request rejection result into an actionable error message.
+    /// </summary>
+    /// <param name="result">The rejected backup creation result.</param>
+    /// <returns>A human-readable error message.</returns>
+    private static string FormatBackupRejection(WorkspaceBackupRequestResult result)
+    {
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            return result.ErrorMessage;
+        }
+
+        return result.Outcome switch
+        {
+            BackupJobCreateOutcome.AlreadyInFlight => "A backup job is already queued or running for this scope.",
+            BackupJobCreateOutcome.CooldownActive when result.RetryAfterUtc.HasValue =>
+                $"Backup cooldown is active until {result.RetryAfterUtc.Value.UtcDateTime:u}.",
+            BackupJobCreateOutcome.CooldownActive => "Backup cooldown is active. Please wait before trying again.",
+            BackupJobCreateOutcome.MaxReadyBackupsReached => "Maximum number of ready backup archives has been reached. Delete an older backup first.",
+            BackupJobCreateOutcome.WorkspaceStorageQuotaExceeded => "Workspace backup storage quota has been reached.",
+            BackupJobCreateOutcome.GlobalStorageQuotaExceeded => "Global backup storage quota has been reached.",
+            BackupJobCreateOutcome.GlobalQueueFull => "The backup queue is full. Please retry shortly.",
+            _ => "Unable to queue backup job.",
+        };
+    }
+
+    /// <summary>
+    /// Evaluates whether a <see cref="WorkspaceBackupJob"/> matches the grid search query.
+    /// </summary>
+    /// <param name="job">The backup job.</param>
+    /// <param name="query">The search query text.</param>
+    /// <returns><see langword="true"/> if matched; otherwise, <see langword="false"/>.</returns>
+    private bool MatchesJobSearch(WorkspaceBackupJob job, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+
+        string trimmed = query.Trim();
+        return job.Status.ToString().Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || FormatScopeLabel(job).Contains(trimmed, StringComparison.OrdinalIgnoreCase)
+            || (job.FileName?.Contains(trimmed, StringComparison.OrdinalIgnoreCase) == true)
+            || (job.InitiatedByDisplayName?.Contains(trimmed, StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    /// <summary>
+    /// Determines whether a backup job archive is currently ready and unexpired for download.
+    /// </summary>
+    /// <param name="job">The backup job.</param>
+    /// <returns><see langword="true"/> when downloadable; otherwise, <see langword="false"/>.</returns>
+    private bool CanDownloadJob(WorkspaceBackupJob job)
+    {
+        if (job.Status != WorkspaceBackupJobStatus.Ready)
+        {
+            return false;
+        }
+
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        return !job.ExpiresAtUtc.HasValue || job.ExpiresAtUtc.Value > timeProvider.GetUtcNow();
+    }
+
+    /// <summary>
+    /// Formats a human-readable scope and workspace label for a backup job row.
+    /// </summary>
+    /// <param name="job">The backup job.</param>
+    /// <returns>The scope label string.</returns>
+    private string FormatScopeLabel(WorkspaceBackupJob job)
+    {
+        if (job.Scope == BackupArchiveScope.GlobalInstance)
+        {
+            return "Global Instance";
+        }
+
+        if (job.WorkspaceId.HasValue)
+        {
+            Workspace? match = _allWorkspaces.FirstOrDefault(w => w.Id == job.WorkspaceId.Value);
+            if (match is not null)
+            {
+                return match.Name;
+            }
+
+            if (_activeWorkspace?.Workspace.Id == job.WorkspaceId.Value)
+            {
+                return _activeWorkspace.Workspace.Name;
+            }
+
+            return job.WorkspaceId.Value.ToString("D");
+        }
+
+        return "Workspace";
+    }
+
+    /// <summary>
+    /// Parses option badge strings from a job's serialized <see cref="WorkspaceBackupJob.OptionsJson"/>.
+    /// </summary>
+    /// <param name="job">The backup job.</param>
+    /// <returns>The list of enabled option badges.</returns>
+    private static List<string> GetOptionBadges(WorkspaceBackupJob job)
+    {
+        List<string> badges = [];
+        if (string.IsNullOrWhiteSpace(job.OptionsJson))
+        {
+            return badges;
+        }
+
+        try
+        {
+            if (job.Scope == BackupArchiveScope.GlobalInstance)
+            {
+                GlobalInstanceBackupOptions? globalOptions = JsonSerializer.Deserialize<GlobalInstanceBackupOptions>(job.OptionsJson, _jsonOptions);
+                badges.Add("Global Config");
+                if (globalOptions?.IncludeAllWorkspaces == true)
+                {
+                    badges.Add("All Workspaces");
+                    AddWorkspaceOptionBadges(badges, globalOptions.WorkspaceOptions);
+                }
+            }
+            else
+            {
+                WorkspaceBackupOptions? wsOptions = JsonSerializer.Deserialize<WorkspaceBackupOptions>(job.OptionsJson, _jsonOptions);
+                if (wsOptions is not null)
+                {
+                    AddWorkspaceOptionBadges(badges, wsOptions);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            badges.Add("Default");
+        }
+
+        return badges;
+    }
+
+    /// <summary>
+    /// Appends concise badge labels for enabled <see cref="WorkspaceBackupOptions"/> flags.
+    /// </summary>
+    /// <param name="badges">The destination badge list.</param>
+    /// <param name="options">The workspace backup options.</param>
+    private static void AddWorkspaceOptionBadges(List<string> badges, WorkspaceBackupOptions options)
+    {
+        if (options.IncludeAutomationAndScripts)
+        {
+            badges.Add("Automation");
+        }
+
+        if (options.IncludeOverlays)
+        {
+            badges.Add("Overlays");
+        }
+
+        if (options.IncludeEngagementAndLoyalty)
+        {
+            badges.Add("Engagement");
+        }
+
+        if (options.IncludeMediaAssets)
+        {
+            badges.Add("Media");
+        }
+    }
+
+    /// <summary>
+    /// Maps a backup job stage key to a localized human-readable progress label.
+    /// </summary>
+    /// <param name="stageKey">The machine-readable stage key.</param>
+    /// <param name="status">The fallback lifecycle status.</param>
+    /// <returns>The human-readable stage text.</returns>
+    private static string FormatStageLabel(string? stageKey, WorkspaceBackupJobStatus status) =>
+        stageKey switch
+        {
+            "queued" => "Queued",
+            "exporting_database" => "Exporting workspace data",
+            "exporting_global" => "Exporting global instance data",
+            "packaging_media" => "Packaging media assets",
+            "finalizing" => "Finalizing archive",
+            "ready" => "Ready",
+            _ => status.ToString(),
+        };
+
+    /// <summary>
+    /// Resolves the CSS badge modifier class for a <see cref="WorkspaceBackupJobStatus"/> value.
+    /// </summary>
+    /// <param name="status">The backup job status.</param>
+    /// <returns>The CSS badge class name.</returns>
+    private static string GetStatusBadgeClass(WorkspaceBackupJobStatus status) => status switch
+    {
+        WorkspaceBackupJobStatus.Ready => "sa-badge-success",
+        WorkspaceBackupJobStatus.Failed => "sa-badge-danger",
+        WorkspaceBackupJobStatus.Running => "sa-badge-info",
+        WorkspaceBackupJobStatus.Queued => "sa-badge-warning",
+        _ => "sa-badge-neutral",
+    };
+
+    /// <summary>
+    /// Formats a UTC timestamp converted into the active workspace timezone.
+    /// </summary>
+    /// <param name="timestampUtc">The UTC timestamp.</param>
+    /// <returns>The localized date/time string.</returns>
+    private string FormatTimestamp(DateTimeOffset timestampUtc)
+    {
+        DateTimeOffset converted = TimeZoneInfo.ConvertTime(timestampUtc, _activeTimeZone);
+        return converted.ToString("g", CultureInfo.CurrentCulture);
+    }
+
+    /// <summary>
+    /// Formats an archive expiration timestamp alongside a compact remaining countdown.
+    /// </summary>
+    /// <param name="job">The backup job.</param>
+    /// <returns>The formatted expiration text.</returns>
+    private string FormatExpiration(WorkspaceBackupJob job)
+    {
+        if (!job.ExpiresAtUtc.HasValue)
+        {
+            return "—";
+        }
+
+        TimeProvider timeProvider = ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        TimeSpan remaining = job.ExpiresAtUtc.Value - timeProvider.GetUtcNow();
+        if (remaining <= TimeSpan.Zero)
+        {
+            return "Expired";
+        }
+
+        int hours = (int)Math.Floor(remaining.TotalHours);
+        int minutes = remaining.Minutes;
+        return $"{FormatTimestamp(job.ExpiresAtUtc.Value)} ({hours}h {minutes}m left)";
+    }
+
+    /// <summary>
+    /// Formats a byte count into a human-readable binary unit string (B, KiB, MiB, or GiB).
+    /// </summary>
+    /// <param name="bytes">The byte count.</param>
+    /// <returns>The formatted size string.</returns>
+    private static string FormatBytes(long bytes)
+    {
+        const double kib = 1024d;
+        const double mib = kib * 1024d;
+        const double gib = mib * 1024d;
+
+        if (bytes >= gib)
+        {
+            return $"{(bytes / gib).ToString("0.##", CultureInfo.InvariantCulture)} GiB";
+        }
+
+        if (bytes >= mib)
+        {
+            return $"{(bytes / mib).ToString("0.##", CultureInfo.InvariantCulture)} MiB";
+        }
+
+        if (bytes >= kib)
+        {
+            return $"{(bytes / kib).ToString("0.##", CultureInfo.InvariantCulture)} KiB";
+        }
+
+        return $"{bytes.ToString(CultureInfo.InvariantCulture)} B";
+    }
+
+    /// <summary>
+    /// Resolves an IANA/Windows timezone identifier safely, defaulting to UTC when invalid.
+    /// </summary>
+    /// <param name="timeZoneId">The configured timezone identifier.</param>
+    /// <returns>The resolved <see cref="TimeZoneInfo"/>.</returns>
+    private static TimeZoneInfo ResolveTimeZone(string? timeZoneId)
+    {
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            return TimeZoneInfo.Utc;
+        }
+
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(timeZoneId.Trim());
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return TimeZoneInfo.Utc;
+        }
+        catch (InvalidTimeZoneException)
+        {
+            return TimeZoneInfo.Utc;
+        }
+    }
+
+    /// <summary>
+    /// Reads an <see cref="IBrowserFile"/> stream into memory while enforcing a hard byte ceiling.
     /// </summary>
     /// <param name="file">The uploaded browser file.</param>
     /// <param name="maxBytes">The maximum permitted bytes.</param>
@@ -621,15 +2207,57 @@ else
     }
 
     /// <summary>
-    /// Mutable UI state for a single write-only <c>$secret.NAME</c> re-entry prompt after backup import.
+    /// Enumerates the backup scope tabs displayed on <see cref="WorkspaceBackup"/>.
     /// </summary>
-    /// <param name="index">The zero-based item index for unique label IDs.</param>
-    /// <param name="secretName">The secret name.</param>
-    /// <param name="allowedHostPatterns">The allowed host patterns restored from archive metadata.</param>
+    private enum BackupScopeTab
+    {
+        /// <summary>
+        /// Single active workspace scope.
+        /// </summary>
+        ActiveWorkspace = 0,
+
+        /// <summary>
+        /// Root/Global Admin cross-workspace scope.
+        /// </summary>
+        AllWorkspaces = 1,
+
+        /// <summary>
+        /// Root-only global instance scope.
+        /// </summary>
+        GlobalInstance = 2,
+    }
+
+    /// <summary>
+    /// Result payload returned from <c>window.streamActionsBackup.uploadBackup</c>.
+    /// </summary>
+    /// <param name="Ok">Whether the HTTP response succeeded.</param>
+    /// <param name="Status">HTTP status code.</param>
+    /// <param name="Json">Raw JSON response text when successful.</param>
+    /// <param name="Error">Error description when failed.</param>
+    private sealed record UploadJsResult(
+        bool Ok,
+        int Status,
+        string? Json,
+        string? Error);
+
+    /// <summary>
+    /// Mutable UI state for an excluded credential checklist row displayed after restoring a backup archive.
+    /// </summary>
+    /// <param name="index">Zero-based item index for unique label IDs.</param>
+    /// <param name="key">Unique render key.</param>
+    /// <param name="category">The excluded credential category.</param>
+    /// <param name="identifier">Stable non-secret identifier.</param>
+    /// <param name="displayLabel">Human-readable label.</param>
+    /// <param name="scopeLabel">Optional scope label.</param>
+    /// <param name="allowedHostPatterns">Allowed host patterns for <see cref="ExcludedSecretCategory.WorkspaceSecret"/> items.</param>
     /// <param name="expiresAtUtc">Optional UTC expiration timestamp.</param>
-    private sealed class SecretReentryState(
+    private sealed class ChecklistSecretItem(
         int index,
-        string secretName,
+        string key,
+        ExcludedSecretCategory category,
+        string identifier,
+        string displayLabel,
+        string? scopeLabel,
         IReadOnlyList<string> allowedHostPatterns,
         DateTimeOffset? expiresAtUtc)
     {
@@ -639,9 +2267,29 @@ else
         public int Index { get; } = index;
 
         /// <summary>
-        /// Gets the normalized secret name.
+        /// Gets the unique render key.
         /// </summary>
-        public string SecretName { get; } = secretName;
+        public string Key { get; } = key;
+
+        /// <summary>
+        /// Gets the excluded credential category.
+        /// </summary>
+        public ExcludedSecretCategory Category { get; } = category;
+
+        /// <summary>
+        /// Gets the non-secret identifier.
+        /// </summary>
+        public string Identifier { get; } = identifier;
+
+        /// <summary>
+        /// Gets the display label.
+        /// </summary>
+        public string DisplayLabel { get; } = displayLabel;
+
+        /// <summary>
+        /// Gets the optional scope label.
+        /// </summary>
+        public string? ScopeLabel { get; } = scopeLabel;
 
         /// <summary>
         /// Gets the allowed host patterns for outbound secret injection.
@@ -654,13 +2302,13 @@ else
         public DateTimeOffset? ExpiresAtUtc { get; } = expiresAtUtc;
 
         /// <summary>
-        /// Gets or sets the transient write-only plaintext secret input, cleared immediately on save.
+        /// Gets or sets the transient write-only plaintext secret input, cleared immediately upon save.
         /// </summary>
         public string DraftPlaintext { get; set; } = string.Empty;
 
         /// <summary>
-        /// Gets or sets a value indicating whether the operator has saved a new value for this secret.
+        /// Gets or sets a value indicating whether the operator saved or marked this item as reviewed.
         /// </summary>
-        public bool IsSaved { get; set; }
+        public bool IsResolved { get; set; }
     }
 }

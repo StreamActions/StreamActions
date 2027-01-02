@@ -349,5 +349,24 @@ public sealed class InstanceSettingsService : IInstanceSettingsService, IDisposa
                 VerifierTokenService.MinMaxLifetimeDays,
                 VerifierTokenService.MaxAllowedLifetimeDays);
         }
+
+        settings.MaxBackupFiles = Math.Max(1, settings.MaxBackupFiles);
+        settings.MaxConcurrentGlobalBackups = Math.Clamp(settings.MaxConcurrentGlobalBackups, 1, 16);
+        settings.MaxQueuedGlobalBackups = Math.Clamp(settings.MaxQueuedGlobalBackups, 1, 128);
+        settings.MaxGlobalBackupStorageBytes = Math.Max(
+            InstanceSettings.MinMaxGlobalBackupStorageBytes,
+            settings.MaxGlobalBackupStorageBytes);
+        settings.WorkspaceBackupJobTimeoutMinutes = Math.Clamp(settings.WorkspaceBackupJobTimeoutMinutes, 1, 120);
+        settings.MaxDatabaseBackupStorageBytes = Math.Max(
+            InstanceSettings.MinMaxDatabaseBackupStorageBytes,
+            settings.MaxDatabaseBackupStorageBytes);
+        settings.AuditLogRetentionDays = Math.Clamp(settings.AuditLogRetentionDays, 7, 3650);
+        settings.AccountLockoutThreshold = Math.Clamp(settings.AccountLockoutThreshold, 3, 20);
+        settings.AccountLockoutBaseSeconds = Math.Clamp(settings.AccountLockoutBaseSeconds, 10, 3600);
+        settings.AccountLockoutMaxSeconds = Math.Clamp(
+            settings.AccountLockoutMaxSeconds,
+            Math.Max(60, settings.AccountLockoutBaseSeconds),
+            86400);
+        settings.AccountLockoutFailureWindowMinutes = Math.Clamp(settings.AccountLockoutFailureWindowMinutes, 15, 10080);
     }
 }

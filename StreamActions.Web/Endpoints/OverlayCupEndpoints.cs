@@ -45,7 +45,8 @@ internal static class OverlayCupEndpoints
         _ = endpoints.MapPost(
                 "/api/v1/workspaces/{workspaceId:guid}/overlays/cups/{cupSlugOrId}/drop",
                 HandleExternalDropAsync)
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            .RequireRateLimiting(RateLimitPolicyNames.ApiVerifier);
 
         _ = endpoints.MapGet(
                 "/api/workspaces/{workspaceId:guid}/overlays/cups",

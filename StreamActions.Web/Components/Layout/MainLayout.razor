@@ -314,6 +314,54 @@
                         </div>
                     </div>
                 }
+
+                @if (!IsBackupRoute() && _backupNotifications.Count > 0)
+                {
+                    @foreach (BackupNotificationEntry notification in _backupNotifications)
+                    {
+                        bool isReady = notification.Status == WorkspaceBackupJobStatus.Ready;
+                        <div @key="notification.JobId"
+                             class="sa-banner @(isReady ? "sa-banner-success" : "sa-banner-danger")"
+                             role="status"
+                             data-backup-notification-banner="@notification.JobId.ToString("D")"
+                             data-backup-notification-status="@notification.Status">
+                            <div class="sa-banner-content">
+                                @if (isReady)
+                                {
+                                    <strong>@_backupReadyTitle:</strong>
+                                    <span>@(string.IsNullOrWhiteSpace(notification.FileName) ? _backupReadyMessage : notification.FileName)</span>
+                                }
+                                else
+                                {
+                                    <strong>@_backupFailedTitle:</strong>
+                                    <span>@(string.IsNullOrWhiteSpace(notification.ErrorMessage) ? _backupFailedMessage : notification.ErrorMessage)</span>
+                                }
+                            </div>
+                            <div class="sa-banner-actions">
+                                @if (isReady)
+                                {
+                                    <a class="sa-btn sa-btn-primary sa-btn-sm sa-touch-target"
+                                       href="@($"/workspace/backup/jobs/{notification.JobId:D}/download")"
+                                       download
+                                       data-backup-notification-download="@notification.JobId.ToString("D")">
+                                        @_downloadBackupLabel
+                                    </a>
+                                }
+                                <a class="sa-btn sa-btn-secondary sa-btn-sm sa-touch-target"
+                                   href="/workspace/backup"
+                                   data-backup-notification-view="@notification.JobId.ToString("D")">
+                                    @_viewBackupsLabel
+                                </a>
+                                <button type="button"
+                                        class="sa-btn sa-btn-ghost sa-btn-sm sa-touch-target"
+                                        data-backup-notification-dismiss="@notification.JobId.ToString("D")"
+                                        @onclick="() => DismissBackupNotification(notification.JobId)">
+                                    @_dismissLabel
+                                </button>
+                            </div>
+                        </div>
+                    }
+                }
             </div>
         }
 
@@ -343,6 +391,11 @@
     /// Indicates whether <see cref="AntiforgeryStateProvider"/> is registered in DI for form rendering.
     /// </summary>
     private bool _hasAntiforgery;
+
+    /// <summary>
+    /// Resolved panel user identifier for the current authenticated user, used to scope per-user notifications.
+    /// </summary>
+    private Guid? _currentPanelUserId;
 
     /// <summary>
     /// Indicates whether the current authenticated user holds Root privileges.
@@ -575,6 +628,46 @@
     private IDisposable? _broadcastUpdatedSubscription;
 
     /// <summary>
+    /// Active subscription handle for <see cref="WorkspaceBackupUpdatedEvent"/> notifications on <see cref="IEventBus"/>.
+    /// </summary>
+    private IDisposable? _backupUpdatedSubscription;
+
+    /// <summary>
+    /// Per-user out-of-page backup completion and failure notifications shown while outside <c>/workspace/backup</c>.
+    /// </summary>
+    private readonly List<BackupNotificationEntry> _backupNotifications = [];
+
+    /// <summary>
+    /// Localized backup-ready banner heading.
+    /// </summary>
+    private string _backupReadyTitle = "Backup Ready";
+
+    /// <summary>
+    /// Localized backup-ready banner fallback message.
+    /// </summary>
+    private string _backupReadyMessage = "Your backup archive is ready to download.";
+
+    /// <summary>
+    /// Localized backup-failed banner heading.
+    /// </summary>
+    private string _backupFailedTitle = "Backup Failed";
+
+    /// <summary>
+    /// Localized backup-failed banner fallback message.
+    /// </summary>
+    private string _backupFailedMessage = "Your backup job failed.";
+
+    /// <summary>
+    /// Localized direct backup download link label.
+    /// </summary>
+    private string _downloadBackupLabel = "Download backup";
+
+    /// <summary>
+    /// Localized view-backups navigation link label.
+    /// </summary>
+    private string _viewBackupsLabel = "View Backups";
+
+    /// <summary>
     /// Gets a value indicating whether the instance broadcast banner should be displayed.
     /// </summary>
     private bool ShouldShowBroadcastBanner
@@ -643,7 +736,8 @@
         || (_isRootOrGlobalAdmin && _availablePluginUpdates.Count > 0 && !_pluginUpdatesDismissed)
         || _keyRingMismatchPlatforms.Count > 0
         || _missingScopeReports.Count > 0
-        || _showMfaAdminResetNotice;
+        || _showMfaAdminResetNotice
+        || (!IsBackupRoute() && _backupNotifications.Count > 0);
 
     /// <summary>
     /// Initializes the workspace session context, branding, preferences, and banners for the layout.
@@ -662,6 +756,7 @@
         {
             _sessionRevocationSubscription = eventBus.Subscribe<UserSessionsRevokedEvent>(HandleUserSessionsRevokedAsync);
             _broadcastUpdatedSubscription = eventBus.Subscribe<InstanceBroadcastUpdatedEvent>(HandleBroadcastUpdatedAsync);
+            _backupUpdatedSubscription = eventBus.Subscribe<WorkspaceBackupUpdatedEvent>(HandleBackupUpdatedAsync);
         }
 
         InstanceSettings settings = await InstanceSettingsService.GetAsync();
@@ -760,7 +855,14 @@
         string dpapiMessage = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyMessage", "Your Data Protection root key is bound to this Windows user account via DPAPI. Back up your .sarootkey recovery file so encrypted tokens, secrets, and sessions can be recovered if this machine or user profile is lost.");
         string dpapiAction = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyAction", "Back Up Root Key");
         string dpapiDismiss = await ResolveUiStringAsync(localizer, activeWsId, "ui.banners.dpapiRootKeyDismiss", "Dismiss");
+        string backupReadyTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.bannerReadyTitle", "Backup Ready");
+        string backupReadyMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.bannerReadyMessage", "Your backup archive is ready to download.");
+        string backupFailedTitle = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.bannerFailedTitle", "Backup Failed");
+        string backupFailedMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.bannerFailedMessage", "Your backup job failed.");
+        string downloadBackupLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.downloadBackup", "Download backup");
+        string viewBackupsLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.viewBackups", "View Backups");
 
+        _currentPanelUserId = panelUserId;
         _isRoot = isRoot;
         _isRootOrGlobalAdmin = isRootOrGlobalAdmin;
         _dpapiSessionKey = dpapiSessionKey;
@@ -793,6 +895,12 @@
         _dpapiRootKeyBannerMessage = dpapiMessage;
         _dpapiRootKeyBannerActionLabel = dpapiAction;
         _dpapiRootKeyBannerDismissLabel = dpapiDismiss;
+        _backupReadyTitle = backupReadyTitle;
+        _backupReadyMessage = backupReadyMsg;
+        _backupFailedTitle = backupFailedTitle;
+        _backupFailedMessage = backupFailedMsg;
+        _downloadBackupLabel = downloadBackupLabel;
+        _viewBackupsLabel = viewBackupsLabel;
     }
 
     /// <summary>
@@ -807,6 +915,8 @@
         _sessionRevocationSubscription = null;
         _broadcastUpdatedSubscription?.Dispose();
         _broadcastUpdatedSubscription = null;
+        _backupUpdatedSubscription?.Dispose();
+        _backupUpdatedSubscription = null;
     }
 
     /// <summary>
@@ -949,6 +1059,58 @@
             StateHasChanged();
         });
     }
+
+    /// <summary>
+    /// Displays an out-of-page dismissible banner when a backup job initiated by the current user completes or fails.
+    /// </summary>
+    /// <param name="evt">The backup status update event.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous handler execution.</returns>
+    private async ValueTask HandleBackupUpdatedAsync(
+        WorkspaceBackupUpdatedEvent evt,
+        CancellationToken cancellationToken)
+    {
+        if (evt.Status is not (WorkspaceBackupJobStatus.Ready or WorkspaceBackupJobStatus.Failed))
+        {
+            return;
+        }
+
+        if (!_currentPanelUserId.HasValue)
+        {
+            return;
+        }
+
+        IWorkspaceBackupService? backupService = ServiceProvider.GetService<IWorkspaceBackupService>();
+        if (backupService is null)
+        {
+            return;
+        }
+
+        WorkspaceBackupJob? job = await backupService.GetJobAsync(evt.JobId, cancellationToken);
+        if (job is null || job.InitiatedByUserId != _currentPanelUserId.Value)
+        {
+            return;
+        }
+
+        await InvokeAsync(() =>
+        {
+            _ = _backupNotifications.RemoveAll(n => n.JobId == evt.JobId);
+            _backupNotifications.Insert(0, new BackupNotificationEntry(evt.JobId, evt.Status, evt.FileName, evt.ErrorMessage));
+            if (_backupNotifications.Count > 5)
+            {
+                _backupNotifications.RemoveRange(5, _backupNotifications.Count - 5);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Dismisses a single per-user backup notification banner.
+    /// </summary>
+    /// <param name="jobId">The backup job identifier.</param>
+    private void DismissBackupNotification(Guid jobId) =>
+        _ = _backupNotifications.RemoveAll(n => n.JobId == jobId);
 
     /// <summary>
     /// Updates the layout brand and banners when instance settings change.
@@ -1140,6 +1302,31 @@
         return string.Equals(path, "admin/plugins", StringComparison.OrdinalIgnoreCase)
             || string.Equals(path, "plugins", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Determines whether the current route is the managed Workspace Backup page (<c>/workspace/backup</c>).
+    /// </summary>
+    /// <returns><see langword="true"/> if currently viewing <c>/workspace/backup</c>; otherwise, <see langword="false"/>.</returns>
+    private bool IsBackupRoute()
+    {
+        string relative = Navigation.ToBaseRelativePath(Navigation.Uri);
+        int queryOrFragmentIndex = relative.IndexOfAny(['?', '#']);
+        string path = (queryOrFragmentIndex >= 0 ? relative[..queryOrFragmentIndex] : relative).Trim('/');
+        return string.Equals(path, "workspace/backup", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Stores transient display state for an out-of-page per-user backup completion or failure notification banner.
+    /// </summary>
+    /// <param name="JobId">The backup job identifier.</param>
+    /// <param name="Status">The terminal backup job status (<see cref="WorkspaceBackupJobStatus.Ready"/> or <see cref="WorkspaceBackupJobStatus.Failed"/>).</param>
+    /// <param name="FileName">Optional archive download filename.</param>
+    /// <param name="ErrorMessage">Optional failure summary message.</param>
+    private sealed record BackupNotificationEntry(
+        Guid JobId,
+        WorkspaceBackupJobStatus Status,
+        string? FileName,
+        string? ErrorMessage);
 
     /// <summary>
     /// Returns the current relative local path for safe workspace-switch and preference-change redirects.

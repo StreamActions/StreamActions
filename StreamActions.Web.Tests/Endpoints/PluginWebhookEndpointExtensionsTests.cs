@@ -222,16 +222,17 @@ public sealed class PluginWebhookEndpointExtensionsTests
         await app.StartAsync(ct);
 
         using HttpClient client = app.GetTestClient();
-        for (int i = 0; i < 600; i++)
+        for (int i = 0; i < 120; i++)
         {
             using StringContent content = new("ok");
             using HttpResponseMessage allowedResponse = await client.PostAsync(new Uri("/webhooks/limited/ping", UriKind.Relative), content, ct);
-            _ = allowedResponse.StatusCode.Should().Be(HttpStatusCode.OK, $"request {i + 1} of 600 should be allowed");
+            _ = allowedResponse.StatusCode.Should().Be(HttpStatusCode.OK, $"request {i + 1} of 120 should be allowed");
         }
 
         using StringContent excessContent = new("excess");
         using HttpResponseMessage rejectedResponse = await client.PostAsync(new Uri("/webhooks/limited/ping", UriKind.Relative), excessContent, ct);
         _ = rejectedResponse.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        _ = rejectedResponse.Headers.RetryAfter.Should().NotBeNull();
 
         await app.StopAsync(ct);
     }

@@ -169,6 +169,9 @@ public sealed class PanelUserStore : IPanelUserStore
             PreferredTheme = user.PreferredTheme,
             PreferredCulture = NormalizeOptionalCulture(user.PreferredCulture),
             CreatedAtUtc = user.CreatedAtUtc == default ? this._timeProvider.GetUtcNow() : user.CreatedAtUtc,
+            FailedAuthAttemptCount = Math.Max(0, user.FailedAuthAttemptCount),
+            LastFailedAuthAtUtc = user.LastFailedAuthAtUtc,
+            LockedOutUntilUtc = user.LockedOutUntilUtc,
         };
 
         StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -227,6 +230,9 @@ public sealed class PanelUserStore : IPanelUserStore
             existing.MfaResetByAdminNoticePending = user.MfaResetByAdminNoticePending;
             existing.PreferredTheme = user.PreferredTheme;
             existing.PreferredCulture = NormalizeOptionalCulture(user.PreferredCulture);
+            existing.FailedAuthAttemptCount = Math.Max(0, user.FailedAuthAttemptCount);
+            existing.LastFailedAuthAtUtc = user.LastFailedAuthAtUtc;
+            existing.LockedOutUntilUtc = user.LockedOutUntilUtc;
 
             _ = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return existing;
@@ -324,6 +330,125 @@ public sealed class PanelUserStore : IPanelUserStore
                 .ConfigureAwait(false);
 
             return deleted > 0;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(
+        Guid userId,
+        DateTimeOffset nowUtc,
+        AccountLockoutPolicy policy,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+
+        if (userId == Guid.Empty)
+        {
+            return new AccountLockoutState(false, 0, null, 0);
+        }
+
+        int threshold = Math.Max(1, policy.Threshold);
+        int baseSeconds = Math.Max(1, policy.BaseSeconds);
+        int maxSeconds = Math.Max(baseSeconds, policy.MaxSeconds);
+        TimeSpan failureWindow = TimeSpan.FromMinutes(Math.Max(1, policy.FailureWindowMinutes));
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            const int maxAttempts = 32;
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                PanelUser? existing = await db.PanelUsers
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Id == userId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (existing is null)
+                {
+                    return new AccountLockoutState(false, 0, null, 0);
+                }
+
+                // Never extend an active lockout window when additional failures arrive.
+                if (existing.LockedOutUntilUtc.HasValue && existing.LockedOutUntilUtc.Value > nowUtc)
+                {
+                    int remainingSeconds = Math.Max(1, (int)Math.Ceiling((existing.LockedOutUntilUtc.Value - nowUtc).TotalSeconds));
+                    return new AccountLockoutState(
+                        IsLockedOut: true,
+                        FailedAttemptCount: existing.FailedAuthAttemptCount,
+                        LockedOutUntilUtc: existing.LockedOutUntilUtc,
+                        RetryAfterSeconds: remainingSeconds);
+                }
+
+                bool windowExpired = !existing.LastFailedAuthAtUtc.HasValue
+                    || (nowUtc - existing.LastFailedAuthAtUtc.Value) > failureWindow;
+                int nextCount = windowExpired ? 1 : existing.FailedAuthAttemptCount + 1;
+                DateTimeOffset? nextLockedOutUntil = null;
+                bool isLockedOut = false;
+                int retryAfterSeconds = 0;
+
+                if (nextCount >= threshold)
+                {
+                    int exponent = Math.Min(nextCount - threshold, 30);
+                    double rawLockSeconds = baseSeconds * Math.Pow(2, exponent);
+                    int lockSeconds = (int)Math.Clamp(Math.Ceiling(rawLockSeconds), baseSeconds, maxSeconds);
+                    nextLockedOutUntil = nowUtc.AddSeconds(lockSeconds);
+                    isLockedOut = true;
+                    retryAfterSeconds = lockSeconds;
+                }
+
+                int prevCount = existing.FailedAuthAttemptCount;
+                DateTimeOffset? prevLast = existing.LastFailedAuthAtUtc;
+                DateTimeOffset? prevLocked = existing.LockedOutUntilUtc;
+
+                int updated = await db.PanelUsers
+                    .Where(x => x.Id == userId
+                        && x.FailedAuthAttemptCount == prevCount
+                        && x.LastFailedAuthAtUtc == prevLast
+                        && x.LockedOutUntilUtc == prevLocked)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(static x => x.FailedAuthAttemptCount, nextCount)
+                            .SetProperty(static x => x.LastFailedAuthAtUtc, nowUtc)
+                            .SetProperty(static x => x.LockedOutUntilUtc, nextLockedOutUntil),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (updated == 1)
+                {
+                    return new AccountLockoutState(isLockedOut, nextCount, nextLockedOutUntil, retryAfterSeconds);
+                }
+
+                await Task.Yield();
+            }
+
+            throw new InvalidOperationException($"Failed to atomically record a failed authentication attempt for panel user '{userId}' due to concurrent updates.");
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            return false;
+        }
+
+        StreamActionsDbContext db = await this._dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            int updated = await db.PanelUsers
+                .Where(x => x.Id == userId
+                    && (x.FailedAuthAttemptCount != 0
+                        || x.LastFailedAuthAtUtc != null
+                        || x.LockedOutUntilUtc != null))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(static x => x.FailedAuthAttemptCount, 0)
+                        .SetProperty(static x => x.LastFailedAuthAtUtc, (DateTimeOffset?)null)
+                        .SetProperty(static x => x.LockedOutUntilUtc, (DateTimeOffset?)null),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return updated > 0;
         }
     }
 

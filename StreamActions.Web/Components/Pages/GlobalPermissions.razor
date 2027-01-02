@@ -577,6 +577,30 @@ else if (_currentMode == PermissionsPageMode.View)
                         <strong>Max Queued Announcements:</strong>
                         <span data-quota-view-max-queued-announcements="true">@FormatQuotaIntDisplay(_selectedGroup.MaxQueuedAnnouncementsPerWorkspace, WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace, "items")</span>
                     </div>
+                    <div class="sa-form-field">
+                        <strong>Backup Cooldown:</strong>
+                        <span data-quota-view-backup-cooldown-min="true">@FormatQuotaIntDisplay(_selectedGroup.WorkspaceBackupCooldownMinutes, WorkspaceResourceQuotas.DefaultWorkspaceBackupCooldownMinutes, "min")</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Ready Backups:</strong>
+                        <span data-quota-view-max-ready-backups="true">@FormatQuotaIntDisplay(_selectedGroup.MaxReadyBackupsPerWorkspace, WorkspaceResourceQuotas.DefaultMaxReadyBackupsPerWorkspace, "backups")</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Workspace Backup Storage:</strong>
+                        <span data-quota-view-max-backup-storage="true">@FormatQuotaRamDisplay(_selectedGroup.MaxWorkspaceBackupStorageBytes, WorkspaceResourceQuotas.DefaultMaxWorkspaceBackupStorageBytes)</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Backup Retention:</strong>
+                        <span data-quota-view-backup-retention-hours="true">@FormatQuotaIntDisplay(_selectedGroup.WorkspaceBackupRetentionHours, WorkspaceResourceQuotas.DefaultWorkspaceBackupRetentionHours, "h")</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Key-Value Entries:</strong>
+                        <span data-quota-view-max-kv-entries="true">@FormatQuotaIntDisplay(_selectedGroup.MaxKeyValueEntries, WorkspaceResourceQuotas.DefaultMaxKeyValueEntries, "entries")</span>
+                    </div>
+                    <div class="sa-form-field">
+                        <strong>Max Key-Value Entry Size:</strong>
+                        <span data-quota-view-max-kv-bytes="true">@FormatQuotaKibDisplay(_selectedGroup.MaxKeyValueBytes, WorkspaceResourceQuotas.DefaultMaxKeyValueBytes)</span>
+                    </div>
                 </div>
             </section>
 
@@ -799,6 +823,84 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
                            value="@_pendingQuotaMaxQueuedAnnouncements"
                            @oninput="OnQuotaMaxQueuedAnnouncementsChanged"
                            @onchange="OnQuotaMaxQueuedAnnouncementsChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-backup-cooldown-min">Workspace Backup Cooldown (minutes)</label>
+                    <input id="quota-backup-cooldown-min"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-backup-cooldown-min="true"
+                           placeholder="Default Baseline (10)"
+                           value="@_pendingQuotaBackupCooldownMinutes"
+                           @oninput="OnQuotaBackupCooldownChanged"
+                           @onchange="OnQuotaBackupCooldownChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-ready-backups">Max Ready Backups per Workspace</label>
+                    <input id="quota-max-ready-backups"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-ready-backups="true"
+                           placeholder="Default Baseline (3)"
+                           value="@_pendingQuotaMaxReadyBackups"
+                           @oninput="OnQuotaMaxReadyBackupsChanged"
+                           @onchange="OnQuotaMaxReadyBackupsChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-backup-storage-mib">Max Workspace Backup Storage (MiB)</label>
+                    <input id="quota-max-backup-storage-mib"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-backup-storage-mib="true"
+                           placeholder="Default Baseline (512 MiB)"
+                           value="@_pendingQuotaMaxBackupStorageMib"
+                           @oninput="OnQuotaMaxBackupStorageChanged"
+                           @onchange="OnQuotaMaxBackupStorageChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-backup-retention-hours">Workspace Backup Retention (hours)</label>
+                    <input id="quota-backup-retention-hours"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-backup-retention-hours="true"
+                           placeholder="Default Baseline (24)"
+                           value="@_pendingQuotaBackupRetentionHours"
+                           @oninput="OnQuotaBackupRetentionChanged"
+                           @onchange="OnQuotaBackupRetentionChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-kv-entries">Max Key-Value Entries per Workspace</label>
+                    <input id="quota-max-kv-entries"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-kv-entries="true"
+                           placeholder="Default Baseline (10000)"
+                           value="@_pendingQuotaMaxKvEntries"
+                           @oninput="OnQuotaMaxKvEntriesChanged"
+                           @onchange="OnQuotaMaxKvEntriesChanged" />
+                </div>
+                <div class="sa-form-field">
+                    <label for="quota-max-kv-bytes">Max Key-Value Entry Size (KiB)</label>
+                    <input id="quota-max-kv-bytes"
+                           class="sa-input"
+                           type="number"
+                           min="1"
+                           step="1"
+                           data-quota-max-kv-kib="true"
+                           placeholder="Default Baseline (256 KiB)"
+                           value="@_pendingQuotaMaxKvKib"
+                           @oninput="OnQuotaMaxKvKibChanged"
+                           @onchange="OnQuotaMaxKvKibChanged" />
                 </div>
             </div>
         </section>
@@ -1123,6 +1225,11 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     private IDisposable? _eventSubscription;
 
     /// <summary>
+    /// Bytes per kibibyte conversion factor.
+    /// </summary>
+    private const long _bytesPerKib = 1024L;
+
+    /// <summary>
     /// Bytes per mebibyte conversion factor.
     /// </summary>
     private const long _bytesPerMib = 1024L * 1024L;
@@ -1223,6 +1330,66 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     private string _pendingQuotaMaxQueuedAnnouncements = string.Empty;
 
     /// <summary>
+    /// Saved workspace backup cooldown buffer (minutes) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaBackupCooldownMinutes = string.Empty;
+
+    /// <summary>
+    /// Pending workspace backup cooldown buffer (minutes).
+    /// </summary>
+    private string _pendingQuotaBackupCooldownMinutes = string.Empty;
+
+    /// <summary>
+    /// Saved maximum ready backups per workspace buffer when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxReadyBackups = string.Empty;
+
+    /// <summary>
+    /// Pending maximum ready backups per workspace buffer.
+    /// </summary>
+    private string _pendingQuotaMaxReadyBackups = string.Empty;
+
+    /// <summary>
+    /// Saved maximum workspace backup storage buffer (MiB text) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxBackupStorageMib = string.Empty;
+
+    /// <summary>
+    /// Pending maximum workspace backup storage buffer (MiB text).
+    /// </summary>
+    private string _pendingQuotaMaxBackupStorageMib = string.Empty;
+
+    /// <summary>
+    /// Saved workspace backup retention buffer (hours) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaBackupRetentionHours = string.Empty;
+
+    /// <summary>
+    /// Pending workspace backup retention buffer (hours).
+    /// </summary>
+    private string _pendingQuotaBackupRetentionHours = string.Empty;
+
+    /// <summary>
+    /// Saved maximum key-value entries per workspace buffer when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxKvEntries = string.Empty;
+
+    /// <summary>
+    /// Pending maximum key-value entries per workspace buffer.
+    /// </summary>
+    private string _pendingQuotaMaxKvEntries = string.Empty;
+
+    /// <summary>
+    /// Saved maximum key-value entry size buffer (KiB text) when entering edit mode.
+    /// </summary>
+    private string _savedQuotaMaxKvKib = string.Empty;
+
+    /// <summary>
+    /// Pending maximum key-value entry size buffer (KiB text).
+    /// </summary>
+    private string _pendingQuotaMaxKvKib = string.Empty;
+
+    /// <summary>
     /// Gets the number of staged permission and quota changes that differ from saved state.
     /// </summary>
     private int UnsavedChangesCount
@@ -1287,6 +1454,36 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
             }
 
             if (!string.Equals(_pendingQuotaMaxQueuedAnnouncements.Trim(), _savedQuotaMaxQueuedAnnouncements, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaBackupCooldownMinutes.Trim(), _savedQuotaBackupCooldownMinutes, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxReadyBackups.Trim(), _savedQuotaMaxReadyBackups, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxBackupStorageMib.Trim(), _savedQuotaMaxBackupStorageMib, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaBackupRetentionHours.Trim(), _savedQuotaBackupRetentionHours, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxKvEntries.Trim(), _savedQuotaMaxKvEntries, StringComparison.Ordinal))
+            {
+                count++;
+            }
+
+            if (!string.Equals(_pendingQuotaMaxKvKib.Trim(), _savedQuotaMaxKvKib, StringComparison.Ordinal))
             {
                 count++;
             }
@@ -1541,6 +1738,18 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
         _pendingQuotaMaxComponents = _savedQuotaMaxComponents;
         _savedQuotaMaxQueuedAnnouncements = FormatPositiveIntInput(group?.MaxQueuedAnnouncementsPerWorkspace);
         _pendingQuotaMaxQueuedAnnouncements = _savedQuotaMaxQueuedAnnouncements;
+        _savedQuotaBackupCooldownMinutes = FormatPositiveIntInput(group?.WorkspaceBackupCooldownMinutes);
+        _pendingQuotaBackupCooldownMinutes = _savedQuotaBackupCooldownMinutes;
+        _savedQuotaMaxReadyBackups = FormatPositiveIntInput(group?.MaxReadyBackupsPerWorkspace);
+        _pendingQuotaMaxReadyBackups = _savedQuotaMaxReadyBackups;
+        _savedQuotaMaxBackupStorageMib = FormatBytesToMibInput(group?.MaxWorkspaceBackupStorageBytes);
+        _pendingQuotaMaxBackupStorageMib = _savedQuotaMaxBackupStorageMib;
+        _savedQuotaBackupRetentionHours = FormatPositiveIntInput(group?.WorkspaceBackupRetentionHours);
+        _pendingQuotaBackupRetentionHours = _savedQuotaBackupRetentionHours;
+        _savedQuotaMaxKvEntries = FormatPositiveIntInput(group?.MaxKeyValueEntries);
+        _pendingQuotaMaxKvEntries = _savedQuotaMaxKvEntries;
+        _savedQuotaMaxKvKib = FormatBytesToKibInput(group?.MaxKeyValueBytes);
+        _pendingQuotaMaxKvKib = _savedQuotaMaxKvKib;
     }
 
     /// <summary>
@@ -1737,7 +1946,13 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
             || !string.Equals(_pendingQuotaMaxMediaStorageMib.Trim(), _savedQuotaMaxMediaStorageMib, StringComparison.Ordinal)
             || !string.Equals(_pendingQuotaMaxOverlays.Trim(), _savedQuotaMaxOverlays, StringComparison.Ordinal)
             || !string.Equals(_pendingQuotaMaxComponents.Trim(), _savedQuotaMaxComponents, StringComparison.Ordinal)
-            || !string.Equals(_pendingQuotaMaxQueuedAnnouncements.Trim(), _savedQuotaMaxQueuedAnnouncements, StringComparison.Ordinal);
+            || !string.Equals(_pendingQuotaMaxQueuedAnnouncements.Trim(), _savedQuotaMaxQueuedAnnouncements, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaBackupCooldownMinutes.Trim(), _savedQuotaBackupCooldownMinutes, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxReadyBackups.Trim(), _savedQuotaMaxReadyBackups, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxBackupStorageMib.Trim(), _savedQuotaMaxBackupStorageMib, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaBackupRetentionHours.Trim(), _savedQuotaBackupRetentionHours, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxKvEntries.Trim(), _savedQuotaMaxKvEntries, StringComparison.Ordinal)
+            || !string.Equals(_pendingQuotaMaxKvKib.Trim(), _savedQuotaMaxKvKib, StringComparison.Ordinal);
 
         if (changedGrants.Count == 0 && !quotasChanged)
         {
@@ -1753,6 +1968,12 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
         int? parsedMaxOverlays = null;
         int? parsedMaxComponents = null;
         int? parsedMaxQueuedAnnouncements = null;
+        int? parsedBackupCooldownMin = null;
+        int? parsedMaxReadyBackups = null;
+        long? parsedMaxBackupStorageBytes = null;
+        int? parsedBackupRetentionHours = null;
+        int? parsedMaxKvEntries = null;
+        int? parsedMaxKvBytes = null;
 
         if (quotasChanged)
         {
@@ -1764,7 +1985,13 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
                 || !TryParseOptionalMibToBytes(_pendingQuotaMaxMediaStorageMib, out parsedMaxMediaStorageBytes)
                 || !TryParseOptionalPositiveInt(_pendingQuotaMaxOverlays, out parsedMaxOverlays)
                 || !TryParseOptionalPositiveInt(_pendingQuotaMaxComponents, out parsedMaxComponents)
-                || !TryParseOptionalPositiveInt(_pendingQuotaMaxQueuedAnnouncements, out parsedMaxQueuedAnnouncements))
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxQueuedAnnouncements, out parsedMaxQueuedAnnouncements)
+                || !TryParseOptionalPositiveInt(_pendingQuotaBackupCooldownMinutes, out parsedBackupCooldownMin)
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxReadyBackups, out parsedMaxReadyBackups)
+                || !TryParseOptionalMibToBytes(_pendingQuotaMaxBackupStorageMib, out parsedMaxBackupStorageBytes)
+                || !TryParseOptionalPositiveInt(_pendingQuotaBackupRetentionHours, out parsedBackupRetentionHours)
+                || !TryParseOptionalPositiveInt(_pendingQuotaMaxKvEntries, out parsedMaxKvEntries)
+                || !TryParseOptionalKibToIntBytes(_pendingQuotaMaxKvKib, out parsedMaxKvBytes))
             {
                 _statusMessage = "Tier-1 Resource Quotas must be positive whole numbers or blank for Default Baseline.";
                 return;
@@ -1810,6 +2037,12 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
                 MaxOverlaysPerWorkspace = parsedMaxOverlays,
                 MaxComponentsPerOverlay = parsedMaxComponents,
                 MaxQueuedAnnouncementsPerWorkspace = parsedMaxQueuedAnnouncements,
+                WorkspaceBackupCooldownMinutes = parsedBackupCooldownMin,
+                MaxReadyBackupsPerWorkspace = parsedMaxReadyBackups,
+                MaxWorkspaceBackupStorageBytes = parsedMaxBackupStorageBytes,
+                WorkspaceBackupRetentionHours = parsedBackupRetentionHours,
+                MaxKeyValueEntries = parsedMaxKvEntries,
+                MaxKeyValueBytes = parsedMaxKvBytes,
             };
 
             PermissionGroup persistedGroup = await PermissionStore.UpsertGroupAsync(updatedGroup);
@@ -1832,6 +2065,18 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
             _pendingQuotaMaxComponents = _savedQuotaMaxComponents;
             _savedQuotaMaxQueuedAnnouncements = FormatPositiveIntInput(persistedGroup.MaxQueuedAnnouncementsPerWorkspace);
             _pendingQuotaMaxQueuedAnnouncements = _savedQuotaMaxQueuedAnnouncements;
+            _savedQuotaBackupCooldownMinutes = FormatPositiveIntInput(persistedGroup.WorkspaceBackupCooldownMinutes);
+            _pendingQuotaBackupCooldownMinutes = _savedQuotaBackupCooldownMinutes;
+            _savedQuotaMaxReadyBackups = FormatPositiveIntInput(persistedGroup.MaxReadyBackupsPerWorkspace);
+            _pendingQuotaMaxReadyBackups = _savedQuotaMaxReadyBackups;
+            _savedQuotaMaxBackupStorageMib = FormatBytesToMibInput(persistedGroup.MaxWorkspaceBackupStorageBytes);
+            _pendingQuotaMaxBackupStorageMib = _savedQuotaMaxBackupStorageMib;
+            _savedQuotaBackupRetentionHours = FormatPositiveIntInput(persistedGroup.WorkspaceBackupRetentionHours);
+            _pendingQuotaBackupRetentionHours = _savedQuotaBackupRetentionHours;
+            _savedQuotaMaxKvEntries = FormatPositiveIntInput(persistedGroup.MaxKeyValueEntries);
+            _pendingQuotaMaxKvEntries = _savedQuotaMaxKvEntries;
+            _savedQuotaMaxKvKib = FormatBytesToKibInput(persistedGroup.MaxKeyValueBytes);
+            _pendingQuotaMaxKvKib = _savedQuotaMaxKvKib;
         }
 
         _showUnsavedNavigationPrompt = false;
@@ -1907,6 +2152,107 @@ else if (_currentMode == PermissionsPageMode.Edit && _selectedGroup is not null)
     /// <param name="args">The change event arguments.</param>
     private void OnQuotaMaxQueuedAnnouncementsChanged(ChangeEventArgs args) =>
         _pendingQuotaMaxQueuedAnnouncements = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending workspace backup cooldown buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaBackupCooldownChanged(ChangeEventArgs args) =>
+        _pendingQuotaBackupCooldownMinutes = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum ready backups per workspace buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxReadyBackupsChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxReadyBackups = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum workspace backup storage buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxBackupStorageChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxBackupStorageMib = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending workspace backup retention buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaBackupRetentionChanged(ChangeEventArgs args) =>
+        _pendingQuotaBackupRetentionHours = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum key-value entries per workspace buffer on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxKvEntriesChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxKvEntries = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Updates the pending maximum key-value entry size buffer (KiB) on input or change.
+    /// </summary>
+    /// <param name="args">The change event arguments.</param>
+    private void OnQuotaMaxKvKibChanged(ChangeEventArgs args) =>
+        _pendingQuotaMaxKvKib = args.Value?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Formats a byte quota in KiB for View mode display, falling back to a Default Baseline label.
+    /// </summary>
+    /// <param name="configuredBytes">The configured quota in bytes, or <see langword="null"/> when inheriting baseline.</param>
+    /// <param name="baselineBytes">The Default Baseline quota in bytes.</param>
+    /// <returns>The formatted display string.</returns>
+    private static string FormatQuotaKibDisplay(int? configuredBytes, int baselineBytes)
+    {
+        if (configuredBytes is > 0)
+        {
+            double kib = configuredBytes.Value / (double)_bytesPerKib;
+            return $"{kib.ToString("0.##", CultureInfo.InvariantCulture)} KiB ({configuredBytes.Value.ToString("N0", CultureInfo.InvariantCulture)} bytes)";
+        }
+
+        double baselineKib = baselineBytes / (double)_bytesPerKib;
+        return $"Default Baseline ({baselineKib.ToString("0.##", CultureInfo.InvariantCulture)} KiB)";
+    }
+
+    /// <summary>
+    /// Formats a byte quota into an input string in KiB, or empty when unset.
+    /// </summary>
+    /// <param name="bytes">The configured byte value.</param>
+    /// <returns>The KiB string or <see cref="string.Empty"/>.</returns>
+    private static string FormatBytesToKibInput(int? bytes) =>
+        bytes is > 0
+            ? (bytes.Value / (double)_bytesPerKib).ToString("0.##", CultureInfo.InvariantCulture)
+            : string.Empty;
+
+    /// <summary>
+    /// Parses an optional positive KiB input string into a 32-bit byte count.
+    /// </summary>
+    /// <param name="raw">The raw input text.</param>
+    /// <param name="bytes">The parsed byte count, or <see langword="null"/> when blank.</param>
+    /// <returns><see langword="true"/> if valid (blank or positive); otherwise, <see langword="false"/>.</returns>
+    private static bool TryParseOptionalKibToIntBytes(string raw, out int? bytes)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            bytes = null;
+            return true;
+        }
+
+        if (!double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double kib) || kib <= 0)
+        {
+            bytes = null;
+            return false;
+        }
+
+        double rawBytes = Math.Round(kib * _bytesPerKib);
+        if (rawBytes <= 0 || rawBytes > int.MaxValue)
+        {
+            bytes = null;
+            return false;
+        }
+
+        bytes = (int)rawBytes;
+        return true;
+    }
 
     /// <summary>
     /// Formats a byte quota for View mode display, falling back to a Default Baseline label.

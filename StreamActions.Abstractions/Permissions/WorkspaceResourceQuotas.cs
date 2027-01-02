@@ -57,6 +57,24 @@ namespace StreamActions.Abstractions.Permissions;
 /// <param name="DiscordMessageCacheTtlSeconds">
 /// The maximum time-to-live in seconds for cached Discord messages, or <see langword="null"/> when inheriting the baseline quota.
 /// </param>
+/// <param name="WorkspaceBackupCooldownMinutes">
+/// The minimum cooldown in minutes between completed workspace backup jobs, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxReadyBackupsPerWorkspace">
+/// The maximum number of ready workspace backup archives retained simultaneously per workspace, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxWorkspaceBackupStorageBytes">
+/// The maximum total storage in bytes consumed by ready workspace backup archives per workspace, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="WorkspaceBackupRetentionHours">
+/// The retention period in hours before ready workspace backup archives expire, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxKeyValueEntries">
+/// The maximum number of key-value datastore entries permitted per workspace, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
+/// <param name="MaxKeyValueBytes">
+/// The maximum serialized byte size allowed per workspace key-value datastore entry, or <see langword="null"/> when inheriting the baseline quota.
+/// </param>
 public sealed record WorkspaceResourceQuotas(
     long? MaxClearScriptTotalRamBytes = null,
     int? MaxActionBlocksPerFlow = null,
@@ -69,7 +87,13 @@ public sealed record WorkspaceResourceQuotas(
     int? MaxQueuedAnnouncementsPerWorkspace = null,
     int? MaxDiscordRestRequestsPerMinute = null,
     int? MaxDiscordCachedMessages = null,
-    int? DiscordMessageCacheTtlSeconds = null)
+    int? DiscordMessageCacheTtlSeconds = null,
+    int? WorkspaceBackupCooldownMinutes = null,
+    int? MaxReadyBackupsPerWorkspace = null,
+    long? MaxWorkspaceBackupStorageBytes = null,
+    int? WorkspaceBackupRetentionHours = null,
+    int? MaxKeyValueEntries = null,
+    int? MaxKeyValueBytes = null)
 {
     /// <summary>
     /// Default ClearScript V8 total workspace RAM quota in bytes (16 MB).
@@ -132,6 +156,36 @@ public sealed record WorkspaceResourceQuotas(
     public const int DefaultDiscordMessageCacheTtlSeconds = 3600;
 
     /// <summary>
+    /// Default minimum cooldown in minutes between workspace backup jobs (10 minutes).
+    /// </summary>
+    public const int DefaultWorkspaceBackupCooldownMinutes = 10;
+
+    /// <summary>
+    /// Default maximum number of ready backup archives retained per workspace (3 backups).
+    /// </summary>
+    public const int DefaultMaxReadyBackupsPerWorkspace = 3;
+
+    /// <summary>
+    /// Default maximum total storage in bytes for ready backup archives per workspace (512 MiB).
+    /// </summary>
+    public const long DefaultMaxWorkspaceBackupStorageBytes = 512L * 1024L * 1024L;
+
+    /// <summary>
+    /// Default retention lifetime in hours for ready workspace backup archives (24 hours).
+    /// </summary>
+    public const int DefaultWorkspaceBackupRetentionHours = 24;
+
+    /// <summary>
+    /// Default maximum number of key-value datastore entries permitted per workspace (10,000 entries).
+    /// </summary>
+    public const int DefaultMaxKeyValueEntries = 10_000;
+
+    /// <summary>
+    /// Default maximum serialized size in bytes for a single workspace key-value entry (256 KiB).
+    /// </summary>
+    public const int DefaultMaxKeyValueBytes = 256 * 1024;
+
+    /// <summary>
     /// Gets the seeded baseline resource quotas used by the <c>Default Workspace Plan</c> and as the fallback when no assigned global group specifies a positive limit.
     /// </summary>
     public static WorkspaceResourceQuotas DefaultBaseline { get; } = new(
@@ -146,7 +200,13 @@ public sealed record WorkspaceResourceQuotas(
         MaxQueuedAnnouncementsPerWorkspace: DefaultMaxQueuedAnnouncementsPerWorkspace,
         MaxDiscordRestRequestsPerMinute: DefaultMaxDiscordRestRequestsPerMinute,
         MaxDiscordCachedMessages: DefaultMaxDiscordCachedMessages,
-        DiscordMessageCacheTtlSeconds: DefaultDiscordMessageCacheTtlSeconds);
+        DiscordMessageCacheTtlSeconds: DefaultDiscordMessageCacheTtlSeconds,
+        WorkspaceBackupCooldownMinutes: DefaultWorkspaceBackupCooldownMinutes,
+        MaxReadyBackupsPerWorkspace: DefaultMaxReadyBackupsPerWorkspace,
+        MaxWorkspaceBackupStorageBytes: DefaultMaxWorkspaceBackupStorageBytes,
+        WorkspaceBackupRetentionHours: DefaultWorkspaceBackupRetentionHours,
+        MaxKeyValueEntries: DefaultMaxKeyValueEntries,
+        MaxKeyValueBytes: DefaultMaxKeyValueBytes);
 
     /// <summary>
     /// Gets the resolved ClearScript total RAM quota in bytes, falling back to <see cref="DefaultMaxClearScriptTotalRamBytes"/> when unset or non-positive.
@@ -221,6 +281,42 @@ public sealed record WorkspaceResourceQuotas(
         this.DiscordMessageCacheTtlSeconds is > 0 ? this.DiscordMessageCacheTtlSeconds.Value : DefaultDiscordMessageCacheTtlSeconds;
 
     /// <summary>
+    /// Gets the resolved workspace backup cooldown in minutes, falling back to <see cref="DefaultWorkspaceBackupCooldownMinutes"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveWorkspaceBackupCooldownMinutes =>
+        this.WorkspaceBackupCooldownMinutes is > 0 ? this.WorkspaceBackupCooldownMinutes.Value : DefaultWorkspaceBackupCooldownMinutes;
+
+    /// <summary>
+    /// Gets the resolved maximum ready backups per workspace quota, falling back to <see cref="DefaultMaxReadyBackupsPerWorkspace"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxReadyBackupsPerWorkspace =>
+        this.MaxReadyBackupsPerWorkspace is > 0 ? this.MaxReadyBackupsPerWorkspace.Value : DefaultMaxReadyBackupsPerWorkspace;
+
+    /// <summary>
+    /// Gets the resolved maximum total workspace backup storage quota in bytes, falling back to <see cref="DefaultMaxWorkspaceBackupStorageBytes"/> when unset or non-positive.
+    /// </summary>
+    public long EffectiveMaxWorkspaceBackupStorageBytes =>
+        this.MaxWorkspaceBackupStorageBytes is > 0 ? this.MaxWorkspaceBackupStorageBytes.Value : DefaultMaxWorkspaceBackupStorageBytes;
+
+    /// <summary>
+    /// Gets the resolved workspace backup retention period in hours, falling back to <see cref="DefaultWorkspaceBackupRetentionHours"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveWorkspaceBackupRetentionHours =>
+        this.WorkspaceBackupRetentionHours is > 0 ? this.WorkspaceBackupRetentionHours.Value : DefaultWorkspaceBackupRetentionHours;
+
+    /// <summary>
+    /// Gets the resolved maximum key-value datastore entries per workspace quota, falling back to <see cref="DefaultMaxKeyValueEntries"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxKeyValueEntries =>
+        this.MaxKeyValueEntries is > 0 ? this.MaxKeyValueEntries.Value : DefaultMaxKeyValueEntries;
+
+    /// <summary>
+    /// Gets the resolved maximum serialized byte size per workspace key-value entry, falling back to <see cref="DefaultMaxKeyValueBytes"/> when unset or non-positive.
+    /// </summary>
+    public int EffectiveMaxKeyValueBytes =>
+        this.MaxKeyValueBytes is > 0 ? this.MaxKeyValueBytes.Value : DefaultMaxKeyValueBytes;
+
+    /// <summary>
     /// Resolves effective workspace resource quotas using the most-permissive (<c>MAX</c>) non-null positive quota independently across all supplied quota sets, falling back to <see cref="DefaultBaseline"/>.
     /// </summary>
     /// <param name="quotas">The quota records from assigned Tier 1 global permission groups.</param>
@@ -241,6 +337,12 @@ public sealed record WorkspaceResourceQuotas(
         int? maxDiscordRestRequestsPerMinute = null;
         int? maxDiscordCachedMessages = null;
         int? discordMessageCacheTtlSeconds = null;
+        int? workspaceBackupCooldownMinutes = null;
+        int? maxReadyBackupsPerWorkspace = null;
+        long? maxWorkspaceBackupStorageBytes = null;
+        int? workspaceBackupRetentionHours = null;
+        int? maxKeyValueEntries = null;
+        int? maxKeyValueBytes = null;
 
         foreach (WorkspaceResourceQuotas quota in quotas)
         {
@@ -332,6 +434,48 @@ public sealed record WorkspaceResourceQuotas(
                     ? Math.Max(discordMessageCacheTtlSeconds.Value, quota.DiscordMessageCacheTtlSeconds.Value)
                     : quota.DiscordMessageCacheTtlSeconds.Value;
             }
+
+            if (quota.WorkspaceBackupCooldownMinutes is > 0)
+            {
+                workspaceBackupCooldownMinutes = workspaceBackupCooldownMinutes.HasValue
+                    ? Math.Max(workspaceBackupCooldownMinutes.Value, quota.WorkspaceBackupCooldownMinutes.Value)
+                    : quota.WorkspaceBackupCooldownMinutes.Value;
+            }
+
+            if (quota.MaxReadyBackupsPerWorkspace is > 0)
+            {
+                maxReadyBackupsPerWorkspace = maxReadyBackupsPerWorkspace.HasValue
+                    ? Math.Max(maxReadyBackupsPerWorkspace.Value, quota.MaxReadyBackupsPerWorkspace.Value)
+                    : quota.MaxReadyBackupsPerWorkspace.Value;
+            }
+
+            if (quota.MaxWorkspaceBackupStorageBytes is > 0)
+            {
+                maxWorkspaceBackupStorageBytes = maxWorkspaceBackupStorageBytes.HasValue
+                    ? Math.Max(maxWorkspaceBackupStorageBytes.Value, quota.MaxWorkspaceBackupStorageBytes.Value)
+                    : quota.MaxWorkspaceBackupStorageBytes.Value;
+            }
+
+            if (quota.WorkspaceBackupRetentionHours is > 0)
+            {
+                workspaceBackupRetentionHours = workspaceBackupRetentionHours.HasValue
+                    ? Math.Max(workspaceBackupRetentionHours.Value, quota.WorkspaceBackupRetentionHours.Value)
+                    : quota.WorkspaceBackupRetentionHours.Value;
+            }
+
+            if (quota.MaxKeyValueEntries is > 0)
+            {
+                maxKeyValueEntries = maxKeyValueEntries.HasValue
+                    ? Math.Max(maxKeyValueEntries.Value, quota.MaxKeyValueEntries.Value)
+                    : quota.MaxKeyValueEntries.Value;
+            }
+
+            if (quota.MaxKeyValueBytes is > 0)
+            {
+                maxKeyValueBytes = maxKeyValueBytes.HasValue
+                    ? Math.Max(maxKeyValueBytes.Value, quota.MaxKeyValueBytes.Value)
+                    : quota.MaxKeyValueBytes.Value;
+            }
         }
 
         return new WorkspaceResourceQuotas(
@@ -346,7 +490,13 @@ public sealed record WorkspaceResourceQuotas(
             MaxQueuedAnnouncementsPerWorkspace: maxQueuedAnnouncements ?? DefaultMaxQueuedAnnouncementsPerWorkspace,
             MaxDiscordRestRequestsPerMinute: maxDiscordRestRequestsPerMinute ?? DefaultMaxDiscordRestRequestsPerMinute,
             MaxDiscordCachedMessages: maxDiscordCachedMessages ?? DefaultMaxDiscordCachedMessages,
-            DiscordMessageCacheTtlSeconds: discordMessageCacheTtlSeconds ?? DefaultDiscordMessageCacheTtlSeconds);
+            DiscordMessageCacheTtlSeconds: discordMessageCacheTtlSeconds ?? DefaultDiscordMessageCacheTtlSeconds,
+            WorkspaceBackupCooldownMinutes: workspaceBackupCooldownMinutes ?? DefaultWorkspaceBackupCooldownMinutes,
+            MaxReadyBackupsPerWorkspace: maxReadyBackupsPerWorkspace ?? DefaultMaxReadyBackupsPerWorkspace,
+            MaxWorkspaceBackupStorageBytes: maxWorkspaceBackupStorageBytes ?? DefaultMaxWorkspaceBackupStorageBytes,
+            WorkspaceBackupRetentionHours: workspaceBackupRetentionHours ?? DefaultWorkspaceBackupRetentionHours,
+            MaxKeyValueEntries: maxKeyValueEntries ?? DefaultMaxKeyValueEntries,
+            MaxKeyValueBytes: maxKeyValueBytes ?? DefaultMaxKeyValueBytes);
     }
 }
 

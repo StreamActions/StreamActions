@@ -110,6 +110,88 @@ public sealed class DaemonCommandProcessorAndIpcTests
         string cooldownResult = await env.Processor.ExecuteCommandAsync("bootstrap-token", ct);
         _ = cooldownResult.Should().Contain("cooldown").And.Contain("300 second(s)");
     }
+
+    /// <summary>
+    /// Verifies that <c>lift-lockout</c> clears account lockout fields without removing MFA credentials,
+    /// while <c>unlock-user</c> clears both MFA credentials and lockout fields.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Fact]
+    [Trait("Member", "ExecuteCommandAsync")]
+    public async Task ExecuteCommandAsync_LiftLockoutAndUnlockUser_ManageLockoutAndMfaProperly()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestSqliteDaemonEnvironment env = await TestSqliteDaemonEnvironment.CreateAsync(ct);
+
+        string helpText = await env.Processor.ExecuteCommandAsync("help", ct);
+        _ = helpText.Should().Contain("lift-lockout <username>");
+        _ = (await env.Processor.ExecuteCommandAsync("lift-lockout", ct)).Should().Be("Usage: lift-lockout <username>");
+        _ = (await env.Processor.ExecuteCommandAsync("lift-lockout missing_user", ct)).Should().Be("User 'missing_user' not found.");
+
+        Guid userId = Guid.NewGuid();
+        DateTimeOffset lockedUntil = DateTimeOffset.UtcNow.AddMinutes(10);
+        StreamActionsDbContext seedDb = await env.ContextFactory.CreateDbContextAsync(ct);
+        await using (seedDb.ConfigureAwait(false))
+        {
+            _ = seedDb.PanelUsers.Add(new PanelUser
+            {
+                Id = userId,
+                DisplayName = "locked_operator",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                FailedAuthAttemptCount = 6,
+                LastFailedAuthAtUtc = DateTimeOffset.UtcNow,
+                LockedOutUntilUtc = lockedUntil,
+            });
+            _ = seedDb.PanelUserMfaCredentials.Add(new PanelUserMfaCredential
+            {
+                Id = Guid.NewGuid(),
+                PanelUserId = userId,
+                Method = MfaMethod.Totp,
+                CredentialDataEncrypted = "encrypted-seed",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+            });
+            _ = await seedDb.SaveChangesAsync(ct);
+        }
+
+        string liftResult = await env.Processor.ExecuteCommandAsync("lift-lockout locked_operator", ct);
+        _ = liftResult.Should().Contain("Lifted account lockout").And.Contain("MFA credentials preserved");
+
+        StreamActionsDbContext afterLiftDb = await env.ContextFactory.CreateDbContextAsync(ct);
+        await using (afterLiftDb.ConfigureAwait(false))
+        {
+            PanelUser afterLiftUser = await afterLiftDb.PanelUsers.SingleAsync(u => u.Id == userId, ct);
+            _ = afterLiftUser.FailedAuthAttemptCount.Should().Be(0);
+            _ = afterLiftUser.LastFailedAuthAtUtc.Should().BeNull();
+            _ = afterLiftUser.LockedOutUntilUtc.Should().BeNull();
+            _ = (await afterLiftDb.PanelUserMfaCredentials.CountAsync(c => c.PanelUserId == userId, ct)).Should().Be(1);
+        }
+
+        StreamActionsDbContext relockDb = await env.ContextFactory.CreateDbContextAsync(ct);
+        await using (relockDb.ConfigureAwait(false))
+        {
+            _ = await relockDb.PanelUsers
+                .Where(u => u.Id == userId)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(static u => u.FailedAuthAttemptCount, 5)
+                        .SetProperty(static u => u.LastFailedAuthAtUtc, DateTimeOffset.UtcNow)
+                        .SetProperty(static u => u.LockedOutUntilUtc, lockedUntil),
+                    ct);
+        }
+
+        string unlockResult = await env.Processor.ExecuteCommandAsync("unlock-user locked_operator", ct);
+        _ = unlockResult.Should().Contain("Unlocked user 'locked_operator'").And.Contain("lifted account lockout");
+
+        StreamActionsDbContext afterUnlockDb = await env.ContextFactory.CreateDbContextAsync(ct);
+        await using (afterUnlockDb.ConfigureAwait(false))
+        {
+            PanelUser afterUnlockUser = await afterUnlockDb.PanelUsers.SingleAsync(u => u.Id == userId, ct);
+            _ = afterUnlockUser.FailedAuthAttemptCount.Should().Be(0);
+            _ = afterUnlockUser.LastFailedAuthAtUtc.Should().BeNull();
+            _ = afterUnlockUser.LockedOutUntilUtc.Should().BeNull();
+            _ = (await afterUnlockDb.PanelUserMfaCredentials.CountAsync(c => c.PanelUserId == userId, ct)).Should().Be(0);
+        }
+    }
     #endregion
 
     #region LocalIpc

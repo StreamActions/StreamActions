@@ -41,8 +41,10 @@ using StreamActions.Core.Timers;
 using StreamActions.Core.Triggers;
 using StreamActions.Core.Workspaces;
 using StreamActions.Web.Endpoints;
+using StreamActions.Web.Security;
 using System.Collections.Concurrent;
 using System.Net;
+using System.Threading.RateLimiting;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -134,8 +136,11 @@ public sealed class ExternalTriggerEndpointsTests
         _ = builder.WebHost.UseKestrel(static options => options.Listen(IPAddress.Loopback, 0));
         _ = builder.Services.AddSingleton<IVerifierTokenService>(tokenService);
         _ = builder.Services.AddSingleton<IExternalTriggerService>(rig.ExternalTriggerService);
+        _ = builder.Services.AddRateLimiter(static options =>
+            _ = options.AddPolicy(RateLimitPolicyNames.ApiVerifier, static _ => RateLimitPartition.GetNoLimiter("test")));
 
         await using WebApplication app = builder.Build();
+        _ = app.UseRateLimiter();
         _ = app.MapExternalTriggerEndpoints();
         await app.StartAsync(ct);
 
@@ -474,6 +479,18 @@ public sealed class ExternalTriggerEndpointsTests
 
         public ValueTask TouchLastUsedAsync(Guid tokenId, DateTimeOffset lastUsedAtUtc, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
+
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceVerifierToken>>([]);
+
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
     }
 
     private sealed class StubWorkspaceStore(Workspace workspace) : IWorkspaceStore

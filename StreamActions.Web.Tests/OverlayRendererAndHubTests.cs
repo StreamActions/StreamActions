@@ -63,6 +63,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Threading.RateLimiting;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Xunit;
@@ -1066,10 +1067,13 @@ public sealed class OverlayRendererAndHubTests
             _ = builder.Services.AddSingleton<ICounterService>(counterService);
             _ = builder.Services.AddSingleton<ICountdownTimerService>(timerService);
             _ = builder.Services.AddSingleton<ISongRequestService>(songService);
+            _ = builder.Services.AddRateLimiter(static options =>
+                _ = options.AddPolicy(RateLimitPolicyNames.PublicOverlay, static _ => RateLimitPartition.GetNoLimiter("test")));
 
             WebApplication app = builder.Build();
             _ = app.UseMiddleware<SecurityHeadersMiddleware>();
             _ = app.UseAuthentication();
+            _ = app.UseRateLimiter();
             _ = app.UseAuthorization();
             _ = app.MapGet("/healthz-panel-probe", static () => Results.Ok(new { ok = true })).AllowAnonymous();
             _ = app.MapOverlayEndpoints();
@@ -1413,6 +1417,18 @@ public sealed class OverlayRendererAndHubTests
 
         public ValueTask TouchLastUsedAsync(Guid tokenId, DateTimeOffset usedAtUtc, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
+
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceVerifierToken>>([]);
+
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(Guid tokenId, string newHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
     }
 
     private sealed class InMemoryMediaAssetService(IMediaBlobStore blobStore) : IWorkspaceMediaAssetService
@@ -1602,6 +1618,12 @@ public sealed class OverlayRendererAndHubTests
 
         public ValueTask<IReadOnlyList<PanelUser>> GetAllUsersAsync(CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<PanelUser>>([user]);
+
+        public ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(Guid userId, DateTimeOffset nowUtc, AccountLockoutPolicy policy, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new AccountLockoutState(false, 0, null, 0));
+
+        public ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
     }
 
     private sealed class FixedWorkspaceAccessService(AccessibleWorkspace accessible) : IWorkspaceAccessService

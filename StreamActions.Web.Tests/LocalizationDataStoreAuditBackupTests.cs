@@ -554,7 +554,7 @@ public sealed class LocalizationDataStoreAuditBackupTests
 
     /// <summary>
     /// Verifies that <see cref="WorkspaceBackup"/> exposes the <c>.sabackup</c> export link,
-    /// imports a GZipped <c>.sabackup</c> archive via <see cref="IWorkspacePortableArchiveService.ImportGzipWithSummaryAsync"/>,
+    /// imports a streaming ZIP <c>.sabackup</c> archive via <see cref="IWorkspacePortableArchiveService.ImportWorkspaceZipAsync"/>,
     /// renders guided write-only <c>$secret.NAME</c> re-entry fields saved through <see cref="ISecretVault"/>,
     /// and renders zero inline styles.
     /// </summary>
@@ -572,16 +572,20 @@ public sealed class LocalizationDataStoreAuditBackupTests
         StubSecretVault secretVault = new();
 
         using BunitContext context = new();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
         ConfigureBunitAuth(context, operatorUser, accessible, new StubPermissionService([BuiltInPermissionKeys.UiWorkspaceBackup]));
         _ = context.Services.AddSingleton<IWorkspacePortableArchiveService>(archiveService);
         _ = context.Services.AddSingleton<ISecretVault>(secretVault);
+        _ = context.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+        _ = context.Services.AddSingleton<IMfaPolicyService>(new OptionalStepUpMfaPolicyService());
 
         IRenderedComponent<WorkspaceBackup> component = context.Render<WorkspaceBackup>();
 
         component.WaitForAssertion(() =>
         {
-            _ = component.Find("[data-backup-export-link='true']").GetAttribute("href").Should().Be("/workspace/backup/export");
-            _ = component.Find("[data-backup-secret-notice='true']").TextContent.Should().Contain("stripped");
+            _ = component.Find("[data-backup-create-button='true']").Should().NotBeNull();
+            string notice = component.Find("[data-backup-secret-notice='true']").TextContent;
+            _ = notice.Should().Contain("$secret.NAME").And.Contain("never").And.Contain("exec backup-root-key");
             _ = component.FindAll("[style]").Should().BeEmpty();
         }, BunitInteractionExtensions.DefaultWaitTimeout);
 
@@ -611,10 +615,11 @@ public sealed class LocalizationDataStoreAuditBackupTests
             ],
         };
 
-        byte[] gzippedBackup = CompressPortableArchive(sampleArchive);
+        byte[] zipBackup = CompressPortableArchive(sampleArchive);
         IRenderedComponent<InputFile> inputFile = component.FindComponent<InputFile>();
         await component.InvokeAsync(() => inputFile.UploadFiles(
-            InputFileContent.CreateFromBinary(gzippedBackup, "studio.sabackup", contentType: "application/gzip")));
+            InputFileContent.CreateFromBinary(zipBackup, "studio.sabackup", contentType: "application/zip")));
+        await component.ClickElementAsync("[data-backup-restore-submit='true']");
 
         component.WaitForAssertion(() =>
         {
@@ -672,7 +677,7 @@ public sealed class LocalizationDataStoreAuditBackupTests
         {
             "/workspace/localization/export?culture=en-US&format=json",
             "/workspace/datastore/files/notes.txt/download",
-            "/workspace/backup/export",
+            "/workspace/backup/jobs",
         })
         {
             HttpResponseMessage anonResp = await anonClient.GetAsync(new Uri(path, UriKind.Relative), ct);
@@ -739,7 +744,7 @@ public sealed class LocalizationDataStoreAuditBackupTests
                 .StatusCode.Should().Be(HttpStatusCode.Forbidden);
             _ = (await client.GetAsync(new Uri("/workspace/datastore/files/quotes.txt/download", UriKind.Relative), ct))
                 .StatusCode.Should().Be(HttpStatusCode.Forbidden);
-            _ = (await client.GetAsync(new Uri("/workspace/backup/export", UriKind.Relative), ct))
+            _ = (await client.GetAsync(new Uri("/workspace/backup/jobs", UriKind.Relative), ct))
                 .StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
             // Grant permissions.
@@ -808,24 +813,10 @@ public sealed class LocalizationDataStoreAuditBackupTests
                 _ = badResp.StatusCode.Should().BeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.NotFound);
             }
 
-            // Backup .sabackup GZip export.
-            HttpResponseMessage backupResp = await client.GetAsync(
+            // Legacy synchronous backup export endpoint has been removed.
+            HttpResponseMessage legacyBackupResp = await client.GetAsync(
                 new Uri("/workspace/backup/export", UriKind.Relative), ct);
-            _ = backupResp.StatusCode.Should().Be(HttpStatusCode.OK);
-            _ = backupResp.Content.Headers.ContentType!.MediaType.Should().Be("application/gzip");
-            _ = backupResp.Content.Headers.ContentDisposition!.FileName.Should().EndWith(".sabackup");
-            byte[] backupBytes = await backupResp.Content.ReadAsByteArrayAsync(ct);
-            using MemoryStream backupMs = new(backupBytes);
-            GZipStream backupGz = new(backupMs, CompressionMode.Decompress);
-            await using (backupGz.ConfigureAwait(false))
-            {
-                WorkspacePortableArchive? restored = await JsonSerializer.DeserializeAsync<WorkspacePortableArchive>(
-                    backupGz,
-                    _webJsonOptions,
-                    ct);
-                _ = restored.Should().NotBeNull();
-                _ = restored!.SourceWorkspaceId.Should().Be(wsId);
-            }
+            _ = legacyBackupResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
         finally
         {
@@ -907,16 +898,18 @@ public sealed class LocalizationDataStoreAuditBackupTests
     }
 
     /// <summary>
-    /// Serializes and GZip-compresses a <see cref="WorkspacePortableArchive"/> for upload tests.
+    /// Serializes a <see cref="WorkspacePortableArchive"/> as a ZIP container containing <c>manifest.json</c> for upload tests.
     /// </summary>
     /// <param name="archive">The archive model.</param>
-    /// <returns>The GZipped <c>.sabackup</c> bytes.</returns>
+    /// <returns>The ZIP <c>.sabackup</c> bytes.</returns>
     private static byte[] CompressPortableArchive(WorkspacePortableArchive archive)
     {
         using MemoryStream ms = new();
-        using (GZipStream gz = new(ms, CompressionLevel.Optimal, leaveOpen: true))
+        using (ZipArchive zip = new(ms, ZipArchiveMode.Create, leaveOpen: true))
         {
-            JsonSerializer.Serialize(gz, archive, _webJsonOptions);
+            ZipArchiveEntry manifestEntry = zip.CreateEntry("manifest.json", CompressionLevel.Optimal);
+            using Stream entryStream = manifestEntry.Open();
+            JsonSerializer.Serialize(entryStream, archive, _webJsonOptions);
         }
 
         return ms.ToArray();
@@ -1164,6 +1157,14 @@ public sealed class LocalizationDataStoreAuditBackupTests
 
         /// <inheritdoc />
         public ValueTask<bool> UnlinkLoginIdentityAsync(Guid panelUserId, string providerId, string providerUserId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        /// <inheritdoc />
+        public ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(Guid userId, DateTimeOffset nowUtc, AccountLockoutPolicy policy, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new AccountLockoutState(false, 0, null, 0));
+
+        /// <inheritdoc />
+        public ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(false);
     }
 
@@ -1654,6 +1655,112 @@ public sealed class LocalizationDataStoreAuditBackupTests
             this.ImportedArchives.Add((workspaceId, archive));
             return ValueTask.CompletedTask;
         }
+
+        /// <inheritdoc />
+        public async ValueTask ExportWorkspaceZipAsync(
+            Guid workspaceId,
+            Stream destination,
+            WorkspaceBackupOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            WorkspacePortableArchive manifest = await this.ExportAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+            using ZipArchive zip = new(destination, ZipArchiveMode.Create, leaveOpen: true);
+            ZipArchiveEntry entry = zip.CreateEntry("manifest.json", CompressionLevel.Optimal);
+            Stream es = await entry.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using (es.ConfigureAwait(false))
+            {
+                await JsonSerializer.SerializeAsync(es, manifest, _webJsonOptions, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        /// <inheritdoc />
+        public async ValueTask<WorkspaceArchiveImportSummary> ImportWorkspaceZipAsync(
+            Guid workspaceId,
+            Stream source,
+            WorkspaceArchiveConflictMode conflictMode = WorkspaceArchiveConflictMode.SkipExisting,
+            CancellationToken cancellationToken = default)
+        {
+            using ZipArchive zip = new(source, ZipArchiveMode.Read, leaveOpen: true);
+            ZipArchiveEntry entry = zip.GetEntry("manifest.json") ?? throw new InvalidDataException("Missing manifest.json");
+            Stream es = await entry.OpenAsync(cancellationToken).ConfigureAwait(false);
+            WorkspacePortableArchive archive;
+            await using (es.ConfigureAwait(false))
+            {
+                archive = await JsonSerializer.DeserializeAsync<WorkspacePortableArchive>(es, _webJsonOptions, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidDataException("Invalid manifest.json");
+            }
+            this.ImportedArchives.Add((workspaceId, archive));
+            Dictionary<string, int> counts = new(StringComparer.Ordinal)
+            {
+                ["commands"] = archive.Commands.Count,
+                ["timers"] = archive.Timers.Count,
+                ["permissionGroups"] = archive.PermissionGroups.Count,
+                ["permissionGrants"] = archive.PermissionGrants.Count,
+                ["counters"] = archive.Counters.Count,
+                ["viewerProfiles"] = archive.ViewerProfiles.Count,
+                ["viewerIdentities"] = archive.ViewerIdentities.Count,
+                ["keyValueEntries"] = archive.KeyValueEntries.Count,
+            };
+            return new WorkspaceArchiveImportSummary
+            {
+                TargetWorkspaceId = workspaceId,
+                SourceWorkspaceId = archive.SourceWorkspaceId,
+                SourceWorkspaceName = archive.WorkspaceName,
+                SourceWorkspaceSlug = archive.WorkspaceSlug,
+                ExportedAtUtc = archive.ExportedAtUtc,
+                ConflictMode = conflictMode,
+                ImportedCounts = counts,
+                ExcludedSecrets = archive.ExcludedSecrets,
+                SecretMetadata = archive.SecretMetadata,
+            };
+        }
+
+        /// <inheritdoc />
+        public ValueTask ExportGlobalZipAsync(
+            Stream destination,
+            GlobalInstanceBackupOptions? options = null,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+
+        /// <inheritdoc />
+        public ValueTask<GlobalInstanceArchiveImportSummary> ImportGlobalZipAsync(
+            Stream source,
+            WorkspaceArchiveConflictMode conflictMode = WorkspaceArchiveConflictMode.SkipExisting,
+            Guid? fallbackOwnerUserId = null,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new GlobalInstanceArchiveImportSummary { ConflictMode = conflictMode });
+    }
+
+    /// <summary>
+    /// Stub <see cref="IMfaPolicyService"/> treating step-up MFA as optional for component tests.
+    /// </summary>
+    private sealed class OptionalStepUpMfaPolicyService : IMfaPolicyService
+    {
+        /// <inheritdoc />
+        public EffectiveMfaPolicy ComputeEffectivePolicy(InstanceSettings instanceSettings, Workspace? workspace = null) =>
+            new(MfaMethodAvailability.Allowed, MfaMethodAvailability.Allowed, PanelLoginMfaRequirement.Optional, StepUpSudoPolicy.Optional);
+
+        /// <inheritdoc />
+        public ValueTask<EffectiveMfaPolicy> GetEffectivePolicyAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new EffectiveMfaPolicy(MfaMethodAvailability.Allowed, MfaMethodAvailability.Allowed, PanelLoginMfaRequirement.Optional, StepUpSudoPolicy.Optional));
+
+        /// <inheritdoc />
+        public ValueTask<EffectiveMfaPolicy> GetEffectivePolicyForUserAsync(
+            PanelUser user,
+            IReadOnlyList<UserLoginIdentity> identities,
+            IReadOnlyCollection<string>? oidcGroupClaims = null,
+            Guid? workspaceId = null,
+            CancellationToken cancellationToken = default) =>
+            this.GetEffectivePolicyAsync(workspaceId, cancellationToken);
+
+        /// <inheritdoc />
+        public ValueTask<bool> IsLoginMfaRequiredAsync(
+            PanelUser user,
+            IReadOnlyList<UserLoginIdentity> identities,
+            IReadOnlyCollection<string>? oidcGroupClaims = null,
+            Guid? workspaceId = null,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
     }
 
     /// <summary>

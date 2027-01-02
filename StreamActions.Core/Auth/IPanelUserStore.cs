@@ -119,4 +119,27 @@ public interface IPanelUserStore
         string providerId,
         string providerUserId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically records a failed authentication attempt for <paramref name="userId"/>, applying sliding failure-window decay
+    /// and capped exponential backoff without extending an already active lockout.
+    /// </summary>
+    /// <param name="userId">The panel user identifier.</param>
+    /// <param name="nowUtc">The current UTC timestamp.</param>
+    /// <param name="policy">The lockout policy governing threshold, backoff bounds, and window decay.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>The updated <see cref="AccountLockoutState"/> for the account.</returns>
+    ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(
+        Guid userId,
+        DateTimeOffset nowUtc,
+        AccountLockoutPolicy policy,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clears persisted failed authentication attempt counters and any active lockout timestamp for <paramref name="userId"/>.
+    /// </summary>
+    /// <param name="userId">The panel user identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns><see langword="true"/> if an existing user's lockout state was cleared; otherwise, <see langword="false"/>.</returns>
+    ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default);
 }

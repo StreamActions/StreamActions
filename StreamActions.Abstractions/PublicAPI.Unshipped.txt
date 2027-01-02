@@ -144,16 +144,25 @@ const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxC
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay = 100 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxDiscordCachedMessages = 1000 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxDiscordRestRequestsPerMinute = 120 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxKeyValueBytes = 262144 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxKeyValueEntries = 10000 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes = 15728640 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace = 25 -> int
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace = 250 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxReadyBackupsPerWorkspace = 3 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxWorkspaceBackupStorageBytes = 536870912 -> long
 const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultMaxWorkspaceMediaStorageBytes = 262144000 -> long
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultWorkspaceBackupCooldownMinutes = 10 -> int
+const StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultWorkspaceBackupRetentionHours = 24 -> int
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiCommandsRead = "api:commands:read" -> string!
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiOverlaysCupDrop = "api:overlays:cup:drop" -> string!
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiQueuesWrite = "api:queues:write" -> string!
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiTimersTrigger = "api:timers:trigger" -> string!
 const StreamActions.Abstractions.Security.VerifierTokenScopes.ApiTriggersInvoke = "api:triggers:invoke" -> string!
 const StreamActions.Abstractions.Security.VerifierTokenScopes.OverlayView = "overlay:view" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.RootBackupsRead = "root:backups:read" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.RootBackupsWrite = "root:backups:write" -> string!
+const StreamActions.Abstractions.Security.VerifierTokenScopes.RootWorkspacesRead = "root:workspaces:read" -> string!
 const StreamActions.Abstractions.Storage.PagedRequest.ShowAllPageSize = -1 -> int
 override StreamActions.Abstractions.Actions.DelayActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 override StreamActions.Abstractions.Actions.DisableProfileActionBlock.ExecuteAsync(StreamActions.Abstractions.Actions.IActionExecutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
@@ -183,6 +192,8 @@ static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.DefaultBas
 static StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.ResolveEffective(System.Collections.Generic.IEnumerable<StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!>! quotas) -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
 static StreamActions.Abstractions.Security.VerifierTokenScopes.All.get -> System.Collections.Generic.IReadOnlyList<string!>!
 static StreamActions.Abstractions.Security.VerifierTokenScopes.IsValid(string? scope) -> bool
+static StreamActions.Abstractions.Security.VerifierTokenScopes.IsValidRootScope(string? scope) -> bool
+static StreamActions.Abstractions.Security.VerifierTokenScopes.RootScopes.get -> System.Collections.Generic.IReadOnlyList<string!>!
 static StreamActions.Abstractions.Storage.PagedResult.FromEnumerable<T>(System.Collections.Generic.IEnumerable<T>! source, StreamActions.Abstractions.Storage.PagedRequest! request, System.Func<T, string!, bool>? searchPredicate = null, int? totalUnfilteredCountOverride = null) -> StreamActions.Abstractions.Storage.PagedResult<T>!
 static StreamActions.Abstractions.Storage.PagedResult<T>.FromEnumerable(System.Collections.Generic.IEnumerable<T>! source, StreamActions.Abstractions.Storage.PagedRequest! request, System.Func<T, string!, bool>? searchPredicate = null, int? totalUnfilteredCountOverride = null) -> StreamActions.Abstractions.Storage.PagedResult<T>!
 static StreamActions.Abstractions.Templates.TagResult.Complete(string! value) -> StreamActions.Abstractions.Templates.TagResult
@@ -1417,10 +1428,16 @@ StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxClear
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxComponentsPerOverlay.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxDiscordCachedMessages.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxDiscordRestRequestsPerMinute.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxKeyValueBytes.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxKeyValueEntries.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxMediaFileSizeBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxOverlaysPerWorkspace.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxQueuedAnnouncementsPerWorkspace.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxReadyBackupsPerWorkspace.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxWorkspaceBackupStorageBytes.get -> long
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveMaxWorkspaceMediaStorageBytes.get -> long
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveWorkspaceBackupCooldownMinutes.get -> int
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.EffectiveWorkspaceBackupRetentionHours.get -> int
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlockFlowRuntimeSeconds.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxActionBlocksPerFlow.get -> int?
@@ -1435,15 +1452,27 @@ StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordCachedM
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordCachedMessages.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordRestRequestsPerMinute.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxDiscordRestRequestsPerMinute.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxKeyValueBytes.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxKeyValueBytes.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxKeyValueEntries.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxKeyValueEntries.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxMediaFileSizeBytes.get -> long?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxMediaFileSizeBytes.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxOverlaysPerWorkspace.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxOverlaysPerWorkspace.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxQueuedAnnouncementsPerWorkspace.get -> int?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxQueuedAnnouncementsPerWorkspace.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxReadyBackupsPerWorkspace.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxReadyBackupsPerWorkspace.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceBackupStorageBytes.get -> long?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceBackupStorageBytes.init -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceMediaStorageBytes.get -> long?
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.MaxWorkspaceMediaStorageBytes.init -> void
-StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null, long? MaxClearScriptBurstRamBytes = null, long? MaxMediaFileSizeBytes = null, long? MaxWorkspaceMediaStorageBytes = null, int? MaxOverlaysPerWorkspace = null, int? MaxComponentsPerOverlay = null, int? MaxQueuedAnnouncementsPerWorkspace = null, int? MaxDiscordRestRequestsPerMinute = null, int? MaxDiscordCachedMessages = null, int? DiscordMessageCacheTtlSeconds = null) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceBackupCooldownMinutes.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceBackupCooldownMinutes.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceBackupRetentionHours.get -> int?
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceBackupRetentionHours.init -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.WorkspaceResourceQuotas(long? MaxClearScriptTotalRamBytes = null, int? MaxActionBlocksPerFlow = null, int? MaxActionBlockFlowRuntimeSeconds = null, long? MaxClearScriptBurstRamBytes = null, long? MaxMediaFileSizeBytes = null, long? MaxWorkspaceMediaStorageBytes = null, int? MaxOverlaysPerWorkspace = null, int? MaxComponentsPerOverlay = null, int? MaxQueuedAnnouncementsPerWorkspace = null, int? MaxDiscordRestRequestsPerMinute = null, int? MaxDiscordCachedMessages = null, int? DiscordMessageCacheTtlSeconds = null, int? WorkspaceBackupCooldownMinutes = null, int? MaxReadyBackupsPerWorkspace = null, long? MaxWorkspaceBackupStorageBytes = null, int? WorkspaceBackupRetentionHours = null, int? MaxKeyValueEntries = null, int? MaxKeyValueBytes = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.ChannelPointRedemptionContext(string! RedemptionId, string! RewardId, string! RewardTitle, long Cost, string! RedeemerUserId, string! RedeemerLogin, string! RedeemerDisplayName, string! Status = "UNFULFILLED", string? RewardPrompt = null, string? UserInput = null) -> void
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Cost.get -> long
@@ -2617,7 +2646,7 @@ StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.<Clone>$() -> Str
 StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Deconstruct(out System.Guid WorkspaceId, out string! PlatformId, out string! PlatformUserId, out string? Username, out StreamActions.Abstractions.Platforms.PlatformUserDesignations Designations, out System.DateTimeOffset UpdatedAtUtc) -> void
 StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry.Equals(StreamActions.Abstractions.Permissions.PlatformRoleRosterEntry? other) -> bool
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.<Clone>$() -> StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas!
-StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Deconstruct(out long? MaxClearScriptTotalRamBytes, out int? MaxActionBlocksPerFlow, out int? MaxActionBlockFlowRuntimeSeconds, out long? MaxClearScriptBurstRamBytes, out long? MaxMediaFileSizeBytes, out long? MaxWorkspaceMediaStorageBytes, out int? MaxOverlaysPerWorkspace, out int? MaxComponentsPerOverlay, out int? MaxQueuedAnnouncementsPerWorkspace, out int? MaxDiscordRestRequestsPerMinute, out int? MaxDiscordCachedMessages, out int? DiscordMessageCacheTtlSeconds) -> void
+StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Deconstruct(out long? MaxClearScriptTotalRamBytes, out int? MaxActionBlocksPerFlow, out int? MaxActionBlockFlowRuntimeSeconds, out long? MaxClearScriptBurstRamBytes, out long? MaxMediaFileSizeBytes, out long? MaxWorkspaceMediaStorageBytes, out int? MaxOverlaysPerWorkspace, out int? MaxComponentsPerOverlay, out int? MaxQueuedAnnouncementsPerWorkspace, out int? MaxDiscordRestRequestsPerMinute, out int? MaxDiscordCachedMessages, out int? DiscordMessageCacheTtlSeconds, out int? WorkspaceBackupCooldownMinutes, out int? MaxReadyBackupsPerWorkspace, out long? MaxWorkspaceBackupStorageBytes, out int? WorkspaceBackupRetentionHours, out int? MaxKeyValueEntries, out int? MaxKeyValueBytes) -> void
 StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas.Equals(StreamActions.Abstractions.Permissions.WorkspaceResourceQuotas? other) -> bool
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.<Clone>$() -> StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext!
 StreamActions.Abstractions.Platforms.ChannelPointRedemptionContext.Deconstruct(out string! RedemptionId, out string! RewardId, out string! RewardTitle, out long Cost, out string! RedeemerUserId, out string! RedeemerLogin, out string! RedeemerDisplayName, out string! Status, out string? RewardPrompt, out string? UserInput) -> void

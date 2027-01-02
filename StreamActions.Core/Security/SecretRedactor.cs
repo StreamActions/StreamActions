@@ -58,6 +58,7 @@ public sealed partial class SecretRedactor : ISecretRedactor
         string result = AuthorizationHeaderRegex().Replace(input, $"$1{_redactedPlaceholder}");
         result = BearerTokenRegex().Replace(result, $"Bearer {_redactedPlaceholder}");
         result = ClientSecretQueryRegex().Replace(result, $"$1{_redactedPlaceholder}");
+        result = VerifierTokenRegex().Replace(result, _redactedPlaceholder);
 
         if (!this._registeredSecrets.IsEmpty)
         {
@@ -101,4 +102,11 @@ public sealed partial class SecretRedactor : ISecretRedactor
     /// <returns>The compiled regular expression for <c>client_secret</c> parameters.</returns>
     [GeneratedRegex(@"([?&;]client_secret=)[^&\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ClientSecretQueryRegex();
+
+    /// <summary>
+    /// Matches workspace (<c>sa_vt_</c>) and root (<c>sa_rt_</c>) verifier tokens in text.
+    /// </summary>
+    /// <returns>The compiled regular expression for StreamActions verifier tokens.</returns>
+    [GeneratedRegex(@"\bsa_(?:vt|rt)_[A-Za-z0-9\-_]+", RegexOptions.CultureInvariant)]
+    private static partial Regex VerifierTokenRegex();
 }

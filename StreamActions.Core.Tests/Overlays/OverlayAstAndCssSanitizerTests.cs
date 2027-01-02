@@ -293,6 +293,23 @@ public sealed class OverlayAstAndCssSanitizerTests
         _ = result.SanitizedCss.Should().NotContain($"{scope} from");
     }
 
+    /// <summary>
+    /// Verifies that CSS inputs exceeding <see cref="OverlayCssSanitizer.MaxCssLengthChars"/> are cleanly rejected.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "SanitizeCanvasCss")]
+    public void SanitizeCanvasCssWhenInputExceeds128KiBRejectsWithDiagnostic()
+    {
+        OverlayCssSanitizer sanitizer = new();
+        string oversized = ".box { color: red; } " + new string('a', OverlayCssSanitizer.MaxCssLengthChars);
+
+        CssSanitizationResult result = sanitizer.SanitizeCanvasCss(oversized, allowExternalFonts: false);
+
+        _ = result.SanitizedCss.Should().BeEmpty();
+        _ = result.HasBlockedConstructs.Should().BeTrue();
+        _ = result.BlockedDiagnostics.Should().ContainSingle(d => d.Contains("maximum allowed length", StringComparison.OrdinalIgnoreCase));
+    }
+
     #endregion
 
     #region BuiltInOverlayComponentProvider

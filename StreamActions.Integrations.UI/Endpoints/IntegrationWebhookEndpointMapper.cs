@@ -47,6 +47,11 @@ public sealed partial class IntegrationWebhookEndpointMapper : IPluginWebhookEnd
     /// </summary>
     public const string WebhookRoutePattern = "/webhooks/integrations/{workspaceId:guid}/{provider}";
 
+    /// <summary>
+    /// Name of the partitioned webhook ingress rate-limiting policy registered by the web host.
+    /// </summary>
+    public const string WebhookRateLimitPolicyName = "webhook-ingress";
+
     #endregion Public Constants
 
     #region Private Fields
@@ -124,7 +129,8 @@ public sealed partial class IntegrationWebhookEndpointMapper : IPluginWebhookEnd
 
         _ = endpoints
             .MapPost(WebhookRelativeRoutePattern, this.HandleWebhookAsync)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(WebhookRateLimitPolicyName);
     }
 
     #endregion Public Methods

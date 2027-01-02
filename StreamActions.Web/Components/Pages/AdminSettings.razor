@@ -222,6 +222,90 @@
         </div>
     </section>
 
+    <section class="sa-card sa-page-section" aria-labelledby="backup-retention-limits-heading" data-admin-backup-retention-section="true">
+        <h2 id="backup-retention-limits-heading">Global Backup &amp; Audit Retention</h2>
+        <div class="sa-form-grid">
+            <div class="sa-form-field">
+                <label for="admin-max-concurrent-backups">Max Concurrent Global Backups (1–16)</label>
+                <input id="admin-max-concurrent-backups"
+                       class="sa-input"
+                       type="number"
+                       min="1"
+                       max="16"
+                       step="1"
+                       data-admin-max-concurrent-backups="true"
+                       @bind="_maxConcurrentGlobalBackups" />
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-max-queued-backups">Max Queued Global Backups (1–128)</label>
+                <input id="admin-max-queued-backups"
+                       class="sa-input"
+                       type="number"
+                       min="1"
+                       max="128"
+                       step="1"
+                       data-admin-max-queued-backups="true"
+                       @bind="_maxQueuedGlobalBackups" />
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-max-global-backup-storage-mib">Max Global Backup Storage (MiB, minimum 512 MiB)</label>
+                <input id="admin-max-global-backup-storage-mib"
+                       class="sa-input"
+                       type="number"
+                       min="512"
+                       step="1"
+                       data-admin-max-global-backup-storage-mib="true"
+                       @bind="_maxGlobalBackupStorageMib" />
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-backup-job-timeout-minutes">Backup Job Timeout (minutes, 1–120)</label>
+                <input id="admin-backup-job-timeout-minutes"
+                       class="sa-input"
+                       type="number"
+                       min="1"
+                       max="120"
+                       step="1"
+                       data-admin-backup-job-timeout-minutes="true"
+                       @bind="_workspaceBackupJobTimeoutMinutes" />
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-max-db-backup-storage-mib">Max Database Backup Storage (MiB, minimum 64 MiB)</label>
+                <input id="admin-max-db-backup-storage-mib"
+                       class="sa-input"
+                       type="number"
+                       min="64"
+                       step="1"
+                       data-admin-max-db-backup-storage-mib="true"
+                       @bind="_maxDatabaseBackupStorageMib" />
+            </div>
+
+            <div class="sa-form-field">
+                <label for="admin-audit-log-retention-days">Audit Log Retention (days, 7–3650)</label>
+                <input id="admin-audit-log-retention-days"
+                       class="sa-input"
+                       type="number"
+                       min="7"
+                       max="3650"
+                       step="1"
+                       data-admin-audit-log-retention-days="true"
+                       @bind="_auditLogRetentionDays" />
+            </div>
+
+            <div class="sa-form-actions">
+                <button type="button"
+                        class="sa-btn sa-btn-primary sa-touch-target"
+                        data-admin-save-backup-retention="true"
+                        @onclick="SaveBackupAndAuditSettingsAsync">
+                    Save Backup &amp; Audit Retention Settings
+                </button>
+            </div>
+        </div>
+    </section>
+
     <section class="sa-card sa-page-section" aria-labelledby="http-allowlist-heading" data-admin-allowlist-section="true">
         <h2 id="http-allowlist-heading">Private-Endpoint HTTP Allowlist</h2>
         <p class="sa-policy-notice">
@@ -790,6 +874,36 @@
     private string _maxGlobalMediaStorageMibInput = string.Empty;
 
     /// <summary>
+    /// Maximum concurrent global backup jobs allowed across the instance (1–16).
+    /// </summary>
+    private int _maxConcurrentGlobalBackups = 2;
+
+    /// <summary>
+    /// Maximum queued global backup jobs allowed across the instance (1–128).
+    /// </summary>
+    private int _maxQueuedGlobalBackups = 16;
+
+    /// <summary>
+    /// Maximum total backup archive storage in MiB (minimum 512 MiB).
+    /// </summary>
+    private long _maxGlobalBackupStorageMib = InstanceSettings.DefaultMaxGlobalBackupStorageBytes / _bytesPerMib;
+
+    /// <summary>
+    /// Execution timeout in minutes for in-flight backup jobs (1–120).
+    /// </summary>
+    private int _workspaceBackupJobTimeoutMinutes = 15;
+
+    /// <summary>
+    /// Maximum rolling database backup storage in MiB (minimum 64 MiB).
+    /// </summary>
+    private long _maxDatabaseBackupStorageMib = InstanceSettings.DefaultMaxDatabaseBackupStorageBytes / _bytesPerMib;
+
+    /// <summary>
+    /// Workspace audit log retention period in days (7–3650).
+    /// </summary>
+    private int _auditLogRetentionDays = 90;
+
+    /// <summary>
     /// Indicates whether <see cref="IExternalHttpAllowlistService"/> is available in DI.
     /// </summary>
     private bool _hasAllowlistService;
@@ -1038,6 +1152,16 @@
         _maxGlobalMediaStorageMibInput = settings.MaxGlobalMediaStorageBytes is > 0
             ? (settings.MaxGlobalMediaStorageBytes.Value / (double)_bytesPerMib).ToString("0", CultureInfo.InvariantCulture)
             : string.Empty;
+        _maxConcurrentGlobalBackups = settings.MaxConcurrentGlobalBackups;
+        _maxQueuedGlobalBackups = settings.MaxQueuedGlobalBackups;
+        _maxGlobalBackupStorageMib = settings.MaxGlobalBackupStorageBytes > 0
+            ? Math.Max(512L, settings.MaxGlobalBackupStorageBytes / _bytesPerMib)
+            : InstanceSettings.DefaultMaxGlobalBackupStorageBytes / _bytesPerMib;
+        _workspaceBackupJobTimeoutMinutes = settings.WorkspaceBackupJobTimeoutMinutes;
+        _maxDatabaseBackupStorageMib = settings.MaxDatabaseBackupStorageBytes > 0
+            ? Math.Max(64L, settings.MaxDatabaseBackupStorageBytes / _bytesPerMib)
+            : InstanceSettings.DefaultMaxDatabaseBackupStorageBytes / _bytesPerMib;
+        _auditLogRetentionDays = settings.AuditLogRetentionDays;
         _workspaces = workspaces;
         _hasAllowlistService = allowlistService is not null;
         _allowlistEntries = allowlistEntries;
@@ -1230,6 +1354,64 @@
 
         await InstanceSettingsService.UpdateAsync(settings);
         _statusMessage = "Saved global media storage limit.";
+    }
+
+    /// <summary>
+    /// Validates and persists global backup execution, storage ceiling, and audit log retention settings.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous save operation.</returns>
+    private async Task SaveBackupAndAuditSettingsAsync()
+    {
+        ClearMessages();
+
+        if (_maxConcurrentGlobalBackups is < 1 or > 16)
+        {
+            _errorMessage = "Max concurrent global backups must be between 1 and 16.";
+            return;
+        }
+
+        if (_maxQueuedGlobalBackups is < 1 or > 128)
+        {
+            _errorMessage = "Max queued global backups must be between 1 and 128.";
+            return;
+        }
+
+        long minGlobalMib = InstanceSettings.MinMaxGlobalBackupStorageBytes / _bytesPerMib;
+        if (_maxGlobalBackupStorageMib < minGlobalMib || _maxGlobalBackupStorageMib > long.MaxValue / _bytesPerMib)
+        {
+            _errorMessage = $"Max global backup storage must be at least {minGlobalMib} MiB.";
+            return;
+        }
+
+        if (_workspaceBackupJobTimeoutMinutes is < 1 or > 120)
+        {
+            _errorMessage = "Backup job timeout must be between 1 and 120 minutes.";
+            return;
+        }
+
+        long minDbMib = InstanceSettings.MinMaxDatabaseBackupStorageBytes / _bytesPerMib;
+        if (_maxDatabaseBackupStorageMib < minDbMib || _maxDatabaseBackupStorageMib > long.MaxValue / _bytesPerMib)
+        {
+            _errorMessage = $"Max database backup storage must be at least {minDbMib} MiB.";
+            return;
+        }
+
+        if (_auditLogRetentionDays is < 7 or > 3650)
+        {
+            _errorMessage = "Audit log retention must be between 7 and 3650 days.";
+            return;
+        }
+
+        InstanceSettings settings = await InstanceSettingsService.GetAsync();
+        settings.MaxConcurrentGlobalBackups = _maxConcurrentGlobalBackups;
+        settings.MaxQueuedGlobalBackups = _maxQueuedGlobalBackups;
+        settings.MaxGlobalBackupStorageBytes = _maxGlobalBackupStorageMib * _bytesPerMib;
+        settings.WorkspaceBackupJobTimeoutMinutes = _workspaceBackupJobTimeoutMinutes;
+        settings.MaxDatabaseBackupStorageBytes = _maxDatabaseBackupStorageMib * _bytesPerMib;
+        settings.AuditLogRetentionDays = _auditLogRetentionDays;
+
+        await InstanceSettingsService.UpdateAsync(settings);
+        _statusMessage = "Saved global backup and audit retention settings.";
     }
 
     /// <summary>

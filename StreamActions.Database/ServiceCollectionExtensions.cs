@@ -21,6 +21,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StreamActions.Core.Actions;
 using StreamActions.Core.Auth;
@@ -172,6 +173,13 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IWorkspaceCommandPermissionTracker, WorkspaceCommandPermissionTracker>();
         services.TryAddSingleton<IWorkspaceScriptStore, WorkspaceScriptStore>();
         services.TryAddSingleton<IAuditLogService, AuditLogService>();
+        services.TryAddSingleton<AuditLogRetentionHostedService>(static sp => new AuditLogRetentionHostedService(
+            sp.GetRequiredService<IDbContextFactory<StreamActionsDbContext>>(),
+            sp.GetRequiredService<IInstanceSettingsService>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILogger<AuditLogRetentionHostedService>>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, AuditLogRetentionHostedService>(static sp =>
+            sp.GetRequiredService<AuditLogRetentionHostedService>()));
         services.TryAddSingleton<ICounterStore, CounterStore>();
         services.TryAddSingleton<ViewerLoyaltyStore>();
         services.TryAddSingleton<IViewerLoyaltyStore>(static sp => sp.GetRequiredService<ViewerLoyaltyStore>());
@@ -208,6 +216,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IOverlayCupService, OverlayCupService>();
         _ = services.Replace(ServiceDescriptor.Singleton<IOverlayMediaReferenceTracker>(static sp => sp.GetRequiredService<WorkspaceOverlayService>()));
         services.TryAddSingleton<IWorkspacePortableArchiveService, WorkspacePortableArchiveService>();
+        services.TryAddSingleton<IWorkspaceBackupJobStore, WorkspaceBackupJobStore>();
         services.TryAddSingleton<DatabaseBackupService>();
         services.TryAddSingleton<IDatabaseBackupService>(static sp => sp.GetRequiredService<DatabaseBackupService>());
         _ = services.AddHostedService(static sp => sp.GetRequiredService<DatabaseBackupService>());

@@ -30,7 +30,6 @@ using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,6 +66,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.RateLimiting;
 using Xunit;
 using XunitTestContext = Xunit.TestContext;
 
@@ -854,6 +854,7 @@ public sealed class WebEndpointsHubsCoverageTests
             await next().ConfigureAwait(false);
         });
         _ = app.UseAuthorization();
+        _ = app.UseRateLimiter();
         _ = app.MapOverlayCupEndpoints();
         await app.StartAsync(ct);
 
@@ -975,6 +976,7 @@ public sealed class WebEndpointsHubsCoverageTests
             await next().ConfigureAwait(false);
         });
         _ = noSvcApp.UseAuthorization();
+        _ = noSvcApp.UseRateLimiter();
         _ = noSvcApp.MapOverlayCupEndpoints();
         await noSvcApp.StartAsync(ct);
 
@@ -1107,6 +1109,7 @@ public sealed class WebEndpointsHubsCoverageTests
             await next().ConfigureAwait(false);
         });
         _ = app.UseAuthorization();
+        _ = app.UseRateLimiter();
         _ = app.MapOverlayEndpoints();
         await app.StartAsync(ct);
 
@@ -1447,6 +1450,7 @@ public sealed class WebEndpointsHubsCoverageTests
             await next().ConfigureAwait(false);
         });
         _ = app.UseAuthorization();
+        _ = app.UseRateLimiter();
         _ = app.MapGet("/__af", static (HttpContext ctx, IAntiforgery af) =>
             Results.Text(af.GetAndStoreTokens(ctx).RequestToken ?? string.Empty));
         _ = app.MapMfaEndpoints();
@@ -1611,11 +1615,6 @@ public sealed class WebEndpointsHubsCoverageTests
         _ = builder.Services.AddSingleton<TimeProvider>(fakeTime);
         _ = builder.Services.AddSingleton(dp);
         _ = builder.Services.AddAntiforgery();
-        _ = builder.Services.AddRateLimiter(static opt => opt.AddFixedWindowLimiter(AuthEndpoints.LoginRateLimitPolicyName, static o =>
-        {
-            o.PermitLimit = 1000;
-            o.Window = TimeSpan.FromMinutes(1);
-        }));
         _ = builder.Services.AddSingleton<IPlatformOAuthProvider>(oauthProvider);
         _ = builder.Services.AddSingleton<IInstanceSettingsService>(settingsService);
         _ = builder.Services.AddSingleton<IOAuthClientConfigResolver>(oauthResolver);
@@ -2095,11 +2094,6 @@ public sealed class WebEndpointsHubsCoverageTests
         _ = builder.Services.AddSingleton<TimeProvider>(fakeTime);
         _ = builder.Services.AddSingleton(dp);
         _ = builder.Services.AddAntiforgery();
-        _ = builder.Services.AddRateLimiter(static opt => opt.AddFixedWindowLimiter(SetupEndpoints.RateLimitPolicyName, static o =>
-        {
-            o.PermitLimit = 1000;
-            o.Window = TimeSpan.FromMinutes(1);
-        }));
         _ = builder.Services.AddSingleton<IVerifierTokenService>(tokenService);
         _ = builder.Services.AddSingleton<ICountdownTimerService>(timerService);
         _ = builder.Services.AddSingleton<IExternalTriggerService>(triggerService);
@@ -2261,6 +2255,7 @@ public sealed class WebEndpointsHubsCoverageTests
             await next().ConfigureAwait(false);
         });
         _ = app.UseAuthorization();
+        _ = app.UseRateLimiter();
         _ = app.MapOverlayEndpoints();
         await app.StartAsync(ct);
 
@@ -2321,6 +2316,7 @@ public sealed class WebEndpointsHubsCoverageTests
             await next().ConfigureAwait(false);
         });
         _ = app.UseAuthorization();
+        _ = app.UseRateLimiter();
         _ = app.MapGet("/__af", static (HttpContext ctx, IAntiforgery af) =>
             Results.Text(af.GetAndStoreTokens(ctx).RequestToken ?? string.Empty));
         _ = app.MapMfaEndpoints();
@@ -2413,11 +2409,6 @@ public sealed class WebEndpointsHubsCoverageTests
         _ = builder.Services.AddSingleton<TimeProvider>(fakeTime);
         _ = builder.Services.AddSingleton(dp);
         _ = builder.Services.AddAntiforgery();
-        _ = builder.Services.AddRateLimiter(static opt => opt.AddFixedWindowLimiter(AuthEndpoints.LoginRateLimitPolicyName, static o =>
-        {
-            o.PermitLimit = 1000;
-            o.Window = TimeSpan.FromMinutes(1);
-        }));
         _ = builder.Services.AddSingleton<IPlatformOAuthProvider>(oauthProvider);
         _ = builder.Services.AddSingleton<IInstanceSettingsService>(settingsService);
         _ = builder.Services.AddSingleton<IOAuthClientConfigResolver>(resolver);
@@ -3057,7 +3048,7 @@ public sealed class WebEndpointsHubsCoverageTests
         dsReq.Headers.Add("X-Auth", "1");
         _ = (await client.SendAsync(dsReq, ct)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
 
-        using HttpRequestMessage backupReq = new(HttpMethod.Get, "/workspace/backup/export");
+        using HttpRequestMessage backupReq = new(HttpMethod.Get, "/workspace/backup/jobs");
         backupReq.Headers.Add("X-Auth", "1");
         _ = (await client.SendAsync(backupReq, ct)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
 
@@ -3450,6 +3441,15 @@ public sealed class WebEndpointsHubsCoverageTests
     /// <param name="services">The target service collection.</param>
     private static void ConfigureTestPolicies(IServiceCollection services)
     {
+        _ = services.AddRateLimiter(static options =>
+        {
+            _ = options.AddPolicy(RateLimitPolicyNames.SetupVerify, static _ => RateLimitPartition.GetNoLimiter("test"));
+            _ = options.AddPolicy(RateLimitPolicyNames.AuthLogin, static _ => RateLimitPartition.GetNoLimiter("test"));
+            _ = options.AddPolicy(RateLimitPolicyNames.AuthMfa, static _ => RateLimitPartition.GetNoLimiter("test"));
+            _ = options.AddPolicy(RateLimitPolicyNames.ApiVerifier, static _ => RateLimitPartition.GetNoLimiter("test"));
+            _ = options.AddPolicy(RateLimitPolicyNames.PublicOverlay, static _ => RateLimitPartition.GetNoLimiter("test"));
+            _ = options.AddPolicy(RateLimitPolicyNames.PublicPortalRead, static _ => RateLimitPartition.GetNoLimiter("test"));
+        });
         _ = services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(static options =>
             {
@@ -4167,6 +4167,21 @@ public sealed class WebEndpointsHubsCoverageTests
 
         /// <inheritdoc/>
         public ValueTask<EffectiveVerifierTokenPolicy> GetEffectivePolicyAsync(Guid workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public ValueTask<RootVerifierTokenCreationResult> CreateRootTokenAsync(CreateRootVerifierTokenRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<RootVerifierTokenSummary>> ListRootTokensAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<RootVerifierTokenSummary>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<bool> RevokeRootTokenAsync(Guid tokenId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
+
+        /// <inheritdoc/>
+        public ValueTask<RootVerifierTokenCreationResult> RotateRootTokenAsync(RotateRootVerifierTokenRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        /// <inheritdoc/>
+        public ValueTask<RootVerifierTokenValidationResult> ValidateRootTokenAsync(string? rawToken, string requiredScope, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     /// <summary>
@@ -4312,6 +4327,14 @@ public sealed class WebEndpointsHubsCoverageTests
         /// <inheritdoc/>
         public ValueTask<IReadOnlyList<PanelUser>> GetAllUsersAsync(CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<PanelUser>>([.. this._users]);
+
+        /// <inheritdoc/>
+        public ValueTask<AccountLockoutState> RecordFailedAuthAttemptAsync(Guid userId, DateTimeOffset nowUtc, AccountLockoutPolicy policy, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new AccountLockoutState(false, 0, null, 0));
+
+        /// <inheritdoc/>
+        public ValueTask<bool> ClearLockoutAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
     }
 
     /// <summary>

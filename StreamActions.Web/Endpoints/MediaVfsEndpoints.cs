@@ -46,6 +46,16 @@ internal static class MediaVfsEndpoints
     private const int _maxFormFieldBytes = 4096;
 
     /// <summary>
+    /// Additional multipart framing overhead in bytes permitted beyond the workspace maximum media file size.
+    /// </summary>
+    private const long _multipartOverheadBytes = 256L * 1024L;
+
+    /// <summary>
+    /// Maximum number of multipart sections processed in a single upload request.
+    /// </summary>
+    private const int _maxMultipartSections = 16;
+
+    /// <summary>
     /// Maps <c>/api/workspaces/{workspaceId:guid}/vfs/media</c> endpoints.
     /// </summary>
     /// <param name="endpoints">The endpoint route builder.</param>
@@ -114,73 +124,106 @@ internal static class MediaVfsEndpoints
             return Results.BadRequest(new { error = "Missing multipart boundary." });
         }
 
+        WorkspaceMediaStorageSummary storageSummary = await mediaService
+            .GetStorageSummaryAsync(workspaceId, cancellationToken)
+            .ConfigureAwait(false);
+        long effectiveMaxFileSizeBytes = storageSummary.MaxFileSizeBytes > 0
+            ? storageSummary.MaxFileSizeBytes
+            : WorkspaceResourceQuotas.DefaultMaxMediaFileSizeBytes;
+        long maxRequestBodyBytes = effectiveMaxFileSizeBytes > long.MaxValue - _multipartOverheadBytes
+            ? long.MaxValue
+            : effectiveMaxFileSizeBytes + _multipartOverheadBytes;
+
         if (httpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bodySizeFeature)
         {
-            bodySizeFeature.MaxRequestBodySize = null;
+            bodySizeFeature.MaxRequestBodySize = maxRequestBodyBytes;
+        }
+
+        if (httpContext.Request.ContentLength is long contentLength && contentLength > maxRequestBodyBytes)
+        {
+            return Results.Json(
+                new { error = "Upload payload exceeds the workspace maximum allowed media file size.", status = MediaUploadStatus.FileTooLarge.ToString() },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         MultipartReader reader = new(boundary, httpContext.Request.Body);
         string? vfsPath = httpContext.Request.Query["vfsPath"].FirstOrDefault();
         string? displayName = httpContext.Request.Query["displayName"].FirstOrDefault();
 
-        MultipartSection? section;
-        while ((section = await reader.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false)) is not null)
+        try
         {
-            if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out ContentDispositionHeaderValue? disposition))
+            int sectionCount = 0;
+            MultipartSection? section;
+            while ((section = await reader.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false)) is not null)
             {
-                continue;
-            }
-
-            bool isFileSection = !string.IsNullOrEmpty(disposition.FileName.Value)
-                || !string.IsNullOrEmpty(disposition.FileNameStar.Value)
-                || HeaderUtilities.RemoveQuotes(disposition.Name).Equals("file", StringComparison.OrdinalIgnoreCase);
-
-            if (!isFileSection)
-            {
-                string fieldName = HeaderUtilities.RemoveQuotes(disposition.Name).Value ?? string.Empty;
-                string fieldValue = await ReadSmallFormFieldAsync(section.Body, cancellationToken).ConfigureAwait(false);
-                if (fieldName.Equals("vfsPath", StringComparison.OrdinalIgnoreCase)
-                    || fieldName.Equals("path", StringComparison.OrdinalIgnoreCase))
+                sectionCount++;
+                if (sectionCount > _maxMultipartSections)
                 {
-                    vfsPath = fieldValue;
-                }
-                else if (fieldName.Equals("displayName", StringComparison.OrdinalIgnoreCase))
-                {
-                    displayName = fieldValue;
+                    return Results.BadRequest(new { error = $"Multipart upload exceeds the maximum of {_maxMultipartSections} sections." });
                 }
 
-                continue;
+                if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out ContentDispositionHeaderValue? disposition))
+                {
+                    continue;
+                }
+
+                bool isFileSection = !string.IsNullOrEmpty(disposition.FileName.Value)
+                    || !string.IsNullOrEmpty(disposition.FileNameStar.Value)
+                    || HeaderUtilities.RemoveQuotes(disposition.Name).Equals("file", StringComparison.OrdinalIgnoreCase);
+
+                if (!isFileSection)
+                {
+                    string fieldName = HeaderUtilities.RemoveQuotes(disposition.Name).Value ?? string.Empty;
+                    string fieldValue = await ReadSmallFormFieldAsync(section.Body, cancellationToken).ConfigureAwait(false);
+                    if (fieldName.Equals("vfsPath", StringComparison.OrdinalIgnoreCase)
+                        || fieldName.Equals("path", StringComparison.OrdinalIgnoreCase))
+                    {
+                        vfsPath = fieldValue;
+                    }
+                    else if (fieldName.Equals("displayName", StringComparison.OrdinalIgnoreCase))
+                    {
+                        displayName = fieldValue;
+                    }
+
+                    continue;
+                }
+
+                string? fileName = HeaderUtilities.RemoveQuotes(disposition.FileNameStar.HasValue ? disposition.FileNameStar : disposition.FileName).Value;
+                string effectiveVfsPath = string.IsNullOrWhiteSpace(vfsPath) ? (fileName ?? string.Empty) : vfsPath;
+                string? effectiveDisplayName = string.IsNullOrWhiteSpace(displayName) ? fileName : displayName;
+
+                MediaUploadRequest uploadRequest = new(
+                    WorkspaceId: workspaceId,
+                    VfsPath: effectiveVfsPath,
+                    DisplayName: effectiveDisplayName,
+                    DeclaredMimeType: section.ContentType,
+                    Content: section.Body);
+
+                MediaUploadResult uploadResult = await mediaService
+                    .UploadAsync(uploadRequest, cancellationToken)
+                    .ConfigureAwait(false);
+
+                return uploadResult.Status switch
+                {
+                    MediaUploadStatus.Succeeded => Results.Created(
+                        new Uri($"/api/workspaces/{workspaceId:D}/vfs/media/{uploadResult.Asset!.Id:D}/content", UriKind.Relative),
+                        ToAssetDto(workspaceId, uploadResult.Asset, uploadResult.Deduplicated)),
+                    MediaUploadStatus.InvalidPath or MediaUploadStatus.InvalidFormat => Results.BadRequest(
+                        new { error = uploadResult.FailureReason, status = uploadResult.Status.ToString() }),
+                    MediaUploadStatus.FileTooLarge => Results.Json(
+                        new { error = uploadResult.FailureReason, status = uploadResult.Status.ToString() },
+                        statusCode: StatusCodes.Status413PayloadTooLarge),
+                    MediaUploadStatus.WorkspaceQuotaExceeded or MediaUploadStatus.GlobalQuotaExceeded or MediaUploadStatus.DuplicatePath => Results.Conflict(
+                        new { error = uploadResult.FailureReason, status = uploadResult.Status.ToString() }),
+                    _ => Results.BadRequest(new { error = uploadResult.FailureReason }),
+                };
             }
-
-            string? fileName = HeaderUtilities.RemoveQuotes(disposition.FileNameStar.HasValue ? disposition.FileNameStar : disposition.FileName).Value;
-            string effectiveVfsPath = string.IsNullOrWhiteSpace(vfsPath) ? (fileName ?? string.Empty) : vfsPath;
-            string? effectiveDisplayName = string.IsNullOrWhiteSpace(displayName) ? fileName : displayName;
-
-            MediaUploadRequest uploadRequest = new(
-                WorkspaceId: workspaceId,
-                VfsPath: effectiveVfsPath,
-                DisplayName: effectiveDisplayName,
-                DeclaredMimeType: section.ContentType,
-                Content: section.Body);
-
-            MediaUploadResult uploadResult = await mediaService
-                .UploadAsync(uploadRequest, cancellationToken)
-                .ConfigureAwait(false);
-
-            return uploadResult.Status switch
-            {
-                MediaUploadStatus.Succeeded => Results.Created(
-                    new Uri($"/api/workspaces/{workspaceId:D}/vfs/media/{uploadResult.Asset!.Id:D}/content", UriKind.Relative),
-                    ToAssetDto(workspaceId, uploadResult.Asset, uploadResult.Deduplicated)),
-                MediaUploadStatus.InvalidPath or MediaUploadStatus.InvalidFormat => Results.BadRequest(
-                    new { error = uploadResult.FailureReason, status = uploadResult.Status.ToString() }),
-                MediaUploadStatus.FileTooLarge => Results.Json(
-                    new { error = uploadResult.FailureReason, status = uploadResult.Status.ToString() },
-                    statusCode: StatusCodes.Status413PayloadTooLarge),
-                MediaUploadStatus.WorkspaceQuotaExceeded or MediaUploadStatus.GlobalQuotaExceeded or MediaUploadStatus.DuplicatePath => Results.Conflict(
-                    new { error = uploadResult.FailureReason, status = uploadResult.Status.ToString() }),
-                _ => Results.BadRequest(new { error = uploadResult.FailureReason }),
-            };
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return Results.Json(
+                new { error = "Upload payload exceeds the workspace maximum allowed media file size.", status = MediaUploadStatus.FileTooLarge.ToString() },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         return Results.BadRequest(new { error = "No media file section was included in the multipart upload." });

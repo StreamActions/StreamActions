@@ -636,6 +636,26 @@ public sealed class OverlayStudioAndQueueUiTests
         /// <inheritdoc />
         public ValueTask<EffectiveVerifierTokenPolicy> GetEffectivePolicyAsync(Guid workspaceId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(new EffectiveVerifierTokenPolicy(false, null, false, false, null, null));
+
+        /// <inheritdoc />
+        public ValueTask<RootVerifierTokenCreationResult> CreateRootTokenAsync(CreateRootVerifierTokenRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public ValueTask<IReadOnlyList<RootVerifierTokenSummary>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<RootVerifierTokenSummary>>([]);
+
+        /// <inheritdoc />
+        public ValueTask<bool> RevokeRootTokenAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        /// <inheritdoc />
+        public ValueTask<RootVerifierTokenCreationResult> RotateRootTokenAsync(RotateRootVerifierTokenRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public ValueTask<RootVerifierTokenValidationResult> ValidateRootTokenAsync(string? rawToken, string requiredScope, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>

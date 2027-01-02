@@ -113,6 +113,12 @@ public sealed class PermissionStoreTests
         _ = defaultGroup.MaxOverlaysPerWorkspace.Should().Be(WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace);
         _ = defaultGroup.MaxComponentsPerOverlay.Should().Be(WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay);
         _ = defaultGroup.MaxQueuedAnnouncementsPerWorkspace.Should().Be(WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace);
+        _ = defaultGroup.WorkspaceBackupCooldownMinutes.Should().Be(WorkspaceResourceQuotas.DefaultWorkspaceBackupCooldownMinutes);
+        _ = defaultGroup.MaxReadyBackupsPerWorkspace.Should().Be(WorkspaceResourceQuotas.DefaultMaxReadyBackupsPerWorkspace);
+        _ = defaultGroup.MaxWorkspaceBackupStorageBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxWorkspaceBackupStorageBytes);
+        _ = defaultGroup.WorkspaceBackupRetentionHours.Should().Be(WorkspaceResourceQuotas.DefaultWorkspaceBackupRetentionHours);
+        _ = defaultGroup.MaxKeyValueEntries.Should().Be(WorkspaceResourceQuotas.DefaultMaxKeyValueEntries);
+        _ = defaultGroup.MaxKeyValueBytes.Should().Be(WorkspaceResourceQuotas.DefaultMaxKeyValueBytes);
 
         PermissionGroup customGlobalGroup = await store.UpsertGroupAsync(new PermissionGroup
         {
@@ -125,6 +131,12 @@ public sealed class PermissionStoreTests
             MaxOverlaysPerWorkspace = 50,
             MaxComponentsPerOverlay = 200,
             MaxQueuedAnnouncementsPerWorkspace = 500,
+            WorkspaceBackupCooldownMinutes = 30,
+            MaxReadyBackupsPerWorkspace = 10,
+            MaxWorkspaceBackupStorageBytes = 2L * 1024L * 1024L * 1024L,
+            WorkspaceBackupRetentionHours = 72,
+            MaxKeyValueEntries = 25_000,
+            MaxKeyValueBytes = 512 * 1024,
         }, ct);
         IReadOnlyList<PermissionGroup> persistedGroups = await store.GetGroupsAsync(workspaceId: null, ct);
         PermissionGroup persistedCustom = persistedGroups.Should().ContainSingle(g => g.Id == customGlobalGroup.Id).Which;
@@ -134,6 +146,12 @@ public sealed class PermissionStoreTests
         _ = persistedCustom.MaxOverlaysPerWorkspace.Should().Be(50);
         _ = persistedCustom.MaxComponentsPerOverlay.Should().Be(200);
         _ = persistedCustom.MaxQueuedAnnouncementsPerWorkspace.Should().Be(500);
+        _ = persistedCustom.WorkspaceBackupCooldownMinutes.Should().Be(30);
+        _ = persistedCustom.MaxReadyBackupsPerWorkspace.Should().Be(10);
+        _ = persistedCustom.MaxWorkspaceBackupStorageBytes.Should().Be(2L * 1024L * 1024L * 1024L);
+        _ = persistedCustom.WorkspaceBackupRetentionHours.Should().Be(72);
+        _ = persistedCustom.MaxKeyValueEntries.Should().Be(25_000);
+        _ = persistedCustom.MaxKeyValueBytes.Should().Be(512 * 1024);
 
         IReadOnlyList<PermissionGrant> initialGrants = await store.GetGrantsAsync(defaultGroup.Id, ct);
         IReadOnlyList<PermissionDescriptor> standardGlobal = [.. registry.GetAll().Where(static d => d.IsGloballyGated && !d.IsDangerousGlobalFeature)];

@@ -42,6 +42,16 @@ public sealed record CssSanitizationResult(
 public sealed partial class OverlayCssSanitizer
 {
     /// <summary>
+    /// Maximum accepted raw CSS input length in characters (128 KiB).
+    /// </summary>
+    public const int MaxCssLengthChars = 128 * 1024;
+
+    /// <summary>
+    /// Match timeout in milliseconds enforced on all CSS sanitization regular expressions.
+    /// </summary>
+    private const int _regexMatchTimeoutMs = 250;
+
+    /// <summary>
     /// Allowlisted external font origins permitted only when <c>allowExternalFonts</c> is enabled.
     /// </summary>
     private static readonly FrozenSet<string> _allowedFontHosts = new[]
@@ -65,67 +75,67 @@ public sealed partial class OverlayCssSanitizer
     /// <summary>
     /// Matches CSS comments (<c>/* ... */</c>) for pre-scan normalization.
     /// </summary>
-    [GeneratedRegex(@"/\*[\s\S]*?\*/", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"/\*[\s\S]*?\*/", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex CssCommentRegex();
 
     /// <summary>
     /// Matches CSS <c>url(...)</c> functional values.
     /// </summary>
-    [GeneratedRegex(@"url\(\s*(?:'([^']*)'|""([^""]*)""|([^)]*))\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"url\(\s*(?:'([^']*)'|""([^""]*)""|([^)]*))\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex CssUrlFunctionRegex();
 
     /// <summary>
     /// Matches CSS <c>expression(</c> calls with optional intervening whitespace.
     /// </summary>
-    [GeneratedRegex(@"expression\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"expression\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex CssExpressionRegex();
 
     /// <summary>
     /// Matches CSS <c>@import</c> directives in normalized text.
     /// </summary>
-    [GeneratedRegex(@"(?:^|[\s;{}])@import\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|[\s;{}])@import\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex AtImportRegex();
 
     /// <summary>
     /// Matches CSS <c>@namespace</c> directives in normalized text.
     /// </summary>
-    [GeneratedRegex(@"(?:^|[\s;{}])@namespace\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|[\s;{}])@namespace\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex AtNamespaceRegex();
 
     /// <summary>
     /// Matches valid CSS identifier tokens (keyframes names, class names).
     /// </summary>
-    [GeneratedRegex(@"^[a-zA-Z_-][a-zA-Z0-9_-]*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[a-zA-Z_-][a-zA-Z0-9_-]*$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex CssIdentifierRegex();
 
     /// <summary>
     /// Matches <c>&lt;/style</c> HTML breakout sequences including optional whitespace.
     /// </summary>
-    [GeneratedRegex(@"<\s*/\s*style", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"<\s*/\s*style", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex ClosingStyleTagRegex();
 
     /// <summary>
     /// Matches <c>:scope</c> pseudo-class tokens for component selector scoping.
     /// </summary>
-    [GeneratedRegex(@":scope", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@":scope", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex ScopePseudoRegex();
 
     /// <summary>
     /// Matches <c>:host</c> pseudo-class tokens for component selector scoping.
     /// </summary>
-    [GeneratedRegex(@":host", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@":host", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex HostPseudoRegex();
 
     /// <summary>
     /// Matches local workspace Media VFS content URLs.
     /// </summary>
-    [GeneratedRegex(@"^/api/workspaces/[0-9a-fA-F-]+/vfs/media/[0-9a-fA-F-]+/content(?:\?.*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^/api/workspaces/[0-9a-fA-F-]+/vfs/media/[0-9a-fA-F-]+/content(?:\?.*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex LocalWorkspaceMediaUrlRegex();
 
     /// <summary>
     /// Matches local public overlay Media VFS URLs.
     /// </summary>
-    [GeneratedRegex(@"^/overlay/[^/\s?#]+/media/[^/\s?#]+(?:\?.*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^/overlay/[^/\s?#]+/media/[^/\s?#]+(?:\?.*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: _regexMatchTimeoutMs)]
     private static partial Regex LocalOverlayMediaUrlRegex();
 
     /// <summary>
@@ -247,78 +257,96 @@ public sealed partial class OverlayCssSanitizer
             return new CssSanitizationResult(string.Empty, [], false);
         }
 
-        List<string> diagnostics = [];
-        string commentStripped = CssCommentRegex().Replace(css, string.Empty);
-        string normalizedSource = NormalizeCssEscapes(commentStripped);
-
-        if (normalizedSource.Contains("</style", StringComparison.OrdinalIgnoreCase)
-            || ClosingStyleTagRegex().IsMatch(normalizedSource))
+        if (css.Length > MaxCssLengthChars)
         {
-            diagnostics.Add("Blocked HTML </style> breakout attempt in CSS.");
-            normalizedSource = ClosingStyleTagRegex().Replace(normalizedSource, string.Empty);
+            return new CssSanitizationResult(
+                string.Empty,
+                [$"Blocked CSS payload exceeding the maximum allowed length of {MaxCssLengthChars} characters."],
+                true);
         }
 
-        // Pre-scan normalized text for obfuscated @import / @namespace in case malformed syntax would be skipped by the parser.
-        bool preDetectedImport = AtImportRegex().IsMatch(normalizedSource);
-        bool preDetectedNamespace = AtNamespaceRegex().IsMatch(normalizedSource);
-
-        StylesheetParser parser = new(
-            includeUnknownRules: true,
-            includeUnknownDeclarations: true,
-            tolerateInvalidSelectors: true,
-            tolerateInvalidValues: true,
-            tolerateInvalidConstraints: true,
-            preserveComments: false,
-            preserveDuplicateProperties: true);
-
-        Stylesheet stylesheet = parser.Parse(normalizedSource);
-        string? scopePrefix = componentId.HasValue
-            ? $"[data-component-id=\"{componentId.Value:D}\"]"
-            : null;
-
-        StringBuilder output = new();
-        bool sawImportRule = false;
-        bool sawNamespaceRule = false;
-
-        foreach (IStylesheetNode node in stylesheet.Children)
+        try
         {
-            switch (node)
+            List<string> diagnostics = [];
+            string commentStripped = CssCommentRegex().Replace(css, string.Empty);
+            string normalizedSource = NormalizeCssEscapes(commentStripped);
+
+            if (normalizedSource.Contains("</style", StringComparison.OrdinalIgnoreCase)
+                || ClosingStyleTagRegex().IsMatch(normalizedSource))
             {
-                case IImportRule:
-                    sawImportRule = true;
-                    diagnostics.Add("Blocked @import rule.");
-                    break;
-
-                case INamespaceRule:
-                    sawNamespaceRule = true;
-                    diagnostics.Add("Blocked @namespace rule.");
-                    break;
-
-                default:
-                    if (node is IRule rule)
-                    {
-                        AppendSanitizedRule(rule, scopePrefix, allowExternalFonts, diagnostics, output);
-                    }
-
-                    break;
+                diagnostics.Add("Blocked HTML </style> breakout attempt in CSS.");
+                normalizedSource = ClosingStyleTagRegex().Replace(normalizedSource, string.Empty);
             }
-        }
 
-        if (preDetectedImport && !sawImportRule)
+            // Pre-scan normalized text for obfuscated @import / @namespace in case malformed syntax would be skipped by the parser.
+            bool preDetectedImport = AtImportRegex().IsMatch(normalizedSource);
+            bool preDetectedNamespace = AtNamespaceRegex().IsMatch(normalizedSource);
+
+            StylesheetParser parser = new(
+                includeUnknownRules: true,
+                includeUnknownDeclarations: true,
+                tolerateInvalidSelectors: true,
+                tolerateInvalidValues: true,
+                tolerateInvalidConstraints: true,
+                preserveComments: false,
+                preserveDuplicateProperties: true);
+
+            Stylesheet stylesheet = parser.Parse(normalizedSource);
+            string? scopePrefix = componentId.HasValue
+                ? $"[data-component-id=\"{componentId.Value:D}\"]"
+                : null;
+
+            StringBuilder output = new();
+            bool sawImportRule = false;
+            bool sawNamespaceRule = false;
+
+            foreach (IStylesheetNode node in stylesheet.Children)
+            {
+                switch (node)
+                {
+                    case IImportRule:
+                        sawImportRule = true;
+                        diagnostics.Add("Blocked @import rule.");
+                        break;
+
+                    case INamespaceRule:
+                        sawNamespaceRule = true;
+                        diagnostics.Add("Blocked @namespace rule.");
+                        break;
+
+                    default:
+                        if (node is IRule rule)
+                        {
+                            AppendSanitizedRule(rule, scopePrefix, allowExternalFonts, diagnostics, output);
+                        }
+
+                        break;
+                }
+            }
+
+            if (preDetectedImport && !sawImportRule)
+            {
+                diagnostics.Add("Blocked @import directive.");
+            }
+
+            if (preDetectedNamespace && !sawNamespaceRule)
+            {
+                diagnostics.Add("Blocked @namespace directive.");
+            }
+
+            string sanitized = output.ToString().Trim();
+            return new CssSanitizationResult(
+                sanitized,
+                diagnostics.AsReadOnly(),
+                diagnostics.Count > 0);
+        }
+        catch (RegexMatchTimeoutException)
         {
-            diagnostics.Add("Blocked @import directive.");
+            return new CssSanitizationResult(
+                string.Empty,
+                ["Blocked CSS payload because sanitization exceeded the regular expression timeout."],
+                true);
         }
-
-        if (preDetectedNamespace && !sawNamespaceRule)
-        {
-            diagnostics.Add("Blocked @namespace directive.");
-        }
-
-        string sanitized = output.ToString().Trim();
-        return new CssSanitizationResult(
-            sanitized,
-            diagnostics.AsReadOnly(),
-            diagnostics.Count > 0);
     }
 
     /// <summary>

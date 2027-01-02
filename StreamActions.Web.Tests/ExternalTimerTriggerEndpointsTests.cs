@@ -35,6 +35,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Xunit;
 
 namespace StreamActions.Web.Tests;
@@ -97,8 +98,11 @@ public sealed class ExternalTimerTriggerEndpointsTests
         _ = builder.Services.AddSingleton<IVerifierTokenService>(tokenService);
         _ = builder.Services.AddSingleton<ICountdownTimerService>(timerService);
         _ = builder.Services.AddSingleton<TimeProvider>(fakeTime);
+        _ = builder.Services.AddRateLimiter(static options =>
+            _ = options.AddPolicy(RateLimitPolicyNames.ApiVerifier, static _ => RateLimitPartition.GetNoLimiter("test")));
 
         await using WebApplication app = builder.Build();
+        _ = app.UseRateLimiter();
         _ = app.MapExternalTimerTriggerEndpoints();
         await app.StartAsync(ct);
 
@@ -212,7 +216,7 @@ public sealed class ExternalTimerTriggerEndpointsTests
 
         public ValueTask<WorkspaceVerifierToken?> RotateAsync(Guid workspaceId, Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default)
         {
-            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token) || token.WorkspaceId != workspaceId)
+            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token) || token.ScopeLevel != VerifierTokenOwnerScope.Workspace || token.WorkspaceId != workspaceId)
             {
                 return ValueTask.FromResult<WorkspaceVerifierToken?>(null);
             }
@@ -222,6 +226,18 @@ public sealed class ExternalTimerTriggerEndpointsTests
             token.LastUsedAtUtc = null;
             return ValueTask.FromResult<WorkspaceVerifierToken?>(token);
         }
+
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceVerifierToken>>([]);
+
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
 
         public ValueTask TouchLastUsedAsync(Guid tokenId, DateTimeOffset lastUsedAtUtc, CancellationToken cancellationToken = default)
         {

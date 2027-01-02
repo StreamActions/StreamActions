@@ -105,6 +105,20 @@ public sealed class SecretRedactorTests
         _ = result.Should().Be("Connecting with key [REDACTED] to server");
     }
 
+    [Theory]
+    [Trait("Member", "Redact")]
+    [InlineData("token=sa_vt_abc123DEF_-456", "token=[REDACTED]")]
+    [InlineData("Using sa_rt_987zyx_QWE-123 for backup", "Using [REDACTED] for backup")]
+    [InlineData("sa_vt_short and sa_rt_other", "[REDACTED] and [REDACTED]")]
+    public void RedactWhenInputContainsStreamActionsVerifierTokenRedactsToken(string input, string expected)
+    {
+        SecretRedactor redactor = new();
+
+        string? result = redactor.Redact(input);
+
+        _ = result.Should().Be(expected);
+    }
+
     [Fact]
     [Trait("Member", "Redact")]
     public void RedactWhenInputContainsNoSecretsReturnsOriginalString()

@@ -24,6 +24,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Core.Auth;
 using StreamActions.Core.Permissions;
+using StreamActions.Web.Security;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -38,7 +39,7 @@ internal static class SetupEndpoints
     /// <summary>
     /// Name of the rate-limiter policy protecting setup verification endpoints.
     /// </summary>
-    public const string RateLimitPolicyName = "setup-verify";
+    public const string RateLimitPolicyName = RateLimitPolicyNames.SetupVerify;
 
     /// <summary>
     /// Name of the protected setup session cookie issued after verifying a bootstrap token.

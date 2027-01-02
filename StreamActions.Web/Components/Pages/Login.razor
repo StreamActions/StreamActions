@@ -49,7 +49,7 @@
                role="alert"
                data-login-error="@Error"
                data-login-session-revoked="@(string.Equals(Error, "session_revoked", StringComparison.OrdinalIgnoreCase) ? "true" : null)">
-                @FormatErrorMessage(Error, Platform)
+                @FormatErrorMessage(Error, Platform, RetryAfter)
             </p>
         }
 
@@ -291,6 +291,12 @@
     public string? Platform { get; set; }
 
     /// <summary>
+    /// Gets or sets the optional lockout retry delay in seconds supplied on <c>account_locked</c> redirects.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "retryAfter")]
+    public int? RetryAfter { get; set; }
+
+    /// <summary>
     /// Gets or sets the optional local return URL requested prior to login.
     /// </summary>
     [SupplyParameterFromQuery]
@@ -430,8 +436,9 @@
     /// </summary>
     /// <param name="error">The error code.</param>
     /// <param name="platform">The optional platform identifier.</param>
+    /// <param name="retryAfterSeconds">The optional remaining lockout delay in seconds.</param>
     /// <returns>A safe error message.</returns>
-    private static string FormatErrorMessage(string error, string? platform) => error switch
+    private static string FormatErrorMessage(string error, string? platform, int? retryAfterSeconds) => error switch
     {
         "oauth_not_configured" => string.IsNullOrWhiteSpace(platform)
             ? "OAuth application credentials are not configured for this platform."
@@ -442,6 +449,9 @@
         "oidc_secret_unavailable" => "External OIDC provider credentials could not be decrypted.",
         "identity_missing" => "The identity provider did not return a valid user identifier.",
         "session_revoked" => "Your session was logged out or revoked. Please sign in again.",
+        "account_locked" => retryAfterSeconds is > 0
+            ? $"This account is temporarily locked due to repeated failed verification attempts. Try again in {retryAfterSeconds} second(s). Root operators can recover access using /setup-recovery."
+            : "This account is temporarily locked due to repeated failed verification attempts. Please try again later. Root operators can recover access using /setup-recovery.",
         _ => "Authentication could not be completed. Please try again.",
     };
 }

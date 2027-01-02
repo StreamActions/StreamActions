@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 using StreamActions.Core.Cluster;
 using StreamActions.Web.Cluster;
 using StreamActions.Web.Overlays;
+using StreamActions.Web.Security;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -49,7 +50,8 @@ public static class ClusterMetricsEndpointExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
 
         _ = endpoints.MapGet("/metrics", HandleGetMetrics)
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .RequireRateLimiting(RateLimitPolicyNames.PublicPortalRead);
 
         return endpoints;
     }

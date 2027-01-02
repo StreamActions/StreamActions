@@ -144,18 +144,18 @@ public sealed class WorkspacePortableArchiveServiceTests
         FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 2, 1, 12, 0, 0, TimeSpan.Zero));
         WorkspacePortableArchiveService service = new(factory, timeProvider);
 
-        MemoryStream gzipStream = new();
-        await using (gzipStream.ConfigureAwait(false))
+        MemoryStream zipStream = new();
+        await using (zipStream.ConfigureAwait(false))
         {
-            await service.ExportGzipAsync(sourceWorkspaceId, gzipStream, ct);
+            await service.ExportWorkspaceZipAsync(sourceWorkspaceId, zipStream, cancellationToken: ct);
 
-            byte[] compressedBytes = gzipStream.ToArray();
-            string rawCompressedAscii = Encoding.UTF8.GetString(compressedBytes);
-            _ = rawCompressedAscii.Should().NotContain(encryptedSecretValue);
-            _ = rawCompressedAscii.Should().NotContain(encryptedTokenJson);
+            byte[] archiveBytes = zipStream.ToArray();
+            string rawArchiveAscii = Encoding.UTF8.GetString(archiveBytes);
+            _ = rawArchiveAscii.Should().NotContain(encryptedSecretValue);
+            _ = rawArchiveAscii.Should().NotContain(encryptedTokenJson);
 
-            gzipStream.Position = 0;
-            await service.ImportGzipAsync(targetWorkspaceId, gzipStream, ct);
+            zipStream.Position = 0;
+            _ = await service.ImportWorkspaceZipAsync(targetWorkspaceId, zipStream, cancellationToken: ct);
         }
 
         await using StreamActionsDbContext verifyDb = factory.CreateDbContext();

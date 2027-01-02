@@ -373,6 +373,12 @@ public sealed class PermissionStore : IPermissionStore
                 existing.MaxOverlaysPerWorkspace = group.MaxOverlaysPerWorkspace;
                 existing.MaxComponentsPerOverlay = group.MaxComponentsPerOverlay;
                 existing.MaxQueuedAnnouncementsPerWorkspace = group.MaxQueuedAnnouncementsPerWorkspace;
+                existing.WorkspaceBackupCooldownMinutes = group.WorkspaceBackupCooldownMinutes;
+                existing.MaxReadyBackupsPerWorkspace = group.MaxReadyBackupsPerWorkspace;
+                existing.MaxWorkspaceBackupStorageBytes = group.MaxWorkspaceBackupStorageBytes;
+                existing.WorkspaceBackupRetentionHours = group.WorkspaceBackupRetentionHours;
+                existing.MaxKeyValueEntries = group.MaxKeyValueEntries;
+                existing.MaxKeyValueBytes = group.MaxKeyValueBytes;
                 persisted = existing;
             }
             else
@@ -393,6 +399,12 @@ public sealed class PermissionStore : IPermissionStore
                     MaxOverlaysPerWorkspace = group.MaxOverlaysPerWorkspace,
                     MaxComponentsPerOverlay = group.MaxComponentsPerOverlay,
                     MaxQueuedAnnouncementsPerWorkspace = group.MaxQueuedAnnouncementsPerWorkspace,
+                    WorkspaceBackupCooldownMinutes = group.WorkspaceBackupCooldownMinutes,
+                    MaxReadyBackupsPerWorkspace = group.MaxReadyBackupsPerWorkspace,
+                    MaxWorkspaceBackupStorageBytes = group.MaxWorkspaceBackupStorageBytes,
+                    WorkspaceBackupRetentionHours = group.WorkspaceBackupRetentionHours,
+                    MaxKeyValueEntries = group.MaxKeyValueEntries,
+                    MaxKeyValueBytes = group.MaxKeyValueBytes,
                 };
                 _ = db.PermissionGroups.Add(persisted);
             }
@@ -948,6 +960,12 @@ public sealed class PermissionStore : IPermissionStore
                 MaxOverlaysPerWorkspace = WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace,
                 MaxComponentsPerOverlay = WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay,
                 MaxQueuedAnnouncementsPerWorkspace = WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace,
+                WorkspaceBackupCooldownMinutes = WorkspaceResourceQuotas.DefaultWorkspaceBackupCooldownMinutes,
+                MaxReadyBackupsPerWorkspace = WorkspaceResourceQuotas.DefaultMaxReadyBackupsPerWorkspace,
+                MaxWorkspaceBackupStorageBytes = WorkspaceResourceQuotas.DefaultMaxWorkspaceBackupStorageBytes,
+                WorkspaceBackupRetentionHours = WorkspaceResourceQuotas.DefaultWorkspaceBackupRetentionHours,
+                MaxKeyValueEntries = WorkspaceResourceQuotas.DefaultMaxKeyValueEntries,
+                MaxKeyValueBytes = WorkspaceResourceQuotas.DefaultMaxKeyValueBytes,
             };
             _ = db.PermissionGroups.Add(defaultGroup);
             changed = true;
@@ -960,7 +978,13 @@ public sealed class PermissionStore : IPermissionStore
             || !defaultGroup.MaxWorkspaceMediaStorageBytes.HasValue
             || !defaultGroup.MaxOverlaysPerWorkspace.HasValue
             || !defaultGroup.MaxComponentsPerOverlay.HasValue
-            || !defaultGroup.MaxQueuedAnnouncementsPerWorkspace.HasValue)
+            || !defaultGroup.MaxQueuedAnnouncementsPerWorkspace.HasValue
+            || !defaultGroup.WorkspaceBackupCooldownMinutes.HasValue
+            || !defaultGroup.MaxReadyBackupsPerWorkspace.HasValue
+            || !defaultGroup.MaxWorkspaceBackupStorageBytes.HasValue
+            || !defaultGroup.WorkspaceBackupRetentionHours.HasValue
+            || !defaultGroup.MaxKeyValueEntries.HasValue
+            || !defaultGroup.MaxKeyValueBytes.HasValue)
         {
             defaultGroup.MaxClearScriptTotalRamBytes ??= WorkspaceResourceQuotas.DefaultMaxClearScriptTotalRamBytes;
             defaultGroup.MaxClearScriptBurstRamBytes ??= WorkspaceResourceQuotas.DefaultMaxClearScriptBurstRamBytes;
@@ -971,6 +995,12 @@ public sealed class PermissionStore : IPermissionStore
             defaultGroup.MaxOverlaysPerWorkspace ??= WorkspaceResourceQuotas.DefaultMaxOverlaysPerWorkspace;
             defaultGroup.MaxComponentsPerOverlay ??= WorkspaceResourceQuotas.DefaultMaxComponentsPerOverlay;
             defaultGroup.MaxQueuedAnnouncementsPerWorkspace ??= WorkspaceResourceQuotas.DefaultMaxQueuedAnnouncementsPerWorkspace;
+            defaultGroup.WorkspaceBackupCooldownMinutes ??= WorkspaceResourceQuotas.DefaultWorkspaceBackupCooldownMinutes;
+            defaultGroup.MaxReadyBackupsPerWorkspace ??= WorkspaceResourceQuotas.DefaultMaxReadyBackupsPerWorkspace;
+            defaultGroup.MaxWorkspaceBackupStorageBytes ??= WorkspaceResourceQuotas.DefaultMaxWorkspaceBackupStorageBytes;
+            defaultGroup.WorkspaceBackupRetentionHours ??= WorkspaceResourceQuotas.DefaultWorkspaceBackupRetentionHours;
+            defaultGroup.MaxKeyValueEntries ??= WorkspaceResourceQuotas.DefaultMaxKeyValueEntries;
+            defaultGroup.MaxKeyValueBytes ??= WorkspaceResourceQuotas.DefaultMaxKeyValueBytes;
             changed = true;
         }
 

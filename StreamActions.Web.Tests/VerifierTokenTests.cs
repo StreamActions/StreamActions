@@ -491,7 +491,7 @@ public sealed class VerifierTokenTests
         /// <inheritdoc/>
         public ValueTask<WorkspaceVerifierToken?> RotateAsync(Guid workspaceId, Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default)
         {
-            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token) || token.WorkspaceId != workspaceId)
+            if (!this._tokens.TryGetValue(tokenId, out WorkspaceVerifierToken? token) || token.ScopeLevel != VerifierTokenOwnerScope.Workspace || token.WorkspaceId != workspaceId)
             {
                 return ValueTask.FromResult<WorkspaceVerifierToken?>(null);
             }
@@ -502,6 +502,22 @@ public sealed class VerifierTokenTests
             return ValueTask.FromResult<WorkspaceVerifierToken?>(Clone(token));
         }
 
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> GetRootByIdAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
+        /// <inheritdoc/>
+        public ValueTask<IReadOnlyList<WorkspaceVerifierToken>> ListRootTokensAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<WorkspaceVerifierToken>>([]);
+
+        /// <inheritdoc/>
+        public ValueTask<bool> RevokeRootAsync(Guid tokenId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(false);
+
+        /// <inheritdoc/>
+        public ValueTask<WorkspaceVerifierToken?> RotateRootAsync(Guid tokenId, string newTokenHashSha256, DateTimeOffset? newExpiresAtUtc, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<WorkspaceVerifierToken?>(null);
+
         /// <summary>
         /// Creates a detached copy of a <see cref="WorkspaceVerifierToken"/>.
         /// </summary>
@@ -510,7 +526,9 @@ public sealed class VerifierTokenTests
         private static WorkspaceVerifierToken Clone(WorkspaceVerifierToken source) => new()
         {
             Id = source.Id,
+            ScopeLevel = source.ScopeLevel,
             WorkspaceId = source.WorkspaceId,
+            CreatedByUserId = source.CreatedByUserId,
             Name = source.Name,
             TokenHashSha256 = source.TokenHashSha256,
             ScopesJson = source.ScopesJson,

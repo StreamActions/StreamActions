@@ -64,4 +64,19 @@ public sealed class PanelUser
     /// Gets or sets the UTC timestamp when the user was created.
     /// </summary>
     public DateTimeOffset CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the number of consecutive failed authentication attempts recorded within the active failure window.
+    /// </summary>
+    public int FailedAuthAttemptCount { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional UTC timestamp of the most recent failed authentication attempt.
+    /// </summary>
+    public DateTimeOffset? LastFailedAuthAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional UTC timestamp until which authentication attempts for this account are locked out.
+    /// </summary>
+    public DateTimeOffset? LockedOutUntilUtc { get; set; }
 }
