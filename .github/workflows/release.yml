@@ -306,6 +306,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pre-check.outputs.head_sha }}
+          persist-credentials: false
       - name: Setup .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -409,6 +410,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pre-check.outputs.head_sha }}
+          persist-credentials: false
       - name: Setup .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -462,8 +464,8 @@ jobs:
             -m ./release-bundle/sbom \
             -D false
           find ./release-bundle -maxdepth 1 -type f -name 'SHA256SUMS-*.txt' -exec cat {} + | sort -k2 > ./release-bundle/SHA256SUMS.txt || true
-          find ./release-bundle/sql -type f -name '*.sql' | sort | xargs -r sha256sum >> ./release-bundle/SHA256SUMS.txt
-          find ./release-bundle/sbom -type f -name '*.spdx.json' | sort | xargs -r sha256sum >> ./release-bundle/SHA256SUMS.txt
+          find ./release-bundle/sql -type f -name '*.sql' -print0 | sort -z | xargs -0 -r sha256sum >> ./release-bundle/SHA256SUMS.txt
+          find ./release-bundle/sbom -type f -name '*.spdx.json' -print0 | sort -z | xargs -0 -r sha256sum >> ./release-bundle/SHA256SUMS.txt
           rm -f ./release-bundle/SHA256SUMS-*.txt
       - name: Upload complete release bundle (7-day retained)
         if: inputs.upload_workflow_artifacts == true
@@ -496,6 +498,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pre-check.outputs.head_sha }}
+          persist-credentials: false
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Generate container metadata
@@ -585,7 +588,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:18090/healthz >/dev/null
           docker exec "$CID" dotnet /app/StreamActions.Daemon.dll --healthcheck
-          docker exec "$CID" dotnet --info | head -n 40
+          docker exec "$CID" dotnet --info | sed -n '1,40p'
       - name: Upload OCI image archive (7-day retained)
         if: inputs.upload_workflow_artifacts == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -613,6 +616,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pre-check.outputs.head_sha }}
+          persist-credentials: false
       - name: Setup .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -666,6 +670,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
       - name: Setup .NET 10
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:

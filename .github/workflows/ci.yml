@@ -107,6 +107,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Classify changed paths and resolve dynamic runner matrix
         id: classify
         shell: bash
@@ -470,6 +471,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -524,8 +526,13 @@ jobs:
       - name: Audit NuGet packages for vulnerabilities and deprecation
         run: |
           set -euo pipefail
-          dotnet list StreamActions.sln package --vulnerable --include-transitive
-          dotnet list StreamActions.sln package --deprecated --include-transitive
+          proj_list="$(dotnet sln StreamActions.sln list | tr '\\' '/' | grep '\.csproj$' | sort)"
+          test -n "$proj_list"
+          while IFS= read -r proj; do
+            echo "=== Auditing ${proj} ==="
+            dotnet list "$proj" package --vulnerable --include-transitive
+            dotnet list "$proj" package --deprecated --include-transitive
+          done <<< "$proj_list"
       - name: Install and run SHA-256-verified security and workflow linters
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -652,6 +659,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -723,6 +731,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -755,6 +765,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -805,6 +817,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -844,6 +858,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -875,13 +891,34 @@ jobs:
         run: dotnet build StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release -v q -nologo
       - name: Install Playwright OS deps (Linux, cache hit)
         if: runner.os == 'Linux' && steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install-deps ${{ matrix.browser }}
+        shell: pwsh
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          & pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install-deps $env:BROWSER
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
       - name: Install Playwright browser with OS deps (Linux, cache miss)
         if: runner.os == 'Linux' && steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }} --with-deps
+        shell: pwsh
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          & pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install $env:BROWSER --with-deps
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
       - name: Install Playwright browser (Windows, cache miss)
         if: runner.os == 'Windows' && steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install ${{ matrix.browser }}
+        shell: pwsh
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          & pwsh StreamActions.Web.E2E.Tests/bin/Release/net10.0/playwright.ps1 install $env:BROWSER
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
       - name: Run Playwright E2E tests
         run: dotnet test StreamActions.Web.E2E.Tests/StreamActions.Web.E2E.Tests.csproj -c Release --no-build --filter "Category=E2E" --logger "console;verbosity=normal" -nologo
       - name: Upload blame sequence diagnostics
@@ -925,6 +962,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -1124,6 +1163,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -1183,7 +1224,7 @@ jobs:
             echo "::error::Expected non-root container to write runtime/SQLite state under /var/lib/streamactions"
             exit 1
           }
-          docker exec "$CID" dotnet --info | head -n 40
+          docker exec "$CID" dotnet --info | sed -n '1,40p'
       - name: Run published non-E2E xUnit v3 test assemblies inside chiseled test stage
         env:
           ARCH: ${{ matrix.arch }}
@@ -1241,6 +1282,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -1296,6 +1339,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -1351,6 +1396,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -1404,6 +1451,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -1495,6 +1544,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Setup .NET 10 (cached)
         uses: ./.github/actions/setup-dotnet-cached
         with:
@@ -1543,7 +1594,7 @@ jobs:
           trap cleanup EXIT
 
           for port in 19080 19081 19082 19083; do
-            for attempt in $(seq 1 30); do
+            for _ in $(seq 1 30); do
               if curl -fsS "http://127.0.0.1:${port}/healthz" >/dev/null; then
                 break
               fi
