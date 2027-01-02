@@ -1,6 +1,6 @@
 #
 # This file is part of StreamActions.
-# Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+# Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
 #
 # StreamActions is free software: you can redistribute it and/or modify
 # it under the terms of the GNU Affero General Public License as published by
@@ -63,12 +63,14 @@ RUN dotnet publish StreamActions.Daemon/StreamActions.Daemon.csproj \
     && mkdir -p /staging/etc/streamactions /staging/var/lib/streamactions/plugins /staging/var/lib/streamactions/backups /staging/var/log/streamactions
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-resolute-chiseled-extra AS runtime
+LABEL org.opencontainers.image.licenses="AGPL-3.0-or-later"
 WORKDIR /app
 
 COPY --from=build --chown=$APP_UID:$APP_UID /staging/etc/streamactions /etc/streamactions
 COPY --from=build --chown=$APP_UID:$APP_UID /staging/var/lib/streamactions /var/lib/streamactions
 COPY --from=build --chown=$APP_UID:$APP_UID /staging/var/log/streamactions /var/log/streamactions
 COPY --from=build /app/publish .
+COPY --from=build /src/LICENSE /app/LICENSE
 
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_RUNNING_IN_CONTAINER=true

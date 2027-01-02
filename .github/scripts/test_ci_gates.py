@@ -35,7 +35,7 @@ _SAMPLE_CS_HEADER = "\n".join(
     [
         "/*",
         " * This file is part of StreamActions.",
-        " * Copyright \u00a9 2019-2026 StreamActions Team (streamactions.github.io)",
+        " * Copyright \u00a9 2019-2027 StreamActions Team (streamactions.github.io)",
         " *",
         " * StreamActions is free software: you can redistribute it and/or modify",
         " * it under the terms of the GNU Affero General Public License as published by",
@@ -58,7 +58,7 @@ _SAMPLE_PY_HEADER = "\n".join(
         "# coding=utf-8",
         "#",
         "# This file is part of StreamActions.",
-        "# Copyright \u00a9 2019-2026 StreamActions Team (streamactions.github.io)",
+        "# Copyright \u00a9 2019-2027 StreamActions Team (streamactions.github.io)",
         "#",
         "# StreamActions is free software: you can redistribute it and/or modify",
         "# it under the terms of the GNU Affero General Public License as published by",

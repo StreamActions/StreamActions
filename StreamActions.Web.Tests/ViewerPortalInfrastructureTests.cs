@@ -1,6 +1,6 @@
 /*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -16,6 +16,7 @@
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using AngleSharp.Dom;
 using Bunit;
 using FluentAssertions;
 using Microsoft.AspNetCore.Antiforgery;
@@ -589,6 +590,74 @@ public sealed partial class ViewerPortalInfrastructureTests
         _ = cut.Find("[data-portal-culture-switcher='true']").GetAttribute("action").Should().Be("/culture/set");
         _ = cut.Find("[data-portal-signin-platform='twitch']").GetAttribute("href")
             .Should().Contain("/c/streamer/auth/twitch/login?flow=login");
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="PublicPortalLayout"/> renders a top-level footer landmark with source and About links
+    /// and no inline styles.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "PublicPortalLayout")]
+    public void PublicPortalLayout_RendersTopLevelFooterWithSourceAndAboutLinksWithoutInlineStyles()
+    {
+        using BunitContext ctx = new();
+        Workspace workspace = new()
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = Guid.NewGuid(),
+            Name = "Streamer Portal",
+            Slug = "streamer",
+            PrimaryPlatformId = "twitch",
+            AllowAnonymousPublicPages = true,
+            AllowViewerLogin = true,
+        };
+
+        StubViewerPortalService portalService = new()
+        {
+            NextContext = new PortalPageContext(
+                Workspace: workspace,
+                Viewer: null,
+                LinkedIdentities: [],
+                AccessStatus: PortalAccessStatus.AllowedReadOnly,
+                CanInteract: false,
+                AllowAnonymous: true,
+                AllowViewerLogin: true,
+                AllowViewerActions: true,
+                EnabledPages: [],
+                AvailableOAuthPlatforms: [],
+                DenialReason: null,
+                WorkspaceTimeZone: TimeZoneInfo.Utc),
+        };
+
+        _ = ctx.Services.AddSingleton<IViewerPortalService>(portalService);
+        ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>().NavigateTo("http://localhost/c/streamer/commands");
+
+        IRenderedComponent<PublicPortalLayout> cut = ctx.Render<PublicPortalLayout>(parameters =>
+            parameters.Add(static p => p.Body, static builder => builder.AddMarkupContent(0, "<p>Portal body</p>")));
+
+        IElement footer = cut.Find("footer");
+        _ = footer.GetAttribute("aria-label").Should().Be("Site footer");
+
+        List<string> ancestorTags = [];
+        for (IElement? current = footer.ParentElement; current is not null; current = current.ParentElement)
+        {
+            ancestorTags.Add(current.TagName);
+        }
+
+        _ = ancestorTags.Should().NotIntersectWith(["MAIN", "ARTICLE", "SECTION", "ASIDE", "NAV"]);
+
+        IElement aboutLink = (IElement)footer.QuerySelector("[data-footer-about-link='true']").Should().NotBeNull().And.Subject;
+        _ = aboutLink.GetAttribute("href").Should().Be("/about");
+        _ = aboutLink.TextContent.Trim().Should().Be("About");
+
+        IElement sourceLink = (IElement)footer.QuerySelector("[data-source-link='true']").Should().NotBeNull().And.Subject;
+        _ = sourceLink.GetAttribute("href").Should().Be("https://github.com/StreamActions/StreamActions");
+        _ = sourceLink.GetAttribute("target").Should().Be("_blank");
+        _ = sourceLink.GetAttribute("rel").Should().Be("noopener noreferrer");
+        _ = sourceLink.TextContent.Trim().Should().Be("Source Code");
+
+        _ = footer.QuerySelector("[data-footer-license='true']")?.TextContent.Trim().Should().Be("AGPL-3.0-or-later");
+        _ = cut.Markup.Should().NotContain("style=");
     }
 
     [Fact]

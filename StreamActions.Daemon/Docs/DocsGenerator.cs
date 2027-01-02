@@ -1,6 +1,6 @@
 /*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -1003,7 +1003,7 @@ internal static class DocsGenerator
             """
             /*
              * This file is part of StreamActions.
-             * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+             * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
              *
              * StreamActions is free software: you can redistribute it and/or modify
              * it under the terms of the GNU Affero General Public License as published by
@@ -2102,7 +2102,7 @@ internal static class DocsGenerator
             <!--
             /*
              * This file is part of StreamActions.
-             * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+             * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
              *
              * StreamActions is free software: you can redistribute it and/or modify
              * it under the terms of the GNU Affero General Public License as published by

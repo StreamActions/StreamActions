@@ -10,7 +10,7 @@
     <!-- CS0436: Grpc.Tools generates V3DataLiveChatMessageService for GrpcServices="Server" alongside StreamActions.YouTube's InternalsVisibleTo client generation. -->
     <NoWarn>$(NoWarn);CS1591;CA1515;CS0436</NoWarn>
     <Authors>StreamActions Team</Authors>
-    <Copyright>Copyright © 2019-2026 StreamActions Team</Copyright>
+    <Copyright>Copyright © 2019-2027 StreamActions Team</Copyright>
     <RepositoryUrl>https://github.com/StreamActions/StreamActions</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>

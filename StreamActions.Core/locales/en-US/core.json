@@ -435,9 +435,9 @@
       "projectNameValue": "StreamActions",
       "repositoryLabel": "GitHub Repository",
       "licenseLabel": "License",
-      "licenseValue": "AGPL-3.0-or-later",
+      "licenseValue": "AGPL-3.0-or-later (with Plugin Linking Exception)",
       "copyrightLabel": "Copyright",
-      "copyrightValue": "© 2019–2026 StreamActions Team",
+      "copyrightValue": "© 2019–2027 StreamActions Team",
       "updatesHeading": "Version & Updates",
       "installedVersionLabel": "Current Installed Version",
       "latestVersionLabel": "Latest Stable Release",
@@ -453,6 +453,12 @@
       "viewReleaseLink": "View Release on GitHub",
       "backoffNotice": "Update checks are paused until {0} due to rate limiting.",
       "checkErrorNotice": "Last update check could not complete: {0}"
+    },
+    "footer": {
+      "ariaLabel": "Site footer",
+      "about": "About",
+      "sourceCode": "Source Code",
+      "licenseNotice": "AGPL-3.0-or-later"
     }
   },
   "responses": {

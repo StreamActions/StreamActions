@@ -1,7 +1,7 @@
 <!--
 /*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -102,3 +102,7 @@ Module resolution is strictly confined to the workspace script VFS and rejects p
 - Use **`$.bind(bindingKey, handler)`** to register named command, timer, or Action Block script entrypoints managed cleanly during script reloads and shutdown.
 
 StreamActions automatically unregisters previous bindings when a script is reloaded or stopped, preventing duplicate handlers.
+
+## Script Licensing
+
+User-authored JavaScript scripts (as well as templates, commands, and Action Block configurations) are user inputs processed by the StreamActions runtime. They are not derivative works of StreamActions and are not subject to StreamActions' AGPLv3 copyleft solely by virtue of being authored for, stored in, or executed by StreamActions. See [LICENSE](https://github.com/StreamActions/StreamActions/blob/main/LICENSE) for the full terms.

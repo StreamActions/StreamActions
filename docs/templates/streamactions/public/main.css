@@ -1,6 +1,6 @@
 /*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -15,6 +15,14 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with StreamActions.  If not, see <https://www.gnu.org/licenses/>.
  */
+
+#logo,
+.navbar-brand img {
+  max-height: 2rem;
+  height: auto;
+  width: auto;
+  border-radius: 4px;
+}
 
 .sa-version-switcher {
   display: inline-flex;

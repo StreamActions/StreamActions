@@ -659,3 +659,60 @@ specific requirements.
 if any, to sign a "copyright disclaimer" for the program, if necessary.
 For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
+
+=======================================================================
+
+ADDITIONAL PERMISSION UNDER GNU AGPL VERSION 3 SECTION 7
+
+StreamActions Plugin Linking Exception
+
+Copyright (C) 2019-2027 StreamActions Team (streamactions.github.io)
+
+If you modify this Program, or any covered work, by linking or
+combining it with independent external plugin modules (such as
+`.saplugin` packages), or if you create, compile against, link,
+combine, distribute, or run such independent external plugin modules
+that interface with this Program solely through the public APIs of
+`StreamActions.Abstractions`, `StreamActions.Web.Abstractions`, and
+`StreamActions.Common` (or their generated documentation and type
+contracts), the licensors of this Program grant you additional
+permission to convey and run the resulting work, and to license those
+independent external plugin modules under any license terms of the
+plugin author's choice, without extending the copyleft obligations of
+the GNU Affero General Public License version 3 (including Section 13
+remote network interaction obligations) to those independent external
+plugin modules.
+
+For the avoidance of doubt:
+
+1. Scope of the Exception: This additional permission applies only to
+   independent external plugins that communicate with StreamActions
+   solely through the public APIs of `StreamActions.Abstractions`,
+   `StreamActions.Web.Abstractions`, and `StreamActions.Common`. It
+   does not apply to modules that link against, depend on, or
+   incorporate internal or non-SDK assemblies of StreamActions (such
+   as `StreamActions.Core`, `StreamActions.Database`,
+   `StreamActions.Scripting`, `StreamActions.Web`, or
+   `StreamActions.Daemon`), or that modify StreamActions itself.
+
+2. Modifications to StreamActions: Any modification to StreamActions
+   itself -- including changes to `StreamActions.Abstractions`,
+   `StreamActions.Web.Abstractions`, `StreamActions.Common`, or any
+   first-party plugin or library distributed as part of this
+   repository -- remains covered by the GNU Affero General Public
+   License version 3 or later (`AGPL-3.0-or-later`).
+
+3. User Scripts, Templates, and Configurations: User-authored scripts,
+   templates, commands, and Action Block configurations (including
+   JavaScript scripts executed by the sandboxed ClearScript V8
+   runtime) are user inputs processed by StreamActions at runtime.
+   They are not derivative works or covered works of StreamActions,
+   and are not subject to the GNU Affero General Public License
+   solely by virtue of being authored for, stored in, or executed by
+   StreamActions.
+
+4. Modifying This Permission: In accordance with Section 7 of the GNU
+   Affero General Public License version 3, if you modify this
+   Program, you may extend this exception to your version of the
+   Program, but you are not obligated to do so. If you do not wish
+   to do so, delete this exception statement from your version.

@@ -1,6 +1,6 @@
 @*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -406,6 +406,22 @@
                 @Body
             </article>
         </main>
+
+        <footer class="sa-footer" aria-label="@_footerAriaLabel" data-site-footer="true">
+            <div class="sa-footer-inner">
+                <div class="sa-footer-links">
+                    <a class="sa-footer-link"
+                       href="/about"
+                       data-footer-about-link="true">@_footerAboutLabel</a>
+                    <a class="sa-footer-link"
+                       href="@_repositoryUrl"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       data-source-link="true">@_footerSourceCodeLabel</a>
+                </div>
+                <span class="sa-footer-license" data-footer-license="true">@_footerLicenseNotice</span>
+            </div>
+        </footer>
     </div>
 </div>
 
@@ -413,6 +429,11 @@
 <HelpDrawer IsOpen="_helpDrawerOpen" OnClose="CloseHelpDrawer" />
 
 @code {
+    /// <summary>
+    /// Canonical StreamActions GitHub repository URL linked from the shared footer.
+    /// </summary>
+    private const string _repositoryUrl = "https://github.com/StreamActions/StreamActions";
+
     /// <summary>
     /// Display name rendered in the top navigation bar brand.
     /// </summary>
@@ -739,6 +760,26 @@
     private string _viewBackupsLabel = "View Backups";
 
     /// <summary>
+    /// Localized accessible label for the site footer landmark.
+    /// </summary>
+    private string _footerAriaLabel = "Site footer";
+
+    /// <summary>
+    /// Localized footer link text for the About page.
+    /// </summary>
+    private string _footerAboutLabel = "About";
+
+    /// <summary>
+    /// Localized footer link text for the StreamActions source repository.
+    /// </summary>
+    private string _footerSourceCodeLabel = "Source Code";
+
+    /// <summary>
+    /// Localized footer license identifier text.
+    /// </summary>
+    private string _footerLicenseNotice = "AGPL-3.0-or-later";
+
+    /// <summary>
     /// Gets a value indicating whether the instance broadcast banner should be displayed.
     /// </summary>
     private bool ShouldShowBroadcastBanner
@@ -956,6 +997,10 @@
         string backupFailedMsg = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.bannerFailedMessage", "Your backup job failed.");
         string downloadBackupLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.downloadBackup", "Download backup");
         string viewBackupsLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.workspace.backup.viewBackups", "View Backups");
+        string footerAriaLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.footer.ariaLabel", "Site footer");
+        string footerAboutLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.footer.about", "About");
+        string footerSourceCodeLabel = await ResolveUiStringAsync(localizer, activeWsId, "ui.footer.sourceCode", "Source Code");
+        string footerLicenseNotice = await ResolveUiStringAsync(localizer, activeWsId, "ui.footer.licenseNotice", "AGPL-3.0-or-later");
 
         _currentPanelUserId = panelUserId;
         _isRoot = isRoot;
@@ -1003,6 +1048,10 @@
         _backupFailedMessage = backupFailedMsg;
         _downloadBackupLabel = downloadBackupLabel;
         _viewBackupsLabel = viewBackupsLabel;
+        _footerAriaLabel = footerAriaLabel;
+        _footerAboutLabel = footerAboutLabel;
+        _footerSourceCodeLabel = footerSourceCodeLabel;
+        _footerLicenseNotice = footerLicenseNotice;
     }
 
     /// <summary>

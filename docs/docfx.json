@@ -41,6 +41,7 @@
       {
         "files": [
           "deployment/examples/**/*.yml",
+          "images/**",
           "reference/generated/**/*.json",
           "reference/generated/**/*.d.ts"
         ]
@@ -55,7 +56,9 @@
     "globalMetadata": {
       "_appName": "StreamActions",
       "_appTitle": "StreamActions Documentation",
-      "_appFooter": "Copyright &copy; 2019-2026 StreamActions Team. Licensed under AGPL-3.0-or-later.",
+      "_appLogoPath": "images/streamactions.png",
+      "_appFaviconPath": "images/streamactions.png",
+      "_appFooter": "Copyright &copy; 2019-2027 StreamActions Team. Licensed under AGPL-3.0-or-later (with Plugin Linking Exception).",
       "_enableSearch": true,
       "_enableNewTab": true,
       "_disableContribution": false,

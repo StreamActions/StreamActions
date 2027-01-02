@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <EnablePackageValidation>true</EnablePackageValidation>
     <Authors>StreamActions Team</Authors>
-    <Copyright>Copyright © 2019-2026 StreamActions Team</Copyright>
+    <Copyright>Copyright © 2019-2027 StreamActions Team</Copyright>
     <RepositoryUrl>https://github.com/StreamActions/StreamActions</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>

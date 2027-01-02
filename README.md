@@ -116,6 +116,6 @@ StreamActions operates under an explicit **No Vibecoding / No AI Slop** policy:
 
 ## License
 
-StreamActions is free software licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**. See [LICENSE](LICENSE) for the full text, or visit [https://www.gnu.org/licenses/](https://www.gnu.org/licenses/).
+StreamActions is free software licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)** with the **StreamActions Plugin Linking Exception** (an additional permission under GNU AGPLv3 Section 7). Independent external plugins (such as `.saplugin` packages) that interface solely through the public APIs of `StreamActions.Abstractions`, `StreamActions.Web.Abstractions`, and `StreamActions.Common` may be licensed under any terms of the plugin author's choice without triggering AGPLv3 copyleft or Section 13 obligations. User-authored scripts, templates, commands, and Action Block configurations (including ClearScript V8 JavaScript scripts) are user inputs processed by the runtime and are not derivative works of StreamActions. Modifications to StreamActions itself remain under `AGPL-3.0-or-later`. See [LICENSE](LICENSE) for the full text, or visit [https://www.gnu.org/licenses/](https://www.gnu.org/licenses/).
 
-Copyright © 2019-2026 StreamActions Team ([streamactions.github.io](https://streamactions.github.io)).
+Copyright © 2019-2027 StreamActions Team ([streamactions.github.io](https://streamactions.github.io)).

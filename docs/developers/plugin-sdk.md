@@ -1,7 +1,7 @@
 <!--
 /*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -135,3 +135,7 @@ Because `schemaVersion: 2` envelopes carry both PQC and classical signatures sid
 2. Run `streamactions-plugin repo-index` pointing `--base-url` at your GitHub Releases download base URL.
 3. Commit `index.json`, `index.json.sig`, and public verification keys to your **GitHub Pages** branch (or publish via a GitHub Actions workflow).
 4. Give operators your repository index URL and pinned public key fingerprint so they can verify updates automatically.
+
+## Plugin Licensing
+
+StreamActions is licensed under `AGPL-3.0-or-later` with the **StreamActions Plugin Linking Exception** under GNU AGPLv3 Section 7. Independent external plugins (such as `.saplugin` packages) that interface with StreamActions solely through the public APIs of `StreamActions.Abstractions`, `StreamActions.Web.Abstractions`, and `StreamActions.Common` may be created, distributed, and run under any license of the plugin author's choice, without extending AGPLv3 copyleft or Section 13 network obligations to the plugin. Modifications to StreamActions itself (including `StreamActions.Abstractions`, `StreamActions.Web.Abstractions`, and `StreamActions.Common`) remain under `AGPL-3.0-or-later`. See [LICENSE](https://github.com/StreamActions/StreamActions/blob/main/LICENSE) for the exact exception text.

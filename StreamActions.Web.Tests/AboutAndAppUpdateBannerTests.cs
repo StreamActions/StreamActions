@@ -1,6 +1,6 @@
 /*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -19,6 +19,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using FluentAssertions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -69,6 +70,45 @@ public sealed class AboutAndAppUpdateBannerTests
     #region About
 
     /// <summary>
+    /// Verifies that <see cref="About"/> allows anonymous access, displays project metadata, hides admin update status,
+    /// and never invokes <see cref="IAppUpdateScanner"/> for an unauthenticated principal.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "About")]
+    public void About_WhenUnauthenticated_AllowsAnonymousAndHidesAdminUpdates()
+    {
+        _ = typeof(About).Should().BeDecoratedWith<AllowAnonymousAttribute>();
+        _ = typeof(About).Should().NotBeDecoratedWith<AuthorizeAttribute>();
+
+        AppUpdateAvailabilitySnapshot availableSnapshot = new(
+            "1.0.0",
+            "v2.5.0",
+            new Uri("https://github.com/StreamActions/StreamActions/releases/tag/v2.5.0"),
+            IsUpdateAvailable: true,
+            new DateTimeOffset(2026, 7, 1, 14, 0, 0, TimeSpan.Zero));
+        StubAppUpdateScanner scanner = new(availableSnapshot, availableSnapshot);
+
+        using BunitContext context = new();
+        _ = context.AddAuthorization();
+        _ = context.Services.AddSingleton<AuthenticationStateProvider>(new StubAuthStateProvider(new ClaimsPrincipal(new ClaimsIdentity())));
+        _ = context.Services.AddSingleton<IInstanceSettingsService>(new StubInstanceSettingsService(new InstanceSettings()));
+        _ = context.Services.AddSingleton<IAppUpdateScanner>(scanner);
+        _ = context.Services.AddSingleton(TimeProvider.System);
+
+        IRenderedComponent<About> page = context.Render<About>();
+
+        _ = page.Find("[data-about-project-name='true']").TextContent.Should().Contain("StreamActions");
+        _ = page.Find("[data-about-repo-link='true']").GetAttribute("href").Should().Be("https://github.com/StreamActions/StreamActions");
+        _ = page.Find("[data-about-license='true']").TextContent.Should().Contain("AGPL-3.0-or-later (with Plugin Linking Exception)");
+        _ = page.Find("[data-about-copyright='true']").TextContent.Should().Contain("© 2019–2027 StreamActions Team");
+        _ = page.FindAll("[data-about-admin-updates='true']").Should().BeEmpty();
+        _ = page.FindAll("[data-about-check-updates='true']").Should().BeEmpty();
+        _ = page.FindAll("[data-about-update-callout='true']").Should().BeEmpty();
+        _ = page.Markup.Should().NotContain("v2.5.0").And.NotContain("1.0.0").And.NotContain("style=");
+        _ = scanner.GetLatestSnapshotCallCount.Should().Be(0);
+    }
+
+    /// <summary>
     /// Verifies that non-admin authenticated users see only project metadata on <c>/about</c> and never version or update status.
     /// </summary>
     [Fact]
@@ -94,8 +134,8 @@ public sealed class AboutAndAppUpdateBannerTests
 
         _ = page.Find("[data-about-project-name='true']").TextContent.Should().Contain("StreamActions");
         _ = page.Find("[data-about-repo-link='true']").GetAttribute("href").Should().Be("https://github.com/StreamActions/StreamActions");
-        _ = page.Find("[data-about-license='true']").TextContent.Should().Contain("AGPL-3.0-or-later");
-        _ = page.Find("[data-about-copyright='true']").TextContent.Should().Contain("© 2019–2026 StreamActions Team");
+        _ = page.Find("[data-about-license='true']").TextContent.Should().Contain("AGPL-3.0-or-later (with Plugin Linking Exception)");
+        _ = page.Find("[data-about-copyright='true']").TextContent.Should().Contain("© 2019–2027 StreamActions Team");
         _ = page.FindAll("[data-about-admin-updates='true']").Should().BeEmpty();
         _ = page.FindAll("[data-about-check-updates='true']").Should().BeEmpty();
         _ = page.FindAll("[data-about-update-callout='true']").Should().BeEmpty();
@@ -268,6 +308,46 @@ public sealed class AboutAndAppUpdateBannerTests
 
     #endregion
 
+    #region MainLayoutFooter
+
+    /// <summary>
+    /// Verifies that <see cref="MainLayout"/> renders a top-level footer landmark with source and About links
+    /// and no inline styles when viewed by an unauthenticated user.
+    /// </summary>
+    [Fact]
+    [Trait("Member", "MainLayout")]
+    public void MainLayout_WhenUnauthenticated_RendersTopLevelFooterWithoutInlineStyles()
+    {
+        using BunitContext context = new();
+        _ = context.AddAuthorization();
+        _ = context.Services.AddSingleton<AuthenticationStateProvider>(new StubAuthStateProvider(new ClaimsPrincipal(new ClaimsIdentity())));
+        _ = context.Services.AddSingleton<IInstanceSettingsService>(new StubInstanceSettingsService(new InstanceSettings()));
+        _ = context.Services.AddSingleton<IWorkspaceSessionContext>(new EmptyWorkspaceSessionContext());
+
+        IRenderedComponent<MainLayout> layout = context.Render<MainLayout>(parameters =>
+            parameters.Add(static p => p.Body, static builder => builder.AddMarkupContent(0, "<p>Anonymous page</p>")));
+
+        IElement footer = layout.Find("footer");
+        _ = footer.GetAttribute("aria-label").Should().Be("Site footer");
+        _ = footer.ParentElement.Should().NotBeNull();
+        _ = GetAncestorTagNames(footer).Should().NotIntersectWith(["MAIN", "ARTICLE", "SECTION", "ASIDE", "NAV"]);
+
+        IElement aboutLink = (IElement)footer.QuerySelector("[data-footer-about-link='true']").Should().NotBeNull().And.Subject;
+        _ = aboutLink.GetAttribute("href").Should().Be("/about");
+        _ = aboutLink.TextContent.Trim().Should().Be("About");
+
+        IElement sourceLink = (IElement)footer.QuerySelector("[data-source-link='true']").Should().NotBeNull().And.Subject;
+        _ = sourceLink.GetAttribute("href").Should().Be("https://github.com/StreamActions/StreamActions");
+        _ = sourceLink.GetAttribute("target").Should().Be("_blank");
+        _ = sourceLink.GetAttribute("rel").Should().Be("noopener noreferrer");
+        _ = sourceLink.TextContent.Trim().Should().Be("Source Code");
+
+        _ = footer.QuerySelector("[data-footer-license='true']")?.TextContent.Trim().Should().Be("AGPL-3.0-or-later");
+        _ = layout.Markup.Should().NotContain("style=");
+    }
+
+    #endregion
+
     #region AdminSettings
 
     /// <summary>
@@ -314,6 +394,22 @@ public sealed class AboutAndAppUpdateBannerTests
     }
 
     #endregion
+
+    /// <summary>
+    /// Collects upper-case ancestor tag names for landmark nesting assertions.
+    /// </summary>
+    /// <param name="element">The element whose ancestors are inspected.</param>
+    /// <returns>The ancestor tag names from parent up to the document root.</returns>
+    private static List<string> GetAncestorTagNames(IElement element)
+    {
+        List<string> tags = [];
+        for (IElement? current = element.ParentElement; current is not null; current = current.ParentElement)
+        {
+            tags.Add(current.TagName);
+        }
+
+        return tags;
+    }
 
     /// <summary>
     /// Creates a bUnit test context configured for rendering <see cref="About"/>.
@@ -389,6 +485,11 @@ public sealed class AboutAndAppUpdateBannerTests
         private AppUpdateAvailabilitySnapshot _snapshot = initialSnapshot;
 
         /// <summary>
+        /// Gets the number of cached snapshot reads.
+        /// </summary>
+        public int GetLatestSnapshotCallCount { get; private set; }
+
+        /// <summary>
         /// Gets the number of manual scan invocations.
         /// </summary>
         public int ScanNowCallCount { get; private set; }
@@ -400,8 +501,11 @@ public sealed class AboutAndAppUpdateBannerTests
         public void SetSnapshot(AppUpdateAvailabilitySnapshot next) => this._snapshot = next;
 
         /// <inheritdoc/>
-        public ValueTask<AppUpdateAvailabilitySnapshot> GetLatestSnapshotAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(this._snapshot);
+        public ValueTask<AppUpdateAvailabilitySnapshot> GetLatestSnapshotAsync(CancellationToken cancellationToken = default)
+        {
+            this.GetLatestSnapshotCallCount++;
+            return ValueTask.FromResult(this._snapshot);
+        }
 
         /// <inheritdoc/>
         public ValueTask<AppUpdateAvailabilitySnapshot> ScanNowAsync(CancellationToken cancellationToken = default)

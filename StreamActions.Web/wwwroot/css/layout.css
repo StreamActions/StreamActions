@@ -1,6 +1,6 @@
 /*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -381,5 +381,73 @@ a:hover {
 
     .sa-portal-main {
         padding-inline: max(var(--sa-space-3), env(safe-area-inset-left)) max(var(--sa-space-3), env(safe-area-inset-right));
+    }
+}
+
+/* Shared AGPLv3 source and license footer */
+.sa-footer {
+    background-color: var(--sa-bg-surface);
+    border-block-start: 1px solid var(--sa-border-subtle);
+    color: var(--sa-text-muted);
+    font-size: var(--sa-text-sm);
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    padding-block: var(--sa-space-3) max(var(--sa-space-3), env(safe-area-inset-bottom));
+    padding-inline: max(var(--sa-space-4), env(safe-area-inset-left)) max(var(--sa-space-4), env(safe-area-inset-right));
+}
+
+.sa-footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sa-space-2) var(--sa-space-4);
+    width: 100%;
+    max-width: 1440px;
+    margin-inline: auto;
+    min-width: 0;
+}
+
+.sa-footer-portal .sa-footer-inner {
+    max-width: 1200px;
+}
+
+.sa-footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sa-space-2) var(--sa-space-4);
+    min-width: 0;
+}
+
+.sa-footer-link {
+    color: var(--sa-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+}
+
+.sa-footer-link:hover {
+    color: var(--sa-accent-hover);
+}
+
+.sa-footer-license {
+    color: var(--sa-text-muted);
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+    .sa-footer {
+        padding-inline: max(var(--sa-space-3), env(safe-area-inset-left)) max(var(--sa-space-3), env(safe-area-inset-right));
+    }
+}
+
+@media (pointer: coarse) {
+    .sa-footer-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--sa-touch-min);
+        min-width: var(--sa-touch-min);
     }
 }

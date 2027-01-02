@@ -1,6 +1,6 @@
 @*
  * This file is part of StreamActions.
- * Copyright © 2019-2026 StreamActions Team (streamactions.github.io)
+ * Copyright © 2019-2027 StreamActions Team (streamactions.github.io)
  *
  * StreamActions is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -148,9 +148,30 @@
             </CascadingValue>
         </div>
     </main>
+
+    <footer class="sa-footer sa-footer-portal" aria-label="@_footerAriaLabel" data-site-footer="true">
+        <div class="sa-footer-inner">
+            <div class="sa-footer-links">
+                <a class="sa-footer-link"
+                   href="/about"
+                   data-footer-about-link="true">@_footerAboutLabel</a>
+                <a class="sa-footer-link"
+                   href="@_repositoryUrl"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   data-source-link="true">@_footerSourceCodeLabel</a>
+            </div>
+            <span class="sa-footer-license" data-footer-license="true">@_footerLicenseNotice</span>
+        </div>
+    </footer>
 </div>
 
 @code {
+    /// <summary>
+    /// Canonical StreamActions GitHub repository URL linked from the shared footer.
+    /// </summary>
+    private const string _repositoryUrl = "https://github.com/StreamActions/StreamActions";
+
     /// <summary>
     /// Fallback brand name used when no workspace or instance settings name is available.
     /// </summary>
@@ -230,6 +251,26 @@
     /// Localized sign-in button format string.
     /// </summary>
     private string _signInWithFormat = "Sign in with {0}";
+
+    /// <summary>
+    /// Localized accessible label for the site footer landmark.
+    /// </summary>
+    private string _footerAriaLabel = "Site footer";
+
+    /// <summary>
+    /// Localized footer link text for the About page.
+    /// </summary>
+    private string _footerAboutLabel = "About";
+
+    /// <summary>
+    /// Localized footer link text for the StreamActions source repository.
+    /// </summary>
+    private string _footerSourceCodeLabel = "Source Code";
+
+    /// <summary>
+    /// Localized footer license identifier text.
+    /// </summary>
+    private string _footerLicenseNotice = "AGPL-3.0-or-later";
 
     /// <summary>
     /// Localized navigation labels keyed by portal page key.
@@ -365,6 +406,10 @@
         string languageLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.language.label", "Language");
         string signOutLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.shell.signOut", "Sign Out");
         string signInWithFormat = await ResolveUiStringAsync(localizer, workspaceId, "ui.public.auth.signInWith", "Sign in with {0}");
+        string footerAriaLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.footer.ariaLabel", "Site footer");
+        string footerAboutLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.footer.about", "About");
+        string footerSourceCodeLabel = await ResolveUiStringAsync(localizer, workspaceId, "ui.footer.sourceCode", "Source Code");
+        string footerLicenseNotice = await ResolveUiStringAsync(localizer, workspaceId, "ui.footer.licenseNotice", "AGPL-3.0-or-later");
 
         Dictionary<string, string> navLabels = new(StringComparer.OrdinalIgnoreCase);
         if (portalContext is not null)
@@ -393,6 +438,10 @@
         _languageLabel = languageLabel;
         _signOutLabel = signOutLabel;
         _signInWithFormat = signInWithFormat;
+        _footerAriaLabel = footerAriaLabel;
+        _footerAboutLabel = footerAboutLabel;
+        _footerSourceCodeLabel = footerSourceCodeLabel;
+        _footerLicenseNotice = footerLicenseNotice;
         _localizedNavLabels = navLabels;
     }
 
